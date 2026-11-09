@@ -3,17 +3,19 @@ CUDA_TAG ?= cu124
 
 # Performance tools run CPU and CUDA sequentially by default.
 PERF_DEVICES ?= cpu cuda
-PERF_ARGS ?=
+PERF_ARGS ?= --resolution 40,16,16
 BENCHMARK_ARGS ?=
 PROFILE_ARGS ?=
 
 .PHONY: help
 help:
 	@echo "install / dev-install   uv sync (CUDA_TAG=$(CUDA_TAG))"
-	@echo "lint                    basedpyright, ruff check, ruff format"
+	@echo "lint                    pyrefly check, ruff check, ruff format"
 	@echo "cpu-test                default pytest (excludes slow/profile/benchmark)"
+	@echo "coverage                pytest with branch coverage and HTML/JSON reports"
 	@echo "slow-test               pytest -m slow"
-	@echo "document                sphinx HTML"
+	@echo "validation              every validation/**/run.py"
+	@echo "document                Sphinx HTML (runs validation plots)"
 	@echo "benchmark               CPU/CUDA sweep + plot; reuse cached OpenFOAM"
 	@echo "benchmark-openfoam      force OpenFOAM resolution sweep"
 	@echo "profile-time / profile-memory  CPU/CUDA reports in outputs/{time,memory}"
@@ -26,6 +28,13 @@ reset:
 	rm -r ./.venv || true
 	rm uv.lock || true
 
+.PHONY: show_system
+show_system:
+	@uv run python3 -c "import platform; print(platform.system(), platform.release(), platform.version())"
+	@uv --version
+	@uv run python3 --version
+	@uv run python3 -m pip --version || true
+
 .PHONY: install
 install:
 	uv sync --refresh --reinstall --extra ${CUDA_TAG}
@@ -36,23 +45,27 @@ dev-install:
 
 .PHONY: lint
 lint:
-	uv run basedpyright
+	uv run pyrefly check
 	uv run ruff check --output-format=full
+	uv run ruff check src/gridfoam tests/profile --select D --ignore D1 --extend-select D212
 	uv run ruff format --diff
 
 .PHONY: cpu-test
 cpu-test:
-	uv run pytest tests --cov=src --cov-report term-missing --durations 5
+	GRIDFOAM_RUNTIME_TYPE_CHECKS=1 uv run pytest tests --cov=src --cov-report term-missing --durations 5
+
+.PHONY: coverage
+coverage:
+	OMP_NUM_THREADS=1 MPLBACKEND=Agg uv run pytest tests --cov=gridfoam --cov-branch --cov-report=term-missing --cov-report=html --cov-report=json:htmlcov/coverage.json --durations=5
 
 .PHONY: slow-test
 slow-test:
-	uv run pytest tests -m slow --cov=src --cov-report term-missing --durations 5
+	MPLBACKEND=Agg uv run pytest tests -m slow --no-cov --durations 5
 
 .PHONY: document
 document:
-	rm -rf docs/build || true
-	rm -rf docs/source/api_reference/generated/ || true
-	uv run sphinx-build docs/source docs/build -b html
+	rm -rf docs/build docs/source/api_reference/generated
+	uv run sphinx-build -b html -W --keep-going docs/source docs/build
 
 .PHONY: benchmark
 benchmark:
@@ -80,3 +93,43 @@ experiment-re-vs-cd:
 
 .PHONY: performance_check
 performance_check: benchmark profile-time profile-memory
+
+.PHONY: validation
+validation:
+	@set -eu; \
+	scripts=$$(find validation -name run.py | sort); \
+	for script in $$scripts; do \
+		echo "==> $$script"; \
+		MPLBACKEND=Agg uv run python "$$script"; \
+	done
+
+.PHONY: optimize
+optimize:
+	@set -eu; \
+	scripts=$$(find examples/optimize -name run.py | sort); \
+	for script in $$scripts; do \
+		echo "==> $$script"; \
+		MPLBACKEND=Agg uv run python "$$script"; \
+	done
+
+.PHONY: sensitivity
+sensitivity:
+	@set -eu; \
+	scripts=$$(find examples/sensitivity -name run.py | sort); \
+	for script in $$scripts; do \
+		echo "==> $$script"; \
+		MPLBACKEND=Agg uv run python "$$script"; \
+	done
+
+.PHONY: operator
+operator:
+	@set -eu; \
+	scripts=$$(find experiments/operator -name run.py | sort); \
+	for script in $$scripts; do \
+		echo "==> $$script"; \
+		MPLBACKEND=Agg uv run python "$$script"; \
+	done
+
+.PHONY: push_docker_images
+push_docker_images: 
+	make -f Makefile.docker push

@@ -172,17 +172,13 @@ cython_debug/
 tests/outputs
 
 # docs
-docs/source/example_gallery/
 docs/source/api_reference/generated/
+docs/source/_static/validations/
 sg_execution_times.rst
 
 # example
 examples/**/*.gif
 examples/**/*.png
-
-# MLflow experiments(local tracking / SQLite default)
-mlruns/
-mlflow.db
 
 # Misc
 *~
@@ -198,3 +194,4 @@ examples/**/openfoam/*
 tests/profile/openfoam/*
 tests/profile/benchmark_results/*
 experiments/**/data/*
+plots/

@@ -1,0 +1,19 @@
+preset = "default"
+
+project-includes = [
+    "src",
+    "tests",
+]
+
+project-excludes = [
+    "**/__pycache__",
+    "**/.venv/**",
+]
+
+# src for gridfoam.*; project root for tests.* (python -m tests.profile...)
+search-path = [
+    "src",
+    ".",
+]
+
+python-version = "3.12"

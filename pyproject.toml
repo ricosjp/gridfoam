@@ -2,6 +2,9 @@
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.hatch.build.targets.wheel]
+packages = ["src/gridfoam"]
+
 [tool.hatch.build.targets.sdist]
 include = [
     "src/gridfoam",
@@ -10,12 +13,9 @@ include = [
     "LICENSE",
 ]
 
-[tool.hatch.metadata]
-allow-direct-references = true
-
 [project]
 name = "gridfoam"
-version = "0.3.0"
+version = "1.0.0"
 description = "Differentiable Fluid Solver of Hierarchical Grid"
 readme = "README.md"
 authors = [{name = "RICOS Co. Ltd."}]
@@ -33,7 +33,7 @@ dependencies = [
     "pyyaml>=6.0.2",
     "scipy>=1.17.1",
     "phlower-tensor>=0.1.0",
-    "fluxel-cfd>=0.2.0,<0.3.0",
+    "fluxel-cfd>=0.3.1,<0.4.0",
     "pyamg>=5.3.0",
     "beartype",
     "jaxtyping",
@@ -50,7 +50,6 @@ dev = [
     { include-group = "test" },
     { include-group = "lint" },
     { include-group = "docs" },
-    { include-group = "experiments" },
 ]
 test = [
     "pytest",
@@ -58,10 +57,13 @@ test = [
     "pytest-benchmark",
     "pytest-memray",
     "pyinstrument",
+    "jinja2>=3.1",
 ]
 lint = [
     "ruff",
-    "basedpyright",
+    "pyrefly",
+    "scipy-stubs>=1.18.1.1",
+    "types-pyyaml>=6.0.12.20260906",
 ]
 docs = [
     "sphinx",
@@ -73,12 +75,14 @@ docs = [
     "sphinx-codeautolink",
     "imageio",                            # gif animation
 ]
-experiments = [
-    "mlflow",
-]
+
 
 [tool.uv]
 conflicts = [[{ extra = "cpu" }, { extra = "cu118" }, { extra = "cu124" }]]
+preview-features = ["audit-command", "malware-check"]
+
+[tool.uv.audit]
+malware-check = true
 
 [tool.uv.sources]
 torch = [
@@ -109,10 +113,14 @@ explicit = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# tests/ is imported as a package (``tests.profile.case``), so the repo root
+# must be importable under ``--import-mode=importlib``.
+pythonpath = ["."]
 markers = [
     "benchmark: Run test with the --benchmark-autosave option",
     "profile: Run test with memray / pyinstrument",
     "slow: Run slow test (10s+)",
+    "e2e: Run geometry, flow and force-evaluation scenarios",
 ]
 addopts = [
     "--import-mode=importlib",
@@ -128,23 +136,3 @@ exclude_also = [
     # Don't complain about abstract methods, they aren't run:
     "@(abc\\.)?abstractmethod",
 ]
-
-[tool.basedpyright]
-include = ["src", "tests", "examples"]
-exclude = ["lib", "reference", "experiments", "docs"]
-reportAny = false
-reportExplicitAny = false
-reportImportCycles = false
-reportImplicitOverride = false
-reportImplicitStringConcatenation = false
-reportMissingTypeStubs = false
-reportPrivateLocalImportUsage = false
-reportPrivateImportUsage = false
-reportUnnecessaryComparison = false
-reportUnannotatedClassAttribute = false
-reportUnreachable = false
-reportUnknownArgumentType = false
-reportUnknownMemberType = false
-reportUnknownVariableType = false
-reportUnusedCallResult = false
-reportConstantRedefinition = false
