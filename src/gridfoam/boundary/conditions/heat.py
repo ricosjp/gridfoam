@@ -1,0 +1,355 @@
+"""Temperature and radiative boundary conditions for heat transport."""
+
+from dataclasses import dataclass
+from typing import ClassVar
+
+import torch
+from torch import Tensor
+
+from gridfoam.boundary.conditions.helpers import (
+    patch_fraction,
+)
+from gridfoam.boundary.conditions.types import (
+    BoundaryCondition,
+    Evaluation,
+)
+from gridfoam.core.fields.cell import CellField
+from gridfoam.core.fields.face import FaceField
+from gridfoam.core.grid._patch_faces import PatchFaces
+from gridfoam.meta.enums import (
+    BoundaryConditionType,
+    ExternalWallHeatFluxMode,
+)
+from gridfoam.utils.constants import STEFAN_BOLTZMANN
+from gridfoam.utils.safe import small_like
+
+
+@dataclass(frozen=True)
+class ExternalWallHeatFluxTemperatureBC(BoundaryCondition):
+    """Mixed / Neumann temperature wall for prescribed heat transfer.
+
+    Modes ``power``, ``flux`` and ``coefficient`` follow OpenFOAM.
+    Diffusivity is the kinematic conductivity ``kappa = nu/Pr + alphat``
+    of the temperature equation. Physical ``Q``, ``q`` and ``h`` are
+    converted with ``rhoCpRef`` passed at evaluation (unity leaves
+    values kinematic).
+    """
+
+    mode: ExternalWallHeatFluxMode
+    Q: float | None = None
+    q: float | None = None
+    h: float | None = None
+    Ta: float | None = None
+    emissivity: float = 0.0
+    thickness_layers: tuple[float, ...] = ()
+    kappa_layers: tuple[float, ...] = ()
+    relaxation: float = 1.0
+    qr_relaxation: float = 1.0
+    type: ClassVar[BoundaryConditionType] = (
+        BoundaryConditionType.EXTERNAL_WALL_HEAT_FLUX_TEMPERATURE
+    )
+    fixes_value: ClassVar[bool] = False
+    assignable: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        match self.mode:
+            case ExternalWallHeatFluxMode.POWER:
+                if self.Q is None:
+                    raise ValueError("power mode requires Q")
+            case ExternalWallHeatFluxMode.FLUX:
+                if self.q is None:
+                    raise ValueError("flux mode requires q")
+            case ExternalWallHeatFluxMode.COEFFICIENT:
+                if self.h is None or self.Ta is None:
+                    raise ValueError("coefficient mode requires h and Ta")
+        if len(self.thickness_layers) != len(self.kappa_layers):
+            raise ValueError(
+                "thicknessLayers and kappaLayers must have the same length"
+            )
+
+    def evaluate(
+        self,
+        field: CellField,
+        patch: PatchFaces,
+        *,
+        nu: CellField,
+        pr: float | Tensor,
+        alphat: CellField | None = None,
+        nut: CellField | None = None,
+        prt: float | Tensor | None = None,
+        qr: FaceField | CellField | None = None,
+        rho_cp_ref: float | Tensor = 1.0,
+    ) -> Evaluation:
+        """Return mixed coefficients for the wall heat condition.
+
+        Parameters
+        ----------
+        field : CellField
+            Scalar temperature being corrected.
+        patch : PatchFaces
+            Wall side to evaluate.
+        nu : CellField
+            Molecular kinematic viscosity.
+        pr : float or Tensor
+            Molecular Prandtl number.
+        alphat : CellField or None, optional
+            Turbulent thermal diffusivity.
+        nut : CellField or None, optional
+            Turbulent viscosity used when ``alphat`` is absent.
+        prt : float or Tensor or None, optional
+            Turbulent Prandtl number used with ``nut``.
+        qr : FaceField or CellField or None, optional
+            Radiative wall flux.
+        rho_cp_ref : float or Tensor, optional
+            ``rho*Cp`` converting physical heat data, one when omitted.
+
+        Returns
+        -------
+        Evaluation
+            Value fraction, reference value and reference gradient.
+
+        Raises
+        ------
+        ValueError
+            ``field`` is not scalar, ``nu`` is not scalar, or ``pr`` is
+            not positive.
+        """
+        if not field.is_scalar:
+            raise ValueError(
+                "externalWallHeatFluxTemperature requires a scalar field"
+            )
+        kappa = _wall_kappa(patch, nu, pr, alphat=alphat, nut=nut, prt=prt)
+        delta = 1.0 / torch.maximum(patch.mag_d, small_like(patch.mag_d))
+        face_t = _face_temperature(field, patch)
+        rho_cp = rho_cp_ref
+        q_tot = _radiative_flux(patch, qr, self.qr_relaxation) / rho_cp
+        if self.mode is ExternalWallHeatFluxMode.POWER:
+            assert self.Q is not None
+            area = torch.clamp(patch.mag_Sf.sum(), min=small_like(patch.mag_Sf))
+            q_tot = q_tot + (self.Q / rho_cp) / area
+        elif self.mode is ExternalWallHeatFluxMode.FLUX:
+            assert self.q is not None
+            q_tot = q_tot + self.q / rho_cp
+        if self.mode is not ExternalWallHeatFluxMode.COEFFICIENT:
+            # Neumann: kappa * snGrad = q_tot  →  ref_g = q_tot / kappa.
+            ref_g = q_tot / torch.maximum(kappa, small_like(kappa))
+            return (
+                patch_fraction(field, patch, 0.0),
+                face_t,
+                ref_g,
+            )
+        assert self.h is not None and self.Ta is not None
+        h_kin = self.h / rho_cp
+        resistance = _layer_resistance(self.thickness_layers, self.kappa_layers)
+        # 1/h_kin = rhoCp/h: solid resistance uses the same scaling.
+        resistance = resistance * rho_cp if resistance > 0.0 else 0.0
+        hp = _heat_transfer_coeff(
+            h_kin,
+            face_t,
+            self.Ta,
+            self.emissivity,
+            resistance,
+            rho_cp,
+        )
+        kappa_delta = kappa * delta
+        fraction, ref_v = _coefficient_mixed(
+            hp, self.Ta, q_tot, face_t, kappa_delta
+        )
+        if self.relaxation != 1.0:
+            # First evaluation has no previous mixed state; relax toward
+            # the adiabatic (zero-gradient) limit.
+            relax = float(self.relaxation)
+            fraction = relax * fraction
+            ref_v = relax * ref_v + (1.0 - relax) * face_t
+        return (
+            fraction,
+            ref_v,
+            torch.zeros_like(face_t),
+        )
+
+
+@dataclass(frozen=True)
+class MarshakRadiationBC(BoundaryCondition):
+    """Emissivity-aware Marshak condition for incident radiation ``G``.
+
+    ``refValue = 4 sigma T^4`` and
+    ``valueFraction = 1 / (1 + gamma deltaCoeffs / Ep)`` with
+    ``Ep = emissivity / (2 (2 - emissivity))``.
+    """
+
+    emissivity: float = 1.0
+    type: ClassVar[BoundaryConditionType] = (
+        BoundaryConditionType.MARSHAK_RADIATION
+    )
+    fixes_value: ClassVar[bool] = False
+    assignable: ClassVar[bool] = False
+
+    def evaluate(
+        self,
+        field: CellField,
+        patch: PatchFaces,
+        *,
+        T: CellField,
+        gamma_rad: CellField,
+        sigma: float | Tensor = STEFAN_BOLTZMANN,
+    ) -> Evaluation:
+        """Return Marshak mixed coefficients on the patch.
+
+        Parameters
+        ----------
+        field : CellField
+            Scalar incident radiation being corrected.
+        patch : PatchFaces
+            Boundary side to evaluate.
+        T : CellField
+            Scalar temperature.
+        gamma_rad : CellField
+            Scalar ``gammaRad``.
+        sigma : float or Tensor, optional
+            Stefan-Boltzmann constant, ``STEFAN_BOLTZMANN`` when omitted.
+
+        Returns
+        -------
+        Evaluation
+            Value fraction, reference value and reference gradient.
+
+        Raises
+        ------
+        ValueError
+            ``field``, ``T`` or ``gamma_rad`` is not scalar.
+        """
+        if not field.is_scalar:
+            raise ValueError("MarshakRadiation requires a scalar field")
+        if not T.is_scalar:
+            raise ValueError("MarshakRadiation requires temperature T")
+        if not gamma_rad.is_scalar:
+            raise ValueError("MarshakRadiation requires gammaRad")
+        temperature = T.data[patch.adj_cells]
+        gamma = gamma_rad.data[patch.adj_cells]
+        delta = 1.0 / torch.maximum(patch.mag_d, small_like(patch.mag_d))
+        emissivity = min(max(float(self.emissivity), 1.0e-15), 1.0)
+        ep = emissivity / (2.0 * (2.0 - emissivity))
+        ref_v = 4.0 * sigma * torch.pow(temperature, 4)
+        fraction = 1.0 / (1.0 + gamma * delta / ep)
+        return (
+            fraction,
+            ref_v,
+            torch.zeros_like(temperature),
+        )
+
+
+def _wall_kappa(
+    patch: PatchFaces,
+    nu: CellField,
+    pr: float | Tensor,
+    *,
+    alphat: CellField | None = None,
+    nut: CellField | None = None,
+    prt: float | Tensor | None = None,
+) -> Tensor:
+    """Kinematic wall conductivity ``nu/Pr + alphat``."""
+    if not nu.is_scalar:
+        raise ValueError(
+            "externalWallHeatFluxTemperature requires molecular viscosity"
+        )
+    if pr <= 0.0:
+        raise ValueError(
+            "externalWallHeatFluxTemperature requires a positive Pr"
+        )
+    kappa = nu.data[patch.adj_cells] / pr
+    if alphat is not None and alphat.is_scalar:
+        kappa = kappa + alphat.data[patch.adj_cells]
+    elif nut is not None and nut.is_scalar and prt is not None:
+        kappa = kappa + nut.data[patch.adj_cells] / prt
+    return torch.clamp(kappa, min=0.0)
+
+
+def _face_temperature(field: CellField, patch: PatchFaces) -> Tensor:
+    """Return face temperature, falling back to the adjacent cell value."""
+    boundary = field.boundary
+    if boundary is not None and boundary.values is not None:
+        return boundary.values.psi.boundary_side(patch.kind, patch.side)[
+            patch.idx
+        ]
+    return field.data[patch.adj_cells]
+
+
+def _radiative_flux(
+    patch: PatchFaces, qr: FaceField | CellField | None, qr_relaxation: float
+) -> Tensor:
+    """Patch radiative flux ``qr``, or zeros."""
+    zeros = patch.mag_d.new_zeros(patch.num_faces)
+    if qr is None:
+        return zeros
+    if isinstance(qr, FaceField):
+        values = qr.boundary_side(patch.kind, patch.side)[patch.idx]
+    elif isinstance(qr, CellField) and qr.is_scalar:
+        values = qr.data[patch.adj_cells]
+    else:
+        return zeros
+    return float(qr_relaxation) * values
+
+
+def _layer_resistance(
+    thicknesses: tuple[float, ...], conductivities: tuple[float, ...]
+) -> float:
+    """Sum of ``L/kappa`` for optional thin solid layers."""
+    total = 0.0
+    for thickness, conductivity in zip(
+        thicknesses, conductivities, strict=True
+    ):
+        if conductivity > 0.0:
+            total += thickness / conductivity
+    return total
+
+
+def _heat_transfer_coeff(
+    h: float | Tensor,
+    face_t: Tensor,
+    ambient: float,
+    emissivity: float,
+    resistance: float | Tensor,
+    rho_cp: float | Tensor,
+) -> Tensor:
+    """Effective HTC including linearized ambient radiation."""
+    convective = torch.ones_like(face_t) * h
+    if emissivity > 0.0:
+        sigma = STEFAN_BOLTZMANN / rho_cp
+        ta = face_t.new_tensor(ambient)
+        radiative = (
+            emissivity
+            * sigma
+            * (
+                torch.pow(ta, 3)
+                + torch.pow(face_t, 3)
+                + ta * face_t * (ta + face_t)
+            )
+        )
+        convective = convective + radiative
+    if resistance > 0.0:
+        safe = torch.clamp(convective, min=small_like(face_t))
+        return 1.0 / (1.0 / safe + resistance)
+    return convective
+
+
+def _coefficient_mixed(
+    hp: Tensor,
+    ambient: float,
+    q_tot: Tensor,
+    face_t: Tensor,
+    kappa_delta: Tensor,
+) -> tuple[Tensor, Tensor]:
+    """OpenFOAM coefficient-mode ``valueFraction`` and ``refValue``."""
+    hp_safe = torch.maximum(hp, small_like(hp))
+    ta = face_t.new_tensor(ambient)
+    hp_ta = hp_safe * ta
+    negative = q_tot < 0.0
+    hpm = hp_safe - q_tot / torch.clamp(face_t, min=small_like(face_t))
+    hpm = torch.maximum(hpm, small_like(hpm))
+    ref_neg = hp_ta / hpm
+    frac_neg = hpm / (hpm + kappa_delta)
+    ref_pos = (hp_ta + q_tot) / hp_safe
+    frac_pos = hp_safe / (hp_safe + kappa_delta)
+    ref_v = torch.where(negative, ref_neg, ref_pos)
+    fraction = torch.where(negative, frac_neg, frac_pos)
+    return fraction, ref_v

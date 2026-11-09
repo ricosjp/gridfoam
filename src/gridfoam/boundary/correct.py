@@ -1,0 +1,323 @@
+"""Assemble evaluated boundary conditions into face values and coefficients.
+
+``correct_boundary`` is OpenFOAM ``correctBoundaryConditions`` plus
+the later ``valueInternalCoeffs`` / ``gradientInternalCoeffs`` queries.
+The snapshot is stored on ``CellField.boundary`` as
+``BoundaryEvaluation``.  Explicit schemes read ``psi``; implicit
+schemes read the coefficient face fields.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import replace
+
+import torch
+from jaxtyping import Float
+from torch import Tensor
+
+from gridfoam.boundary.conditions.basic import CalculatedBC, EmptyBC
+from gridfoam.boundary.conditions.types import (
+    Evaluation,
+    EvaluationKey,
+    LocalBoundaryCondition,
+)
+from gridfoam.core.fields.boundary import (
+    BoundaryEvaluation,
+    BoundaryField,
+)
+from gridfoam.core.fields.cell import CellField
+from gridfoam.core.fields.face import FaceField
+from gridfoam.meta.enums import BoundaryKind
+from gridfoam.utils.broadcast import broadcast_to
+from gridfoam.utils.dimensions import PhlowerDimensionTensor, dimLength, dimless
+
+
+def evaluate_local_boundaries(
+    field: CellField,
+) -> dict[EvaluationKey, Evaluation]:
+    """Evaluate conditions that need no other fields.
+
+    Add results of coupled conditions to this dictionary, keyed by
+    ``(patch name, boundary kind, face side)``, before passing it to
+    ``correct_boundary``. Empty patches need no result. Calculated
+    fields retain their data.
+
+    Parameters
+    ----------
+    field : CellField
+        Field whose local patch conditions are evaluated.
+
+    Returns
+    -------
+    dict of EvaluationKey to Evaluation
+        Results for nonempty local conditions, or an empty dictionary
+        for a calculated field or missing boundary data.
+    """
+    if field.calculated or field.boundary is None:
+        return {}
+    evaluated: dict[EvaluationKey, Evaluation] = {}
+    for name, condition in field.boundary.patches.items():
+        if not isinstance(condition, LocalBoundaryCondition) or isinstance(
+            condition, EmptyBC
+        ):
+            continue
+        for patch_side in field.grid.patches[name]:
+            if patch_side.num_faces:
+                evaluated[name, patch_side.kind, patch_side.side] = (
+                    condition.evaluate(field, patch_side)
+                )
+    return evaluated
+
+
+def correct_boundary(
+    field: CellField,
+    evaluations: Mapping[EvaluationKey, Evaluation] | None = None,
+) -> CellField:
+    """Assemble patch results and store ``BoundaryEvaluation``.
+
+    ``evaluations`` contains ``(fraction, ref_value, ref_gradient)`` for
+    each nonempty, non-EmptyBC patch side. No coupled fields are read here.
+    If omitted, only conditions requiring no other fields are evaluated.
+    Coupled conditions must be evaluated explicitly by the caller.
+
+    ``EmptyBC`` retains the adjacent cell value with zero coefficients.
+    A calculated field keeps its existing boundary data unchanged.
+
+    Parameters
+    ----------
+    field : CellField
+        Field whose boundary is assembled.
+    evaluations : mapping of EvaluationKey to Evaluation, or None, optional
+        Patch results, or local conditions only when omitted.
+
+    Returns
+    -------
+    CellField
+        ``field`` with ``BoundaryEvaluation`` stored on ``boundary``.
+
+    Raises
+    ------
+    ValueError
+        A mixed boundary at zero distance needs a cell constraint.
+    """
+    if field.calculated:
+        return field
+    boundary = field.boundary
+    conditions = {} if boundary is None else boundary.patches
+    if evaluations is None:
+        evaluations = evaluate_local_boundaries(field)
+
+    psi = _extrapolated_faces(field)
+    value_internal = _filled_boundary_faces(field, 1.0, dimless)
+    value_boundary = _filled_boundary_faces(field, 0.0, field.dimension)
+    gradient_internal = _filled_boundary_faces(field, 0.0, dimless / dimLength)
+    gradient_boundary = _filled_boundary_faces(
+        field, 0.0, field.dimension / dimLength
+    )
+    implicit = True
+    fixed_cells: list[Tensor] = []
+    fixed_distances: list[Tensor] = []
+    fixed_values: list[Tensor] = []
+
+    for name, patch_sides in field.grid.patches.items():
+        condition = conditions[name]
+        if isinstance(condition, CalculatedBC):
+            implicit = False
+        for patch_side in patch_sides:
+            if patch_side.num_faces == 0:
+                continue
+            kind, side, idx = (
+                patch_side.kind,
+                patch_side.side,
+                patch_side.idx,
+            )
+            owner = field.data[patch_side.adj_cells]
+            if isinstance(condition, EmptyBC):
+                zero = torch.zeros_like(owner)
+                value_internal = value_internal.scatter_boundary_side(
+                    kind, side, idx, zero
+                )
+                value_boundary = value_boundary.scatter_boundary_side(
+                    kind, side, idx, zero
+                )
+                gradient_internal = gradient_internal.scatter_boundary_side(
+                    kind, side, idx, zero
+                )
+                gradient_boundary = gradient_boundary.scatter_boundary_side(
+                    kind, side, idx, zero
+                )
+                continue
+            fraction, ref_value, ref_gradient = evaluations[name, kind, side]
+
+            weight = broadcast_to(fraction, owner)
+            value = broadcast_to(ref_value, owner)
+            gradient = broadcast_to(ref_gradient, owner)
+            distance = broadcast_to(patch_side.mag_d, owner)
+            near = broadcast_to(patch_side.near_boundary, owner)
+            snapped = (weight == 1) & (near | (distance == 0))
+            if ((distance == 0) & (weight != 0) & (weight != 1)).any():
+                raise ValueError(
+                    "A mixed boundary at zero distance needs a cell constraint"
+                )
+            safe_distance = torch.where(
+                distance == 0, torch.ones_like(distance), distance
+            )
+            inverse = torch.where(
+                snapped, torch.zeros_like(distance), weight / safe_distance
+            )
+
+            # psi_b = a_v * psi_owner + b_v
+            # snGrad = a_g * psi_owner + b_g
+            a_v = 1.0 - weight
+            b_v = weight * value + (1.0 - weight) * distance * gradient
+            a_g = -inverse
+            b_g = inverse * value + (1.0 - weight) * gradient
+            psi = psi.scatter_boundary_side(kind, side, idx, a_v * owner + b_v)
+            value_internal = value_internal.scatter_boundary_side(
+                kind, side, idx, a_v
+            )
+            value_boundary = value_boundary.scatter_boundary_side(
+                kind, side, idx, b_v
+            )
+            gradient_internal = gradient_internal.scatter_boundary_side(
+                kind, side, idx, a_g
+            )
+            gradient_boundary = gradient_boundary.scatter_boundary_side(
+                kind, side, idx, b_g
+            )
+
+            # Fully Dirichlet immersed faces may impose the cell value.
+            if kind is not BoundaryKind.DOMAIN:
+                full = (
+                    fraction.reshape(patch_side.num_faces, -1).amin(dim=1) == 1
+                )
+                mask = patch_side.near_boundary & full
+                if mask.any():
+                    fixed_cells.append(patch_side.adj_cells[mask])
+                    fixed_distances.append(patch_side.mag_d[mask])
+                    fixed_values.append(ref_value[mask])
+
+    cells, values = _nearest_fixed_cells(
+        field, fixed_cells, fixed_distances, fixed_values
+    )
+    evaluated = BoundaryEvaluation(
+        psi,
+        value_internal,
+        value_boundary,
+        gradient_internal,
+        gradient_boundary,
+        cells,
+        values,
+        implicit,
+    )
+    return replace(field, boundary=BoundaryField(conditions, evaluated))
+
+
+def apply_fixed_cells(field: CellField) -> CellField:
+    """Impose snapped immersed Dirichlet values on the adjacent cells.
+
+    The cached boundary is unchanged: those faces already hold the
+    imposed value, and other faces still match the untouched cells.
+
+    Parameters
+    ----------
+    field : CellField
+        Field whose snapped immersed Dirichlet cells are imposed.
+
+    Returns
+    -------
+    CellField
+        ``field`` with those cell values replaced.
+    """
+    boundary = field.boundary
+    if (
+        boundary is None
+        or boundary.values is None
+        or boundary.values.fixed_cells.numel() == 0
+    ):
+        return field
+    data = field.data.index_copy(
+        0, boundary.values.fixed_cells, boundary.values.fixed_values
+    )
+    return replace(field, data=data)
+
+
+def _nearest_fixed_cells(
+    field: CellField,
+    cells: list[Tensor],
+    distances: list[Tensor],
+    values: list[Tensor],
+) -> tuple[Tensor, Tensor]:
+    """One constraint per cell: closest face wins, then earlier index."""
+    grid = field.grid
+    if not cells:
+        empty = torch.empty(0, dtype=torch.long, device=grid.device)
+        return empty, field.data[:0]
+    cell_ids = torch.cat(cells)
+    face_distances = torch.cat(distances)
+    face_values = torch.cat(values)
+    nearest = torch.full(
+        (grid.num_cells,),
+        torch.inf,
+        dtype=face_distances.dtype,
+        device=grid.device,
+    ).scatter_reduce(0, cell_ids, face_distances, reduce="amin")
+    order = torch.arange(cell_ids.numel(), device=grid.device)
+    at_nearest = face_distances == nearest[cell_ids]
+    candidate = torch.where(at_nearest, order, cell_ids.numel())
+    chosen = torch.full(
+        (grid.num_cells,),
+        cell_ids.numel(),
+        dtype=torch.long,
+        device=grid.device,
+    ).scatter_reduce(0, cell_ids, candidate, reduce="amin")
+    unique_cells = torch.nonzero(chosen < cell_ids.numel(), as_tuple=True)[0]
+    return unique_cells, face_values[chosen[unique_cells]]
+
+
+# ---------------------------------------------------------------------------
+# Face-field seeds
+# ---------------------------------------------------------------------------
+
+
+def _extrapolated_faces(field: CellField) -> FaceField:
+    """Boundary faces hold the owner cell value; internal faces are zero."""
+    grid = field.grid
+    faces = FaceField.zeros(
+        grid,
+        dimension=field.dimension,
+        component_shape=field.component_shape,
+        name=field.name,
+    )
+    for kind, side in grid.boundary_keys:
+        faces = faces.with_boundary_side(
+            kind, side, field.data[grid.boundary_cells(kind, side)]
+        )
+    return faces
+
+
+def _filled_boundary_faces(
+    field: CellField, value: float, dimension: PhlowerDimensionTensor
+) -> FaceField:
+    """Constant ``value`` on every boundary face; zeros on internal faces."""
+    grid = field.grid
+    shape = field.component_shape
+    dtype, device = field.data.dtype, field.data.device
+
+    def filled(n_faces: int) -> Float[Tensor, " Fb *s"]:
+        return torch.full((n_faces, *shape), value, dtype=dtype, device=device)
+
+    return FaceField(
+        grid,
+        torch.zeros(
+            (grid.internal.num_single_faces, *shape),
+            dtype=dtype,
+            device=device,
+        ),
+        filled(grid.boundary_side_size(BoundaryKind.DOMAIN)),
+        filled(grid.boundary_side_size(BoundaryKind.IMMERSED)),
+        filled(grid.boundary_side_size(BoundaryKind.IMMERSED)),
+        dimension,
+        field.name,
+    )
