@@ -1,187 +1,177 @@
+"""Pressure and deviatoric viscous traction on selected boundary patches."""
+
 from __future__ import annotations
 
+from collections.abc import Iterable
+from dataclasses import dataclass
+
 import torch
-from jaxtyping import Float, Int
+from torch import Tensor
 
-from gridfoam.core.field import CellField
-from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.post.forces.sampling import SurfaceSample, iter_patch_side_samples
+from gridfoam.core.fields import CellField, require_boundary
+from gridfoam.core.grid._patch_faces import PatchFaces
+from gridfoam.meta.enums import BoundaryKind
+from gridfoam.utils.safe import safe_unit_vector
 
 
-def reset_surface_force_data(grid: AxisProjectedGrid) -> None:
-    """
-    Initialize per-surface-face force fields for the current evaluation.
+@dataclass(frozen=True)
+class SurfaceForces:
+    """Dimensional forces and moments exerted by fluid on the boundary."""
+
+    pressure_force: Tensor
+    viscous_force: Tensor
+    pressure_moment: Tensor
+    viscous_moment: Tensor
+
+    @property
+    def force(self) -> Tensor:
+        """Total pressure and viscous force vector."""
+        return self.pressure_force + self.viscous_force
+
+    @property
+    def moment(self) -> Tensor:
+        """Total pressure and viscous moment about the reference point."""
+        return self.pressure_moment + self.viscous_moment
+
+
+def integrate_forces(
+    patches: Iterable[PatchFaces],
+    pressure: CellField,
+    velocity: CellField,
+    nu_eff: CellField,
+    gradient: Tensor,
+    *,
+    rho: float,
+    center: Tensor,
+    surface_integration: bool,
+) -> SurfaceForces:
+    """Integrate ``rho*p*Sf - rho*nuEff*dev(gradU+gradU.T) @ Sf``.
+
+    Pressure is kinematic. Each immersed normal is oriented along that
+    side's ``Sf``, independently of triangle winding or watertightness.
+    Both sides contribute their tractions, giving the pressure jump on
+    an open sheet. No solid/fluid classification is inferred. With
+    surface_integration, use ``n * (n dot Sf)``: the projection in axis i
+    covers ``A*abs(n_i)`` and its weight ``abs(n_i)`` gives ``A*n_i**2``.
+    Summing the three projections therefore counts the physical area once.
+
+    Boundary gradients keep the cell's tangential derivatives and replace
+    its normal derivative with the boundary value/gradient, subtracting
+    the tangential increment along the cell-to-boundary displacement.
+    At zero-distance faces, the cell gradient supplies the derivative.
 
     Parameters
     ----------
-    grid : AxisProjectedGrid
-        Grid owning the surface mesh.
+    patches : iterable of PatchFaces
+        Boundary sides to integrate.
+    pressure : CellField
+        Kinematic pressure.
+    velocity : CellField
+        Velocity.
+    nu_eff : CellField
+        Effective kinematic viscosity.
+    gradient : Tensor
+        Cell gradient of velocity.
+    rho : float
+        Density multiplying the traction.
+    center : Tensor
+        Reference point for the moments.
+    surface_integration : bool
+        Use ``n * (n dot Sf)`` on immersed faces.
+
+    Returns
+    -------
+    SurfaceForces
+        Pressure and viscous forces and moments.
+
+    Raises
+    ------
+    ValueError
+        An immersed patch has a non-finite or zero triangle normal.
     """
-    surface_mesh = grid.surface_mesh
-    surface_mesh.cell_data["pressure_force"] = torch.zeros(
-        (surface_mesh.n_cells, 3),
-        dtype=grid.dtype,
-        device=grid.device,
-    )
-    surface_mesh.cell_data["viscous_force"] = torch.zeros(
-        (surface_mesh.n_cells, 3),
-        dtype=grid.dtype,
-        device=grid.device,
-    )
-
-
-def accumulate_sample_forces_on_surface_mesh(
-    grid: AxisProjectedGrid,
-    anchor_id: Int[torch.Tensor, " F_sample"],
-    pressure_force: Float[torch.Tensor, " F_sample 3"],
-    viscous_force: Float[torch.Tensor, " F_sample 3"],
-) -> None:
-    """
-    Accumulate AP-sample forces onto anchored surface faces.
-
-    Parameters
-    ----------
-    grid : AxisProjectedGrid
-        Grid owning the surface mesh.
-    anchor_id : torch.Tensor
-        Surface-mesh face ids associated with the AP samples.
-    pressure_force : torch.Tensor
-        Pressure-force contribution on AP samples.
-    viscous_force : torch.Tensor
-        Viscous-force contribution on AP samples.
-    """
-    surface_mesh = grid.surface_mesh
-
-    pressure_data = surface_mesh.cell_data.get("pressure_force")
-    if pressure_data is None:
-        pressure_data = torch.zeros(
-            (surface_mesh.n_cells, 3),
-            dtype=grid.dtype,
-            device=grid.device,
-        )
-        surface_mesh.cell_data["pressure_force"] = pressure_data
-
-    viscous_data = surface_mesh.cell_data.get("viscous_force")
-    if viscous_data is None:
-        viscous_data = torch.zeros(
-            (surface_mesh.n_cells, 3),
-            dtype=grid.dtype,
-            device=grid.device,
-        )
-        surface_mesh.cell_data["viscous_force"] = viscous_data
-
-    pressure_data.index_add_(0, anchor_id, pressure_force)
-    viscous_data.index_add_(0, anchor_id, viscous_force)
-
-
-def _face_forces_from_sample(
-    sample: SurfaceSample,
-    *,
-    rho: float,
-    surface_area_vectors: Float[torch.Tensor, " F_surface 3"],
-) -> (
-    tuple[
-        Float[torch.Tensor, " F_kept 3"],
-        Float[torch.Tensor, " F_kept 3"],
-        Float[torch.Tensor, " F_kept 3"],
-        Int[torch.Tensor, " F_kept"],
-        Float[torch.Tensor, " F_kept 3"],
-    ]
-    | None
-):
-    if sample.anchor_id.numel() == 0:
-        return None
-
-    # Graphlow/STL area vectors are body-outward. The fluid-domain
-    # normal for the body boundary points into the body.
-    S_body = -surface_area_vectors[sample.anchor_id]
-    alignment = torch.sum(sample.n_hat * S_body, dim=1)
-    keep = alignment > 0.0
-    if not torch.any(keep):
-        return None
-
-    surface_area = torch.linalg.vector_norm(S_body, dim=1)
-    n_surface = S_body / surface_area[:, None]
-    normal_alignment = torch.sum(sample.n_hat * n_surface, dim=1)
-    wall_dist = sample.mag_d[keep] * normal_alignment[keep].clamp_min(1.0e-12)
-    dUdn = (sample.U_b[keep] - sample.U_cell[keep]) / wall_dist[:, None]
-    grad_U = dUdn[:, :, None] * n_surface[keep, None, :]
-    viscous_stress = (
-        rho
-        * sample.nu_eff[keep, None, None]
-        * (grad_U + torch.transpose(grad_U, 1, 2))
-    )
-    pressure_force = (rho * sample.p_b[keep])[:, None] * sample.Sf[keep]
-    # Contract stress (F, i, j) with the area vector over j -> (F, i).
-    viscous_force = -(viscous_stress * sample.Sf[keep, None, :]).sum(dim=-1)
-    face_force = pressure_force + viscous_force
-
-    return (
-        pressure_force,
-        viscous_force,
-        face_force,
-        sample.anchor_id[keep],
-        sample.face_centers[keep],
-    )
-
-
-def integrate_patch_on_surface_mesh(
-    grid: AxisProjectedGrid,
-    *,
-    p: CellField,
-    U: CellField,
-    nu_eff: Float[torch.Tensor, " C"],
-    patch_name: str,
-    rho: float,
-    center_of_rotation: Float[torch.Tensor, " 3"],
-) -> tuple[Float[torch.Tensor, " 3"], Float[torch.Tensor, " 3"]]:
-    """
-    Integrate an immersed patch using AP projected surface samples.
-
-    The original surface-mesh normal chooses the physical AP side. The
-    force is still integrated over AP projected faces, preserving the
-    axis-projected method's surface coverage without a solid/fluid cell
-    classification.
-    """
-    surface_mesh = grid.surface_mesh
-    surface_area_vectors = surface_mesh.geometry.face_area_vectors().to(
-        dtype=grid.dtype, device=grid.device
-    )
-
-    force = torch.zeros((3,), dtype=grid.dtype, device=grid.device)
-    moment = torch.zeros((3,), dtype=grid.dtype, device=grid.device)
-    CofR = center_of_rotation.to(dtype=grid.dtype, device=grid.device)
-
-    for sample in iter_patch_side_samples(
-        grid,
-        p=p,
-        U=U,
-        nu_eff=nu_eff,
-        patch_name=patch_name,
-    ):
-        face_forces = _face_forces_from_sample(
-            sample,
-            rho=rho,
-            surface_area_vectors=surface_area_vectors,
-        )
-        if face_forces is None:
+    pb = require_boundary(pressure).psi
+    ub = require_boundary(velocity)
+    nub = None
+    if nu_eff.boundary is not None and nu_eff.boundary.values is not None:
+        nub = nu_eff.boundary.values.psi
+    zero = velocity.data.new_zeros(3)
+    fp, fv, mp, mv = zero, zero, zero, zero
+    identity = torch.eye(3, dtype=gradient.dtype, device=gradient.device)
+    for patch in patches:
+        if not patch.num_faces:
             continue
-
-        pressure_force, viscous_force, face_force, anchor_id, face_centers = (
-            face_forces
+        area = patch.Sf
+        normal = safe_unit_vector(patch.Sf)
+        keep = patch.mag_Sf > 0
+        if patch.kind is not BoundaryKind.DOMAIN:
+            if (
+                not torch.isfinite(patch.wall_normal).all()
+                or (patch.wall_normal.norm(dim=1) == 0).any()
+            ):
+                raise ValueError(
+                    "immersed force integration has invalid triangle normals"
+                )
+            normal = safe_unit_vector(patch.wall_normal)
+            projected_area = (normal * patch.Sf).sum(-1)
+            normal = torch.where(projected_area[:, None] < 0, -normal, normal)
+            projected_area = projected_area.abs()
+            keep = keep & (projected_area > 0)
+            if surface_integration:
+                area = normal * projected_area[:, None]
+        if not keep.any():
+            continue
+        ids, cells = patch.idx[keep], patch.adj_cells[keep]
+        normal, area = normal[keep], area[keep]
+        cell_gradient = gradient[cells]
+        cell_normal_derivative = torch.einsum(
+            "fij,fj->fi", cell_gradient, normal
         )
-
-        accumulate_sample_forces_on_surface_mesh(
-            grid,
-            anchor_id=anchor_id,
-            pressure_force=pressure_force,
-            viscous_force=viscous_force,
+        if patch.kind is BoundaryKind.DOMAIN:
+            derivative = (
+                ub.gradient_internal.boundary_side(patch.kind, patch.side)[ids]
+                * velocity.data[cells]
+                + ub.gradient_boundary.boundary_side(patch.kind, patch.side)[
+                    ids
+                ]
+            )
+        else:
+            displacement = patch.d_vec[keep]
+            distance = (displacement * normal).sum(-1)
+            usable = distance > 0
+            denominator = torch.where(
+                usable, distance, torch.ones_like(distance)
+            )
+            tangential = displacement - distance[:, None] * normal
+            increment = torch.einsum("fij,fj->fi", cell_gradient, tangential)
+            derivative = (
+                ub.psi.boundary_side(patch.kind, patch.side)[ids]
+                - velocity.data[cells]
+                - increment
+            ) / denominator[:, None]
+            derivative = torch.where(
+                usable[:, None], derivative, cell_normal_derivative
+            )
+        grad_boundary = (
+            cell_gradient
+            + (derivative - cell_normal_derivative)[:, :, None]
+            * normal[:, None, :]
         )
-
-        force = force + torch.sum(face_force, dim=0)
-        moment_arm = face_centers - CofR
-        moment = moment + torch.sum(
-            torch.cross(moment_arm, face_force, dim=1), dim=0
+        strain = grad_boundary + grad_boundary.transpose(-1, -2)
+        trace = torch.diagonal(grad_boundary, dim1=-2, dim2=-1).sum(-1)
+        strain = strain - (2.0 / 3.0) * trace[:, None, None] * identity
+        viscosity = (
+            nu_eff.data[cells]
+            if nub is None
+            else nub.boundary_side(patch.kind, patch.side)[ids]
         )
-
-    return force, moment
+        pressure_face = pb.boundary_side(patch.kind, patch.side)[ids]
+        pressure_force = rho * pressure_face[:, None] * area
+        viscous_force = (
+            -rho * viscosity[:, None] * torch.einsum("fij,fj->fi", strain, area)
+        )
+        lever = velocity.grid.cell_centers[cells] + patch.d_vec[keep] - center
+        fp = fp + pressure_force.sum(0)
+        fv = fv + viscous_force.sum(0)
+        mp = mp + torch.linalg.cross(lever, pressure_force).sum(0)
+        mv = mv + torch.linalg.cross(lever, viscous_force).sum(0)
+    return SurfaceForces(fp, fv, mp, mv)

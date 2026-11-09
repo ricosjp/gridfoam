@@ -1,3 +1,5 @@
+"""Dimensionless force and moment coefficients in a local basis."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -10,19 +12,10 @@ from gridfoam.post.forces.coord import OrthonormalCoord
 
 @dataclass(frozen=True)
 class ForceCoeffs:
-    """
-    Aerodynamic force and moment coefficients at one time.
+    """Dimensionless drag, side, lift and moment coefficients at one time.
 
-    Attributes
-    ----------
-    time : float
-        Simulation time.
-    Cd, Cs, Cl : torch.Tensor
-        Drag, side-force and lift coefficients.
-    CmRoll, CmPitch, CmYaw : torch.Tensor
-        Moment coefficients about the local roll, pitch and yaw axes.
-    Cd_f, Cd_r, Cs_f, Cs_r, Cl_f, Cl_r : torch.Tensor
-        OpenFOAM-style front and rear axle constituents.
+    Includes OpenFOAM-style front and rear axle splits such as ``Cd_f`` and
+    ``Cd_r``.
     """
 
     time: float
@@ -50,6 +43,31 @@ class ForceCoeffs:
         force_scale: float,
         moment_scale: float,
     ) -> ForceCoeffs:
+        """Project loads onto ``coord`` and divide by the reference scales.
+
+        Front/rear constituents follow the OpenFOAM axle split. Gradients are
+        preserved.
+
+        Parameters
+        ----------
+        time : float
+            Simulation time stored on the coefficients.
+        force : torch.Tensor
+            Force vector to project.
+        moment : torch.Tensor
+            Moment vector to project.
+        coord : OrthonormalCoord
+            Basis used to project the loads.
+        force_scale : float
+            Divisor for the force coefficients.
+        moment_scale : float
+            Divisor for the moment coefficients.
+
+        Returns
+        -------
+        ForceCoeffs
+            Projected coefficients, including the axle split.
+        """
         Cd = torch.sum(force * coord.e1, dim=0) / force_scale
         Cs = torch.sum(force * coord.e2, dim=0) / force_scale
         Cl = torch.sum(force * coord.e3, dim=0) / force_scale

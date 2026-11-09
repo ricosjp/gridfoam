@@ -1,312 +1,224 @@
-"""Streaming CSV diagnostics collector for continuityError and solverInfo."""
+"""Collect per-step continuity and component-wise linear-solver reports."""
 
 from __future__ import annotations
 
-import csv
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
-from types import TracebackType
-from typing import TextIO
 
-import torch
-
-from gridfoam.core.field import FaceField, get_or_create_facefield
-from gridfoam.core.grid.base import GridBase
-from gridfoam.core.name import make_field_name
-from gridfoam.meta.config import PostProcessingConfig
-from gridfoam.meta.enums import FieldRole
+from gridfoam.algorithm.result import SolveRecord
+from gridfoam.core.fields import FaceField
+from gridfoam.linalg.performance import (
+    ScalarPerformance,
+    SolverPerformance,
+    component_field_names,
+)
+from gridfoam.meta.config import OutputConfig, PostProcessingConfig
+from gridfoam.meta.field_names import FieldName, field_name
+from gridfoam.post.csv import CsvSeries
 from gridfoam.post.diagnostics.continuity import compute_continuity_error
-from gridfoam.solvers.base import SolveStats
 
 
 @dataclass(frozen=True)
-class SolverInfoColumn:
-    """One solverInfo CSV column group for a field component."""
+class ContinuityError:
+    """Local, signed global and cumulative continuity errors for one step."""
 
-    csv_key: str
-    field_name: str
-    component_index: int
+    local: float
+    global_error: float
+    cumulative: float
+
+
+def aggregate_performances(
+    records: Sequence[SolveRecord],
+) -> dict[FieldName, SolverPerformance]:
+    """First initial residual, last final residual, and summed iterations.
+
+    A field can be solved repeatedly by pressure and outer correctors. Its
+    convergence flag is true only if every solve converged. The current
+    SolverPerformance API stores that flag for the entire field, so CSV
+    repeats it for all components rather than inventing component flags.
+
+    Parameters
+    ----------
+    records : sequence of SolveRecord
+        Linear solves for one step, possibly repeated per field.
+
+    Returns
+    -------
+    dict of FieldName to SolverPerformance
+        First initial residual, last final residual, and summed
+        iterations for each field.
+
+    Raises
+    ------
+    ValueError
+        A field's component count changes between solves.
+    """
+    grouped: dict[FieldName, SolverPerformance] = {}
+    for record in records:
+        name, performance = record.name, record.performance
+        previous = grouped.get(name)
+        if previous is None:
+            grouped[name] = performance
+            continue
+        if previous.n_components != performance.n_components:
+            raise ValueError(f"{name}: component count changed between solves")
+        grouped[name] = SolverPerformance(
+            performance.solver,
+            tuple(
+                ScalarPerformance(
+                    earlier.initial_residual,
+                    later.final_residual,
+                    earlier.n_iterations + later.n_iterations,
+                    earlier.converged and later.converged,
+                    earlier.singular or later.singular,
+                )
+                for earlier, later in zip(
+                    previous.components,
+                    performance.components,
+                    strict=True,
+                )
+            ),
+        )
+    return grouped
 
 
 class DiagnosticsCollector:
-    """
-    Stream post-processing diagnostics to CSV files during simulation.
+    """Stream continuity_error.csv and solver_info.csv at their own intervals.
 
-    Each enabled diagnostic appends one row per recorded step and flushes
-    immediately so memory use stays constant.
+    ``field_components`` fixes column names before the first step. An absent
+    solve leaves empty cells, e.g. U when momentumPredictor is disabled.
+    The last normal step or a converged SIMPLE step is always written.
     """
 
     def __init__(
         self,
-        *,
-        grid: GridBase,
         config: PostProcessingConfig,
-        output_dir: Path,
-        n_steps: int,
-        delta_t: float,
-        phase: str | None = None,
+        output: OutputConfig,
+        field_components: Mapping[FieldName, int],
     ) -> None:
-        self._grid = grid
-        self._config = config
-        self._output_dir = output_dir
-        self._n_steps = n_steps
-        self._delta_t = delta_t
-        self._phase = phase
-        self._cumulative_continuity = 0.0
-        self._closed = False
-
-        self._continuity_file: TextIO | None = None
-        self._continuity_writer = None
-        self._solver_info_file: TextIO | None = None
-        self._solver_info_writer = None
-        self._solver_info_columns: list[SolverInfoColumn] = []
-
-        output_dir.mkdir(parents=True, exist_ok=True)
-
-        if config.continuityError is not None:
-            path = output_dir / "continuity_error.csv"
-            self._continuity_file = path.open("w", newline="")
-            self._continuity_writer = csv.writer(self._continuity_file)
-            self._continuity_writer.writerow(
-                ["time", "local", "global", "cumulative"]
+        self.config = config
+        self.cumulative = 0.0
+        self.last_continuity: ContinuityError | None = None
+        self._last_step = 0
+        self._columns: list[tuple[FieldName, int]] = []
+        header = ["time"]
+        if config.solver_info is not None:
+            configured = config.solver_info.fields
+            selected = (
+                list(field_components)
+                if configured is None
+                else [field_name(name) for name in configured]
             )
-            self._continuity_file.flush()
-
-        if config.solverInfo is not None:
-            self._solver_info_columns = self._build_solver_info_columns(config)
-            path = output_dir / "solver_info.csv"
-            self._solver_info_file = path.open("w", newline="")
-            self._solver_info_writer = csv.writer(self._solver_info_file)
-            header = ["time"]
-            for column in self._solver_info_columns:
-                header.extend(
-                    [
-                        f"{column.csv_key}_solver",
-                        f"{column.csv_key}_initial",
-                        f"{column.csv_key}_final",
-                        f"{column.csv_key}_iters",
-                        f"{column.csv_key}_converged",
-                    ]
-                )
-            self._solver_info_writer.writerow(header)
-            self._solver_info_file.flush()
-
-    @classmethod
-    def from_config(
-        cls,
-        grid: GridBase,
-        post_processing: PostProcessingConfig | None,
-        output_dir: Path,
-        *,
-        n_steps: int,
-        delta_t: float,
-        phase: str | None = None,
-    ) -> DiagnosticsCollector | None:
-        """
-        Create a collector when any diagnostic post-processing is enabled.
-
-        Parameters
-        ----------
-        grid : GridBase
-            Computational grid.
-        post_processing : PostProcessingConfig | None
-            Post-processing configuration.
-        output_dir : Path
-            Directory for CSV output files.
-        n_steps : int
-            Total number of algorithm steps.
-        delta_t : float
-            Time step size for converting step index to simulation time.
-        phase : str | None, optional
-            Optional multiphase field prefix.
-
-        Returns
-        -------
-        DiagnosticsCollector | None
-            Collector instance, or ``None`` when diagnostics are disabled.
-        """
-        if post_processing is None:
-            return None
-        if (
-            post_processing.continuityError is None
-            and post_processing.solverInfo is None
-        ):
-            return None
-        return cls(
-            grid=grid,
-            config=post_processing,
-            output_dir=output_dir,
-            n_steps=n_steps,
-            delta_t=delta_t,
-            phase=phase,
+            for name in dict.fromkeys(selected):
+                if name not in field_components:
+                    raise ValueError(f"solverInfo: unknown field {name!r}")
+                labels = component_field_names(name, field_components[name])
+                for index, label in enumerate(labels):
+                    self._columns.append((name, index))
+                    header.extend(
+                        f"{label}_{suffix}"
+                        for suffix in (
+                            "solver",
+                            "initial",
+                            "final",
+                            "iters",
+                            "converged",
+                        )
+                    )
+        self._continuity = (
+            None
+            if config.continuity_error is None
+            else CsvSeries(
+                output.output_dir / "continuity_error.csv",
+                ["time", "local", "global", "cumulative"],
+                overwrite=output.overwrite_file,
+            )
         )
-
-    def _resolve_solver_info_fields(
-        self,
-        config: PostProcessingConfig,
-    ) -> list[str]:
-        assert config.solverInfo is not None
-        if config.solverInfo.fields is not None:
-            return list(config.solverInfo.fields)
-        return ["U", "p"]
-
-    def _resolve_field_num_components(self, field_name: str) -> int:
-        field = self._grid.get_cellfield(field_name)
-        if field is not None:
-            return field.num_components
-
-        condition = self._grid.sim_config.get_field_condition(field_name)
-        if condition is not None:
-            return torch.as_tensor(condition.internal).numel()
-
-        return 1
-
-    def _build_solver_info_columns(
-        self,
-        config: PostProcessingConfig,
-    ) -> list[SolverInfoColumn]:
-        columns: list[SolverInfoColumn] = []
-        for field_name in self._resolve_solver_info_fields(config):
-            num_components = self._resolve_field_num_components(field_name)
-            if num_components == 1:
-                columns.append(
-                    SolverInfoColumn(
-                        csv_key=field_name,
-                        field_name=field_name,
-                        component_index=0,
-                    )
-                )
-                continue
-            for component_index in range(num_components):
-                columns.append(
-                    SolverInfoColumn(
-                        csv_key=f"{field_name}_{component_index}",
-                        field_name=field_name,
-                        component_index=component_index,
-                    )
-                )
-        return columns
-
-    def _should_record(self, step: int, write_interval: int) -> bool:
-        return step % write_interval == 0 or step == self._n_steps
+        self._solvers = (
+            None
+            if config.solver_info is None
+            else CsvSeries(
+                output.output_dir / "solver_info.csv",
+                header,
+                overwrite=output.overwrite_file,
+            )
+        )
 
     def record_step(
         self,
         step: int,
-        phi: FaceField,
-        solve_stats: dict[str, tuple[SolveStats, ...]],
+        *,
+        time: float,
+        delta_t: float,
+        phi: FaceField | None,
+        performances: Sequence[SolveRecord],
+        final: bool = False,
     ) -> None:
-        """
-        Append diagnostic rows for the current step when intervals match.
+        """Accumulate every step using actual simulation time and delta_t.
 
         Parameters
         ----------
         step : int
-            Current algorithm step (1-based).
-        phi : FaceField
-            Face flux field after pressure/flux correction.
-        solve_stats : dict[str, tuple[SolveStats, ...]]
-            Per-component solver statistics keyed by field name.
+            Step index, strictly greater than the previous step.
+        time : float
+            Simulation time written to the CSV rows.
+        delta_t : float
+            Time step used by the continuity error.
+        phi : FaceField or None
+            Volumetric flux, required when continuity errors are
+            configured.
+        performances : sequence of SolveRecord
+            Linear solves recorded for this step.
+        final : bool, optional
+            Write this step even when it is off the CSV interval.
+
+        Raises
+        ------
+        ValueError
+            ``step`` does not increase, continuity is configured without
+            ``phi``, or a solver component count changes.
         """
-        if self._closed:
-            return
-
-        simulation_time = step * self._delta_t
-        continuity_cfg = self._config.continuityError
-        if (
-            continuity_cfg is not None
-            and self._continuity_writer is not None
-            and self._should_record(step, continuity_cfg.writeInterval)
-        ):
-            local_error, global_error = compute_continuity_error(
-                phi,
-                self._grid.cell_volumes,
-                self._delta_t,
+        if step <= self._last_step:
+            raise ValueError("diagnostic steps must increase strictly")
+        self._last_step = step
+        continuity = self.config.continuity_error
+        if continuity is not None:
+            if phi is None:
+                raise ValueError("continuityError requires a flow flux")
+            local, global_error = compute_continuity_error(phi, delta_t)
+            self.cumulative += global_error
+            self.last_continuity = ContinuityError(
+                local, global_error, self.cumulative
             )
-            self._cumulative_continuity += global_error
-            self._continuity_writer.writerow(
-                [
-                    simulation_time,
-                    local_error,
-                    global_error,
-                    self._cumulative_continuity,
-                ]
-            )
-            assert self._continuity_file is not None
-            self._continuity_file.flush()
-
-        solver_info_cfg = self._config.solverInfo
-        if (
-            solver_info_cfg is not None
-            and self._solver_info_writer is not None
-            and self._should_record(step, solver_info_cfg.writeInterval)
-        ):
-            row: list[float | str | int] = [simulation_time]
-            for column in self._solver_info_columns:
-                stats_tuple = solve_stats.get(column.field_name)
-                if stats_tuple is None or column.component_index >= len(
-                    stats_tuple
-                ):
-                    row.extend(["", "", "", "", ""])
-                    continue
-                stats = stats_tuple[column.component_index]
-                row.extend(
-                    [
-                        stats.solver,
-                        stats.initial_residual,
-                        stats.final_residual,
-                        stats.iterations,
-                        int(stats.converged),
-                    ]
+            if final or step % continuity.write_interval == 0:
+                assert self._continuity is not None
+                self._continuity.append(
+                    [time, local, global_error, self.cumulative]
                 )
-            self._solver_info_writer.writerow(row)
-            assert self._solver_info_file is not None
-            self._solver_info_file.flush()
-
-    def get_phi_field(self) -> FaceField:
-        """
-        Return the configured flux field for continuity error evaluation.
-
-        Returns
-        -------
-        FaceField
-            Flux field referenced by ``continuityError.phi``.
-        """
-        assert self._config.continuityError is not None
-        phi_name = make_field_name(
-            self._config.continuityError.phi,
-            phase=self._phase,
-        )
-        return get_or_create_facefield(
-            self._grid,
-            phi_name,
-            FieldRole.LOCAL,
-            (),
-        )
-
-    def close(self) -> None:
-        """Flush and close all open CSV file handles."""
-        if self._closed:
-            return
-        if self._continuity_file is not None:
-            self._continuity_file.flush()
-            self._continuity_file.close()
-            self._continuity_file = None
-            self._continuity_writer = None
-        if self._solver_info_file is not None:
-            self._solver_info_file.flush()
-            self._solver_info_file.close()
-            self._solver_info_file = None
-            self._solver_info_writer = None
-        self._closed = True
-
-    def __enter__(self) -> DiagnosticsCollector:
-        return self
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        self.close()
+        solvers = self.config.solver_info
+        if solvers is not None and (
+            final or step % solvers.write_interval == 0
+        ):
+            grouped = aggregate_performances(performances)
+            row: list[object] = [time]
+            for name, index in self._columns:
+                record = grouped.get(name)
+                if record is None:
+                    row.extend([""] * 5)
+                else:
+                    if index >= record.n_components:
+                        raise ValueError(
+                            f"solverInfo: component count changed for {name}"
+                        )
+                    component = record.components[index]
+                    row.extend(
+                        [
+                            record.solver,
+                            component.initial_residual,
+                            component.final_residual,
+                            component.n_iterations,
+                            int(record.converged),
+                        ]
+                    )
+            assert self._solvers is not None
+            self._solvers.append(row)

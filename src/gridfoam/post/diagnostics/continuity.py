@@ -1,49 +1,47 @@
-"""Continuity error metrics compatible with OpenFOAM continuityError."""
+"""Volume-weighted continuity errors of the corrected volumetric flux."""
 
-from __future__ import annotations
+import math
 
-import torch
-from jaxtyping import Float
-
-from gridfoam.core.field import FaceField
-from gridfoam.fv import fvc
+from gridfoam.core.fields import FaceField
+from gridfoam.fv.operators.div import gauss_div
 
 
 def compute_continuity_error(
-    phi: FaceField,
-    cell_volumes: Float[torch.Tensor, " C"],
-    delta_t: float,
+    phi: FaceField, delta_t: float
 ) -> tuple[float, float]:
-    """
-    Compute local and global continuity errors from a face flux field.
+    """Return ``dt*mean_V(abs(div(phi)))`` and ``dt*mean_V(div(phi))``.
 
-    Mirrors OpenFOAM ``continuityErrs.H``: both errors are volume-weighted
-    averages of the cell-centered divergence ``contErr = div(phi)``, scaled
-    by the time-step size. The local error uses the magnitude and the global
-    error the signed value:
-
-    ``localError = dt * sum(|contErr| * V) / sum(V)``,
-    ``globalError = dt * sum(contErr * V) / sum(V)``.
+    Uses every cell and all domain/immersed face blocks of the grid, matching
+    the finite-volume divergence operator. The caller accumulates the signed
+    global value on every completed step, including steps not written to CSV.
 
     Parameters
     ----------
     phi : FaceField
-        Face flux field.
-    cell_volumes : torch.Tensor
-        Cell volumes with shape ``[C]``.
+        Scalar volumetric flux.
     delta_t : float
-        Time-step size.
+        Finite positive time step.
 
     Returns
     -------
-    tuple[float, float]
-        ``(local_error, global_error)``.
+    local : float
+        ``dt*mean_V(abs(div(phi)))``.
+    global_error : float
+        ``dt*mean_V(div(phi))``.
+
+    Raises
+    ------
+    ValueError
+        ``phi`` is not a scalar flux, or ``delta_t`` is not finite and
+        positive.
     """
-    cont_err = fvc.div(phi).data
-    total_volume = torch.sum(cell_volumes)
-    local_error = torch.sum(torch.abs(cont_err) * cell_volumes) / total_volume
-    global_error = torch.sum(cont_err * cell_volumes) / total_volume
-    return (
-        (delta_t * local_error).item(),
-        (delta_t * global_error).item(),
-    )
+    if phi.component_shape != ():
+        raise ValueError("continuity requires a scalar volumetric flux")
+    if not math.isfinite(delta_t) or delta_t <= 0:
+        raise ValueError("continuity requires finite positive deltaT")
+    volumes = phi.grid.cell_volumes
+    divergence = gauss_div(phi.grid, phi)
+    total = volumes.sum()
+    local = delta_t * (divergence.abs() * volumes).sum() / total
+    global_error = delta_t * (divergence * volumes).sum() / total
+    return float(local.item()), float(global_error.item())
