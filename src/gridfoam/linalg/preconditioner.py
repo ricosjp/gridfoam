@@ -1,0 +1,371 @@
+"""OpenFOAM LDU preconditioners.
+
+``none`` copies the residual.  ``diagonal`` multiplies by the reciprocal
+diagonal.  ``DIC`` and ``FDIC`` are the symmetric incomplete Cholesky
+sweeps and read only ``upper``.  ``DILU`` is the asymmetric incomplete
+LU sweep.  A face reads its lower cell and writes its upper cell.
+Faces that share a lower cell are already contiguous, so one group is
+eliminated together, from the lowest lower cell upward.  ``GAMG`` is
+built in :mod:`gridfoam.linalg.gamg` so this module does not import the
+multigrid solver.
+"""
+
+from __future__ import annotations
+
+from typing import override
+
+import torch
+from jaxtyping import Float, Int
+from torch import Tensor
+
+from gridfoam.linalg.interfaces import IPreconditioner
+from gridfoam.linalg.ldu import LduSystem
+from gridfoam.utils.safe import safe_reciprocal
+
+
+class NoPreconditioner(IPreconditioner):
+    """Identity preconditioner: leave the residual unchanged.
+
+    OpenFOAM name: ``noPreconditioner`` / ``none``.
+    """
+
+    @override
+    def apply(self, residual: Float[Tensor, " C"]) -> Float[Tensor, " C"]:
+        """Return a copy of ``residual``.
+
+        Parameters
+        ----------
+        residual : Tensor
+            Residual to copy, shape ``[C]``.
+
+        Returns
+        -------
+        Tensor
+            Clone of ``residual``.
+        """
+        return residual.clone()
+
+    @override
+    def apply_transpose(
+        self, residual: Float[Tensor, " C"]
+    ) -> Float[Tensor, " C"]:
+        """Return a copy of ``residual``.
+
+        Parameters
+        ----------
+        residual : Tensor
+            Residual to copy, shape ``[C]``.
+
+        Returns
+        -------
+        Tensor
+            Clone of ``residual`` under the identity action.
+        """
+        return residual.clone()
+
+
+class DiagonalPreconditioner(IPreconditioner):
+    """Jacobi preconditioner: scale by the reciprocal diagonal.
+
+    A zero diagonal is an absent equation, such as a background cell
+    sealed inside an immersed body.  Its reciprocal stays zero so the
+    Krylov iteration does not turn that row into NaN.
+    OpenFOAM name: ``diagonalPreconditioner``.
+    """
+
+    _reciprocal: Float[Tensor, " C"]
+
+    def __init__(self, system: LduSystem) -> None:
+        self._reciprocal = safe_reciprocal(system.diag.detach())
+
+    @override
+    def apply(self, residual: Float[Tensor, " C"]) -> Float[Tensor, " C"]:
+        """Multiply by the reciprocal diagonal.
+
+        Parameters
+        ----------
+        residual : Tensor
+            Residual to scale, shape ``[C]``.
+
+        Returns
+        -------
+        Tensor
+            Residual multiplied by the reciprocal diagonal.
+        """
+        return self._reciprocal * residual
+
+    @override
+    def apply_transpose(
+        self, residual: Float[Tensor, " C"]
+    ) -> Float[Tensor, " C"]:
+        """Multiply by the reciprocal diagonal.
+
+        Parameters
+        ----------
+        residual : Tensor
+            Residual to scale, shape ``[C]``.
+
+        Returns
+        -------
+        Tensor
+            Residual multiplied by the same reciprocal diagonal.
+        """
+        return self._reciprocal * residual
+
+
+class DicPreconditioner(IPreconditioner):
+    """Simplified incomplete Cholesky for a symmetric matrix.
+
+    OpenFOAM name: ``DICPreconditioner``.
+    """
+
+    _system: LduSystem
+    _reciprocal: Float[Tensor, " C"]
+
+    def __init__(self, system: LduSystem) -> None:
+        self._system = system
+        self._reciprocal = _symmetric_reciprocal(system)
+
+    @override
+    def apply(self, residual: Float[Tensor, " C"]) -> Float[Tensor, " C"]:
+        """Forward then reverse sweep with ``upper`` on both passes.
+
+        Parameters
+        ----------
+        residual : Tensor
+            Residual to precondition, shape ``[C]``.
+
+        Returns
+        -------
+        Tensor
+            Result of the forward and reverse ``upper`` sweeps.
+        """
+        return _sweep(
+            self._system,
+            self._reciprocal,
+            residual,
+            self._system.upper.detach(),
+            self._system.upper.detach(),
+        )
+
+    @override
+    def apply_transpose(
+        self, residual: Float[Tensor, " C"]
+    ) -> Float[Tensor, " C"]:
+        """Apply the DIC sweep, assuming a symmetric matrix.
+
+        Parameters
+        ----------
+        residual : Tensor
+            Residual to precondition, shape ``[C]``.
+
+        Returns
+        -------
+        Tensor
+            Result of :meth:`apply` on ``residual``.
+        """
+        return self.apply(residual)
+
+
+class FdicPreconditioner(IPreconditioner):
+    """Faster DIC variant that caches scaled off-diagonals.
+
+    OpenFOAM name: ``FDICPreconditioner``.
+    """
+
+    _system: LduSystem
+    _reciprocal: Float[Tensor, " C"]
+    _upper_scale: Float[Tensor, " F"]
+    _lower_scale: Float[Tensor, " F"]
+
+    def __init__(self, system: LduSystem) -> None:
+        self._system = system
+        reciprocal = _symmetric_reciprocal(system)
+        upper = system.upper.detach()
+        self._reciprocal = reciprocal
+        self._upper_scale = reciprocal[system.upper_addr] * upper
+        self._lower_scale = reciprocal[system.lower_addr] * upper
+
+    @override
+    def apply(self, residual: Float[Tensor, " C"]) -> Float[Tensor, " C"]:
+        """Forward ``rDuUpper`` sweep and reverse ``rDlUpper`` sweep.
+
+        Parameters
+        ----------
+        residual : Tensor
+            Residual to precondition, shape ``[C]``.
+
+        Returns
+        -------
+        Tensor
+            Result of the cached forward and reverse sweeps.
+        """
+        return _sweep(
+            self._system,
+            self._reciprocal,
+            residual,
+            self._upper_scale,
+            self._lower_scale,
+            scaled=True,
+        )
+
+    @override
+    def apply_transpose(
+        self, residual: Float[Tensor, " C"]
+    ) -> Float[Tensor, " C"]:
+        """Apply the FDIC sweep, assuming a symmetric matrix.
+
+        Parameters
+        ----------
+        residual : Tensor
+            Residual to precondition, shape ``[C]``.
+
+        Returns
+        -------
+        Tensor
+            Result of :meth:`apply` on ``residual``.
+        """
+        return self.apply(residual)
+
+
+class DiluPreconditioner(IPreconditioner):
+    """Simplified incomplete LU for a non-symmetric matrix.
+
+    OpenFOAM name: ``DILUPreconditioner``.
+    """
+
+    _system: LduSystem
+    _reciprocal: Float[Tensor, " C"]
+
+    def __init__(self, system: LduSystem) -> None:
+        self._system = system
+        self._reciprocal = _dilu_reciprocal(system)
+
+    @override
+    def apply(self, residual: Float[Tensor, " C"]) -> Float[Tensor, " C"]:
+        """Forward ``lower`` sweep and reverse ``upper`` sweep.
+
+        Parameters
+        ----------
+        residual : Tensor
+            Residual to precondition, shape ``[C]``.
+
+        Returns
+        -------
+        Tensor
+            Result of the forward ``lower`` and reverse ``upper`` sweeps.
+        """
+        return _sweep(
+            self._system,
+            self._reciprocal,
+            residual,
+            self._system.lower.detach(),
+            self._system.upper.detach(),
+        )
+
+    @override
+    def apply_transpose(
+        self, residual: Float[Tensor, " C"]
+    ) -> Float[Tensor, " C"]:
+        """Forward ``upper`` sweep and reverse ``lower`` sweep.
+
+        Parameters
+        ----------
+        residual : Tensor
+            Residual to precondition, shape ``[C]``.
+
+        Returns
+        -------
+        Tensor
+            Result of the forward ``upper`` and reverse ``lower`` sweeps.
+        """
+        return _sweep(
+            self._system,
+            self._reciprocal,
+            residual,
+            self._system.upper.detach(),
+            self._system.lower.detach(),
+        )
+
+
+def _symmetric_reciprocal(system: LduSystem) -> Float[Tensor, " C"]:
+    """``rD[upper] -= upper^2 / rD[lower]``, then reciprocate."""
+    upper = system.upper.detach()
+    return _factor_reciprocal(system, upper * upper)
+
+
+def _dilu_reciprocal(system: LduSystem) -> Float[Tensor, " C"]:
+    """``rD[upper] -= upper * lower / rD[lower]``, then reciprocate."""
+    return _factor_reciprocal(
+        system, system.upper.detach() * system.lower.detach()
+    )
+
+
+def _factor_reciprocal(
+    system: LduSystem, numerator: Float[Tensor, " F"]
+) -> Float[Tensor, " C"]:
+    """Eliminate ``numerator / rD[lower]`` into the upper cell."""
+    reciprocal = system.diag.detach().clone()
+    if system.n_faces == 0:
+        return 1.0 / reciprocal
+    lower = system.lower_addr
+    upper = system.upper_addr
+    for faces in _lower_groups(lower):
+        delta = numerator[faces] / reciprocal[lower[faces]]
+        reciprocal.index_add_(0, upper[faces], -delta)
+    return 1.0 / reciprocal
+
+
+def _sweep(
+    system: LduSystem,
+    reciprocal: Float[Tensor, " C"],
+    residual: Float[Tensor, " C"],
+    forward: Float[Tensor, " F"],
+    backward: Float[Tensor, " F"],
+    *,
+    scaled: bool = False,
+) -> Float[Tensor, " C"]:
+    """One ILU substitution on the residual's device.
+
+    ``scaled`` means the face arrays already include the reciprocal diagonal.
+    """
+    work = reciprocal * residual.detach()
+    if system.n_faces == 0:
+        return work
+    lower_addr = system.lower_addr
+    upper_addr = system.upper_addr
+    forward_w = forward if scaled else reciprocal[upper_addr] * forward
+    backward_w = backward if scaled else reciprocal[lower_addr] * backward
+    for faces in _lower_groups(lower_addr):
+        delta = forward_w[faces] * work[lower_addr[faces]]
+        work.index_add_(0, upper_addr[faces], -delta)
+    for faces in _lower_groups(lower_addr, reverse=True):
+        delta = backward_w[faces] * work[upper_addr[faces]]
+        work.index_add_(0, lower_addr[faces], -delta)
+    return work
+
+
+def _lower_groups(
+    lower_addr: Int[Tensor, " F"], *, reverse: bool = False
+) -> list[slice]:
+    """Contiguous faces that share a lower cell, low to high.
+
+    ``LduGraph`` already groups those faces.  The reverse order is the
+    backward substitution, which reads the upper cell and writes the
+    lower cell.
+    """
+    n_faces = lower_addr.shape[0]
+    if n_faces == 0:
+        return []
+    change = torch.ones(n_faces, dtype=torch.bool, device=lower_addr.device)
+    if n_faces > 1:
+        change[1:] = lower_addr[1:] != lower_addr[:-1]
+    starts = torch.nonzero(change, as_tuple=False).reshape(-1).tolist()
+    bounds = [*starts, n_faces]
+    groups = [
+        slice(bounds[index], bounds[index + 1])
+        for index in range(len(bounds) - 1)
+    ]
+    if reverse:
+        groups.reverse()
+    return groups

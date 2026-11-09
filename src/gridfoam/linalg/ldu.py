@@ -1,0 +1,370 @@
+"""One scalar LDU matrix, in OpenFOAM addressing order.
+
+Each face is stored so that its lower cell index is below its upper cell
+index, then faces are grouped by the lower cell. ``amul`` therefore reads
+
+``A[upper] += lower * psi[lower]``, ``A[lower] += upper * psi[upper]``.
+
+The off-diagonal graph is the single-sided internal faces. Immersed cuts
+are boundary sides: their diagonals arrive through ``internal_coeffs``
+and their stored ``upper`` / ``lower`` entries are ignored. The fine grid
+caches :class:`GridFaceOrder`, which holds that graph. A coarse matrix
+owns the graph built with :meth:`LduSystem.from_couplings`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import torch
+from jaxtyping import Bool, Float, Int
+from torch import Tensor
+
+from gridfoam.core.grid.interface import IGrid
+from gridfoam.fv.matrix import FvMatrix
+
+type Component = tuple[int, ...]
+"""Index of one unknown. ``()`` selects a scalar field."""
+
+
+@dataclass(frozen=True)
+class LduGraph:
+    """Lower and upper cell of each off-diagonal face.
+
+    Faces already have the lower cell index below the upper cell index,
+    and faces with the same lower cell are grouped. Every
+    :class:`LduSystem` holds one graph, on the fine grid and on each
+    coarse GAMG level. Krylov methods do not read it: they call
+    :meth:`LduSystem.amul` and :meth:`LduSystem.tmul`.
+
+    Attributes
+    ----------
+    lower_addr, upper_addr : torch.Tensor
+        Lower and upper cell of each face.
+    """
+
+    lower_addr: Int[Tensor, " Fs"]
+    upper_addr: Int[Tensor, " Fs"]
+
+
+@dataclass(frozen=True)
+class GridFaceOrder:
+    """Cached reorder of single-sided mesh faces into an :class:`LduGraph`.
+
+    The mesh stores each single face as owner and neighbour. This object
+    records the exchange of those ends and the grouping by lower cell,
+    then keeps the resulting graph. It is built once for a fine grid.
+    A coarse GAMG matrix has no mesh faces and builds an :class:`LduGraph`
+    in :meth:`LduSystem.from_couplings` instead.
+
+    Attributes
+    ----------
+    swap : torch.Tensor
+        True where ``owner_s > neighbour_s``.
+    order : torch.Tensor
+        Stable grouping of the oriented faces by the lower cell.
+    graph : LduGraph
+        Cell indices in that order.
+    """
+
+    swap: Bool[Tensor, " Fs"]
+    order: Int[Tensor, " Fs"]
+    graph: LduGraph
+
+    @classmethod
+    def for_grid(cls, grid: IGrid) -> GridFaceOrder:
+        """Return the fine-grid order, building and caching it once.
+
+        Parameters
+        ----------
+        grid : IGrid
+            Fine grid whose single-sided faces are ordered.
+
+        Returns
+        -------
+        GridFaceOrder
+            Cached order for ``grid``.
+        """
+        cached = grid.cache.ldu_face_order
+        if isinstance(cached, cls) and cached.order.device == grid.device:
+            return cached
+        internal = grid.internal
+        owner, neighbour = internal.owner_s, internal.neighbour_s
+        swap = owner > neighbour
+        lower_addr = torch.where(swap, neighbour, owner)
+        upper_addr = torch.where(swap, owner, neighbour)
+        order = torch.argsort(lower_addr, stable=True)
+        graph = LduGraph(lower_addr[order], upper_addr[order])
+        face_order = cls(swap, order, graph)
+        grid.cache.cache_ldu_face_order(face_order)
+        return face_order
+
+    def orient(
+        self, upper: Float[Tensor, " Fs"], lower: Float[Tensor, " Fs"]
+    ) -> tuple[Float[Tensor, " Fs"], Float[Tensor, " Fs"]]:
+        """Return single-sided coefficients in LDU order.
+
+        ``upper`` and ``lower`` follow ``internal.single_idx``. Where
+        ``swap`` is true, the coefficients exchange ends, then both are
+        indexed by ``order``. :meth:`LduSystem.from_matrix` calls this
+        for every fine-grid solve, including Krylov and the finest GAMG
+        level. Coarse levels order their own coefficients in
+        :meth:`LduSystem.from_couplings`.
+
+        Parameters
+        ----------
+        upper : Tensor
+            Single-face upper coefficient in mesh order, shape ``[Fs]``.
+        lower : Tensor
+            Single-face lower coefficient in mesh order, shape ``[Fs]``.
+
+        Returns
+        -------
+        upper : Tensor
+            Upper coefficient in LDU face order, shape ``[Fs]``.
+        lower : Tensor
+            Lower coefficient in LDU face order, shape ``[Fs]``.
+        """
+        oriented_upper = torch.where(self.swap, lower, upper)
+        oriented_lower = torch.where(self.swap, upper, lower)
+        return oriented_upper[self.order], oriented_lower[self.order]
+
+    def reorder(self, values: Float[Tensor, " Fs"]) -> Float[Tensor, " Fs"]:
+        """Return one value per single face in LDU face order.
+
+        A value has no owner or neighbour end, so only ``order`` is
+        applied. GAMG face-area-pair weights from ``internal.mag_Sf_s``
+        use this. Krylov solves do not.
+
+        Parameters
+        ----------
+        values : Tensor
+            One mesh-ordered value per single face, shape ``[Fs]``.
+
+        Returns
+        -------
+        Tensor
+            Reorders ``values`` with ``order``.
+        """
+        return values[self.order]
+
+
+@dataclass(frozen=True)
+class LduSystem:
+    """Scalar LDU coefficients on one :class:`LduGraph`.
+
+    ``diag`` is a cell vector. ``upper`` and ``lower`` follow ``graph``:
+    the lower cell index of each face is below its upper cell index, and
+    faces are grouped by the lower cell.
+
+    Attributes
+    ----------
+    diag, upper, lower : torch.Tensor
+        Coefficients. A fine system keeps them on the autograd graph.
+    graph : LduGraph
+        Face connections. A fine system shares the grid cache.
+    """
+
+    diag: Float[Tensor, " C"]
+    upper: Float[Tensor, " Fs"]
+    lower: Float[Tensor, " Fs"]
+    graph: LduGraph
+
+    @classmethod
+    def from_matrix(
+        cls, matrix: FvMatrix, component: Component = ()
+    ) -> LduSystem:
+        """Build one component, including its boundary diagonals.
+
+        Off-diagonal coefficients are the single-sided internal faces.
+        ``diag``, ``upper``, and ``lower`` stay differentiable.
+
+        Parameters
+        ----------
+        matrix : FvMatrix
+            Volume-integrated operator that supplies the coefficients.
+        component : Component, optional
+            Unknown to extract, where an empty index selects a scalar
+            field.
+
+        Returns
+        -------
+        LduSystem
+            Scalar system for ``component``.
+
+        Raises
+        ------
+        ValueError
+            Raised when ``component`` is empty and a boundary diagonal
+            is stored per component.
+        """
+        diag = matrix.diag.clone()
+        for entry in matrix.internal_coeffs:
+            diag = diag.index_add(
+                0, entry.cells, _boundary_coeff(entry.coeffs, component)
+            )
+        internal = matrix.grid.internal
+        face_order = GridFaceOrder.for_grid(matrix.grid)
+        upper, lower = face_order.orient(
+            matrix.upper[internal.single_idx],
+            matrix.lower[internal.single_idx],
+        )
+        return cls(diag, upper, lower, face_order.graph)
+
+    @classmethod
+    def from_couplings(
+        cls,
+        diag: Float[Tensor, " C"],
+        lower_addr: Int[Tensor, " F"],
+        upper_addr: Int[Tensor, " F"],
+        upper: Float[Tensor, " F"],
+        lower: Float[Tensor, " F"],
+    ) -> LduSystem:
+        """Sort couplings by the lower cell and pack a new graph.
+
+        The addresses do not need to be ordered. The returned graph
+        belongs to this system and is not the fine-grid cache.
+
+        Parameters
+        ----------
+        diag : Tensor
+            Cell diagonal, shape ``[C]``.
+        lower_addr : Tensor
+            Lower cell of each face, shape ``[F]``.
+        upper_addr : Tensor
+            Upper cell of each face, shape ``[F]``.
+        upper : Tensor
+            Upper off-diagonal of each face, shape ``[F]``.
+        lower : Tensor
+            Lower off-diagonal of each face, shape ``[F]``.
+
+        Returns
+        -------
+        LduSystem
+            System whose faces are grouped by the lower cell.
+        """
+        order = torch.argsort(lower_addr, stable=True)
+        graph = LduGraph(lower_addr[order], upper_addr[order])
+        return cls(diag, upper[order], lower[order], graph)
+
+    @property
+    def n_cells(self) -> int:
+        """Number of scalar cell equations."""
+        return self.diag.shape[0]
+
+    @property
+    def n_faces(self) -> int:
+        """Number of off-diagonal face couplings."""
+        return self.upper.shape[0]
+
+    @property
+    def lower_addr(self) -> Int[Tensor, " Fs"]:
+        """Lower cell of each face."""
+        return self.graph.lower_addr
+
+    @property
+    def upper_addr(self) -> Int[Tensor, " Fs"]:
+        """Upper cell of each face."""
+        return self.graph.upper_addr
+
+    def amul(self, psi: Float[Tensor, " C"]) -> Float[Tensor, " C"]:
+        """Return ``A psi`` without coupled boundary sides.
+
+        Parameters
+        ----------
+        psi : Tensor
+            Scalar unknown, shape ``[C]``.
+
+        Returns
+        -------
+        Tensor
+            Matrix-vector product ``A psi``, with shape ``[C]``.
+        """
+        result = self.diag * psi
+        if self.n_faces == 0:
+            return result
+        result = result.index_add(
+            0, self.upper_addr, self.lower * psi[self.lower_addr]
+        )
+        return result.index_add(
+            0, self.lower_addr, self.upper * psi[self.upper_addr]
+        )
+
+    def tmul(self, psi: Float[Tensor, " C"]) -> Float[Tensor, " C"]:
+        """Return ``A^T psi`` without coupled boundary sides.
+
+        Parameters
+        ----------
+        psi : Tensor
+            Scalar unknown, shape ``[C]``.
+
+        Returns
+        -------
+        Tensor
+            Product of ``A`` transpose with ``psi``, shape ``[C]``.
+        """
+        result = self.diag * psi
+        if self.n_faces == 0:
+            return result
+        result = result.index_add(
+            0, self.upper_addr, self.upper * psi[self.lower_addr]
+        )
+        return result.index_add(
+            0, self.lower_addr, self.lower * psi[self.upper_addr]
+        )
+
+    def sum_a(self) -> Float[Tensor, " C"]:
+        """Return the row sums of the uncoupled coefficients."""
+        total = self.diag.clone()
+        if self.n_faces == 0:
+            return total
+        total = total.index_add(0, self.upper_addr, self.lower)
+        return total.index_add(0, self.lower_addr, self.upper)
+
+    def without_grad(self) -> LduSystem:
+        """Return coefficients detached from the autograd graph."""
+        return LduSystem(
+            self.diag.detach(),
+            self.upper.detach(),
+            self.lower.detach(),
+            self.graph,
+        )
+
+    def transposed(self) -> LduSystem:
+        """Return the system whose ``amul`` applies ``A`` transpose."""
+        return LduSystem(self.diag, self.lower, self.upper, self.graph)
+
+
+def scalar_source(
+    matrix: FvMatrix, component: Component = ()
+) -> Float[Tensor, " C"]:
+    """Return the source of one component, shape ``[C]``.
+
+    Parameters
+    ----------
+    matrix : FvMatrix
+        Field matrix that owns the source.
+    component : Component, optional
+        Unknown to extract, where an empty index selects a scalar field.
+
+    Returns
+    -------
+    Tensor
+        Source of that component, shape ``[C]``.
+    """
+    source = matrix.source
+    if component == ():
+        return source
+    return source[(slice(None), *component)].contiguous()
+
+
+def _boundary_coeff(
+    coeffs: Float[Tensor, " Fp"] | Float[Tensor, " Fp *s"],
+    component: Component,
+) -> Float[Tensor, " Fp"]:
+    """One component of a boundary diagonal, or the shared coefficient."""
+    if coeffs.ndim == 1:
+        return coeffs
+    if component == ():
+        raise ValueError("per-component boundary diagonals need a component")
+    return coeffs[(slice(None), *component)]
