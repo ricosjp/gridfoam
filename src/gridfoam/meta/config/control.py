@@ -1,0 +1,49 @@
+"""Time stepping, output and simulation-control settings."""
+
+from __future__ import annotations
+
+import pathlib
+
+from pydantic import BaseModel, Field, model_validator
+
+from gridfoam.meta.config.type import OpenFoamModel
+from gridfoam.meta.enums import PrecisionType, WriteControl
+
+
+# ---------------------------------------------------------------------------
+# ControlDict configuration
+# ---------------------------------------------------------------------------
+class OutputConfig(BaseModel, frozen=True):
+    """Output paths and switches for VTK and optional debug face data."""
+
+    output_dir: pathlib.Path
+    base_name: str
+    overwrite_file: bool = True
+    debug_face: bool = False
+    export_field_names: list[str] = Field(default=["U", "p"])
+
+
+class ControlConfig(OpenFoamModel, frozen=True):
+    """``controlDict`` time stepping, write schedule, and output settings."""
+
+    delta_t: float = Field(alias="deltaT", gt=0)
+    end_time: float = Field(alias="endTime")
+    write_control: WriteControl = Field(
+        default=WriteControl.TIME_STEP, alias="writeControl"
+    )
+    write_interval: float = Field(alias="writeInterval", gt=0)
+    adjust_time_step: bool = Field(default=False, alias="adjustTimeStep")
+    max_co: float | None = Field(default=None, gt=0, alias="maxCo")
+    output: OutputConfig
+    precision: PrecisionType
+
+    @model_validator(mode="after")
+    def _require_time_step(self) -> ControlConfig:
+        if self.adjust_time_step and self.max_co is None:
+            raise ValueError("adjustTimeStep requires maxCo")
+        return self
+
+    @property
+    def n_steps(self) -> int:
+        """``endTime / deltaT``, truncated toward zero."""
+        return int(self.end_time / self.delta_t)

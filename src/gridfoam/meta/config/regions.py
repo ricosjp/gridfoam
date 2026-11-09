@@ -1,0 +1,60 @@
+"""Declarative spatial statistics; tensor masks belong to the Python API."""
+
+from __future__ import annotations
+
+import math
+from typing import Annotated, Literal, Self
+
+from pydantic import Field, model_validator
+
+from gridfoam.meta.config.type import Float3, OpenFoamModel
+
+
+class BoxRegionConfig(OpenFoamModel, extra="forbid"):
+    """Select centers inside a closed box in world coordinates."""
+
+    type: Literal["box"] = "box"
+    lower: Float3
+    upper: Float3
+
+    @model_validator(mode="after")
+    def _bounds(self) -> Self:
+        if not all(math.isfinite(v) for v in (*self.lower, *self.upper)):
+            raise ValueError("box bounds must be finite")
+        if any(a >= b for a, b in zip(self.lower, self.upper, strict=True)):
+            raise ValueError("box lower bounds must be below upper bounds")
+        return self
+
+
+class RegionQueryConfig(OpenFoamModel, extra="forbid"):
+    """Reduce a cell field over a box (mean, min, max, or integral)."""
+
+    field: str = Field(min_length=1)
+    region: BoxRegionConfig
+    operation: Literal["mean", "min", "max", "integral"] = "mean"
+    component: int | None = Field(default=None, ge=0, strict=True)
+    magnitude: bool = False
+
+    @model_validator(mode="after")
+    def _vector_option(self) -> Self:
+        if self.component is not None and self.magnitude:
+            raise ValueError("choose either component or magnitude, not both")
+        return self
+
+
+class RegionStatisticsConfig(OpenFoamModel, extra="forbid"):
+    """Named queries written together to regions.csv at a step interval."""
+
+    queries: dict[
+        Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")],
+        RegionQueryConfig,
+    ] = Field(min_length=1)
+    write_interval: int = Field(default=1, ge=1, alias="writeInterval")
+
+    @model_validator(mode="after")
+    def _names(self) -> Self:
+        if "time" in self.queries:
+            raise ValueError(
+                "query name 'time' is reserved for the CSV time column"
+            )
+        return self
