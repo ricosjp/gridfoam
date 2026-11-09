@@ -1,811 +1,644 @@
+"""Fluxel axis-projected grids with immersed and hanging-face geometry."""
+
 from __future__ import annotations
 
-import logging
-import pathlib
-from collections.abc import Iterator, Sequence
-from copy import deepcopy
-from typing import TYPE_CHECKING, Any, Self
-from weakref import WeakValueDictionary
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+from typing import Any, assert_never
 
-import graphlow as gl
 import numpy as np
 import torch
-from fluxel import (
-    ApibmSession,
-    Axis,
-    CfdAxisProjectedMesh,
-    quaternion_from_axis_angle,
-)
+from fluxel import CfdAxisProjectedMesh, ICfdMesh
 from jaxtyping import Bool, Float, Int
+from torch import Tensor
 
-from gridfoam.core.fv_cache import FvGridCache
-from gridfoam.core.grid.base import GridBase
-from gridfoam.meta.config import SimulatorConfig
-from gridfoam.meta.enums import DomainBoundaryPatch
-
-if TYPE_CHECKING:
-    from gridfoam.core.field import CellField, FaceField
-else:
-    CellField = Any
-    FaceField = Any
-
-logger = logging.getLogger(__name__)
-
-_DEVICE_TENSOR_ATTRS = (
-    "_owner",
-    "_neighbour",
-    "_axis",
-    "_domain_bnd_owner",
-    "_domain_bnd_dir_id",
-    "_cell_centers",
-    "_cell_sizes",
-    "_cell_volumes",
-    "_face_centers",
-    "_Sf",
-    "_domain_bnd_face_centers",
-    "_domain_bnd_Sf",
-    "_ap_is_immersed_faces",
-    "_ap_owner_bnd_patch_id",
-    "_ap_neighbour_bnd_patch_id",
-    "_ap_owner_bnd_anchor_id",
-    "_ap_neighbour_bnd_anchor_id",
-    "_ap_dist_owner_to_bnd",
-    "_ap_owner_near_boundary",
-    "_ap_dist_neighbour_to_bnd",
-    "_ap_neighbour_near_boundary",
+from gridfoam.core.grid._array_convert import to_bool, to_float, to_index
+from gridfoam.core.grid._cache import GridDerivedCache
+from gridfoam.core.grid._fluxel_geometry import FluxelGeometry
+from gridfoam.core.grid._internal_faces import InternalFaces
+from gridfoam.core.grid._patch_faces import PatchFaces
+from gridfoam.core.grid._transform import (
+    IDENTITY_TRANSFORMATION,
+    Transformation,
 )
+from gridfoam.core.grid.interface import IGrid
+from gridfoam.meta.config.patch_name import PatchName
+from gridfoam.meta.enums import BoundaryKind, DomainBoundaryPatch, FaceSide
+from gridfoam.utils.safe import safe_unit_vector
 
 
-class AxisProjectedGrid(GridBase):
+@dataclass(frozen=True)
+class ImmersedFaces:
+    """One side of every background face cut by the immersed surface.
+
+    Attributes
+    ----------
+    side : FaceSide
+        Owner or neighbour side.
+    patch_id : torch.Tensor
+        Surface patch id, ``[Fi]``.
+    anchor_id : torch.Tensor
+        Surface-mesh face anchoring this side, ``[Fi]``.
+    dist : torch.Tensor
+        Distance from the cell centre to the boundary, ``[Fi]``.
+    is_near : torch.Tensor
+        Cell centre lies on the boundary (Gibou snapping), ``[Fi]``.
+    wall_normal : torch.Tensor
+        Wall normal, ``[Fi 3]``.
     """
-    Axis-projected immersed-boundary grid.
 
-    Static meshes are built once from a fluxel CFD snapshot. Dynamic meshes
-    keep an :class:`fluxel.ApibmSession` so :meth:`update_ib` and
-    :meth:`remesh` can follow a moving boundary.
-    """
+    side: FaceSide
+    patch_id: Int[Tensor, " Fi"]
+    anchor_id: Int[Tensor, " Fi"]
+    dist: Float[Tensor, " Fi"]
+    is_near: Bool[Tensor, " Fi"]
+    wall_normal: Float[Tensor, " Fi 3"]
 
-    def __init__(
-        self,
-        simulator_config: SimulatorConfig,
-        fluxel_mesh: CfdAxisProjectedMesh,
-        mesh_path: pathlib.Path | None = None,
-        session: ApibmSession | None = None,
-    ):
-        self._sim_config = simulator_config
-        self._runtime_device: torch.device | None = None
-        self._session = session
-        self._cellfields = WeakValueDictionary[str, CellField]()
-        self._facefields = WeakValueDictionary[str, FaceField]()
-        self._mesh_path = mesh_path
-        self._surface_mesh_cache: gl.TensorMesh[Any] | None = None
-        self._surface_mesh_rest_points: torch.Tensor | None = None
-        self._fv_cache = FvGridCache()
-
-        self._load_topology(fluxel_mesh)
-        self._load_ap_payload(fluxel_mesh)
-
-    def _require_session(self) -> ApibmSession:
-        """Return the fluxel session, or raise if this grid is static."""
-        if self._session is None:
-            raise RuntimeError(
-                "IBM updates require fluxel.motion=dynamic so the grid is "
-                "built with an ApibmSession."
-            )
-        return self._session
-
-    def _load_topology(self, mesh: CfdAxisProjectedMesh) -> None:
-        """Load background mesh topology and derived geometry tensors."""
-        self._num_cells = mesh.n_cells
-        self._num_internal_faces = mesh.internal_faces_owner.shape[0]
-        self._num_domain_bnd_faces = mesh.domain_bnd_faces_owner.shape[0]
-        self._patch_name_to_id = deepcopy(mesh.patch_name_to_id)
-
-        # ================================
-        # Indices
-        # ================================
-        # Internal Faces
-        self._owner = _numpy_to_torch(
-            mesh.internal_faces_owner, device=self.device, dtype=torch.long
-        )
-        self._neighbour = _numpy_to_torch(
-            mesh.internal_faces_neighbour, device=self.device, dtype=torch.long
-        )
-        self._axis = _numpy_to_torch(
-            mesh.internal_faces_axis, device=self.device, dtype=torch.long
-        )
-
-        # Domain Boundary Faces
-        self._domain_bnd_owner = _numpy_to_torch(
-            mesh.domain_bnd_faces_owner, device=self.device, dtype=torch.long
-        )
-        self._domain_bnd_dir_id = _numpy_to_torch(
-            mesh.domain_bnd_faces_dir, device=self.device, dtype=torch.long
-        )
-
-        # ================================
-        # Geometry
-        # ================================
-        # Cell Centers
-        self._cell_centers = _numpy_to_torch(
-            mesh.cell_centers, device=self.device, dtype=self.dtype
-        )
-        self._cell_sizes = _numpy_to_torch(
-            mesh.cell_sizes, device=self.device, dtype=self.dtype
-        )
-
-        # Cell Volumes
-        self._cell_volumes = torch.prod(self._cell_sizes, dim=1)
-
-        # Internal Face Centers
-        self._face_centers = _compute_face_centers(
-            self._cell_sizes, self._cell_centers, self._owner, self._neighbour
-        )
-
-        # Internal Face Surface Areas
-        self._Sf = _compute_internal_Sf(
-            self._cell_sizes, self._owner, self._neighbour, self._axis
-        )
-
-        # Domain Boundary Face Centers
-        self._domain_bnd_face_centers = _compute_domain_bnd_face_centers(
-            self._cell_sizes,
-            self._cell_centers,
-            self._domain_bnd_owner,
-            self._domain_bnd_dir_id,
-        )
-
-        # Domain Boundary Face Surface Areas
-        self._domain_bnd_Sf = _compute_domain_bnd_Sf(
-            self._cell_sizes, self._domain_bnd_owner, self._domain_bnd_dir_id
-        )
-
-    def _load_ap_payload(self, mesh: CfdAxisProjectedMesh) -> None:
-        """Load compressed axis-projected IBM arrays from ``mesh.ap``."""
-        ap = mesh.ap
-
-        # Immersed Boundary Faces Mask [F,]
-        self._ap_is_immersed_faces = _numpy_to_torch(
-            ap.is_immersed_face, device=self.device, dtype=torch.bool
-        )
-        self._num_immersed_faces = int(self._ap_is_immersed_faces.sum().item())
-
-        # Immersed Boundary Owner Patch IDs [F_immersed]
-        self._ap_owner_bnd_patch_id = _numpy_to_torch(
-            ap.owner_bnd_patch_id, device=self.device, dtype=torch.long
-        )
-
-        # Immersed Boundary Neighbour Patch IDs [F_immersed]
-        self._ap_neighbour_bnd_patch_id = _numpy_to_torch(
-            ap.neighbour_bnd_patch_id, device=self.device, dtype=torch.long
-        )
-
-        # Immersed Boundary Owner Face Anchor IDs [F_immersed]
-        self._ap_owner_bnd_anchor_id = _numpy_to_torch(
-            ap.owner_bnd_anchor_id, device=self.device, dtype=torch.long
-        )
-
-        # Immersed Boundary Neighbour Face Anchor IDs [F_immersed]
-        self._ap_neighbour_bnd_anchor_id = _numpy_to_torch(
-            ap.neighbour_bnd_anchor_id, device=self.device, dtype=torch.long
-        )
-
-        # Immersed Boundary distances from owner to boundary [F_immersed]
-        self._ap_dist_owner_to_bnd = _numpy_to_torch(
-            ap.dist_owner_to_bnd, device=self.device, dtype=self.dtype
-        ).reshape(-1)
-
-        # Immersed Boundary Owner Near-Boundary Mask [F_immersed]
-        self._ap_owner_near_boundary = _numpy_to_torch(
-            ap.owner_near_boundary, device=self.device, dtype=torch.bool
-        )
-
-        # Immersed Boundary distances from neighbour to boundary [F_immersed]
-        self._ap_dist_neighbour_to_bnd = _numpy_to_torch(
-            ap.dist_neighbour_to_bnd, device=self.device, dtype=self.dtype
-        ).reshape(-1)
-
-        # Immersed Boundary Neighbour Near-Boundary Mask [F_immersed]
-        self._ap_neighbour_near_boundary = _numpy_to_torch(
-            ap.neighbour_near_boundary, device=self.device, dtype=torch.bool
-        )
-
-    def _sync_registered_fields(self, *, topology_changed: bool) -> None:
-        """Resize registered fields after IBM or topology updates."""
-        self.invalidate_derived_caches()
-        for field in list(self._cellfields.values()):
-            field.sync_to_grid_topology(topology_changed=topology_changed)
-        for field in list(self._facefields.values()):
-            field.sync_to_grid_topology(topology_changed=topology_changed)
-
-    def _apply_ib_pose_to_surface_mesh(self) -> None:
-        """Apply the current IB rigid pose to the cached surface mesh."""
-        if (
-            self._surface_mesh_cache is None
-            or self._surface_mesh_rest_points is None
-        ):
-            return
-        rest = self._surface_mesh_rest_points
-        rotated = _rotate_points_by_quaternion(
-            rest, self.ib_rotation_quaternion
-        )
-        translation = torch.tensor(
-            self.ib_translation, dtype=rest.dtype, device=rest.device
-        )
-        posed = rotated + translation
-        self._surface_mesh_cache.points = posed
-        # TensorMesh.save writes pvmesh.points, not the tensor.
-        self._surface_mesh_cache.pvmesh.points = posed.detach().cpu().numpy()
-
-    def update_ib(
-        self,
-        translation: list[float] | None = None,
-        rotation_axis: Axis | Sequence[float] | None = None,
-        rotation_angle: float | None = None,
-        *,
-        degrees: bool = False,
-        rotation_quaternion: list[float] | None = None,
-        warn_outside_refinement: bool = True,
-    ) -> AxisProjectedGrid:
-        """
-        Recompute immersed-boundary data with a fixed background topology.
-
-        Pose arguments are absolute. Rotation is specified by
-        ``rotation_axis`` and ``rotation_angle``. Pass
-        ``rotation_quaternion`` only when a unit quaternion is already
-        available. Omitted components keep the current pose. Registered
-        face fields are resized to the new immersed-face set; cell fields
-        are unchanged.
+    @classmethod
+    def from_ndarrays(
+        cls,
+        side: FaceSide,
+        patch_id: np.ndarray,
+        anchor_id: np.ndarray,
+        dist: np.ndarray,
+        is_near: np.ndarray,
+        wall_normal: np.ndarray,
+        dtype: torch.dtype,
+        device: torch.device,
+    ) -> ImmersedFaces:
+        """Copy one side of a fluxel cut face onto ``device``.
 
         Parameters
         ----------
-        translation : list of float or None
-            Absolute translation ``[tx, ty, tz]``.
-        rotation_axis : fluxel.Axis or sequence of float or None
-            Rotation axis. Pass ``Axis.X`` / ``Axis.Y`` / ``Axis.Z``, or a
-            3-vector. Must be given together with ``rotation_angle``.
-        rotation_angle : float or None
-            Rotation angle. Radians by default; set ``degrees=True`` for
-            degrees.
-        degrees : bool, default False
-            If True, ``rotation_angle`` is interpreted in degrees.
-        rotation_quaternion : list of float or None
-            Absolute unit quaternion ``[w, x, y, z]``. Keyword-only escape
-            hatch, mutually exclusive with ``rotation_axis`` /
-            ``rotation_angle``.
-        warn_outside_refinement : bool, default True
-            If True, warn when the IB intersects cells below the target level.
+        side : FaceSide
+            Owner or neighbour side of the copied cut faces.
+        patch_id : np.ndarray
+            Surface patch id of each cut face.
+        anchor_id : np.ndarray
+            Surface-mesh face that anchors each side.
+        dist : np.ndarray
+            Distance from each cell centre to the boundary.
+        is_near : np.ndarray
+            True where the cell centre lies on the boundary.
+        wall_normal : np.ndarray
+            Wall normal of each cut face.
+        dtype : torch.dtype
+            Floating-point dtype of ``dist`` and ``wall_normal``.
+        device : torch.device
+            Device that stores the copied tensors.
 
         Returns
         -------
-        AxisProjectedGrid
-            This grid after the IBM payload has been refreshed.
+        ImmersedFaces
+            One side of the cut faces, stored on ``device``.
         """
-        mesh = self._require_session().update_ib(
-            translation=translation,
-            rotation_quaternion=_resolve_rotation_quaternion(
-                rotation_quaternion,
-                rotation_axis,
-                rotation_angle,
-                degrees=degrees,
-            ),
-            warn_outside_refinement=warn_outside_refinement,
+        return cls(
+            side=side,
+            patch_id=to_index(patch_id, device=device),
+            anchor_id=to_index(anchor_id, device=device),
+            dist=to_float(dist, dtype=dtype, device=device),
+            is_near=to_bool(is_near, device=device),
+            wall_normal=to_float(wall_normal, dtype=dtype, device=device),
         )
-        self._load_ap_payload(mesh)
-        self._apply_ib_pose_to_surface_mesh()
-        self._sync_registered_fields(topology_changed=False)
-        return self
-
-    def remesh(
-        self,
-        target_level: int | None = None,
-        refinement_regions: (
-            list[tuple[list[float], list[float], int]] | None
-        ) = None,
-        translation: list[float] | None = None,
-        rotation_axis: Axis | Sequence[float] | None = None,
-        rotation_angle: float | None = None,
-        *,
-        degrees: bool = False,
-        rotation_quaternion: list[float] | None = None,
-        warn_outside_refinement: bool = True,
-    ) -> AxisProjectedGrid:
-        """
-        Rebuild the AMR background mesh and IBM payload for the current pose.
-
-        Topology, geometry, and IBM arrays are replaced. Registered fields
-        are reallocated to the new sizes; previous field values are discarded.
-        Rotation is specified by ``rotation_axis`` and ``rotation_angle``.
-        Pass ``rotation_quaternion`` only when a unit quaternion is already
-        available.
-
-        Parameters
-        ----------
-        target_level : int or None
-            New maximum octree refinement level around the surface.
-            ``None`` keeps the current target level.
-        refinement_regions : list of tuple or None
-            Optional region refinement requests as ``(min, max, level)``.
-            ``None`` keeps the current region list.
-        translation : list of float or None
-            Absolute translation ``[tx, ty, tz]``.
-        rotation_axis : fluxel.Axis or sequence of float or None
-            Rotation axis. Pass ``Axis.X`` / ``Axis.Y`` / ``Axis.Z``, or a
-            3-vector. Must be given together with ``rotation_angle``.
-        rotation_angle : float or None
-            Rotation angle. Radians by default; set ``degrees=True`` for
-            degrees.
-        degrees : bool, default False
-            If True, ``rotation_angle`` is interpreted in degrees.
-        rotation_quaternion : list of float or None
-            Absolute unit quaternion ``[w, x, y, z]``. Keyword-only escape
-            hatch, mutually exclusive with ``rotation_axis`` /
-            ``rotation_angle``.
-        warn_outside_refinement : bool, default True
-            If True, warn when the IB intersects cells below the target level.
-
-        Returns
-        -------
-        AxisProjectedGrid
-            This grid after AMR and IBM reconstruction.
-        """
-        mesh = self._require_session().remesh(
-            target_level=target_level,
-            refinement_regions=refinement_regions,
-            translation=translation,
-            rotation_quaternion=_resolve_rotation_quaternion(
-                rotation_quaternion,
-                rotation_axis,
-                rotation_angle,
-                degrees=degrees,
-            ),
-            warn_outside_refinement=warn_outside_refinement,
-        )
-        self._load_topology(mesh)
-        self._load_ap_payload(mesh)
-        self._apply_ib_pose_to_surface_mesh()
-        self._sync_registered_fields(topology_changed=True)
-        return self
-
-    def register_cellfield(self, field: CellField):
-        self._cellfields[field.name] = field
-
-    def register_facefield(self, field: FaceField):
-        self._facefields[field.name] = field
-
-    def get_cellfield(self, name: str) -> CellField | None:
-        return self._cellfields.get(name)
-
-    def get_facefield(self, name: str) -> FaceField | None:
-        return self._facefields.get(name)
-
-    def cellfield_names(self) -> Iterator[str]:
-        return self._cellfields.keys()
-
-    def facefield_names(self) -> Iterator[str]:
-        return self._facefields.keys()
-
-    def get_domain_bnd_mask(
-        self, patch_name: DomainBoundaryPatch
-    ) -> Bool[torch.Tensor, " F"]:
-        direction = patch_name.to_direction()
-        return self._domain_bnd_dir_id == direction.value
-
-    def ap_get_patch_mask(
-        self, patch_name: str
-    ) -> tuple[Bool[torch.Tensor, " F"], Bool[torch.Tensor, " F"]]:
-        patch_id = self._patch_name_to_id.get(patch_name, None)
-        if patch_id is None:
-            logger.warning(
-                "patch name: %s is not found. skipping boundary condition "
-                "evaluation.",
-                patch_name,
-            )
-            none_mask = torch.zeros(
-                self.num_immersed_faces, dtype=torch.bool, device=self.device
-            )
-            return none_mask, none_mask
-        upper_mask = self._ap_owner_bnd_patch_id == patch_id
-        lower_mask = self._ap_neighbour_bnd_patch_id == patch_id
-        return upper_mask, lower_mask
-
-    @property
-    def sim_config(self) -> SimulatorConfig:
-        return self._sim_config
-
-    @sim_config.setter
-    def sim_config(self, value: SimulatorConfig) -> None:
-        self._sim_config = value
-
-    @property
-    def surface_mesh(self) -> gl.TensorMesh[Any]:
-        if self._mesh_path is None:
-            raise ValueError("surface_mesh requires a mesh_path. ")
-        if self._surface_mesh_cache is None:
-            self._surface_mesh_cache = gl.read(
-                str(self._mesh_path),
-                backend="torch",
-                dtype=self.dtype,
-                device=self.device,
-            )
-            self._surface_mesh_rest_points = (
-                self._surface_mesh_cache.points.detach().clone()
-            )
-            self._apply_ib_pose_to_surface_mesh()
-        return self._surface_mesh_cache
-
-    @property
-    def is_dynamic(self) -> bool:
-        """Whether this grid keeps a fluxel session for IBM updates."""
-        return self._session is not None
-
-    @property
-    def ib_translation(self) -> list[float]:
-        """Current rigid translation ``[tx, ty, tz]`` applied to the IB mesh."""
-        if self._session is None:
-            return [0.0, 0.0, 0.0]
-        return list(self._session.translation)
-
-    @property
-    def ib_rotation_quaternion(self) -> list[float]:
-        """Current IB rotation as a unit quaternion ``[w, x, y, z]``."""
-        if self._session is None:
-            return [1.0, 0.0, 0.0, 0.0]
-        return list(self._session.rotation_quaternion)
-
-    @property
-    def dt(self) -> float:
-        return self._sim_config.control.deltaT
-
-    @property
-    def dtype(self) -> torch.dtype:
-        return self._sim_config.control.precision.to_torch_dtype()
-
-    @property
-    def device(self) -> torch.device:
-        if self._runtime_device is not None:
-            return self._runtime_device
-        return self._sim_config.device.to_torch_device()
-
-    @property
-    def fv_cache(self) -> FvGridCache:
-        """Grid-owned FV derived-data cache."""
-        return self._fv_cache
 
     def to(
-        self,
-        device: torch.device | str,
-        *,
-        non_blocking: bool = False,
-    ) -> Self:
-        """
-        Move geometry, IBM arrays, and registered fields to ``device``.
+        self, device: torch.device | str, *, non_blocking: bool = False
+    ) -> ImmersedFaces:
+        """Return these cut-face tensors on ``device``.
 
-        The move is in-place. ``sim_config.device`` is left unchanged.
+        The original object is unchanged.
 
         Parameters
         ----------
         device : torch.device or str
-            Target device.
-        non_blocking : bool, default False
-            Passed through to ``Tensor.to``.
+            Target device. Aliases such as "cuda" are resolved.
+        non_blocking : bool, optional
+            Allow an asynchronous copy when the tensors support it.
+
+        Returns
+        -------
+        ImmersedFaces
+            Cut faces whose tensors live on ``device``.
+        """
+        return ImmersedFaces(
+            side=self.side,
+            patch_id=self.patch_id.to(device, non_blocking=non_blocking),
+            anchor_id=self.anchor_id.to(device, non_blocking=non_blocking),
+            dist=self.dist.to(device, non_blocking=non_blocking),
+            is_near=self.is_near.to(device, non_blocking=non_blocking),
+            wall_normal=self.wall_normal.to(device, non_blocking=non_blocking),
+        )
+
+
+class AxisProjectedGrid(IGrid):
+    """Axis-projected grid with immersed owner and neighbour boundary sides."""
+
+    def __init__(
+        self,
+        geometry: FluxelGeometry,
+        internal: InternalFaces,
+        patches: dict[PatchName, tuple[PatchFaces, ...]],
+        is_immersed: Bool[Tensor, " F"],
+        owner_side_face: ImmersedFaces,
+        neighbour_side_face: ImmersedFaces,
+        transformation: Transformation,
+    ):
+        self._geometry = geometry
+        self._internal = internal
+        self._patches = patches
+        self._is_immersed = is_immersed
+        self._owner_side_face = owner_side_face
+        self._neighbour_side_face = neighbour_side_face
+        self._transformation = transformation
+        self._cache = GridDerivedCache()
+        self._num_immersed_faces = int(is_immersed.sum().item())
+
+    @classmethod
+    def create(
+        cls,
+        fluxel_mesh: ICfdMesh,
+        *,
+        dtype: torch.dtype,
+        device: torch.device,
+        transformation: Transformation = IDENTITY_TRANSFORMATION,
+        **kwargs: Any,  # noqa: ANN401
+    ) -> AxisProjectedGrid:
+        """Convert a fluxel axis-projected mesh into an ``AxisProjectedGrid``.
+
+        Parameters
+        ----------
+        fluxel_mesh : ICfdMesh
+            Mesh snapshot produced by fluxel. Must be a
+            ``CfdAxisProjectedMesh``.
+        dtype : torch.dtype
+            Floating-point dtype for geometry and field values.
+        device : torch.device
+            Destination device for geometry and indexing tensors.
+        transformation : Transformation, optional
+            Rigid pose of the immersed surface. Defaults to the identity pose.
+        **kwargs : object
+            Extra keyword arguments accepted by ``IGrid.create``. Ignored.
+        """
+        if not isinstance(fluxel_mesh, CfdAxisProjectedMesh):
+            raise TypeError(
+                "AxisProjectedGrid.create expects a CfdAxisProjectedMesh, "
+                f"got {type(fluxel_mesh).__name__}."
+            )
+        ap = fluxel_mesh.ap
+        is_immersed = to_bool(ap.is_immersed_face, device=device)
+        owner_side_face = ImmersedFaces.from_ndarrays(
+            side=FaceSide.OWNER,
+            patch_id=ap.owner_bnd_patch_id,
+            anchor_id=ap.owner_bnd_anchor_id,
+            dist=ap.dist_owner_to_bnd,
+            is_near=ap.owner_near_boundary,
+            wall_normal=ap.owner_bnd_normal,
+            dtype=dtype,
+            device=device,
+        )
+        neighbour_side_face = ImmersedFaces.from_ndarrays(
+            side=FaceSide.NEIGHBOUR,
+            patch_id=ap.neighbour_bnd_patch_id,
+            anchor_id=ap.neighbour_bnd_anchor_id,
+            dist=ap.dist_neighbour_to_bnd,
+            is_near=ap.neighbour_near_boundary,
+            wall_normal=ap.neighbour_bnd_normal,
+            dtype=dtype,
+            device=device,
+        )
+
+        geometry = FluxelGeometry.from_fluxel(
+            fluxel_mesh, dtype=dtype, device=device
+        )
+
+        internal = InternalFaces.from_geometry(
+            geometry, is_immersed=is_immersed
+        )
+
+        # Domain patches
+        patches = geometry.domain_patches()
+
+        # Axis-projected immersed patches
+        patches.update(
+            _axis_projected_patches(
+                geometry,
+                is_immersed=is_immersed,
+                owner_side_face=owner_side_face,
+                neighbour_side_face=neighbour_side_face,
+            )
+        )
+
+        return cls(
+            geometry=geometry,
+            internal=internal,
+            patches=patches,
+            is_immersed=is_immersed,
+            owner_side_face=owner_side_face,
+            neighbour_side_face=neighbour_side_face,
+            transformation=transformation,
+        )
+
+    @property
+    def dtype(self) -> torch.dtype:
+        return self._geometry.dtype
+
+    @property
+    def device(self) -> torch.device:
+        return self._geometry.device
+
+    @property
+    def internal(self) -> InternalFaces:
+        return self._internal
+
+    @property
+    def cache(self) -> GridDerivedCache:
+        return self._cache
+
+    @property
+    def patches(self) -> dict[PatchName, tuple[PatchFaces, ...]]:
+        return self._patches
+
+    def with_empty_patches(
+        self, empty_patches: Iterable[DomainBoundaryPatch]
+    ) -> AxisProjectedGrid:
+        """Zero empty-patch areas on a copy and discard derived caches.
+
+        Parameters
+        ----------
+        empty_patches : Iterable[DomainBoundaryPatch]
+            Domain patches whose area vectors are set to zero.
 
         Returns
         -------
         AxisProjectedGrid
-            This grid after tensors have been moved.
+            Copy with those patch areas zeroed.
         """
-        target = torch.device(device) if isinstance(device, str) else device
-        if _devices_match(self.device, target):
+        empty_patch_set = set(empty_patches)
+        if not empty_patch_set:
             return self
-
-        for name in _DEVICE_TENSOR_ATTRS:
-            tensor = getattr(self, name)
-            setattr(
-                self,
-                name,
-                tensor.to(device=target, non_blocking=non_blocking),
+        boundary_mask = torch.zeros(
+            self._geometry.num_domain_bnd_faces,
+            dtype=torch.bool,
+            device=self.device,
+        )
+        for patch in empty_patch_set:
+            boundary_mask |= (
+                self._geometry.domain_bnd_dir_id == patch.direction_id
             )
 
-        self._runtime_device = self._owner.device
-        self._surface_mesh_cache = None
-        self._surface_mesh_rest_points = None
-        self.invalidate_derived_caches()
-
-        for field in list(self._cellfields.values()):
-            field.to(target, non_blocking=non_blocking)
-        for field in list(self._facefields.values()):
-            field.to(target, non_blocking=non_blocking)
-        return self
+        # fill empty patches with zero area
+        geometry = replace(
+            self._geometry,
+            domain_bnd_Sf=self._geometry.domain_bnd_Sf.masked_fill(
+                boundary_mask[:, None], 0
+            ),
+        )
+        patches = dict(self._patches)
+        for name in empty_patches:
+            patches[name] = tuple(
+                replace(
+                    patch_side,
+                    Sf=torch.zeros_like(patch_side.Sf),
+                    mag_Sf=torch.zeros_like(patch_side.mag_Sf),
+                )
+                for patch_side in self.patches[name]
+            )
+        return AxisProjectedGrid(
+            geometry=geometry,
+            internal=self._internal,
+            patches=patches,
+            is_immersed=self._is_immersed,
+            owner_side_face=self._owner_side_face,
+            neighbour_side_face=self._neighbour_side_face,
+            transformation=self._transformation,
+        )
 
     @property
     def num_cells(self) -> int:
-        return self._num_cells
+        return self._geometry.num_cells
 
     @property
     def num_internal_faces(self) -> int:
-        return self._num_internal_faces
+        return self._geometry.num_internal_faces
 
     @property
-    def num_domain_bnd_faces(self) -> int:
-        return self._num_domain_bnd_faces
+    def owner(self) -> Int[Tensor, " F"]:
+        return self._geometry.owner
 
     @property
-    def num_immersed_faces(self) -> int:
-        return self._num_immersed_faces
+    def neighbour(self) -> Int[Tensor, " F"]:
+        return self._geometry.neighbour
 
     @property
-    def patch_name_to_id(self) -> dict[str, int]:
-        return self._patch_name_to_id
+    def cell_centers(self) -> Float[Tensor, " C 3"]:
+        return self._geometry.cell_centers
 
     @property
-    def owner(self) -> Int[torch.Tensor, " F"]:
-        return self._owner
+    def cell_volumes(self) -> Float[Tensor, " C"]:
+        return self._geometry.cell_volumes
 
     @property
-    def neighbour(self) -> Int[torch.Tensor, " F"]:
-        return self._neighbour
+    def face_centers(self) -> Float[Tensor, " F 3"]:
+        return self._geometry.face_centers
 
     @property
-    def axis(self) -> Int[torch.Tensor, " F"]:
-        return self._axis
+    def Sf(self) -> Float[Tensor, " F 3"]:
+        return self._geometry.Sf
+
+    def to(
+        self, device: torch.device | str, *, non_blocking: bool = False
+    ) -> AxisProjectedGrid:
+        patches = {
+            name: tuple(
+                patch_side.to(device, non_blocking=non_blocking)
+                for patch_side in patch_sides
+            )
+            for name, patch_sides in self._patches.items()
+        }
+        return AxisProjectedGrid(
+            geometry=self._geometry.to(device, non_blocking=non_blocking),
+            internal=self._internal.to(device, non_blocking=non_blocking),
+            patches=patches,
+            is_immersed=self._is_immersed.to(device, non_blocking=non_blocking),
+            owner_side_face=self._owner_side_face.to(
+                device, non_blocking=non_blocking
+            ),
+            neighbour_side_face=self._neighbour_side_face.to(
+                device, non_blocking=non_blocking
+            ),
+            transformation=self._transformation,
+        )
 
     @property
-    def domain_bnd_owner(self) -> Int[torch.Tensor, " F_bnd"]:
-        return self._domain_bnd_owner
+    def packed_face_rows(self) -> int:
+        return (
+            self._internal.num_single_faces
+            + self._geometry.num_domain_bnd_faces
+            + 2 * self._num_immersed_faces
+        )
 
     @property
-    def domain_bnd_dir_id(self) -> Int[torch.Tensor, " F_bnd"]:
-        return self._domain_bnd_dir_id
+    def boundary_keys(self) -> list[tuple[BoundaryKind, FaceSide]]:
+        """Boundary sides on this grid."""
+        return [
+            (BoundaryKind.DOMAIN, FaceSide.OWNER),
+            (BoundaryKind.IMMERSED, FaceSide.OWNER),
+            (BoundaryKind.IMMERSED, FaceSide.NEIGHBOUR),
+        ]
+
+    def boundary_cells(
+        self, kind: BoundaryKind, side: FaceSide
+    ) -> Int[Tensor, " Fb"]:
+        """Return adjacent cell indices for a boundary side.
+
+        Parameters
+        ----------
+        kind : BoundaryKind
+            Domain or immersed boundary.
+        side : FaceSide
+            Owner or neighbour side of that boundary.
+
+        Returns
+        -------
+        torch.Tensor
+            Adjacent cell indices of that side, with shape ``[Fb]``.
+        """
+        match kind:
+            case BoundaryKind.DOMAIN:
+                return self._geometry.domain_bnd_owner
+            case BoundaryKind.IMMERSED:
+                match side:
+                    case FaceSide.OWNER:
+                        return self.owner[self._is_immersed]
+                    case FaceSide.NEIGHBOUR:
+                        return self.neighbour[self._is_immersed]
+                    case _:
+                        assert_never(side)
+            case _:
+                assert_never(kind)
+
+    def boundary_Sf(
+        self, kind: BoundaryKind, side: FaceSide
+    ) -> Float[Tensor, " Fb 3"]:
+        """Return outward area vectors for a boundary side.
+
+        Parameters
+        ----------
+        kind : BoundaryKind
+            Domain or immersed boundary.
+        side : FaceSide
+            Owner or neighbour side of that boundary.
+
+        Returns
+        -------
+        torch.Tensor
+            Outward area vectors of that side, with shape ``[Fb, 3]``.
+        """
+        match kind:
+            case BoundaryKind.DOMAIN:
+                return self._geometry.domain_bnd_Sf
+            case BoundaryKind.IMMERSED:
+                immersed_sf = self.Sf[self._is_immersed]
+                match side:
+                    case FaceSide.OWNER:
+                        return immersed_sf
+                    case FaceSide.NEIGHBOUR:
+                        return -immersed_sf
+                    case _:
+                        assert_never(side)
+            case _:
+                assert_never(kind)
+
+    def boundary_side_size(self, kind: BoundaryKind) -> int:
+        """Return the number of faces in a boundary side.
+
+        Parameters
+        ----------
+        kind : BoundaryKind
+            Boundary whose faces are counted.
+
+        Returns
+        -------
+        int
+            Number of faces belonging to ``kind``.
+        """
+        match kind:
+            case BoundaryKind.DOMAIN:
+                return self._geometry.num_domain_bnd_faces
+            case BoundaryKind.IMMERSED:
+                return self._num_immersed_faces
+            case _:
+                assert_never(kind)
+
+    def boundary_delta(
+        self, kind: BoundaryKind, side: FaceSide
+    ) -> Float[Tensor, " Fb 3"]:
+        """Return cell-centre-to-boundary vectors for a boundary side.
+
+        Parameters
+        ----------
+        kind : BoundaryKind
+            Domain or immersed boundary.
+        side : FaceSide
+            Owner or neighbour side of that boundary.
+
+        Returns
+        -------
+        torch.Tensor
+            Vectors from the cell centres to that side, shape ``[Fb, 3]``.
+        """
+        if kind is BoundaryKind.DOMAIN:
+            return (
+                self._geometry.domain_bnd_face_centers
+                - self.cell_centers[self._geometry.domain_bnd_owner]
+            )
+        return self.boundary_distance(kind, side)[:, None] * safe_unit_vector(
+            self.boundary_Sf(kind, side)
+        )
+
+    def boundary_centers(
+        self, kind: BoundaryKind, side: FaceSide
+    ) -> Float[Tensor, " Fb 3"]:
+        """Return boundary points for a boundary side.
+
+        Parameters
+        ----------
+        kind : BoundaryKind
+            Domain or immersed boundary.
+        side : FaceSide
+            Owner or neighbour side of that boundary.
+
+        Returns
+        -------
+        torch.Tensor
+            Boundary points of that side, with shape ``[Fb, 3]``.
+        """
+        if kind is BoundaryKind.DOMAIN:
+            return self._geometry.domain_bnd_face_centers
+        return self.cell_centers[
+            self.boundary_cells(kind, side)
+        ] + self.boundary_delta(kind, side)
+
+    def boundary_distance(
+        self, kind: BoundaryKind, side: FaceSide
+    ) -> Float[Tensor, " Fb"]:
+        """Return cell-centre distances to the faces of a boundary side.
+
+        Parameters
+        ----------
+        kind : BoundaryKind
+            Domain or immersed boundary.
+        side : FaceSide
+            Owner or neighbour side of that boundary.
+
+        Returns
+        -------
+        torch.Tensor
+            Distances from the cell centres to that side, shape ``[Fb]``.
+        """
+        match kind:
+            case BoundaryKind.DOMAIN:
+                return torch.linalg.vector_norm(
+                    self.boundary_delta(kind, side), dim=1
+                )
+            case BoundaryKind.IMMERSED:
+                match side:
+                    case FaceSide.OWNER:
+                        return self.owner_side_face.dist
+                    case FaceSide.NEIGHBOUR:
+                        return self.neighbour_side_face.dist
+                    case _:
+                        assert_never(side)
+            case _:
+                assert_never(kind)
 
     @property
-    def cell_centers(self) -> Float[torch.Tensor, " C 3"]:
-        return self._cell_centers
+    def is_immersed(self) -> Bool[Tensor, " F"]:
+        """Mask of internal faces cut by the immersed surface, shape ``[F]``."""
+        return self._is_immersed
 
     @property
-    def cell_sizes(self) -> Float[torch.Tensor, " C 3"]:
-        return self._cell_sizes
+    def owner_side_face(self) -> ImmersedFaces:
+        """Immersed geometry on the owner side of each cut face."""
+        return self._owner_side_face
 
     @property
-    def cell_volumes(self) -> Float[torch.Tensor, " C"]:
-        return self._cell_volumes
+    def neighbour_side_face(self) -> ImmersedFaces:
+        """Immersed geometry on the neighbour side of each cut face."""
+        return self._neighbour_side_face
 
     @property
-    def face_centers(self) -> Float[torch.Tensor, " F 3"]:
-        return self._face_centers
-
-    @property
-    def Sf(self) -> Float[torch.Tensor, " F 3"]:
-        return self._Sf
-
-    @property
-    def domain_bnd_face_centers(self) -> Float[torch.Tensor, " F_bnd 3"]:
-        return self._domain_bnd_face_centers
-
-    @property
-    def domain_bnd_Sf(self) -> Float[torch.Tensor, " F_bnd 3"]:
-        return self._domain_bnd_Sf
-
-    @property
-    def ap_is_immersed_faces(self) -> Bool[torch.Tensor, " F"]:
-        return self._ap_is_immersed_faces
-
-    @property
-    def ap_owner_bnd_patch_id(self) -> Int[torch.Tensor, " F_immersed"]:
-        return self._ap_owner_bnd_patch_id
-
-    @property
-    def ap_neighbour_bnd_patch_id(self) -> Int[torch.Tensor, " F_immersed"]:
-        return self._ap_neighbour_bnd_patch_id
-
-    @property
-    def ap_dist_owner_to_bnd(self) -> Float[torch.Tensor, " F_immersed"]:
-        return self._ap_dist_owner_to_bnd
-
-    @property
-    def ap_owner_near_boundary(self) -> Bool[torch.Tensor, " F_immersed"]:
-        """Candidate cells for the Gibou Dirichlet boundary constraint."""
-        return self._ap_owner_near_boundary
-
-    @property
-    def ap_dist_neighbour_to_bnd(self) -> Float[torch.Tensor, " F_immersed"]:
-        return self._ap_dist_neighbour_to_bnd
-
-    @property
-    def ap_neighbour_near_boundary(self) -> Bool[torch.Tensor, " F_immersed"]:
-        """Candidate cells for the Gibou Dirichlet boundary constraint."""
-        return self._ap_neighbour_near_boundary
-
-    @property
-    def ap_owner_bnd_anchor_id(self) -> Int[torch.Tensor, " F_immersed"]:
-        return self._ap_owner_bnd_anchor_id
-
-    @property
-    def ap_neighbour_bnd_anchor_id(self) -> Int[torch.Tensor, " F_immersed"]:
-        return self._ap_neighbour_bnd_anchor_id
+    def transformation(self) -> Transformation:
+        """Rigid motion of the immersed surface."""
+        return self._transformation
 
 
-def _devices_match(left: torch.device, right: torch.device) -> bool:
-    """Return whether two devices refer to the same runtime device."""
-    if left.type != right.type:
-        return False
-    if left.type != "cuda":
-        return True
-    left_index = left.index
-    right_index = right.index
-    if left_index is None:
-        left_index = torch.cuda.current_device()
-    if right_index is None:
-        right_index = torch.cuda.current_device()
-    return left_index == right_index
-
-
-def _resolve_rotation_quaternion(
-    rotation_quaternion: list[float] | None,
-    rotation_axis: Axis | Sequence[float] | None,
-    rotation_angle: float | None,
+def _axis_projected_patches(
+    geometry: FluxelGeometry,
     *,
-    degrees: bool,
-) -> list[float] | None:
-    """Return a quaternion from explicit or axis-angle rotation arguments."""
-    has_quaternion = rotation_quaternion is not None
-    has_axis = rotation_axis is not None
-    has_angle = rotation_angle is not None
-    if has_quaternion and (has_axis or has_angle):
-        raise ValueError(
-            "Pass either rotation_quaternion or rotation_axis/"
-            "rotation_angle, not both."
-        )
-    if has_axis != has_angle:
-        raise ValueError(
-            "rotation_axis and rotation_angle must be provided together."
-        )
-    if rotation_axis is not None and rotation_angle is not None:
-        return quaternion_from_axis_angle(
-            rotation_axis, rotation_angle, degrees=degrees
-        )
-    return rotation_quaternion
-
-
-def _numpy_to_torch(
-    array: np.ndarray,
-    *,
-    device: torch.device,
-    dtype: torch.dtype,
-) -> torch.Tensor:
-    """Copy a NumPy array onto the grid device and dtype."""
-    return torch.from_numpy(array).to(device=device, dtype=dtype)
-
-
-def _rotate_points_by_quaternion(
-    points: Float[torch.Tensor, " N 3"],
-    quat: list[float],
-) -> Float[torch.Tensor, " N 3"]:
-    """
-    Rotate points by a unit quaternion ``[w, x, y, z]``.
-
-    Parameters
-    ----------
-    points : torch.Tensor
-        Point coordinates with shape ``[N, 3]``.
-    quat : list of float
-        Unit quaternion ``[w, x, y, z]``.
-
-    Returns
-    -------
-    torch.Tensor
-        Rotated points with shape ``[N, 3]``.
-    """
-    w, x, y, z = quat
-    xx, yy, zz = x * x, y * y, z * z
-    xy, xz, yz = x * y, x * z, y * z
-    wx, wy, wz = w * x, w * y, w * z
-    rot = torch.tensor(
-        [
-            [1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy)],
-            [2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx)],
-            [2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy)],
-        ],
-        dtype=points.dtype,
-        device=points.device,
+    is_immersed: Bool[Tensor, " F"],
+    owner_side_face: ImmersedFaces,
+    neighbour_side_face: ImmersedFaces,
+) -> dict[PatchName, tuple[PatchFaces, ...]]:
+    """Owner and neighbour patch sides of each axis-projected surface patch."""
+    if not is_immersed.any():
+        return {}
+    area = geometry.Sf[is_immersed]
+    mag_area = torch.linalg.vector_norm(area, dim=1)
+    unit_area = area / mag_area[:, None]
+    face_centers = geometry.face_centers[is_immersed]
+    owner = geometry.owner[is_immersed]
+    neighbour = geometry.neighbour[is_immersed]
+    owner_half = (
+        ((face_centers - geometry.cell_centers[owner]) * unit_area)
+        .sum(dim=1)
+        .abs()
     )
-    return points @ rot.T
+    neighbour_half = (
+        ((face_centers - geometry.cell_centers[neighbour]) * unit_area)
+        .sum(dim=1)
+        .abs()
+    )
 
+    patches: dict[PatchName, tuple[PatchFaces, ...]] = {}
+    for name, patch_id in geometry.patch_name_to_id.items():
+        patch_sides: list[PatchFaces] = []
 
-def _compute_face_centers(
-    cell_sizes: Float[torch.Tensor, " C 3"],
-    cell_centers: Float[torch.Tensor, " C 3"],
-    owner: Int[torch.Tensor, " F"],
-    neighbour: Int[torch.Tensor, " F"],
-) -> Float[torch.Tensor, " F_internal 3"]:
-    c_own = cell_centers[owner]
-    c_nei = cell_centers[neighbour]
-    s_own = cell_sizes[owner]
-    s_nei = cell_sizes[neighbour]
+        # owner patch side
+        selected = owner_side_face.patch_id == patch_id
+        if selected.any():
+            distance = owner_side_face.dist[selected]
+            patch_side = PatchFaces.from_axis_projected_patch(
+                name=name,
+                side=owner_side_face.side,
+                mask=selected,
+                adj_cells=owner[selected],
+                d_vec=distance[:, None] * unit_area[selected],
+                Sf=area[selected],
+                near_boundary=owner_side_face.is_near[selected],
+                anchor_id=owner_side_face.anchor_id[selected],
+                wall_normal=owner_side_face.wall_normal[selected],
+                half_width=owner_half[selected],
+            )
+            patch_sides.append(patch_side)
 
-    # For hanging-node octree interfaces, compute the shared-face overlap
-    # region from owner and neighbor bounding boxes, then take its center.
-    own_min = c_own - s_own / 2.0
-    own_max = c_own + s_own / 2.0
-    nei_min = c_nei - s_nei / 2.0
-    nei_max = c_nei + s_nei / 2.0
+        # neighbour patch side
+        selected = neighbour_side_face.patch_id == patch_id
+        if selected.any():
+            distance = neighbour_side_face.dist[selected]
+            patch_side = PatchFaces.from_axis_projected_patch(
+                name=name,
+                side=neighbour_side_face.side,
+                mask=selected,
+                adj_cells=neighbour[selected],
+                d_vec=distance[:, None] * (-unit_area[selected]),
+                Sf=-area[selected],
+                near_boundary=neighbour_side_face.is_near[selected],
+                anchor_id=neighbour_side_face.anchor_id[selected],
+                wall_normal=neighbour_side_face.wall_normal[selected],
+                half_width=neighbour_half[selected],
+            )
+            patch_sides.append(patch_side)
 
-    face_min = torch.maximum(own_min, nei_min)
-    face_max = torch.minimum(own_max, nei_max)
-    Cf = (face_min + face_max) / 2.0
-
-    return Cf
-
-
-def _compute_internal_Sf(
-    cell_sizes: Float[torch.Tensor, " C 3"],
-    owner: Int[torch.Tensor, " F"],
-    neighbour: Int[torch.Tensor, " F"],
-    axis: Int[torch.Tensor, " F"],
-) -> Float[torch.Tensor, " F_internal 3"]:
-    num_internal_faces = owner.shape[0]
-    dtype = cell_sizes.dtype
-    device = cell_sizes.device
-
-    s_own = cell_sizes[owner]
-    s_nei = cell_sizes[neighbour]
-
-    # Use the finer-cell size on each interface.
-    min_sizes = torch.minimum(s_own, s_nei)
-
-    face_indices = torch.arange(num_internal_faces, device=device)
-
-    # Face area = cell volume / normal-axis length; each has shape (F,).
-    vol = torch.prod(min_sizes, dim=1)
-    axis_len = min_sizes[face_indices, axis]
-    area = vol / axis_len  # [F_internal]
-
-    # Build face area vector Sf. In orthogonal grids, owner -> neighbor
-    # is always positive. Set area only on the corresponding axis.
-    Sf = torch.zeros((num_internal_faces, 3), dtype=dtype, device=device)
-    Sf[face_indices, axis] = area
-    return Sf
-
-
-def _compute_domain_bnd_face_centers(
-    cell_sizes: Float[torch.Tensor, " C 3"],
-    cell_centers: Float[torch.Tensor, " C 3"],
-    domain_bnd_owner: Int[torch.Tensor, " F_bnd"],
-    domain_bnd_dir_id: Int[torch.Tensor, " F_bnd"],
-) -> Float[torch.Tensor, " F_bnd 3"]:
-    num_domain_bnd_faces = domain_bnd_owner.shape[0]
-    dtype = cell_centers.dtype
-    device = cell_centers.device
-
-    normals = torch.zeros((num_domain_bnd_faces, 3), dtype=dtype, device=device)
-    axis_idx = (domain_bnd_dir_id // 2)[:, None]
-    sign = (2.0 * (domain_bnd_dir_id % 2) - 1.0).to(dtype=dtype)
-    normals = normals.scatter_add_(1, axis_idx, sign[:, None])
-    c_own = cell_centers[domain_bnd_owner]
-    s_own = cell_sizes[domain_bnd_owner]
-    return c_own + 0.5 * s_own * normals
-
-
-def _compute_domain_bnd_Sf(
-    cell_sizes: Float[torch.Tensor, " C 3"],
-    domain_bnd_owner: Int[torch.Tensor, " F_bnd"],
-    domain_bnd_dir_id: Int[torch.Tensor, " F_bnd"],
-) -> Float[torch.Tensor, " F_bnd 3"]:
-    num_domain_bnd_faces = domain_bnd_owner.shape[0]
-    dtype = cell_sizes.dtype
-    device = cell_sizes.device
-
-    s_own = cell_sizes[domain_bnd_owner]
-
-    sign = (2.0 * (domain_bnd_dir_id % 2) - 1.0).to(dtype=dtype)
-    axis = domain_bnd_dir_id // 2
-    face_indices = torch.arange(num_domain_bnd_faces, device=device)
-
-    vol = torch.prod(s_own, dim=1)
-    axis_len = s_own[face_indices, axis]
-    area = sign * vol / axis_len  # [F_bnd]
-
-    # Each face contributes area to exactly one axis of (F_bnd, 3).
-    Sf = torch.zeros((num_domain_bnd_faces, 3), dtype=dtype, device=device)
-    Sf[face_indices, axis] = area
-    return Sf
+        patches[name] = tuple(patch_sides)
+    return patches
