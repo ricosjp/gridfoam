@@ -1,0 +1,220 @@
+"""Build and remesh the case grid from the Fluxel configuration."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import override
+
+import fluxel
+
+from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.core.grid.interface import IGrid
+from gridfoam.meta.config import GridfoamConfig
+from gridfoam.meta.config.mesh import (
+    CartesianDomainConfig,
+    CylindricalDomainConfig,
+    GhostCellFluxelConfig,
+)
+from gridfoam.meta.config.type import Float3
+from gridfoam.meta.enums import MeshMotion
+from gridfoam.runner.interfaces import IMeshBuilder
+
+
+class CaseMesh(IMeshBuilder):
+    """Axis-projected grid owned by one case.
+
+    A dynamic immersed boundary keeps an ``ApibmSession`` so later calls
+    can rebuild the mesh. A static case builds the mesh once.
+    """
+
+    def __init__(self, config: GridfoamConfig) -> None:
+        fluxel_config = config.fluxel
+        if isinstance(fluxel_config, GhostCellFluxelConfig):
+            raise NotImplementedError(
+                "ghost-cell meshes are not supported by this runner"
+            )
+        simulator = config.simulator
+        self._dtype = simulator.dtype
+        self._device = simulator.torch_device
+        self._motion = fluxel_config.motion
+        self._target_level = fluxel_config.target_level
+        self._regions = fluxel_config.get_refinement_regions()
+        mesh_path = fluxel_config.mesh_path
+        self._mesh_path = None if mesh_path is None else str(mesh_path)
+        self._manager = fluxel.FluxelManager(
+            _domain(fluxel_config.domain),
+            fluxel_config.root_resolution,
+            n_leaf_refinement=fluxel_config.n_leaf_refinement,
+            max_cells=fluxel_config.max_cells,
+            periodic=fluxel_config.periodic,
+        )
+        self._session: fluxel.ApibmSession | None = None
+        self._grid_id = 0
+        self._fluxel_mesh, self._grid = self._build()
+
+    @classmethod
+    def from_config(cls, config: GridfoamConfig) -> CaseMesh:
+        """Build the grid described by a case configuration.
+
+        Parameters
+        ----------
+        config : GridfoamConfig
+            Configuration passed to the constructor.
+
+        Returns
+        -------
+        CaseMesh
+            Owner of the grid built from ``config``.
+        """
+        return cls(config)
+
+    @property
+    @override
+    def grid(self) -> IGrid:
+        """Current computational grid."""
+        return self._grid
+
+    @property
+    @override
+    def grid_id(self) -> int:
+        """Identity of the current mesh snapshot.
+
+        The mesh built with the case is ``0``. Each successful remesh
+        advances this by one.
+        """
+        return self._grid_id
+
+    @property
+    @override
+    def fluxel_mesh(self) -> fluxel.CfdAxisProjectedMesh:
+        """Fluxel mesh behind the current grid."""
+        return self._fluxel_mesh
+
+    @property
+    @override
+    def is_dynamic(self) -> bool:
+        """Whether ``fluxel.motion: dynamic`` allows :meth:`remesh`."""
+        return self._session is not None
+
+    @property
+    @override
+    def mesh_path(self) -> str | None:
+        """Immersed surface file, or ``None`` without a body."""
+        return self._mesh_path
+
+    @override
+    def remesh(
+        self,
+        target_level: int | None = None,
+        refinement_regions: list[tuple[Float3, Float3, int]] | None = None,
+        translation: Float3 | None = None,
+        rotation_axis: fluxel.Axis | Float3 | None = None,
+        rotation_angle: float | None = None,
+        *,
+        degrees: bool = False,
+        rotation_quaternion: Sequence[float] | None = None,
+        warn_outside_refinement: bool = True,
+    ) -> IGrid:
+        """Rebuild a dynamic immersed boundary and return the new grid.
+
+        Parameters
+        ----------
+        target_level : int, optional
+            Leaf refinement level, or the stored level when omitted.
+        refinement_regions : list of (Float3, Float3, int), optional
+            Replacement ``(min, max, level)`` boxes, or the stored regions
+            when omitted.
+        translation : Float3, optional
+            Translation applied to the immersed boundary.
+        rotation_axis : fluxel.Axis or Float3, optional
+            Axis of a rigid rotation, used with ``rotation_angle`` unless
+            a quaternion is given.
+        rotation_angle : float, optional
+            Rotation magnitude about ``rotation_axis``.
+        degrees : bool, optional
+            Interpret ``rotation_angle`` in degrees instead of radians.
+        rotation_quaternion : sequence of float, optional
+            Rotation quaternion used instead of the axis-angle pair.
+        warn_outside_refinement : bool, optional
+            Warn when the immersed surface leaves the refinement boxes.
+
+        Returns
+        -------
+        IGrid
+            Grid rebuilt from the dynamic immersed boundary.
+
+        Raises
+        ------
+        ValueError
+            The mesh is not dynamic, or rotation supplies only an axis
+            or only an angle.
+        """
+        session = self._session
+        if self._motion is not MeshMotion.DYNAMIC or session is None:
+            raise ValueError("remesh requires fluxel.motion: dynamic")
+        if rotation_quaternion is None and (
+            rotation_axis is None or rotation_angle is None
+        ):
+            if rotation_axis is not None or rotation_angle is not None:
+                raise ValueError("rotation requires both an axis and an angle")
+            quaternion = None
+        elif rotation_quaternion is not None:
+            quaternion = list(rotation_quaternion)
+        else:
+            assert rotation_axis is not None and rotation_angle is not None
+            quaternion = fluxel.quaternion_from_axis_angle(
+                rotation_axis, rotation_angle, degrees=degrees
+            )
+        if target_level is not None:
+            self._target_level = target_level
+        if refinement_regions is not None:
+            self._regions = refinement_regions
+        snapshot = session.remesh(
+            target_level=self._target_level,
+            refinement_regions=self._regions,
+            translation=translation,
+            rotation_quaternion=quaternion,
+            warn_outside_refinement=warn_outside_refinement,
+        )
+        self._grid_id += 1
+        self._fluxel_mesh, self._grid = self._publish(snapshot)
+        return self._grid
+
+    def _build(self) -> tuple[fluxel.CfdAxisProjectedMesh, IGrid]:
+        if self._motion is MeshMotion.DYNAMIC:
+            self._session = self._manager.create_axis_projected_session(
+                self._mesh_path,
+                self._target_level,
+                self._regions,
+            )
+            return self._publish(self._session.mesh)
+        snapshot = self._manager.build_axis_projected_mesh(
+            self._mesh_path,
+            self._target_level,
+            self._regions,
+        )
+        return self._publish(snapshot)
+
+    def _publish(
+        self, snapshot: fluxel.CfdAxisProjectedMesh
+    ) -> tuple[fluxel.CfdAxisProjectedMesh, IGrid]:
+        grid = AxisProjectedGrid.create(
+            snapshot, dtype=self._dtype, device=self._device
+        )
+        return snapshot, grid
+
+
+def _domain(
+    domain: CartesianDomainConfig | CylindricalDomainConfig,
+) -> fluxel.BoundingBox | fluxel.Cylindrical:
+    if isinstance(domain, CartesianDomainConfig):
+        return fluxel.BoundingBox(domain.lower, domain.upper)
+    return fluxel.Cylindrical(
+        domain.origin,
+        domain.r_min,
+        domain.r_max,
+        domain.theta_start,
+        domain.theta_extent,
+        domain.z_min,
+        domain.z_max,
+    )

@@ -1,0 +1,174 @@
+"""Construct configured cell fields and initialise flow boundaries."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+import torch
+from torch import Tensor
+
+from gridfoam.algorithm.support.pressure import constrain_pressure
+from gridfoam.boundary.conditions.basic import DirichletBC, ZeroGradientBC
+from gridfoam.boundary.conditions.factory import create_boundary_condition
+from gridfoam.boundary.conditions.helpers import validate_boundary_shape
+from gridfoam.boundary.conditions.types import BoundaryCondition
+from gridfoam.boundary.correct import apply_fixed_cells, correct_boundary
+from gridfoam.boundary.flow import correct_inlet_outlet
+from gridfoam.core.fields import CellField, FaceField
+from gridfoam.core.grid.interface import IGrid
+from gridfoam.fv.operators.flux import flux
+from gridfoam.meta.config.condition import ConditionConfig
+from gridfoam.meta.config.patch_name import PatchName, expand_patch_names
+from gridfoam.meta.field_names import PHI, VELOCITY, FieldName, field_name
+from gridfoam.utils.dimensions import dimTime, dimVolumetricFlux
+
+
+def create_fields(
+    grid: IGrid,
+    conditions: dict[str, ConditionConfig],
+    *,
+    dirichlet: Mapping[FieldName, Mapping[PatchName, Tensor]] | None = None,
+) -> dict[FieldName, CellField]:
+    """Expand patch selectors and build uniform fields without evaluating BCs.
+
+    Every mesh patch must have exactly one condition. Coupled conditions are
+    evaluated later, once their velocity, flux or thermal inputs exist.
+
+    ``dirichlet`` replaces values on configured ``fixedValue`` patches,
+    using exact patch names. Values have the field's component shape or
+    ``(patch_faces, *component_shape)`` and retain their autograd history.
+    The field's physical dimension also applies to its boundary values.
+    Unknown fields/patches and changes to boundary types are rejected.
+
+    Parameters
+    ----------
+    grid : IGrid
+        Mesh the fields are built on.
+    conditions : dict of str to ConditionConfig
+        Uniform internal values and patch conditions for each field.
+    dirichlet : mapping of FieldName to mapping of PatchName to Tensor, optional
+        Replacement values for configured ``fixedValue`` patches.
+
+    Returns
+    -------
+    dict of FieldName to CellField
+        Uniform fields with patch conditions attached and not evaluated.
+
+    Raises
+    ------
+    ValueError
+        A patch condition is missing or repeated, or a Dirichlet
+        override is unknown, not fixedValue, or nonfinite.
+    """
+    overrides = {} if dirichlet is None else dirichlet
+    labels = {field_name(name) for name in conditions}
+    unknown = overrides.keys() - labels
+    if unknown:
+        raise ValueError(f"unknown Dirichlet fields: {sorted(unknown)}")
+    fields: dict[FieldName, CellField] = {}
+    for name, config in conditions.items():
+        label = field_name(name)
+        patches: dict[PatchName, BoundaryCondition] = {}
+        for boundary in config.boundary.values():
+            condition = create_boundary_condition(
+                boundary, grid.dtype, grid.device
+            )
+            for patch in expand_patch_names(boundary.patches, grid.patches):
+                if patch in patches:
+                    raise ValueError(f"{label}: repeated boundary for {patch}")
+                patches[patch] = condition
+        missing = set(grid.patches) - patches.keys()
+        if missing:
+            raise ValueError(
+                f"{label}: missing boundary conditions for "
+                + str(sorted(map(str, missing)))
+            )
+        value = CellField.uniform(
+            grid,
+            config.internal,
+            config.dimension,
+            name=label,
+            boundary_conditions=patches,
+        )
+        for patch, data in overrides.get(label, {}).items():
+            if patch not in patches:
+                raise ValueError(f"{label}: unknown boundary patch {patch!r}")
+            if not isinstance(patches[patch], DirichletBC):
+                raise ValueError(
+                    f"{label}: Dirichlet binding requires a fixedValue "
+                    f"boundary at {patch}"
+                )
+            if not data.is_floating_point() or not torch.isfinite(data).all():
+                raise ValueError(
+                    f"{label}: boundary {patch} requires finite floating values"
+                )
+            for faces in grid.patches[patch]:
+                validate_boundary_shape(data, value, faces, label)
+            patches[patch] = DirichletBC(data)
+        fields[label] = value.with_boundary_conditions(patches)
+    return fields
+
+
+def initialise_flow(
+    fields: dict[FieldName, CellField], pressure_name: FieldName
+) -> FaceField:
+    """Seed inlet/outlet conditions with zero flux, then form ``Sf & U``.
+
+    Parameters
+    ----------
+    fields : dict of FieldName to CellField
+        Case fields, with velocity replaced and pressure initialised.
+    pressure_name : FieldName
+        Pressure field updated in ``fields``.
+
+    Returns
+    -------
+    FaceField
+        Volumetric flux formed from the corrected velocity.
+    """
+    velocity = fields[VELOCITY]
+    seed = FaceField.filled(
+        velocity.grid, dimVolumetricFlux, value=0.0, name=PHI
+    )
+    velocity = apply_fixed_cells(correct_inlet_outlet(velocity, seed))
+    phi = flux(velocity).with_name(PHI)
+    velocity = apply_fixed_cells(correct_inlet_outlet(velocity, phi))
+    phi = flux(velocity).with_name(PHI)
+    fields[VELOCITY] = velocity
+    fields[pressure_name] = initial_pressure(
+        fields[pressure_name], velocity, phi
+    )
+    return phi
+
+
+def initial_pressure(
+    pressure: CellField, velocity: CellField, phi: FaceField
+) -> CellField:
+    """Evaluate pressure with zero flux mismatch before momentum exists.
+
+    Parameters
+    ----------
+    pressure : CellField
+        Pressure whose boundary is evaluated.
+    velocity : CellField
+        Velocity used by the pressure boundary constraint.
+    phi : FaceField
+        Flux treated as having no mismatch.
+
+    Returns
+    -------
+    CellField
+        Pressure with boundaries constrained at zero flux mismatch.
+    """
+    grid = pressure.grid
+    reciprocal = correct_boundary(
+        CellField.uniform(
+            grid,
+            1.0,
+            dimTime,
+            boundary_conditions={
+                name: ZeroGradientBC() for name in grid.patches
+            },
+        )
+    )
+    return constrain_pressure(pressure, velocity, phi, reciprocal)
