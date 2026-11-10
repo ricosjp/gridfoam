@@ -14,7 +14,7 @@ help:
 	@echo "cpu-test                default pytest (excludes slow/profile/benchmark)"
 	@echo "coverage                pytest with branch coverage and HTML/JSON reports"
 	@echo "slow-test               pytest -m slow"
-	@echo "validation              every validation/**/run.py"
+	@echo "validation              every validations/**/run.py"
 	@echo "document                Sphinx HTML (runs validation plots)"
 	@echo "benchmark               CPU/CUDA sweep + plot; reuse cached OpenFOAM"
 	@echo "benchmark-openfoam      force OpenFOAM resolution sweep"
@@ -97,7 +97,7 @@ performance_check: benchmark profile-time profile-memory
 .PHONY: validation
 validation:
 	@set -eu; \
-	scripts=$$(find validation -name run.py | sort); \
+	scripts=$$(find validations -name run.py | sort); \
 	for script in $$scripts; do \
 		echo "==> $$script"; \
 		MPLBACKEND=Agg uv run python "$$script"; \

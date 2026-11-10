@@ -1,18 +1,23 @@
-# Gridfoam: Differentiable Fluid Solver of Hierarchical Grid
+# gridfoam: Differentiable fluid simulation on hierarchical grids
 
-gridfoam is a differentiable finite-volume solver for incompressible flow on
-Fluxel hierarchical grids. It provides SIMPLE, PISO, and PIMPLE algorithms,
-immersed boundaries, and PyTorch gradients through linear solves.
+gridfoam is a finite-volume solver for incompressible flow on Fluxel
+hierarchical grids. It supports steady and transient simulations with SIMPLE,
+PISO, and PIMPLE, including immersed boundaries, heat transfer, and turbulence
+models. PyTorch provides gradients for sensitivity analysis and optimization.
 
-Start with the [CPU cavity quickstart](docs/source/user_guide/quickstart.rst).
-See [configuration](docs/source/user_guide/configuration.rst) for YAML settings
-and [running cases](docs/source/user_guide/running_cases.rst) for bundled examples.
+Start with the [quickstart](docs/source/user_guide/quickstart.rst) to install
+gridfoam and run a lid-driven cavity on CPU. Then use the
+[configuration guide](docs/source/user_guide/configuration.rst) to adjust the
+case, or choose another simulation from [the examples guide](docs/source/user_guide/running_cases.rst).
 
-- [`examples/`](examples/) contains runnable flow, motion, and optimization cases.
-- [`assets/`](assets/README.md) contains reusable Jinja configuration templates.
-- [`experiments/`](experiments/README.md) contains numerical and OpenFOAM comparisons.
-- [`tests/profile/`](tests/profile/README.md) contains CPU/CUDA performance tools.
+- [`examples/`](examples/) — flow, heat transfer, moving boundaries, sensitivity analysis, and optimization.
+- [`assets/`](assets/README.md) — YAML cases to copy and adapt.
+- [`validations/`](validations/) — comparisons with analytical solutions and reference results.
+- [`experiments/`](experiments/) — numerical experiments and OpenFOAM comparisons.
+- [`tests/profile/`](tests/profile/README.md) — CPU and CUDA benchmarks and profiling tools.
 
-For development, see the [setup guide](docs/source/contributor_guide/development_setup.rst)
-and [data contracts](docs/source/contributor_guide/architecture/data_contracts.rst).
-Build the HTML documentation with `make document`; the result is in `docs/build/`.
+To work on gridfoam itself, follow the
+[development setup](docs/source/contributor_guide/development_setup.rst) and
+read the [architecture overview](docs/source/contributor_guide/architecture/index.rst).
+With the documentation dependencies installed, run `make document` and open
+`docs/build/index.html` to browse the documentation locally.

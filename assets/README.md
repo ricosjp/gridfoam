@@ -1,34 +1,33 @@
-Case YAML templates
-===================
+# Starter cases
 
-Starter cases under ``assets/``, grouped by physics rather than by
-solver name alone.
+These YAML files provide starting points for common simulations. Copy a case,
+adjust its mesh and boundary conditions, and choose an output directory. The
+files can be loaded directly; no template rendering is required.
 
-Layout
-------
+| Directory | Cases |
+| --- | --- |
+| `laminar/` | Steady SIMPLE and transient PISO or PIMPLE flow |
+| `heat/` | Pure conduction, a heated cavity, and a heat-transfer-coefficient wall |
+| `ras/` | Reynolds-averaged turbulence with k–epsilon or Spalart–Allmaras |
 
-* ``laminar/`` — Stokes / laminar Newtonian flow
+For example, from the repository root:
 
-  * ``simple.yaml`` — steady SIMPLE
-  * ``piso.yaml`` — transient PISO
-  * ``pimple.yaml`` — transient PIMPLE
+```sh
+cp assets/laminar/piso.yaml my-case.yaml
+```
 
-* ``heat/`` — Boussinesq heat transfer (needs ``properties.boussinesq``
-  **and** field ``T``; ``T`` alone does not enable heat)
+Edit `my-case.yaml` before running. Set `simulator.device` to `cpu` or `cuda`
+to match your PyTorch installation, and set
+`simulator.control.output.output_dir` to the directory for your results.
 
-  * ``simple_conduction.yaml`` — ``beta = 0``, pure conduction
-  * ``simple_boussinesq.yaml`` — differentially heated cavity
-  * ``simple_wall_htc.yaml`` — HTC wall (``externalWallHeatFluxTemperature``)
+```sh
+uv run python -m gridfoam.runner my-case.yaml
+```
 
-* ``ras/`` — Reynolds-averaged turbulence
+Heat-transfer cases require both `simulator.properties.boussinesq` and a
+temperature field named `T`. Adding `T` alone does not enable heat transport.
+The conduction starter uses `beta: 0` to disable buoyancy.
 
-  * ``simple_k_epsilon.yaml``
-  * ``simple_spalart_allmaras.yaml``
-
-Copy a file, change the mesh / BCs / ``output_dir``, then run from the
-repository root::
-
-    uv run python -c "from gridfoam.runner import Runner; Runner.from_config('assets/...').run()"
-
-Worked examples with OpenFOAM companions live under ``examples/``.
-Benchmark checks live under ``validation/``.
+See the [configuration guide](../docs/source/user_guide/configuration.rst) for
+the YAML structure, [`examples/`](../examples/) for complete simulations with
+OpenFOAM companions, and [`validations/`](../validations/) for numerical checks.
