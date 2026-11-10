@@ -1,5 +1,8 @@
 #!/bin/sh
-cd "${0%/*}" || exit                                # Run from this directory
+# Start from the repository root:
+#   ./examples/cavity_with_baffle/openfoam/Allrun
+CASE=$(CDPATH= cd "$(dirname "$0")" && pwd) || exit
+cd "$CASE" || exit
 . ${WM_PROJECT_DIR:?}/bin/tools/RunFunctions        # Tutorial run functions
 #------------------------------------------------------------------------------
 

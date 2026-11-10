@@ -1,143 +1,150 @@
-# gridfoam config file
-version: 0.3.0
+# SIMPLE drag case. Binary STL headers have no solid name, so the
+# immersed patch is _default. OpenFOAM names that patch {{ case_name }}.
+version: 0.0.1
 
-# Parameters
 inlet_speed: &inlet_speed {{ magU_ref }}
 flow_velocity: &flow_velocity [*inlet_speed, 0.0, 0.0]
 
-# Fluxel config (mesh generation)
 fluxel:
   domain:
+    coordinate_system: cartesian
     lower: [-8.0, -4.0, -4.0]
     upper: [16.0, 4.0, 4.0]
   root_resolution: [24, 8, 8]
   target_level: 2
   n_leaf_refinement: 2
-  mesh_path: {{ mesh_path }}
+  mesh_path: "{{ mesh_path }}"
   ibm_type: axis_projected
   motion: static
   refinement_regions:
-    - name: refinement_box
-      min: [-2.0, -2.0, -2.0]
+    - min: [-2.0, -2.0, -2.0]
       max: [6.0, 2.0, 2.0]
       level: 2
 
-# Simulator config (simulation settings)
 simulator:
-  # Control settings corresponding to system/controlDict
   control:
     deltaT: 1
     endTime: 500
+    writeControl: timeStep
     writeInterval: 100
+    precision: float64
     output:
       output_dir: "experiments/re_vs_cd/outputs/{{ case_name }}/gridfoam/{{ re_param }}"
-      base_name: {{ case_name }}
+      base_name: "{{ case_name }}"
       overwrite_file: true
-    precision: float64
-  # Fv schemes settings corresponding to system/fvSchemes
   fvSchemes:
+    ddtSchemes:
+      default: steadyState
+    gradSchemes:
+      default: Gauss linear
+      grad(U): cellLimited Gauss linear 1
     divSchemes:
-      default: upwind
-  # Fv solution settings corresponding to system/fvSolution
+      default: none
+      div(phi,U): Gauss upwind
+      div((nuEff*dev2(T(grad(U))))): Gauss linear
+    laplacianSchemes:
+      default: Gauss linear corrected
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: corrected
+    wallDist:
+      method: meshWave
   fvSolution:
-    adjustPhi: true  # OpenFOAM adjustPhi: scale adjustable outlet fluxes
-    algorithm:
-      type: simple
-      nNonOrthogonalCorrectors: 2
-      residualControl:
-        U: 1e-8
-        p: 1e-8
-      relaxationFactors:
-        equations:
-          U: 0.7
-          p: 0.3
-      pRefCell: 0
-      pRefValue: 0.0
-      consistent: true  # OpenFOAM SIMPLE consistent formulation
-    potentialFlow:  # OpenFOAM potentialFoam initialization (optional)
-      nNonOrthogonalCorrectors: 10
     solvers:
-      U:
-        method: bicgstab
-        preconditioner: jacobi
-        tolerance: 1e-8
-        rel_tolerance: 0.1
-        max_iter: 1000
-        norm_type: l_2
+      p:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-7
+        relTol: 0.01
+        maxIter: 1000
+      pFinal:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-8
+        relTol: 0
+        maxIter: 1000
       Phi:
-        method: cg
-        preconditioner: jacobi
-        tolerance: 1e-7
-        rel_tolerance: 0.01
-        max_iter: 1000
-        norm_type: l_2
-      p:
-        method: cg
-        preconditioner: jacobi
-        tolerance: 1e-7
-        rel_tolerance: 0.01
-        max_iter: 1000
-        norm_type: l_2
-  # Conditions corresponding to 0.orig
-  conditions:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-7
+        relTol: 0.01
+        maxIter: 1000
       U:
-        internal: *flow_velocity
-        boundary:
-          inlet:
-            type: dirichlet
-            patches: [x_minus]
-            value: *flow_velocity
-          outlet:
-            type: inlet_outlet
-            patches: [x_plus]
-            value: [0.0, 0.0, 0.0]
-          farfield:
-            type: slip
-            patches: [y_minus, y_plus, z_minus, z_plus]
-          wall:
-            type: dirichlet
-            patches: [_default]
-            value: [0.0, 0.0, 0.0]
-      p:
-        internal: 0.0
-        boundary:
-          inlet:
-            type: neumann
-            patches: [x_minus]
-            value: 0.0
-          outlet:
-            type: dirichlet
-            patches: [x_plus]
-            value: 0.0
-          farfield:
-            type: neumann
-            patches: [y_minus, y_plus, z_minus, z_plus]
-            value: 0.0
-          wall:
-            type: neumann
-            patches: [_default]
-            value: 0.0
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-8
+        relTol: 0.1
+        maxIter: 1000
+    SIMPLE:
+      nNonOrthogonalCorrectors: 2
+      consistent: true
+      residualControl:
+        U: 1.0e-8
+        p: 1.0e-8
+    potentialFlow:
+      nNonOrthogonalCorrectors: 10
+    relaxationFactors:
+      fields:
+        p: 0.3
+      equations:
+        U: 0.7
+    adjustPhi: true
+  conditions:
+    U:
+      dimension: "[0 1 -1 0 0 0 0]"
+      internal: *flow_velocity
+      boundary:
+        inlet:
+          type: fixedValue
+          patches: [domain:xMinus]
+          value: *flow_velocity
+        outlet:
+          type: inletOutlet
+          patches: [domain:xPlus]
+          value: [0.0, 0.0, 0.0]
+        farfield:
+          type: slip
+          patches: [domain:yMinus, domain:yPlus, domain:zMinus, domain:zPlus]
+        wall:
+          type: noSlip
+          patches: [_default]
+    p:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        inlet:
+          type: zeroGradient
+          patches: [domain:xMinus]
+        outlet:
+          type: fixedValue
+          patches: [domain:xPlus]
+          value: 0.0
+        walls:
+          type: zeroGradient
+          patches: [domain:yMinus, domain:yPlus, domain:zMinus, domain:zPlus, _default]
   properties:
     transport:
-      type: newtonian
+      type: Newtonian
       nu: {{ nu }}
     turbulence:
-      type: laminar
-  # Post processing settings
+      simulationType: laminar
+      model: Stokes
   post_processing:
     continuityError:
-      phi: "phi"
+      writeInterval: 1
     solverInfo:
       fields: [U, p]
+      writeInterval: 1
     forceCoeff:
       patches: [_default]
       rho: 1.0
-      magU_ref: {{ magU_ref }}
-      A_ref: {{ A_ref }}
-      L_ref: {{ L_ref }}
+      magUInf: {{ magU_ref }}
+      Aref: {{ A_ref }}
+      lRef: {{ L_ref }}
+      surfaceIntegration: true
       local_coord:
         drag_dir: [1.0, 0.0, 0.0]
         lift_dir: [0.0, 0.0, 1.0]
         center_of_rotation: [0.0, 0.0, 0.0]
-  # Device settings
   device: cuda

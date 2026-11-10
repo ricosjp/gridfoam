@@ -239,7 +239,10 @@ def main() -> None:
 
     for case_name in CASE_NAMES:
         for scheme in GRAD_SCHEMES:
-            vtu_path = args.input_dir / f"{case_name}_{scheme}.vtu"
+            index = list(CASE_NAMES).index(case_name) * len(
+                GRAD_SCHEMES
+            ) + list(GRAD_SCHEMES).index(scheme)
+            vtu_path = args.input_dir / f"grad_{index:06d}.vtu"
             if not vtu_path.exists():
                 raise FileNotFoundError(f"VTU file not found: {vtu_path}")
 

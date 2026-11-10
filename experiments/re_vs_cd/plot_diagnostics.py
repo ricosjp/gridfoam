@@ -1,15 +1,24 @@
+# ruff: noqa: E402
 from __future__ import annotations
 
 import argparse
 import csv
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import yaml
-from openfoam_diagnostics import ensure_openfoam_diagnostic_csvs
+
+_REPO_ROOT = str(Path(__file__).resolve().parents[2])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from experiments.re_vs_cd.openfoam_diagnostics import (
+    ensure_openfoam_diagnostic_csvs,  # noqa: E402
+)
 from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parent

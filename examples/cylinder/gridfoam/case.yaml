@@ -1,0 +1,173 @@
+# pimpleFoam cylinder. Each comment names the OpenFOAM file that block replaces.
+# gridfoam config file version
+version: 0.0.1
+
+# system/blockMeshDict and system/snappyHexMeshDict
+fluxel:
+  domain:
+    coordinate_system: cartesian
+    lower: [-8.0, -4.0, -4.0]
+    upper: [16.0, 4.0, 4.0]
+  # blockMesh hex (96 32 32)
+  root_resolution: [96, 32, 32]
+  # snappyHexMesh refinementSurfaces cylinder level (2 2)
+  target_level: 2
+  n_leaf_refinement: 0
+  refinement_regions:
+    # snappyHexMesh refinementBox, mode inside, level 2
+    - min: [-2.0, -2.0, -2.0]
+      max: [6.0, 2.0, 2.0]
+      level: 2
+  # Binary STL with an empty header, so the immersed patch is _default.
+  # OpenFOAM names that patch cylinder in snappyHexMeshDict.
+  mesh_path: examples/cylinder/data/cylinder.stl
+  ibm_type: axis_projected
+  motion: static
+
+simulator:
+  # system/controlDict
+  control:
+    deltaT: 0.05
+    endTime: 150
+    writeControl: timeStep
+    writeInterval: 100
+    # gridfoam; OpenFOAM selects this with WM_PRECISION_OPTION
+    precision: float64
+    # gridfoam writers; OpenFOAM writes time directories in the case
+    output:
+      output_dir: examples/cylinder/gridfoam/outputs
+      base_name: cylinder
+      overwrite_file: true
+
+  # system/fvSchemes
+  fvSchemes:
+    ddtSchemes:
+      default: Euler
+    gradSchemes:
+      default: Gauss linear
+      grad(U): cellLimited Gauss linear 1
+    divSchemes:
+      default: none
+      # OpenFOAM writes "bounded Gauss upwind"
+      div(phi,U): Gauss upwind
+      div((nuEff*dev2(T(grad(U))))): Gauss linear
+    laplacianSchemes:
+      default: Gauss linear corrected
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: corrected
+    wallDist:
+      method: meshWave
+
+  # system/fvSolution
+  # OpenFOAM uses GAMG/GaussSeidel for p and smoothSolver/GaussSeidel for U.
+  fvSolution:
+    solvers:
+      p:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-7
+        relTol: 0.01
+      pFinal:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-8
+        relTol: 0
+      # potentialFoam reuses the p solver
+      Phi:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-7
+        relTol: 0.01
+      U:
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-8
+        relTol: 0.1
+      UFinal:
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-8
+        relTol: 0.1
+    PIMPLE:
+      nNonOrthogonalCorrectors: 1
+      nCorrectors: 2
+      nOuterCorrectors: 2
+      consistent: false
+      residualControl:
+        U:
+          tolerance: 1.0e-5
+          relTol: 0
+        p:
+          tolerance: 1.0e-5
+          relTol: 0
+    potentialFlow:
+      nNonOrthogonalCorrectors: 10
+    relaxationFactors:
+      # OpenFOAM lists p under equations; pressure relaxation is a field factor
+      fields:
+        p: 1
+      equations:
+        U: 1
+
+  # 0.orig/U and 0.orig/p
+  # inlet is domain:xMinus. outlet is domain:xPlus. sideWalls are the four remaining faces.
+  conditions:
+    U:
+      dimension: "[0 1 -1 0 0 0 0]"
+      internal: [1.0, 0.0, 0.0]
+      boundary:
+        inlet:
+          type: fixedValue
+          patches: [domain:xMinus]
+          value: [1.0, 0.0, 0.0]
+        outlet:
+          type: inletOutlet
+          patches: [domain:xPlus]
+          value: [0.0, 0.0, 0.0]
+        sideWalls:
+          type: slip
+          patches: [domain:yMinus, domain:yPlus, domain:zMinus, domain:zPlus]
+        cylinder:
+          type: noSlip
+          patches: [_default]
+    p:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        inlet:
+          type: zeroGradient
+          patches: [domain:xMinus]
+        outlet:
+          type: fixedValue
+          patches: [domain:xPlus]
+          value: 0.0
+        walls:
+          type: zeroGradient
+          patches: [domain:yMinus, domain:yPlus, domain:zMinus, domain:zPlus, _default]
+
+  # constant/transportProperties and constant/turbulenceProperties
+  # Re = 1.0 * 1.0 / 0.01 = 100
+  properties:
+    transport:
+      type: Newtonian
+      nu: 0.01
+    turbulence:
+      simulationType: laminar
+      model: Stokes
+
+  # system/forceCoeffs. OpenFOAM also sets pitchAxis (0 0 1).
+  post_processing:
+    forceCoeff:
+      patches: [_default]
+      rho: 1.0
+      magUInf: 1.0
+      lRef: 1.0
+      Aref: 8.0
+      local_coord:
+        drag_dir: [1.0, 0.0, 0.0]
+        lift_dir: [0.0, 1.0, 0.0]
+        center_of_rotation: [0.0, 0.0, 0.0]
+
+  device: cuda

@@ -1,0 +1,133 @@
+# Translating square prism on a fixed background mesh.
+# Rest pose [0.4, 0.6] x [0.4, 0.6]; U_wall = (1.5, 0, 0) for 0.20
+# (travel 0.30). The refinement corridor covers that path so update_ib
+# can refresh IBM data without leaving target_level.
+version: 0.0.1
+
+inlet_speed: &inlet_speed 1.0
+body_speed: &body_speed 1.5
+flow_velocity: &flow_velocity [*inlet_speed, 0.0, 0.0]
+body_velocity: &body_velocity [*body_speed, 0.0, 0.0]
+
+fluxel:
+  domain:
+    coordinate_system: cartesian
+    lower: [0.0, 0.0, 0.0]
+    upper: [2.0, 1.0, 0.1]
+  root_resolution: [16, 8, 1]
+  target_level: 2
+  n_leaf_refinement: 0
+  mesh_path: examples/dynamic_motions/data/cube.stl
+  ibm_type: axis_projected
+  motion: dynamic
+  refinement_regions:
+    - name: travel_corridor
+      min: [0.25, 0.25, 0.0]
+      max: [1.10, 0.75, 0.1]
+      level: 2
+
+simulator:
+  control:
+    deltaT: 0.01
+    endTime: 0.20
+    writeControl: timeStep
+    writeInterval: 5
+    output:
+      output_dir: "examples/dynamic_motions/update_ib/outputs"
+      base_name: "update_ib"
+      overwrite_file: true
+    precision: float64
+  fvSchemes:
+    ddtSchemes:
+      default: Euler
+    gradSchemes:
+      default: Gauss linear
+    divSchemes:
+      default: none
+      div(phi,U): Gauss upwind
+      div((nuEff*dev2(T(grad(U))))): Gauss linear
+    laplacianSchemes:
+      default: Gauss linear orthogonal
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: orthogonal
+  fvSolution:
+    adjustPhi: true
+    PISO:
+      nNonOrthogonalCorrectors: 0
+      nCorrectors: 2
+      pRefCell: 0
+      pRefValue: 0.0
+    solvers:
+      U:
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1e-5
+        relTol: 0.0
+        maxIter: 500
+      p:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1e-6
+        relTol: 0.05
+        maxIter: 1000
+      pFinal:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1e-6
+        relTol: 0.0
+        maxIter: 1000
+  conditions:
+    U:
+      # Required physical dimensions (velocity: L/T).
+      dimension: {L: 1, T: -1}
+      internal: *flow_velocity
+      boundary:
+        inlet:
+          type: fixedValue
+          patches: [domain:xMinus]
+          value: *flow_velocity
+        outlet:
+          type: inletOutlet
+          patches: [domain:xPlus]
+          value: [0.0, 0.0, 0.0]
+        farfield:
+          type: slip
+          patches: [domain:yMinus, domain:yPlus]
+        frontAndBack:
+          type: slip
+          patches: [domain:zMinus, domain:zPlus]
+        wall:
+          type: fixedValue
+          patches: [_default]
+          value: *body_velocity
+    p:
+      # Kinematic pressure (p/rho): L^2/T^2
+      dimension: {L: 2, T: -2}
+      internal: 0.0
+      boundary:
+        inlet:
+          type: zeroGradient
+          patches: [domain:xMinus]
+        outlet:
+          type: fixedValue
+          patches: [domain:xPlus]
+          value: 0.0
+        farfield:
+          type: zeroGradient
+          patches: [domain:yMinus, domain:yPlus]
+        frontAndBack:
+          type: zeroGradient
+          patches: [domain:zMinus, domain:zPlus]
+        wall:
+          type: fixedFluxPressure
+          patches: [_default]
+  properties:
+    transport:
+      type: Newtonian
+      nu: 0.01
+    turbulence:
+      simulationType: laminar
+      model: Stokes
+  device: cpu

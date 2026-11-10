@@ -1,0 +1,116 @@
+# icoFoam cavity with an internal baffle.
+# Each comment names the OpenFOAM file it replaces.
+# gridfoam config file version
+version: 0.0.1
+
+# system/blockMeshDict. The baffle is system/topoSetDict plus createBaffles.
+fluxel:
+  domain:
+    coordinate_system: cartesian
+    lower: [0.0, 0.0, 0.0]
+    upper: [0.1, 0.1, 0.01]
+  root_resolution: [20, 20, 1]
+  target_level: 0
+  n_leaf_refinement: 0
+  # topoSet box (0.049 0 0) (0.051 0.05 0.01). STL solid name is baffle.
+  mesh_path: examples/cavity_with_baffle/data/baffle.stl
+  ibm_type: axis_projected
+  motion: static
+
+simulator:
+  # system/controlDict
+  control:
+    deltaT: 0.005
+    endTime: 0.5
+    writeControl: timeStep
+    writeInterval: 20
+    precision: float64
+    output:
+      output_dir: examples/cavity_with_baffle/gridfoam/outputs
+      base_name: cavity_with_baffle
+      overwrite_file: true
+
+  # system/fvSchemes
+  fvSchemes:
+    ddtSchemes:
+      default: Euler
+    gradSchemes:
+      default: Gauss linear
+      grad(p): Gauss linear
+    divSchemes:
+      default: none
+      div(phi,U): Gauss linear
+      div((nuEff*dev2(T(grad(U))))): Gauss linear
+    laplacianSchemes:
+      default: Gauss linear orthogonal
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: orthogonal
+
+  # system/fvSolution
+  fvSolution:
+    solvers:
+      p:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-6
+        relTol: 0.05
+      pFinal:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-6
+        relTol: 0
+      U:
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-5
+        relTol: 0
+    PISO:
+      nCorrectors: 2
+      nNonOrthogonalCorrectors: 0
+      pRefCell: 0
+      pRefValue: 0
+    adjustPhi: true
+
+  # 0.orig/U and 0.orig/p, plus the baffle from createBafflesDict.
+  # OpenFOAM names the two baffle sides internalWall and internalWall-shadow.
+  conditions:
+    U:
+      dimension: "[0 1 -1 0 0 0 0]"
+      internal: [0.0, 0.0, 0.0]
+      boundary:
+        movingWall:
+          type: fixedValue
+          patches: [domain:yPlus]
+          value: [1.0, 0.0, 0.0]
+        fixedWalls:
+          type: noSlip
+          patches: [domain:xMinus, domain:xPlus, domain:yMinus]
+        baffle:
+          type: noSlip
+          patches: [baffle]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+    p:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        walls:
+          type: zeroGradient
+          patches: [domain:xMinus, domain:xPlus, domain:yMinus, domain:yPlus, baffle]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+
+  # constant/transportProperties. icoFoam has no turbulenceProperties.
+  properties:
+    transport:
+      type: Newtonian
+      nu: 0.01
+    turbulence:
+      simulationType: laminar
+      model: Stokes
+
+  device: cuda

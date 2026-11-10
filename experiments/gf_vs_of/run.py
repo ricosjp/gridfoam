@@ -1,10 +1,13 @@
+from __future__ import annotations
+
+import argparse
 import json
 import subprocess
+import xml.etree.ElementTree as ET
 from enum import StrEnum
 from pathlib import Path
 
 import matplotlib.colors as mcolors
-import mlflow
 import numpy as np
 import pyvista as pv
 import yaml
@@ -197,16 +200,20 @@ def plot(
                 (
                     3,
                     row.err_theta_field,
-                    _field_clim(sliced_mesh, row.err_theta_field.name),
+                    (0.0, 180.0),
                     row.err_theta_field.name,
                 )
             )
 
         for col_idx, item, clim, title in panels:
             plotter.subplot(row_idx, col_idx)
+            # Pass scalar arrays explicitly.  Reusing one DataSet across
+            # subplots makes VTK active-scalars bleed (e.g. of_p renders
+            # of_pAbs), which disagrees with err_* computed from cell_data.
+            values = np.asarray(sliced_mesh.cell_data[item.name])
             plotter.add_mesh(
-                sliced_mesh,
-                scalars=item.name,
+                sliced_mesh.copy(deep=True),
+                scalars=values,
                 cmap=item.cmap,
                 clim=clim,
                 show_edges=True,
@@ -227,25 +234,110 @@ def plot(
 
 def load_openfoam_mesh(cfg: CaseConfig) -> pv.DataSet:
     vtk_dir = cfg.get_openfoam_case_dir() / "VTK"
-    vtu = next(vtk_dir.rglob("internal.vtu"), None)
-    if vtu is None:
+    vtus = sorted(vtk_dir.rglob("internal.vtu"))
+    if not vtus:
         msg = f"No internal.vtu found in {vtk_dir}"
         raise FileNotFoundError(msg)
-    pvmesh = pv.read(vtu)
+    pvmesh = pv.read(vtus[-1])
     assert isinstance(pvmesh, pv.DataSet)
     return pvmesh
 
 
 def load_gridfoam_mesh(cfg: CaseConfig) -> pv.DataSet:
     vtu_dir = cfg.get_gridfoam_case_dir() / "outputs"
-    vtus = vtu_dir.glob("*[0-9][0-9][0-9][0-9].vtu")
-    if not vtus:
-        msg = f"No .vtu files found in {vtu_dir}"
-        raise FileNotFoundError(msg)
-    vtu = sorted(vtus)[-1]
-    pvmesh = pv.read(vtu)
+    collection = vtu_dir / f"{cfg.name}_cells.pvd"
+    entries = ET.parse(collection).findall(".//DataSet")
+    if not entries:
+        raise ValueError(f"No cell datasets in {collection}")
+    pvmesh = pv.read(vtu_dir / entries[-1].attrib["file"])
     assert isinstance(pvmesh, pv.DataSet)
     return pvmesh
+
+
+def _align_pressure_fields(mesh: pv.DataSet) -> None:
+    """Pair Boussinesq pressures so ``*_p`` is the solved field.
+
+    OpenFOAM writes absolute ``p`` and solved ``p_rgh``.  gridfoam writes
+    its configured pressure field (``p`` or ``p_rgh``). Compare reduced
+    pressure when available on both sides.
+    """
+    if "gf_p_rgh" in mesh.cell_data:
+        mesh.cell_data["gf_p"] = np.asarray(mesh.cell_data["gf_p_rgh"])
+    if "of_p_rgh" not in mesh.cell_data:
+        return
+    if "of_p" in mesh.cell_data:
+        mesh.cell_data["of_pAbs"] = np.asarray(mesh.cell_data["of_p"])
+    mesh.cell_data["of_p"] = np.asarray(mesh.cell_data["of_p_rgh"])
+
+
+def _has_pair(mesh: pv.DataSet, name: str) -> bool:
+    return f"gf_{name}" in mesh.cell_data and f"of_{name}" in mesh.cell_data
+
+
+def _vector_plot_row(mesh: pv.DataSet, name: str) -> PlotRow:
+    """Magnitude / angle error row for a shared vector field."""
+    gf = np.asarray(mesh.cell_data[f"gf_{name}"])
+    of = np.asarray(mesh.cell_data[f"of_{name}"])
+    gf_mag = np.linalg.norm(gf, ord=2, axis=1)
+    of_mag = np.linalg.norm(of, ord=2, axis=1)
+    err_mag = np.abs(gf_mag - of_mag)
+    mesh.cell_data[f"err_mag_{name}"] = err_mag
+
+    denom = gf_mag * of_mag
+    mask = denom > 0.0
+    # Direction is undefined if either velocity vanishes.
+    cos_theta = np.full_like(denom, np.nan)
+    cos_theta[mask] = np.sum(gf[mask] * of[mask], axis=1) / denom[mask]
+    cos_theta = np.clip(cos_theta, -1.0, 1.0)
+    err_theta = np.rad2deg(np.arccos(cos_theta))
+    mesh.cell_data[f"err_theta_{name}"] = err_theta
+
+    return PlotRow(
+        ref_field=PlotItem(name=f"of_{name}", cmap=FAST_CMAP),
+        our_field=PlotItem(name=f"gf_{name}", cmap=FAST_CMAP),
+        err_mag_field=PlotItem(name=f"err_mag_{name}", cmap="magma"),
+        err_theta_field=PlotItem(name=f"err_theta_{name}", cmap="coolwarm"),
+    )
+
+
+def _scalar_plot_row(
+    mesh: pv.DataSet, name: str, *, cmap: str | mcolors.Colormap = "coolwarm"
+) -> PlotRow:
+    """Absolute-error row for a shared scalar field."""
+    gf = np.asarray(mesh.cell_data[f"gf_{name}"]).reshape(-1)
+    of = np.asarray(mesh.cell_data[f"of_{name}"]).reshape(-1)
+    err = np.abs(gf - of)
+    mesh.cell_data[f"err_{name}"] = err
+    return PlotRow(
+        ref_field=PlotItem(name=f"of_{name}", cmap=cmap),
+        our_field=PlotItem(name=f"gf_{name}", cmap=cmap),
+        err_mag_field=PlotItem(name=f"err_{name}", cmap="magma"),
+        err_theta_field=None,
+    )
+
+
+def build_plot_context(mesh: pv.DataSet) -> list[PlotRow]:
+    """Build comparison rows for fields common to both solvers."""
+    rows: list[PlotRow] = []
+    if _has_pair(mesh, "U"):
+        rows.append(_vector_plot_row(mesh, "U"))
+    if _has_pair(mesh, "p"):
+        rows.append(_scalar_plot_row(mesh, "p"))
+    if _has_pair(mesh, "pAbs"):
+        rows.append(_scalar_plot_row(mesh, "pAbs"))
+    if _has_pair(mesh, "T"):
+        rows.append(_scalar_plot_row(mesh, "T"))
+    for name in ("k", "tau", "epsilon", "nut", "nuEff", "nuTilda"):
+        if _has_pair(mesh, name):
+            rows.append(_scalar_plot_row(mesh, name, cmap=FAST_CMAP))
+    if not rows:
+        available = sorted(mesh.cell_data.keys())
+        raise KeyError(
+            "no shared fields to compare "
+            "(need gf_/of_ pairs among U, p, T, k, tau, nut, ...); "
+            f"available={available}"
+        )
+    return rows
 
 
 def run_openfoam(of_dir: Path):
@@ -261,21 +353,74 @@ def run_gridfoam(gf_dir: Path):
     subprocess.run(["uv", "run", "python", str(gridfoam_script)], check=True)
 
 
-def main() -> None:
-    mlflow.set_tracking_uri("sqlite:///mlflow.db")
-    # group experiments
-    mlflow.set_experiment("gridfoam vs openfoam Experiment")
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Compare gridfoam and OpenFOAM example outputs. "
+            "Use --cases / --exclude to select a subset."
+        )
+    )
+    parser.add_argument(
+        "--cases",
+        nargs="+",
+        metavar="NAME",
+        help="Only run these case names (default: all in parameters.yml).",
+    )
+    parser.add_argument(
+        "--exclude",
+        nargs="+",
+        metavar="NAME",
+        default=[],
+        help="Skip these case names (e.g. --exclude cylinder).",
+    )
+    return parser.parse_args(argv)
 
+
+def select_cases(
+    cases: list[CaseConfig],
+    *,
+    include: list[str] | None,
+    exclude: list[str],
+) -> list[CaseConfig]:
+    """Filter cases by optional include and exclude name lists."""
+    known = {case.name for case in cases}
+    if include is not None:
+        unknown = set(include) - known
+        if unknown:
+            raise SystemExit(
+                f"unknown --cases: {sorted(unknown)}; known: {sorted(known)}"
+            )
+        wanted = set(include)
+        cases = [case for case in cases if case.name in wanted]
+    if exclude:
+        unknown = set(exclude) - known
+        if unknown:
+            raise SystemExit(
+                f"unknown --exclude: {sorted(unknown)}; known: {sorted(known)}"
+            )
+        skip = set(exclude)
+        cases = [case for case in cases if case.name not in skip]
+    if not cases:
+        raise SystemExit("no cases left after --cases / --exclude")
+    return cases
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = _parse_args(argv)
     parameters = load_experiment_parameters(PARAMETERS_PATH)
+    cases = select_cases(
+        parameters.case, include=args.cases, exclude=args.exclude
+    )
 
-    # gridfoam experiments
-    for case_cfg in parameters.case:
+    for case_cfg in cases:
         if case_cfg.gridfoam:
             print(f"Running gridfoam for {case_cfg.name}")
             run_gridfoam(case_cfg.get_gridfoam_case_dir())
         if case_cfg.openfoam:
             print(f"Running openfoam for {case_cfg.name}")
             run_openfoam(case_cfg.get_openfoam_case_dir())
+        if not case_cfg.gridfoam and not case_cfg.openfoam:
+            print(f"Plotting {case_cfg.name} from existing outputs")
 
         # load gridfoam and openfoam meshes
         gridfoam_mesh = load_gridfoam_mesh(case_cfg)
@@ -285,100 +430,37 @@ def main() -> None:
         # fields are prefixed with "gf_".
         rename_fields(gridfoam_mesh, "gf_")
         rename_fields(openfoam_mesh, "of_")
+        _align_pressure_fields(openfoam_mesh)
 
         # map fields from gridfoam onto openfoam mesh
         map_fields(gridfoam_mesh, openfoam_mesh)
 
         # slice meshes at each slice mode
         for slice_mode in case_cfg.slice_modes:
-            run_name = f"{case_cfg.name}_{slice_mode.value}"
-            with mlflow.start_run(nested=True, run_name=run_name):
-                mlflow.log_params(
-                    {
-                        "case_name": case_cfg.name,
-                        "slice_mode": slice_mode.value,
-                        "slice_origin": case_cfg.slice_origin,
-                    }
-                )
+            slice_normal = case_cfg.get_slice_normal(slice_mode)
+            slice_origin = case_cfg.slice_origin
+            sliced_mesh = slice_mesh(openfoam_mesh, slice_origin, slice_normal)
 
-                slice_normal = case_cfg.get_slice_normal(slice_mode)
-                slice_origin = case_cfg.slice_origin
-                sliced_mesh = slice_mesh(
-                    openfoam_mesh, slice_origin, slice_normal
-                )
+            plot_context = build_plot_context(sliced_mesh)
+            output_path = case_cfg.get_case_dir() / "plots" / slice_mode.value
+            output_file = plot(
+                slice_mode=slice_mode,
+                sliced_mesh=sliced_mesh,
+                plot_context=plot_context,
+                output_path=output_path,
+            )
+            print(f"Wrote {output_file}")
 
-                # calculate error in magnitude and angle of U
-                gf_U = sliced_mesh.cell_data["gf_U"]
-                of_U = sliced_mesh.cell_data["of_U"]
-                gf_mag_U = np.linalg.norm(gf_U, ord=2, axis=1)
-                of_mag_U = np.linalg.norm(of_U, ord=2, axis=1)
-                err_mag_U = np.abs(gf_mag_U - of_mag_U)
-                sliced_mesh.cell_data["err_mag_U"] = err_mag_U
-
-                denom = gf_mag_U * of_mag_U
-                mask = denom > 0.0
-                cos_theta = np.where(
-                    mask,
-                    np.sum(gf_U * of_U, axis=1) / denom,
-                    0.0,
+            for row in plot_context:
+                err = np.asarray(
+                    sliced_mesh.cell_data[row.err_mag_field.name]
+                ).reshape(-1)
+                print(
+                    f"  {row.err_mag_field.name}: "
+                    f"L1={np.linalg.norm(err, ord=1):.3e} "
+                    f"L2={np.linalg.norm(err, ord=2):.3e} "
+                    f"Linf={np.linalg.norm(err, ord=np.inf):.3e}"
                 )
-                cos_theta = np.clip(cos_theta, -1.0, 1.0)
-                err_theta = np.rad2deg(np.arccos(cos_theta)) - 90.0
-                sliced_mesh.cell_data["err_theta"] = err_theta
-                plot_rows_U = PlotRow(
-                    ref_field=PlotItem(name="of_U", cmap=FAST_CMAP),
-                    our_field=PlotItem(name="gf_U", cmap=FAST_CMAP),
-                    err_mag_field=PlotItem(name="err_mag_U", cmap="magma"),
-                    err_theta_field=PlotItem(name="err_theta", cmap="coolwarm"),
-                )
-
-                # calculate error in pressure
-                gf_p = sliced_mesh.cell_data["gf_p"]
-                of_p = sliced_mesh.cell_data["of_p"]
-                err_p = np.abs(gf_p - of_p)
-                sliced_mesh.cell_data["err_p"] = err_p
-                plot_rows_p = PlotRow(
-                    ref_field=PlotItem(name="of_p", cmap="coolwarm"),
-                    our_field=PlotItem(name="gf_p", cmap="coolwarm"),
-                    err_mag_field=PlotItem(name="err_p", cmap="magma"),
-                    err_theta_field=None,
-                )
-
-                # plot results
-                plot_context = [plot_rows_U, plot_rows_p]
-                output_path = (
-                    case_cfg.get_case_dir() / "plots" / slice_mode.value
-                )
-                output_file = plot(
-                    slice_mode=slice_mode,
-                    sliced_mesh=sliced_mesh,
-                    plot_context=plot_context,
-                    output_path=output_path,
-                )
-
-                # calculate L1, L2, and Linf errors
-                err_mag_U_l1 = np.linalg.norm(err_mag_U, ord=1).item()
-                err_mag_U_l2 = np.linalg.norm(err_mag_U, ord=2).item()
-                err_mag_U_linf = np.linalg.norm(err_mag_U, ord=np.inf).item()
-                err_theta_l1 = np.linalg.norm(err_theta, ord=1).item()
-                err_theta_l2 = np.linalg.norm(err_theta, ord=2).item()
-                err_theta_linf = np.linalg.norm(err_theta, ord=np.inf).item()
-                err_p_l1 = np.linalg.norm(err_p, ord=1).item()
-                err_p_l2 = np.linalg.norm(err_p, ord=2).item()
-                err_p_linf = np.linalg.norm(err_p, ord=np.inf).item()
-                metrics = {
-                    "mag_U_L1": err_mag_U_l1,
-                    "mag_U_L2": err_mag_U_l2,
-                    "mag_U_Linf": err_mag_U_linf,
-                    "theta_L1": err_theta_l1,
-                    "theta_L2": err_theta_l2,
-                    "theta_Linf": err_theta_linf,
-                    "p_L1": err_p_l1,
-                    "p_L2": err_p_l2,
-                    "p_Linf": err_p_linf,
-                }
-                mlflow.log_metrics(metrics)
-                mlflow.log_artifact(str(output_file))
 
 
 if __name__ == "__main__":

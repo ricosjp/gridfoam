@@ -1,0 +1,127 @@
+# Inverse: recover the hot-wall temperature from a mid-slab probe.
+# Truth: T(y) = T_hot * y with T_cold = 0, so the mid-plane mean is T_hot / 2.
+version: 0.0.1
+
+fluxel:
+  domain:
+    coordinate_system: cartesian
+    lower: [0.0, 0.0, 0.0]
+    upper: [0.1, 1.0, 0.1]
+  root_resolution: [1, 16, 1]
+  target_level: 0
+  n_leaf_refinement: 0
+  ibm_type: axis_projected
+  motion: static
+
+simulator:
+  control:
+    deltaT: 1.0
+    endTime: 8
+    writeControl: timeStep
+    writeInterval: 8
+    precision: float64
+    output:
+      output_dir: examples/optimize/wall_temperature/outputs
+      base_name: wall_temperature
+      overwrite_file: true
+
+  fvSchemes:
+    ddtSchemes:
+      default: steadyState
+    gradSchemes:
+      default: Gauss linear
+    divSchemes:
+      default: none
+      div(phi,U): Gauss linear
+      div(phi,T): Gauss linear
+      div((nuEff*dev2(T(grad(U))))): Gauss linear
+    laplacianSchemes:
+      default: Gauss linear orthogonal
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: orthogonal
+
+  fvSolution:
+    solvers:
+      p:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-8
+        relTol: 0.0
+      U:
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-8
+        relTol: 0.0
+      T:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-10
+        relTol: 0.0
+    SIMPLE:
+      nNonOrthogonalCorrectors: 0
+      consistent: false
+      momentumPredictor: true
+      pRefCell: 0
+      pRefValue: 0
+    relaxationFactors:
+      equations:
+        U: 0.7
+        T: 1.0
+      fields:
+        p: 0.3
+
+  conditions:
+    U:
+      dimension: "[0 1 -1 0 0 0 0]"
+      internal: [0.0, 0.0, 0.0]
+      boundary:
+        walls:
+          type: noSlip
+          patches: [domain:yMinus, domain:yPlus]
+        frontAndBack:
+          type: empty
+          patches: [domain:xMinus, domain:xPlus, domain:zMinus, domain:zPlus]
+    p:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        walls:
+          type: fixedFluxPressure
+          patches: [domain:yMinus, domain:yPlus]
+        frontAndBack:
+          type: empty
+          patches: [domain:xMinus, domain:xPlus, domain:zMinus, domain:zPlus]
+    T:
+      dimension: "[0 0 0 1 0 0 0]"
+      internal: 0.5
+      boundary:
+        cold:
+          type: fixedValue
+          patches: [domain:yMinus]
+          value: 0.0
+        hot:
+          type: fixedValue
+          patches: [domain:yPlus]
+          value: 1.0
+        frontAndBack:
+          type: empty
+          patches: [domain:xMinus, domain:xPlus, domain:zMinus, domain:zPlus]
+
+  properties:
+    transport:
+      type: Newtonian
+      nu: 1.0
+    turbulence:
+      simulationType: laminar
+      model: Stokes
+    boussinesq:
+      beta: 0.0
+      TRef: 0.0
+      Pr: 1.0
+      Prt: 1.0
+      g: [0.0, -9.81, 0.0]
+      hRef: 0.0
+
+  device: cpu

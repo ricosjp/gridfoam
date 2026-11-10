@@ -9,18 +9,13 @@ from functools import partial
 from pathlib import Path
 from typing import Literal
 
-import mlflow
 import torch
 import yaml
 from jinja2 import Template
 from pydantic import BaseModel
 
-from gridfoam.algorithms.factory import create_algorithm
-from gridfoam.core.grid.factory import create_grid
-from gridfoam.io.vtu import save_export_fields_as_vtu, to_unstructured_grid
-from gridfoam.meta.config import GridfoamConfig, ManualAlgorithm
-from gridfoam.post.diagnostics import DiagnosticsCollector
-from gridfoam.post.forces.evaluator import ForceEvaluator
+from gridfoam.meta.config import GridfoamConfig
+from gridfoam.runner import Runner
 
 PARAMETERS_PATH = Path("experiments/re_vs_cd/data/parameters.yml")
 GRIDFOAM_TEMPLATE_PATH = Path(
@@ -226,85 +221,32 @@ def run_openfoam_case(
 
 
 def calculate_drag_coefficient(config: GridfoamConfig) -> float:
-    grid = None
-    algorithm = None
-    ugrid = None
-    force_evaluator = None
-    diagnostics = None
-    cd = float("nan")
+    """Run with coefficient/diagnostic CSVs and VTK managed by the runner."""
+    post = config.simulator.post_processing
+    if post is None or post.force_coeff is None:
+        raise ValueError("forceCoeff is required")
+    output = config.simulator.control.output
+    output.output_dir.mkdir(parents=True, exist_ok=True)
+    configure_run_logger(output.output_dir / "run.log")
+    last_cd: float | None = None
     try:
-        grid = create_grid(config)
-
-        phase = None
-        algorithm_config = grid.sim_config.fvSolution.algorithm
-        if isinstance(algorithm_config, ManualAlgorithm):
-            raise ValueError("Manual algorithm has no step sequence")
-        algorithm = create_algorithm(grid, phase)
-
-        output_dir = Path(grid.sim_config.control.output.output_dir)
-        output_dir.mkdir(parents=True, exist_ok=True)
-        configure_run_logger(output_dir / "run.log")
-
-        base_name = grid.sim_config.control.output.base_name
-        write_interval = grid.sim_config.control.writeInterval
-        end_time = grid.sim_config.control.endTime
-        deltaT = grid.sim_config.control.deltaT
-        n_steps = int(end_time / deltaT)
-
-        ugrid = to_unstructured_grid(grid)
-
-        post_processing = grid.sim_config.post_processing
-        assert post_processing is not None
-        assert post_processing.forceCoeff is not None
-        force_evaluator = ForceEvaluator(grid, phase=phase)
-
-        diagnostics = DiagnosticsCollector.from_config(
-            grid,
-            post_processing,
-            output_dir,
-            n_steps=n_steps,
-            delta_t=deltaT,
-            phase=phase,
-        )
-        if diagnostics is not None:
-            algorithm.attach_diagnostics(diagnostics)
-
-        for step in range(1, n_steps + 1):
-            algorithm.step()
-            if step % write_interval == 0 or step == n_steps:
-                save_export_fields_as_vtu(
-                    grid,
-                    str(output_dir / f"{base_name}_{step:04d}.vtu"),
-                    ugrid=ugrid,
-                )
-                U = grid.get_cellfield("U")
-                assert U is not None
-                max_u = (
-                    torch.linalg.vector_norm(U.data, ord=2, dim=1).max().item()
-                )
-                force_evaluator.evaluate(
-                    grid,
-                    time=float(step),
-                    turbulence=algorithm.turbulence,
-                )
-                cd = force_evaluator.history[-1].Cd.item()
-                logger.info(
-                    "step=%4d max|U|=%.4e Cd=%.6e",
-                    step,
-                    max_u,
-                    cd,
-                )
-
-        force_evaluator.write_csv(output_dir / "coefficients.csv")
-        force_evaluator.save_surface_mesh(output_dir / "surface_mesh.vtu")
-        cd = force_evaluator.history[-1].Cd.item()
-        return cd
+        for state in Runner.from_config(config).iterate():
+            if state.forces is None:
+                continue
+            last_cd = float(state.forces.coefficients.Cd)
+            logger.info(
+                "step=%4d max|U|=%.4e Cd=%.6e",
+                state.index,
+                torch.linalg.vector_norm(state.velocity.data, dim=-1)
+                .max()
+                .item(),
+                last_cd,
+            )
+        if last_cd is None:
+            raise RuntimeError("no force coefficient was evaluated")
+        return last_cd
     finally:
-        if diagnostics is not None:
-            diagnostics.close()
         close_run_logger()
-        # Drop strong refs before emptying the CUDA caching allocator.
-        del diagnostics, force_evaluator, algorithm, ugrid, grid
         release_runtime_memory()
 
 
@@ -340,11 +282,6 @@ def parse_args(
         default="coarse",
         help="OpenFOAM mesh preset (ignored for gridfoam).",
     )
-    parser.add_argument(
-        "--no-mlflow",
-        action="store_true",
-        help="Skip MLflow logging (useful for local one-off runs).",
-    )
     return parser.parse_args()
 
 
@@ -355,26 +292,8 @@ def _selected_cases(
     return [case for case in parameters.case if case.name in selected]
 
 
-def _run_case(
-    run_name: str,
-    *,
-    solver: str,
-    params: dict[str, object],
-    compute_cd: Callable[[], float],
-    use_mlflow: bool,
-    Re: float,
-) -> None:
+def _run_case(run_name: str, compute_cd: Callable[[], float]) -> None:
     try:
-        if use_mlflow:
-            with mlflow.start_run(nested=True, run_name=run_name):
-                run = mlflow.active_run()
-                assert run is not None
-                print(f"  Nested run: {run_name} ({run.info.run_id})")
-                mlflow.log_param("solver", solver)
-                mlflow.log_params(params)
-                mlflow.log_metrics({"Re": Re, "Cd": compute_cd()})
-            return
-
         print(f"  Run: {run_name}")
         print(f"  Cd={compute_cd()}")
     finally:
@@ -383,25 +302,14 @@ def _run_case(
         release_runtime_memory()
 
 
-def run_gridfoam_cases(
-    cases: list[CaseConfig], re_values: list[float], *, use_mlflow: bool
-) -> None:
+def run_gridfoam_cases(cases: list[CaseConfig], re_values: list[float]) -> None:
     for case in cases:
         for Re in re_values:
             config = load_gridfoam_config(case, Re)
             try:
                 _run_case(
                     f"gridfoam_{case.name}_{Re:g}",
-                    solver="gridfoam",
-                    params={
-                        "case_name": case.name,
-                        "mesh_path": case.mesh_path,
-                        "Re": Re,
-                        **config.model_dump(),
-                    },
-                    compute_cd=partial(calculate_drag_coefficient, config),
-                    use_mlflow=use_mlflow,
-                    Re=Re,
+                    partial(calculate_drag_coefficient, config),
                 )
             finally:
                 del config
@@ -413,7 +321,6 @@ def run_openfoam_cases(
     re_values: list[float],
     *,
     mesh_level: MeshLevel,
-    use_mlflow: bool,
 ) -> None:
     for case in cases:
         for Re in re_values:
@@ -424,20 +331,7 @@ def run_openfoam_cases(
             )
             _run_case(
                 f"{prefix}_{case.name}_{Re:g}",
-                solver="openfoam",
-                params={
-                    "case_name": case.name,
-                    "mesh_path": case.mesh_path,
-                    "Re": Re,
-                    **openfoam_template_context(
-                        case, Re, mesh_level=mesh_level
-                    ),
-                },
-                compute_cd=partial(
-                    run_openfoam_case, case, Re, mesh_level=mesh_level
-                ),
-                use_mlflow=use_mlflow,
-                Re=Re,
+                partial(run_openfoam_case, case, Re, mesh_level=mesh_level),
             )
 
 
@@ -447,22 +341,12 @@ def main() -> None:
     args = parse_args(case_names, parameters.Re)
     cases = _selected_cases(parameters, args.cases)
     re_values = args.re
-    use_mlflow = not args.no_mlflow
-
-    if use_mlflow:
-        mlflow.set_tracking_uri("sqlite:///mlflow.db")
-        mlflow.set_experiment("Low-Re Experiment")
 
     if args.solver in ("gridfoam", "all"):
-        run_gridfoam_cases(cases, re_values, use_mlflow=use_mlflow)
+        run_gridfoam_cases(cases, re_values)
 
     if args.solver in ("openfoam", "all"):
-        run_openfoam_cases(
-            cases,
-            re_values,
-            mesh_level=args.mesh,
-            use_mlflow=use_mlflow,
-        )
+        run_openfoam_cases(cases, re_values, mesh_level=args.mesh)
 
 
 if __name__ == "__main__":

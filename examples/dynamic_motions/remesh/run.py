@@ -1,10 +1,14 @@
-"""PISO flow around a translating square prism using ``remesh``.
+"""PISO flow around a translating square prism using remeshing.
 
-The body leaves the initial surface-refinement band. ``remesh`` rebuilds
-AMR around the current pose every step. ``U``, ``p``, and ``phi`` are
-nearest-neighbour mapped from the previous mesh. Each step poses the
-body, maps fields, sets the immersed Dirichlet to the body velocity,
-then solves.
+Run from the repository root:
+    uv run python examples/dynamic_motions/remesh/run.py
+
+The body leaves the initial refinement band. Simulation.remesh rebuilds
+AMR, maps cell fields using nearest old-cell samples, and reconstructs
+phi from U. Field histories restart; this example uses Euler. The wall
+velocity in config.yaml also determines the geometric translation.
+AMR refines z as well, so the slab uses slip/zeroGradient on its front
+and back rather than empty.
 """
 
 from __future__ import annotations
@@ -12,13 +16,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import torch
-
-from gridfoam.algorithms.factory import create_algorithm
-from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.core.grid.remap import capture_volume_fields, map_volume_fields
-from gridfoam.meta.config import ManualAlgorithm
-from gridfoam.runner import manual_run
+from gridfoam.meta.config import load_config
+from gridfoam.meta.config.type import Float3
+from gridfoam.runner import Simulation
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
@@ -26,79 +26,31 @@ if str(_REPO_ROOT) not in sys.path:
 
 from examples.dynamic_motions._common import (  # noqa: E402
     configure_run_logger,
-    immersed_wall_velocity,
-    set_immersed_wall_velocity,
+    run_motion_case,
     write_square_prism_stl,
-    write_step_outputs,
 )
 
+_CASE = Path("examples/dynamic_motions/remesh/config.yaml")
 # Rest-position prism (xmin, xmax, ymin, ymax, zmin, zmax).
 BODY_BOUNDS = (0.40, 0.60, 0.40, 0.60, 0.00, 0.10)
 
 
+def move_body(case: Simulation, translation: Float3) -> None:
+    """Update geometry and map fields before the next flow solve."""
+    # Remesh maps cell fields and rebuilds boundary values, phi and models.
+    case.remesh(translation=translation)
+
+
 def main() -> None:
+    """Run the configured motion and write volume and surface VTK series."""
+    if not _CASE.is_file():
+        raise SystemExit("run from the repository root")
     logger = configure_run_logger("gridfoam.examples.remesh")
-    case_dir = Path(__file__).resolve().parent
-    write_square_prism_stl(case_dir / "data" / "cube.stl", bounds=BODY_BOUNDS)
-
-    grid = manual_run(case_dir / "data" / "config.yaml")
-    assert isinstance(grid, AxisProjectedGrid)
-    assert grid.is_dynamic
-
-    if isinstance(grid.sim_config.fvSolution.algorithm, ManualAlgorithm):
-        raise ValueError("Manual algorithm has no step sequence")
-
-    algorithm = create_algorithm(grid)
-    body_velocity = immersed_wall_velocity(grid)
-    control = grid.sim_config.control
-    n_steps = int(control.endTime / control.deltaT)
-    output_dir = Path(control.output.output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    logger.info(
-        "remesh demo: n_cells=%d immersed=%d n_steps=%d U_wall=%s",
-        grid.num_cells,
-        grid.num_immersed_faces,
-        n_steps,
-        body_velocity,
-    )
-
-    for step in range(1, n_steps + 1):
-        time = step * control.deltaT
-        translation = [v * time for v in body_velocity]
-        snapshot = capture_volume_fields(grid)
-        grid.remesh(translation=translation)
-        map_volume_fields(grid, snapshot)
-        set_immersed_wall_velocity(grid, body_velocity)
-        algorithm = create_algorithm(grid)
-
-        algorithm.step()
-
-        if step % control.writeInterval == 0 or step == n_steps:
-            write_step_outputs(
-                grid,
-                output_dir=output_dir,
-                base_name=control.output.base_name,
-                step=step,
-            )
-            u_field = grid.get_cellfield("U")
-            assert u_field is not None
-            max_u = (
-                torch.linalg.vector_norm(u_field.data, ord=2, dim=1)
-                .max()
-                .item()
-            )
-            logger.info(
-                "step=%4d t=%.3f tx=%.3f cells=%d immersed=%d max|U|=%.4e",
-                step,
-                time,
-                translation[0],
-                grid.num_cells,
-                grid.num_immersed_faces,
-                max_u,
-            )
-
-    logger.info("wrote outputs under %s", output_dir)
+    config = load_config(_CASE)
+    assert config.fluxel.mesh_path is not None
+    if not config.fluxel.mesh_path.is_file():
+        write_square_prism_stl(config.fluxel.mesh_path, bounds=BODY_BOUNDS)
+    run_motion_case(config, move_body, logger)
 
 
 if __name__ == "__main__":

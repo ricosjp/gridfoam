@@ -1,48 +1,25 @@
-import logging
-from pathlib import Path
+"""Run the Hagen-Poiseuille channel from the repository root."""
 
-import torch
+from __future__ import annotations
 
-from gridfoam.io.vtu import save_export_fields_as_vtu
-from gridfoam.runner import manual_step
+import pathlib
 
-logger = logging.getLogger(__name__)
+from gridfoam.runner import Runner
 
-
-def configure_run_logger() -> None:
-    formatter = logging.Formatter("%(message)s")
-    logger.handlers.clear()
-    logger.setLevel(logging.INFO)
-    logger.propagate = False
-
-    console_handler = logging.StreamHandler()
-    console_handler.setLevel(logging.INFO)
-    console_handler.setFormatter(formatter)
-    logger.addHandler(console_handler)
+_CASE = pathlib.Path("examples/hagen_poiseuille/gridfoam/case.yaml")
 
 
 def main() -> None:
-    configure_run_logger()
-    config_path = Path(__file__).resolve().parent / "data" / "config.yaml"
-    for step_data in manual_step(config_path):
-        step_data.algorithm.step()
-        write_interval = step_data.control.writeInterval
-        end_time = step_data.control.endTime
-        deltaT = step_data.control.deltaT
-        n_steps = int(end_time / deltaT)
-        if step_data.step % write_interval == 0 or step_data.step == n_steps:
-            output_dir = Path(step_data.control.output.output_dir)
-            base_name = step_data.control.output.base_name
-            grid = step_data.algorithm.grid
-            save_export_fields_as_vtu(
-                grid,
-                str(output_dir / f"{base_name}_{step_data.step:04d}.vtu"),
-                ugrid=step_data.ugrid,
-            )
-            U = grid.get_cellfield("U")
-            assert U is not None
-            max_u = torch.linalg.vector_norm(U.data, ord=2, dim=1).max().item()
-            logger.info("step=%4d max|U|=%.4e", step_data.step, max_u)
+    """Run the case. Paths in the YAML are relative to the repository root.
+
+    Raises
+    ------
+    SystemExit
+        The current directory is not the repository root.
+    """
+    if not _CASE.is_file():
+        raise SystemExit("run from the repository root")
+    Runner.from_config(_CASE).run()
 
 
 if __name__ == "__main__":

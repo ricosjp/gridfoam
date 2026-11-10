@@ -1,0 +1,112 @@
+# Sensitivity of outlet mean U_x to momentum operator weights.
+# Pressure-driven Poiseuille: diffusion sets the developed profile.
+version: 0.0.1
+
+fluxel:
+  domain:
+    coordinate_system: cartesian
+    lower: [0.0, 0.0, 0.0]
+    upper: [1.0, 0.2, 0.1]
+  root_resolution: [10, 8, 1]
+  target_level: 0
+  n_leaf_refinement: 0
+  ibm_type: axis_projected
+  motion: static
+
+simulator:
+  control:
+    deltaT: 1.0
+    endTime: 24
+    writeControl: timeStep
+    writeInterval: 24
+    precision: float64
+    output:
+      output_dir: examples/sensitivity/outlet_velocity/outputs
+      base_name: outlet_velocity
+      overwrite_file: true
+
+  fvSchemes:
+    ddtSchemes:
+      default: steadyState
+    gradSchemes:
+      default: Gauss linear
+    divSchemes:
+      default: none
+      div(phi,U): Gauss linear
+      div((nuEff*dev2(T(grad(U))))): Gauss linear
+    laplacianSchemes:
+      default: Gauss linear orthogonal
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: orthogonal
+
+  fvSolution:
+    solvers:
+      p:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-8
+        relTol: 0.0
+      U:
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-8
+        relTol: 0.0
+    SIMPLE:
+      nNonOrthogonalCorrectors: 0
+      consistent: false
+      momentumPredictor: true
+      pRefCell: 0
+      pRefValue: 0
+    relaxationFactors:
+      equations:
+        U: 0.7
+      fields:
+        p: 0.3
+
+  conditions:
+    U:
+      dimension: "[0 1 -1 0 0 0 0]"
+      internal: [0.0, 0.0, 0.0]
+      boundary:
+        inlet:
+          type: zeroGradient
+          patches: [domain:xMinus]
+        outlet:
+          type: zeroGradient
+          patches: [domain:xPlus]
+        walls:
+          type: noSlip
+          patches: [domain:yMinus, domain:yPlus]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+    p:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 0.5
+      boundary:
+        inlet:
+          type: fixedValue
+          patches: [domain:xMinus]
+          value: 1.0
+        outlet:
+          type: fixedValue
+          patches: [domain:xPlus]
+          value: 0.0
+        walls:
+          type: zeroGradient
+          patches: [domain:yMinus, domain:yPlus]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+
+  properties:
+    transport:
+      type: Newtonian
+      nu: 0.05
+    turbulence:
+      simulationType: laminar
+      model: Stokes
+
+  device: cpu

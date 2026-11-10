@@ -1,10 +1,36 @@
 #!/bin/sh
-cd "${0%/*}" || exit
+# Start from the repository root:
+#   ./examples/cylinder/openfoam/Allrun
+CASE=$(CDPATH= cd "$(dirname "$0")" && pwd) || exit
+cd "$CASE" || exit
 . ${WM_PROJECT_DIR:?}/bin/tools/RunFunctions
+#------------------------------------------------------------------------------
+
+# snappyHexMesh reads constant/triSurface.
+mkdir -p constant/triSurface
+cp -f "$CASE/../data/cylinder.stl" constant/triSurface/cylinder.stl
+
+decompDict="-decomposeParDict system/decomposeParDict.6"
 
 runApplication blockMesh
-runApplication snappyHexMesh -overwrite
-restore0Dir
-runApplication potentialFoam -writephi
-runApplication checkMesh
-runApplication $(getApplication)
+
+runApplication $decompDict decomposePar
+
+runParallel $decompDict snappyHexMesh -overwrite
+
+#- For parallel running: set the initial fields
+restore0Dir -processor
+
+runParallel $decompDict potentialFoam -writephi
+
+runParallel $decompDict checkMesh
+
+runParallel $decompDict $(getApplication)
+
+runApplication reconstructParMesh -constant
+
+runApplication reconstructPar
+
+foamToVTK
+
+#------------------------------------------------------------------------------

@@ -1,0 +1,101 @@
+# Inverse: recover the lid speed of a Stokes cavity from a near-lid probe.
+version: 0.0.1
+
+fluxel:
+  domain:
+    coordinate_system: cartesian
+    lower: [0.0, 0.0, 0.0]
+    upper: [0.1, 0.1, 0.01]
+  root_resolution: [8, 8, 1]
+  target_level: 0
+  n_leaf_refinement: 0
+  ibm_type: axis_projected
+  motion: static
+
+simulator:
+  control:
+    deltaT: 1.0
+    endTime: 20
+    writeControl: timeStep
+    writeInterval: 20
+    precision: float64
+    output:
+      output_dir: examples/optimize/lid_velocity/outputs
+      base_name: lid_velocity
+      overwrite_file: true
+
+  fvSchemes:
+    ddtSchemes:
+      default: steadyState
+    gradSchemes:
+      default: Gauss linear
+    divSchemes:
+      default: none
+      div(phi,U): Gauss linear
+      div((nuEff*dev2(T(grad(U))))): Gauss linear
+    laplacianSchemes:
+      default: Gauss linear orthogonal
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: orthogonal
+
+  fvSolution:
+    solvers:
+      p:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-8
+        relTol: 0.0
+      U:
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-8
+        relTol: 0.0
+    SIMPLE:
+      nNonOrthogonalCorrectors: 0
+      consistent: false
+      momentumPredictor: true
+      pRefCell: 0
+      pRefValue: 0
+    relaxationFactors:
+      equations:
+        U: 0.7
+      fields:
+        p: 0.3
+
+  conditions:
+    U:
+      dimension: "[0 1 -1 0 0 0 0]"
+      internal: [0.0, 0.0, 0.0]
+      boundary:
+        movingWall:
+          type: fixedValue
+          patches: [domain:yPlus]
+          value: [1.0, 0.0, 0.0]
+        fixedWalls:
+          type: noSlip
+          patches: [domain:xMinus, domain:xPlus, domain:yMinus]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+    p:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        walls:
+          type: zeroGradient
+          patches: [domain:xMinus, domain:xPlus, domain:yMinus, domain:yPlus]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+
+  properties:
+    transport:
+      type: Newtonian
+      nu: 0.01
+    turbulence:
+      simulationType: laminar
+      model: Stokes
+
+  device: cpu

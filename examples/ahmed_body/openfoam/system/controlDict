@@ -46,7 +46,6 @@ runTimeModifiable false;
 
 functions
 {
-    #include "cuttingPlane"
     #include "forceCoeffs"
 }
 

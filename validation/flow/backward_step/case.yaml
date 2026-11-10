@@ -1,0 +1,116 @@
+# Laminar backward-facing step, expansion ratio 2, Re_h = 100.
+# The step is the STL. Inlet speed is replaced by a parabola in run.py.
+version: 0.0.1
+
+fluxel:
+  domain:
+    coordinate_system: cartesian
+    lower: [0.0, 0.0, 0.0]
+    upper: [16.0, 2.0, 0.1]
+  root_resolution: [80, 32, 1]
+  target_level: 0
+  n_leaf_refinement: 0
+  mesh_path: validation/flow/backward_step/step.stl
+  ibm_type: axis_projected
+  motion: static
+
+simulator:
+  control:
+    deltaT: 1.0
+    endTime: 200
+    writeControl: timeStep
+    writeInterval: 1000
+    precision: float64
+    output:
+      output_dir: validation/flow/backward_step/outputs
+      base_name: step
+      overwrite_file: true
+
+  fvSchemes:
+    ddtSchemes:
+      default: steadyState
+    gradSchemes:
+      default: Gauss linear
+    divSchemes:
+      default: none
+      div(phi,U): Gauss upwind
+      div((nuEff*dev2(T(grad(U))))): Gauss linear
+    laplacianSchemes:
+      default: Gauss linear orthogonal
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: orthogonal
+
+  fvSolution:
+    solvers:
+      p:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-6
+        relTol: 0.1
+      U:
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-6
+        relTol: 0.1
+    SIMPLE:
+      nNonOrthogonalCorrectors: 0
+      consistent: false
+      momentumPredictor: true
+      residualControl:
+        p: 1.0e-4
+        U: 1.0e-4
+      pRefCell: 0
+      pRefValue: 0
+    relaxationFactors:
+      fields:
+        p: 0.3
+      equations:
+        U: 0.7
+
+  conditions:
+    U:
+      dimension: "[0 1 -1 0 0 0 0]"
+      internal: [1.0, 0.0, 0.0]
+      boundary:
+        inlet:
+          type: fixedValue
+          patches: [domain:xMinus]
+          value: [1.0, 0.0, 0.0]
+        outlet:
+          type: zeroGradient
+          patches: [domain:xPlus]
+        walls:
+          type: noSlip
+          patches: [domain:yMinus, domain:yPlus]
+        step:
+          type: noSlip
+          patches: [step]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+    p:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        outlet:
+          type: fixedValue
+          patches: [domain:xPlus]
+          value: 0.0
+        walls:
+          type: zeroGradient
+          patches: [domain:xMinus, domain:yMinus, domain:yPlus, step]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+
+  properties:
+    transport:
+      type: Newtonian
+      nu: 0.01
+    turbulence:
+      simulationType: laminar
+      model: Stokes
+
+  device: cpu

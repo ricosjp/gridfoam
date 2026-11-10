@@ -3,16 +3,27 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
+from typing import override
 
 import pyvista as pv
 import torch
 
-from gridfoam.boundaries.basic.dirichlet import DirichletBC
-from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.core.grid.base import GridBase
-from gridfoam.fv.flux import correct_flux
-from gridfoam.io.vtu import save_export_fields_as_vtu, to_unstructured_grid
+from gridfoam.boundary.conditions.basic import DirichletBC
+from gridfoam.io import write_pvd
+from gridfoam.io.paths import format_index_label
+from gridfoam.meta.config import GridfoamConfig
+from gridfoam.meta.config.type import Float3
+from gridfoam.runner import (
+    ICase,
+    Runner,
+    RunState,
+    Simulation,
+    SnapshotWriter,
+)
+from gridfoam.runner.fields import initialise_flow
 
 
 def configure_run_logger(
@@ -37,116 +48,150 @@ def write_square_prism_stl(
     *,
     bounds: tuple[float, float, float, float, float, float],
 ) -> Path:
-    """
-    Write an axis-aligned square prism STL used as the immersed body.
-
-    Parameters
-    ----------
-    path : pathlib.Path
-        Destination STL path.
-    bounds : tuple of float
-        PyVista box bounds ``(xmin, xmax, ymin, ymax, zmin, zmax)``.
-
-    Returns
-    -------
-    pathlib.Path
-        The written STL path.
-    """
+    """Write a prism at rest using (xmin, xmax, ymin, ymax, zmin, zmax)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    box = pv.Box(bounds=bounds, quads=False)
-    box = box.triangulate()
-    box.save(str(path))
+    pv.Box(bounds=bounds, quads=False).triangulate().save(path)
     return path
 
 
 def immersed_wall_velocity(
-    grid: AxisProjectedGrid,
+    case: Simulation,
     patch_name: str = "_default",
-) -> list[float]:
-    """
-    Return the Dirichlet velocity prescribed on the immersed patch.
-
-    This is the rigid-body velocity in the lab frame. The example scripts
-    use the same vector for the geometric translation so the wall motion
-    and the IBM pose stay consistent.
-
-    Parameters
-    ----------
-    grid : AxisProjectedGrid
-        Grid whose velocity field holds the immersed-wall BC.
-    patch_name : str, default ``_default``
-        Immersed patch name.
-
-    Returns
-    -------
-    list of float
-        Lab-frame wall velocity ``[ux, uy, uz]``.
-    """
-    field = grid.get_cellfield("U")
-    if field is None:
-        raise RuntimeError("velocity field U is not registered")
-    bc = field.bcs.get(patch_name)
+) -> Float3:
+    """Read the uniform lab-frame wall velocity from the simulation's U."""
+    field = case.fields["U"]
+    bc = (
+        None
+        if field.boundary is None
+        else field.boundary.patches.get(patch_name)
+    )
     if not isinstance(bc, DirichletBC):
-        raise RuntimeError(
-            f"immersed patch {patch_name!r} must use a Dirichlet wall"
+        raise ValueError(
+            f"immersed patch {patch_name!r} must use a fixedValue wall"
         )
-    return [float(v) for v in bc.value.tolist()]
+    if bc.value.shape != (3,) or not torch.isfinite(bc.value).all():
+        raise ValueError(
+            "body translation requires one finite wall-velocity vector"
+        )
+    ux, uy, uz = bc.value.tolist()
+    return float(ux), float(uy), float(uz)
 
 
 def set_immersed_wall_velocity(
-    grid: AxisProjectedGrid,
-    velocity: list[float],
+    case: Simulation,
+    velocity: Float3,
     patch_name: str = "_default",
 ) -> None:
+    """Replace the wall condition and discard evaluated boundary values.
+
+    Fields belong to Simulation, not the grid. Replacing the field leaves
+    previous fields and their boundary conditions unchanged. Call
+    ``refresh_flux`` afterwards to evaluate the new wall and pressure BCs.
     """
-    Set the Dirichlet wall velocity on the immersed patch.
+    field = case.fields["U"]
+    immersed_wall_velocity(case, patch_name)
+    assert field.boundary is not None
+    patches = dict(field.boundary.patches)
+    patches[patch_name] = DirichletBC(field.data.new_tensor(velocity))
+    case.fields["U"] = field.with_boundary_conditions(patches)
 
-    Mutating ``bc.value`` does not change the field data token, so the
-    cached boundary state is cleared explicitly.
 
-    Parameters
+def refresh_flux(case: Simulation) -> None:
+    """Rebuild phi from U and evaluate coupled velocity/pressure boundaries."""
+    case.fluxes["phi"] = initialise_flow(case.fields, case.pressure_name)
+
+
+class SurfaceSnapshotWriter(SnapshotWriter):
+    """Field snapshots plus the translated body surface of each sample.
+
+    The surface is read from the rest-position STL, moved on a copy by
+    ``translation`` and saved as a separate VTU. ``finish`` also writes its
+    PVD series.
+
+    Attributes
     ----------
-    grid : AxisProjectedGrid
-        Grid whose velocity field holds the immersed-wall BC.
-    velocity : list of float
-        Lab-frame wall velocity ``[ux, uy, uz]``.
-    patch_name : str, default ``_default``
-        Immersed patch name.
+    translation : Float3
+        Body displacement from its rest position, set by the motion loop.
     """
-    field = grid.get_cellfield("U")
-    if field is None:
-        return
-    bc = field.bcs.get(patch_name)
-    if isinstance(bc, DirichletBC):
-        bc.value = torch.tensor(velocity, dtype=grid.dtype, device=grid.device)
-        field.fv_cache.clear_boundary_states()
+
+    def __init__(self, logger: logging.Logger) -> None:
+        super().__init__()
+        self._logger = logger
+        self._surfaces: list[tuple[float, str]] = []
+        self.translation: Float3 = (0.0, 0.0, 0.0)
+
+    @override
+    def write(self, case: ICase, state: RunState) -> None:
+        grid = state.velocity.grid
+        mesh_path = case.mesh.mesh_path
+        assert mesh_path is not None
+        output = case.config.simulator.control.output
+        path = output.output_dir / (
+            f"{output.base_name}_surface_{format_index_label(state.index)}.vtu"
+        )
+        if path.exists() and not output.overwrite_file:
+            raise FileExistsError(path)
+        super().write(case, state)
+        surface = pv.read(mesh_path)
+        assert isinstance(surface, pv.PolyData)
+        translation = self.translation
+        surface.translate(translation, inplace=True)
+        surface.cast_to_unstructured_grid().save(path)
+        self._surfaces.append((state.time, path.name))
+        self._logger.info(
+            "step=%4d t=%.3f tx=%.3f cells=%d max|U|=%.4e",
+            state.index,
+            state.time,
+            translation[0],
+            grid.num_cells,
+            state.velocity.data.norm(dim=1).max().item(),
+        )
+
+    @override
+    def finish(self, case: ICase) -> None:
+        super().finish(case)
+        output = case.config.simulator.control.output
+        write_pvd(
+            output.output_dir / f"{output.base_name}_surface.pvd",
+            self._surfaces,
+        )
+        self._logger.info("wrote outputs under %s", output.output_dir)
 
 
-def refresh_flux(grid: GridBase, *, update_internal: bool = True) -> None:
-    """Synchronize ``phi`` from ``U`` after an IBM or topology update."""
-    u_field = grid.get_cellfield("U")
-    phi = grid.get_facefield("phi")
-    if u_field is None or phi is None:
-        return
-    correct_flux(phi, u_field, update_internal=update_internal)
+def run_motion_case(
+    config: GridfoamConfig,
+    move_body: Callable[[Simulation, Float3], None],
+    logger: logging.Logger,
+) -> RunState:
+    """Translate at the configured wall velocity, solve, then save outputs.
 
-
-def write_step_outputs(
-    grid: AxisProjectedGrid,
-    *,
-    output_dir: Path,
-    base_name: str,
-    step: int,
-) -> None:
-    """Write volume VTU and the posed surface mesh for one step."""
-    output_dir.mkdir(parents=True, exist_ok=True)
-    save_export_fields_as_vtu(
-        grid,
-        str(output_dir / f"{base_name}_{step:04d}.vtu"),
-        ugrid=to_unstructured_grid(grid),
+    Before each step the body moves to its position at the end of that
+    step, and the wall velocity and flux are refreshed. Both examples
+    restart field histories when rebinding, and use Euler time
+    integration. The runner's clock handles the final shortened step.
+    """
+    control = config.simulator.control
+    if control.adjust_time_step:
+        raise ValueError("motion examples require a fixed deltaT")
+    writer = SurfaceSnapshotWriter(logger)
+    runner = replace(Runner.from_config(config), writer=writer)
+    case = runner.prepare()
+    if not case.mesh.is_dynamic:
+        raise ValueError("motion examples require fluxel.motion: dynamic")
+    body_velocity = immersed_wall_velocity(case)
+    logger.info(
+        "dynamic motion: cells=%d U_wall=%s",
+        case.mesh.grid.num_cells,
+        body_velocity,
     )
-    grid.surface_mesh.save(
-        output_dir / f"{base_name}_{step:04d}_surface.vtu",
-        overwrite_features=True,
-        overwrite_file=True,
-    )
+
+    def before_step(case: Simulation, index: int, time: float) -> None:
+        # With a fixed deltaT the step ends here, as TimeControl.advance.
+        end = min(time + control.delta_t, control.end_time)
+        ux, uy, uz = body_velocity
+        writer.translation = (ux * end, uy * end, uz * end)
+        move_body(case, writer.translation)
+        set_immersed_wall_velocity(case, body_velocity)
+        refresh_flux(case)
+
+    return runner.run(case, before_step=before_step)

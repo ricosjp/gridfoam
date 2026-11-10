@@ -1,9 +1,10 @@
-# gridfoam config file
-version: 0.3.0
+# Scalar advection of a hot blob on a frozen velocity.
+# The script drives the loop, so fvSolution has no SIMPLE/PISO/PIMPLE.
+version: 0.0.1
 
-# Fluxel config (mesh generation)
 fluxel:
   domain:
+    coordinate_system: cartesian
     lower: [-5.0, -4.0, 0.0]
     upper: [11.0, 4.0, 4.0]
   root_resolution: [8, 4, 2]
@@ -37,78 +38,74 @@ fluxel:
       max: [4.0, 1.0, 1.75]
       level: 4
 
-# Simulator config (simulation settings)
 simulator:
-  # Control settings corresponding to system/controlDict
   control:
     deltaT: 0.01
     endTime: 1.0
+    writeControl: timeStep
     writeInterval: 10
-    output:
-      output_dir: "experiments/operator/advection/outputs"
-      base_name: "advection"
-      overwrite_file: true
     precision: float64
+    output:
+      output_dir: experiments/operator/advection/outputs
+      base_name: advection
+      overwrite_file: true
   fvSchemes:
+    ddtSchemes:
+      default: Euler
+    gradSchemes:
+      default: Gauss linear
     divSchemes:
-      default: limitedlinear
+      default: none
+      div(phi,T): Gauss limitedLinear 1
+    laplacianSchemes:
+      default: Gauss linear corrected
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: corrected
   fvSolution:
-    algorithm:
-      type: manual
     solvers:
-      U:
-        method: bicgstab
-        preconditioner: jacobi
-        tolerance: 1e-8
-        rel_tolerance: 1e-5
-        max_iter: 2000
-        norm_type: l_2
       T:
-        method: bicgstab
-        preconditioner: jacobi
-        tolerance: 1e-8
-        rel_tolerance: 1e-5
-        max_iter: 2000
-        norm_type: l_2
-  # Conditions corresponding to 0.orig
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-8
+        relTol: 0
+        maxIter: 2000
   conditions:
     U:
-      # Optional SI base exponents (T, L, M, I, Theta, N, J).
-      # Must match solver defaults when both are set (velocity: L/T).
-      dimension: {L: 1, T: -1}
+      dimension: "[0 1 -1 0 0 0 0]"
       internal: [0.707, 0.0, -0.707]
       boundary:
         inlet:
-          type: dirichlet
-          patches: [x_minus]
+          type: fixedValue
+          patches: [domain:xMinus]
           value: [0.707, 0.0, -0.707]
         outlet:
-          type: inlet_outlet
-          patches: [x_plus]
+          type: inletOutlet
+          patches: [domain:xPlus]
           value: [0.0, 0.0, 0.0]
         slip_wall:
           type: slip
-          patches: [y_minus, y_plus, z_plus, z_minus]
+          patches: [domain:yMinus, domain:yPlus, domain:zPlus, domain:zMinus]
     T:
+      dimension: "[0 0 0 1 0 0 0]"
       internal: 0.0
       boundary:
         inlet:
-          type: dirichlet
-          patches: [x_minus]
+          type: fixedValue
+          patches: [domain:xMinus]
           value: 0.0
         outlet:
-          type: neumann
-          patches: [x_plus]
-          value: 0.0
+          type: zeroGradient
+          patches: [domain:xPlus]
         slip_wall:
           type: slip
-          patches: [y_minus, y_plus, z_plus, z_minus]
-  # Properties settings corresponding to constant/properties
+          patches: [domain:yMinus, domain:yPlus, domain:zPlus, domain:zMinus]
   properties:
     transport:
-      type: newtonian
+      type: Newtonian
       nu: 0.1
     turbulence:
-      type: laminar
-  # Device settings
+      simulationType: laminar
+      model: Stokes
   device: cuda

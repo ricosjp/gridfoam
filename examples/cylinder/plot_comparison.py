@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -73,7 +74,9 @@ class FrameData:
 
 def _discover_frames() -> list[FramePaths]:
     gf_by_step: dict[int, Path] = {}
-    for path in GF_OUTPUT_DIR.glob("cylinder_*.vtu"):
+    collection = GF_OUTPUT_DIR / "cylinder_cells.pvd"
+    for entry in ET.parse(collection).findall(".//DataSet"):
+        path = GF_OUTPUT_DIR / entry.attrib["file"]
         match = GF_VTU_PATTERN.match(path.name)
         if match is None:
             continue

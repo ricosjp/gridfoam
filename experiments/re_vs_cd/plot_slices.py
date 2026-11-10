@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -101,28 +102,23 @@ def _parse_vtu_step(path: Path) -> int | None:
     return int(match.group(1))
 
 
-def _find_final_gridfoam_vtu(output_dir: Path, case_name: str) -> Path:
-    candidates = [
-        path
-        for path in output_dir.glob(f"{case_name}*.vtu")
-        if path.name != "surface_mesh.vtu"
-    ]
-    if not candidates:
-        raise FileNotFoundError(
-            f"gridfoam VTU output was not found under {output_dir}"
-        )
+def _gridfoam_samples(output_dir: Path, case_name: str) -> dict[int, Path]:
+    """Use the current PVD series, excluding files left by an older run."""
+    collection = output_dir / f"{case_name}_cells.pvd"
+    samples: dict[int, Path] = {}
+    for entry in ET.parse(collection).findall(".//DataSet"):
+        path = output_dir / entry.attrib["file"]
+        step = _parse_vtu_step(path)
+        if step is not None:
+            samples[step] = path
+    return samples
 
-    scored = [
-        (step, path)
-        for path in candidates
-        if (step := _parse_vtu_step(path)) is not None
-    ]
-    if not scored:
-        raise FileNotFoundError(
-            "gridfoam VTU files without step suffix were found under "
-            f"{output_dir}"
-        )
-    return max(scored, key=lambda item: item[0])[1]
+
+def _find_final_gridfoam_vtu(output_dir: Path, case_name: str) -> Path:
+    samples = _gridfoam_samples(output_dir, case_name)
+    if not samples:
+        raise ValueError(f"No cell datasets under {output_dir}")
+    return samples[max(samples)]
 
 
 def _iter_datasets(mesh: pv.DataObject):
@@ -180,10 +176,10 @@ def _read_gridfoam_mesh(
     if time is None:
         path = _find_final_gridfoam_vtu(output_dir, case_name)
     else:
-        path = output_dir / f"{case_name}_{time:04d}.vtu"
+        path = _gridfoam_samples(output_dir, case_name)[time]
         if not path.exists():
             raise FileNotFoundError(f"gridfoam output was not found: {path}")
-    return pv.read(path)
+    return _largest_dataset(pv.read(path))
 
 
 def _read_source_mesh(
@@ -204,13 +200,7 @@ def _list_source_times(
 ) -> list[int]:
     output_dir = _source_output_dir(source, case_name, re_value)
     if source == "gridfoam":
-        times = [
-            step
-            for path in output_dir.glob(f"{case_name}*.vtu")
-            if path.name != "surface_mesh.vtu"
-            and (step := _parse_vtu_step(path)) is not None
-        ]
-        return sorted(set(times))
+        return sorted(_gridfoam_samples(output_dir, case_name))
 
     if not output_dir.exists():
         raise FileNotFoundError(f"OpenFOAM case was not found: {output_dir}")
@@ -689,7 +679,7 @@ def _save_comparison_png(
 ) -> None:
     pv.OFF_SCREEN = True
     plotter = pv.Plotter(
-        off_screen=True, shape=(2, 3), window_size=(2400, 1300)
+        off_screen=True, shape=(2, 3), window_size=[2400, 1300]
     )
     panels = (
         (0, 0, "left_p", f"{left_label} p", p_range, "coolwarm"),

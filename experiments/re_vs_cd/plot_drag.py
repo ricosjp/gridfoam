@@ -210,7 +210,7 @@ def _plot_case(ax: plt.Axes, case_name: str) -> None:
     _plot_rows(ax, gridfoam_rows, label="gridfoam", marker="o")
     _plot_rows(ax, openfoam_rows, label="OpenFOAM", marker="s")
 
-    if correlation_label is not None and cd_function is not None:
+    if correlation_label is not None and callable(cd_function):
         all_re = [re for re, _ in gridfoam_rows + openfoam_rows]
         _plot_correlation(
             ax,

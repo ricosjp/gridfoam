@@ -18,6 +18,7 @@ addLayers       false;
 
 geometry
 {
+    // Copied from examples/cylinder/data/cylinder.stl by Allrun.
     cylinder.stl
     {
         type triSurfaceMesh;

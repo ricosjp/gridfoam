@@ -1,0 +1,59 @@
+# Fixed-grid Newtonian SIMPLE for the differentiable runner example.
+fluxel:
+  domain:
+    coordinate_system: cartesian
+    lower: [0.0, 0.0, 0.0]
+    upper: [1.0, 1.0, 1.0]
+  root_resolution: [4, 1, 1]
+  target_level: 0
+  n_leaf_refinement: 0
+  ibm_type: axis_projected
+  motion: static
+
+simulator:
+  device: cpu
+  control:
+    deltaT: 1
+    endTime: 1000
+    writeInterval: 100
+    precision: float64
+    output:
+      output_dir: outputs/simple_from_yaml
+      base_name: channel
+      overwrite_file: true
+  fvSchemes:
+    gradSchemes: {default: Gauss linear}
+    divSchemes:
+      default: Gauss linear
+      div(phi,U): Gauss upwind
+    laplacianSchemes: {default: Gauss linear corrected}
+    interpolationSchemes: {default: linear}
+    snGradSchemes: {default: corrected}
+  fvSolution:
+    SIMPLE: {}
+    solvers:
+      U: {solver: PBiCGStab, tolerance: 1.0e-12, relTol: 0}
+      p: {solver: PCG, tolerance: 1.0e-12, relTol: 0}
+    relaxationFactors:
+      equations: {U: 0.7}
+      fields: {p: 0.3}
+  properties:
+    transport: {type: Newtonian, nu: 0.113}
+    turbulence: {simulationType: laminar, model: Stokes}
+  conditions:
+    U:
+      dimension: "[0 1 -1 0 0 0 0]"
+      internal: [1.0, 0.0, 0.0]
+      boundary:
+        inlet: {type: fixedValue, patches: [domain:xMinus], value: [1, 0, 0]}
+        outlet: {type: inletOutlet, patches: [domain:xPlus], value: [0, 0, 0]}
+        walls: {type: noSlip, patches: [domain:yMinus, domain:yPlus]}
+        empty: {type: empty, patches: [domain:zMinus, domain:zPlus]}
+    p:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        inlet: {type: fixedFluxPressure, patches: [domain:xMinus]}
+        outlet: {type: fixedValue, patches: [domain:xPlus], value: 0}
+        walls: {type: zeroGradient, patches: [domain:yMinus, domain:yPlus]}
+        empty: {type: empty, patches: [domain:zMinus, domain:zPlus]}

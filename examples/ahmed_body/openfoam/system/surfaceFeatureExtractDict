@@ -14,6 +14,7 @@ FoamFile
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
+// Allrun copies ../data/ahmed_25deg_m.stl to constant/triSurface/ahmed_25deg_m.stl
 ahmed_25deg_m.stl
 {
     // How to obtain raw features (extractFromFile || extractFromSurface)

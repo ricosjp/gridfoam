@@ -1,9 +1,10 @@
-# gridfoam config file
-version: 0.3.0
+# Manufactured Poisson problem on [-1, 1]^3.
+# run.py renders n_leaf_refinement and drives the solve itself.
+version: 0.0.1
 
-# Fluxel config (mesh generation)
 fluxel:
   domain:
+    coordinate_system: cartesian
     lower: [-1.0, -1.0, -1.0]
     upper: [1.0, 1.0, 1.0]
   root_resolution: [2, 2, 2]
@@ -12,49 +13,52 @@ fluxel:
   ibm_type: axis_projected
   motion: static
 
-# Simulator config (simulation settings)
 simulator:
-  # Control settings corresponding to system/controlDict
   control:
-    deltaT: 0.01
-    endTime: 1.0
-    writeInterval: 10
-    output:
-      output_dir: "experiments/operator/poisson/outputs"
-      base_name: "poisson"
-      overwrite_file: true
+    deltaT: 1
+    endTime: 1
+    writeControl: timeStep
+    writeInterval: 1
     precision: float64
-  # Fv schemes settings corresponding to system/fvSchemes
+    output:
+      output_dir: experiments/operator/poisson/outputs
+      base_name: poisson
+      overwrite_file: true
   fvSchemes:
+    ddtSchemes:
+      default: steadyState
+    gradSchemes:
+      default: Gauss linear
     divSchemes:
-      default: upwind
-  # Fv solution settings corresponding to system/fvSolution
+      default: none
+    laplacianSchemes:
+      default: Gauss linear corrected
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: corrected
   fvSolution:
-    algorithm:
-      type: manual
     solvers:
       p:
-        method: cg
-        preconditioner: jacobi
-        tolerance: 1e-8
-        rel_tolerance: 1e-5
-        max_iter: 2000
-        norm_type: l_2
-  # Conditions settings corresponding to 0.orig
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-12
+        relTol: 0
+        maxIter: 2000
   conditions:
     p:
+      dimension: "[0 2 -2 0 0 0 0]"
       internal: 0.0
       boundary:
         wall:
-          type: dirichlet
-          patches: [x_minus, x_plus, y_minus, y_plus, z_minus, z_plus]
+          type: fixedValue
+          patches: [domain:xMinus, domain:xPlus, domain:yMinus, domain:yPlus, domain:zMinus, domain:zPlus]
           value: 0.0
-  # Properties settings corresponding to constant/properties
   properties:
     transport:
-      type: newtonian
+      type: Newtonian
       nu: 1.0
     turbulence:
-      type: laminar
-  # Device settings corresponding to system/device
+      simulationType: laminar
+      model: Stokes
   device: cuda

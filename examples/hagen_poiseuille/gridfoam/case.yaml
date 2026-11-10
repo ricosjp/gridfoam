@@ -1,0 +1,127 @@
+# icoFoam channel. Each comment names the OpenFOAM file it replaces.
+# gridfoam config file version
+version: 0.0.1
+
+# system/blockMeshDict. hex (40 16 1)
+fluxel:
+  domain:
+    coordinate_system: cartesian
+    lower: [0.0, 0.0, 0.0]
+    upper: [20.0, 8.0, 1.0]
+  root_resolution: [40, 16, 1]
+  target_level: 0
+  n_leaf_refinement: 0
+  ibm_type: axis_projected
+  motion: static
+
+simulator:
+  # system/controlDict
+  control:
+    deltaT: 0.1
+    endTime: 200
+    adjustTimeStep: true
+    maxCo: 0.9
+    writeControl: runTime
+    writeInterval: 100
+    precision: float64
+    output:
+      output_dir: examples/hagen_poiseuille/gridfoam/outputs
+      base_name: hagen_poiseuille
+      overwrite_file: true
+
+  # system/fvSchemes
+  fvSchemes:
+    ddtSchemes:
+      default: Euler
+    gradSchemes:
+      default: Gauss linear
+      grad(U): cellLimited Gauss linear 1
+    divSchemes:
+      default: none
+      div(phi,U): Gauss upwind
+      div((nuEff*dev2(T(grad(U))))): Gauss linear
+    laplacianSchemes:
+      default: Gauss linear corrected
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: corrected
+    wallDist:
+      method: meshWave
+
+  # system/fvSolution
+  fvSolution:
+    solvers:
+      p:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-6
+        relTol: 0.05
+      pFinal:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-6
+        relTol: 0
+      U:
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-5
+        relTol: 0
+    PISO:
+      nCorrectors: 2
+      nNonOrthogonalCorrectors: 0
+    adjustPhi: true
+
+  # 0.orig/U and 0.orig/p
+  # OpenFOAM lowerWall is domain:yPlus and upperWall is domain:yMinus.
+  conditions:
+    U:
+      dimension: "[0 1 -1 0 0 0 0]"
+      internal: [0.0, 0.0, 0.0]
+      boundary:
+        inlet:
+          type: zeroGradient
+          patches: [domain:xMinus]
+        outlet:
+          type: zeroGradient
+          patches: [domain:xPlus]
+        walls:
+          type: noSlip
+          patches: [domain:yMinus, domain:yPlus]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+    p:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        inlet:
+          type: fixedValue
+          patches: [domain:xMinus]
+          value: 2.0
+        outlet:
+          type: fixedValue
+          patches: [domain:xPlus]
+          value: 0.0
+        walls:
+          type: zeroGradient
+          patches: [domain:yMinus, domain:yPlus]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+
+  # constant/transportProperties and constant/turbulenceProperties
+  properties:
+    transport:
+      type: Newtonian
+      nu: 0.1
+    turbulence:
+      simulationType: laminar
+      model: Stokes
+
+  # system/controlDict functions: #includeFunc solverInfo
+  post_processing:
+    solverInfo:
+      writeInterval: 1
+
+  device: cuda

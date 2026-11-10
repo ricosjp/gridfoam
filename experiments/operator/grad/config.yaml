@@ -1,9 +1,10 @@
-# gridfoam config file
-version: 0.3.0
+# Mesh and pressure boundary for the gradient comparison.
+# run.py evaluates Gauss linear and leastSquares; both walls are zeroGradient.
+version: 0.0.1
 
-# Fluxel config (mesh generation)
 fluxel:
   domain:
+    coordinate_system: cartesian
     lower: [-5.0, -4.0, 0.0]
     upper: [11.0, 4.0, 4.0]
   root_resolution: [8, 4, 2]
@@ -37,51 +38,51 @@ fluxel:
       max: [4.0, 1.0, 1.75]
       level: 4
 
-# Simulator config (simulation settings)
 simulator:
-  # Control settings corresponding to system/controlDict
   control:
-    deltaT: 0.01
-    endTime: 1.0
-    writeInterval: 10
-    output:
-      output_dir: "experiments/operator/grad/outputs"
-      base_name: "grad"
-      overwrite_file: true
+    deltaT: 1
+    endTime: 1
+    writeControl: timeStep
+    writeInterval: 1
     precision: float64
+    output:
+      output_dir: experiments/operator/grad/outputs
+      base_name: grad
+      overwrite_file: true
   fvSchemes:
+    ddtSchemes:
+      default: steadyState
     gradSchemes:
-      default: linear
+      default: Gauss linear
     divSchemes:
-      default: limitedlinear
+      default: none
+    laplacianSchemes:
+      default: Gauss linear corrected
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: corrected
   fvSolution:
-    algorithm:
-      type: manual
     solvers:
       p:
-        method: bicgstab
-        preconditioner: jacobi
-        tolerance: 1e-8
-        rel_tolerance: 1e-5
-        max_iter: 2000
-        norm_type: l_2
-  # Conditions corresponding to 0.orig
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-8
+        relTol: 0
+        maxIter: 2000
   conditions:
     p:
-      # Kinematic pressure (p/rho): L^2/T^2
-      dimension: {L: 2, T: -2}
+      dimension: "[0 2 -2 0 0 0 0]"
       internal: 0.0
       boundary:
         wall:
-          type: neumann
-          patches: [x_minus, x_plus, y_minus, y_plus, z_minus, z_plus]
-          value: 0.0
-  # Properties settings corresponding to constant/properties
+          type: zeroGradient
+          patches: [domain:xMinus, domain:xPlus, domain:yMinus, domain:yPlus, domain:zMinus, domain:zPlus]
   properties:
     transport:
-      type: newtonian
+      type: Newtonian
       nu: 1.0
     turbulence:
-      type: laminar
-  # Device settings
+      simulationType: laminar
+      model: Stokes
   device: cuda
