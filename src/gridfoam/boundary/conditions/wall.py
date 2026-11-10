@@ -1,14 +1,12 @@
 """Wall turbulence boundary conditions.
 
-``nutkWallFunction`` and ``epsilonWallFunction`` close each wall face
-from its own axis: the adjacent cell, the axial distance ``s`` to the
-wall hit, the wall normal and the cell half width. Spalding's law
-covers the sublayer and the log layer without a ``y+`` branch, and the
-wall-cell dissipation and production are cell averages of the near-wall
-layer. No neighbouring cell is read, so thin bodies and narrow gaps need
-no special handling, and the values stay finite as ``y`` tends to zero
-or the axis grazes the wall. Domain walls use the same formulas with an
-axis cosine of one. These are not OpenFOAM-compatible.
+``nutkWallFunction`` follows OpenFOAM: ``nut`` is zero at or below
+``y+_lam`` and the log law above it. ``epsilonWallFunction`` averages
+the sublayer and log-layer dissipation over the wall cell, which is not
+OpenFOAM's ``epsilonWallFunction``. Both read only the adjacent cell and
+the face axis, so thin bodies and narrow gaps need no neighbour, and the
+values stay finite as ``y`` tends to zero or the axis grazes the wall.
+Domain walls use the same formulas with an axis cosine of one.
 
 ``nutUSpaldingWallFunction`` follows OpenFOAM's ``calcUTau``.
 ``alphatWallFunction`` is the incompressible Jayatilleke thermal wall
@@ -34,8 +32,8 @@ from gridfoam.boundary.conditions.types import (
 )
 from gridfoam.boundary.conditions.wall_law import (
     layer_integrals,
-    spalding_eddy_ratio,
     sublayer_thickness,
+    y_plus_lam,
     y_plus_laminar,
 )
 from gridfoam.core.fields.cell import CellField
@@ -85,13 +83,12 @@ class KqRWallFunctionBC(LocalBoundaryCondition):
 
 @dataclass(frozen=True)
 class NutKWallFunctionBC(BoundaryCondition):
-    """Eddy viscosity on a wall from Spalding's law and near-wall ``k``.
+    """Eddy viscosity on a wall from the log law and near-wall ``k``.
 
-    With ``u_k = Cmu^(1/4) sqrt(k)`` and ``y+ = u_k y / nu``,
-    ``nut = nu (y+/u+ - 1)`` where ``u+`` solves Spalding's law. The face
-    flux ``(nu + nut) U / s`` along an axis of length ``s`` then equals
-    ``c u_k^2`` with ``c`` the axis cosine. The value is nonnegative and
-    vanishes as ``y`` tends to zero.
+    With ``u_k = Cmu^(1/4) sqrt(k)`` and ``y+ = u_k y / nu``, OpenFOAM
+    ``nutkWallFunction::nut`` sets ``nut = 0`` for ``y+ <= y+_lam`` and
+    ``nut = nu (kappa y+ / ln(E y+) - 1)`` above it. ``y`` is the
+    wall-normal distance of the adjacent cell centre.
 
     YAML name: ``nutkWallFunction``.
     """
@@ -140,9 +137,7 @@ class NutKWallFunctionBC(BoundaryCondition):
         nu_wall = _require_patch_scalar(nu, patch, "nu")
         k_wall = _wall_k(k, patch)
         y_plus = _y_plus(nu_wall, k_wall, patch.wall_law_distance, self.Cmu)
-        value = nu_wall * spalding_eddy_ratio(
-            y_plus, kappa=self.kappa, E=self.E
-        )
+        value = _nutk(y_plus, nu_wall, kappa=self.kappa, E=self.E)
         return (
             patch_fraction(field, patch, 1.0),
             value,
@@ -546,6 +541,32 @@ def _y_plus(nu: Tensor, k: Tensor, distance: Tensor, cmu: float) -> Tensor:
     return (
         cmu**0.25 * distance * torch.sqrt(k) / torch.maximum(nu, small_like(nu))
     )
+
+
+def _nutk(y_plus: Tensor, nu: Tensor, *, kappa: float, E: float) -> Tensor:
+    """OpenFOAM ``nutkWallFunction::nut``.
+
+    Parameters
+    ----------
+    y_plus : Tensor
+        ``Cmu^(1/4) sqrt(k) y / nu`` on each wall face.
+    nu : Tensor
+        Molecular kinematic viscosity on the same faces.
+    kappa : float
+        The von Karman constant.
+    E : float
+        Log-law roughness constant.
+
+    Returns
+    -------
+    Tensor
+        Zero at or below ``y+_lam``, otherwise the log-law eddy viscosity.
+    """
+    turbulent = y_plus > y_plus_lam(kappa=kappa, E=E)
+    # ``ln(E y+)`` is evaluated only in the log layer, where it exceeds 1.
+    argument = torch.where(turbulent, E * y_plus, torch.ones_like(y_plus))
+    ratio = kappa * y_plus / torch.log(argument) - 1.0
+    return torch.where(turbulent, nu * ratio, torch.zeros_like(nu))
 
 
 def _wall_k(k: CellField, patch: PatchFaces) -> Tensor:
