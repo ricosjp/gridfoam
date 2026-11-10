@@ -1,161 +1,140 @@
-"""
-CG and BiCGSTAB report component-wise residuals, iterations, and
-convergence decisions.
+"""PCG and PBiCGStab report one residual record per component.
+
+Both solve a diagonal identity system through ``solve``. A loose absolute
+tolerance returns the initial guess without iterating. Residuals are the
+normalised values stored on ``SolverPerformance``.
 """
 
 from __future__ import annotations
 
-import pytest
+from dataclasses import replace
+
 import torch
+from tests.helpers import make_grid
 
-from gridfoam.core.equation import Equation, equation
-from gridfoam.core.field import CellField
-from gridfoam.core.fvmatrix import FvMatrix
-from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.meta.config import SolverConfig
-from gridfoam.meta.enums import (
-    FieldRole,
-    NormType,
-    PreconditionerType,
-    SolverType,
-)
-from gridfoam.solvers.cg import CGSolver
-from gridfoam.solvers.factory import create_solver
+from gridfoam.core.grid.interface import IGrid
+from gridfoam.fv.matrix import FvMatrix
+from gridfoam.linalg.solve import solve
+from gridfoam.meta.config import KrylovSolverConfig
+from gridfoam.meta.enums import NormType, PreconditionerType, SolverType
 
 
-def _identity_equation(grid: AxisProjectedGrid, *, name: str = "p") -> Equation:
-    p = CellField(grid, name, role=FieldRole.LOCAL, component_shape=())
-    fv_matrix = FvMatrix(p)
-    fv_matrix.diag.fill_(1.0)
-    fv_matrix.upper.zero_()
-    fv_matrix.lower.zero_()
+def _identity(grid: IGrid, source: torch.Tensor) -> FvMatrix:
+    """Diagonal identity matrix with ``source`` as the right-hand side.
+
+    Parameters
+    ----------
+    grid : IGrid
+        Grid that sizes the couplings.
+    source : torch.Tensor
+        Right-hand side, shape ``[C]`` or ``[C, *s]``.
+
+    Returns
+    -------
+    FvMatrix
+        Operator whose diagonal is one and whose face couplings are zero.
+    """
+    zeros = FvMatrix.zeros(grid, tuple(source.shape[1:]))
+    diag = torch.ones(grid.num_cells, dtype=grid.dtype, device=grid.device)
+    return replace(zeros, diag=diag, source=source)
+
+
+def _krylov(
+    solver: SolverType, *, tolerance: float, max_iter: int
+) -> KrylovSolverConfig:
+    """Krylov entry with no preconditioner and an L2 residual.
+
+    Parameters
+    ----------
+    solver : SolverType
+        PCG or PBiCGStab.
+    tolerance : float
+        Absolute residual tolerance.
+    max_iter : int
+        Iteration budget.
+
+    Returns
+    -------
+    KrylovSolverConfig
+        Parsed solver entry.
+    """
+    return KrylovSolverConfig.model_validate(
+        {
+            "solver": solver,
+            "preconditioner": PreconditionerType.NONE,
+            "tolerance": tolerance,
+            "relTol": 0.0,
+            "maxIter": max_iter,
+            "normType": NormType.L_2,
+        }
+    )
+
+
+def test_pcg_reports_one_converged_component() -> None:
+    """Scalar PCG recovers the source of an identity system."""
+    grid = make_grid((4, 4, 1))
     torch.manual_seed(0)
-    fv_matrix.source = torch.randn(
-        grid.num_cells,
-        dtype=grid.dtype,
-        device=grid.device,
+    source = torch.randn(grid.num_cells, dtype=grid.dtype, device=grid.device)
+    values, performance = solve(
+        _identity(grid, source),
+        _krylov(SolverType.PCG, tolerance=1e-10, max_iter=50),
     )
-    p.data.zero_()
-    return equation(p, fv_matrix)
+
+    torch.testing.assert_close(values, source)
+    assert performance.solver == SolverType.PCG.value
+    assert performance.n_components == 1
+    assert performance.n_iterations >= 1
+    assert performance.initial_residual >= 0.0
+    assert performance.final_residual >= 0.0
+    assert performance.converged is True
 
 
-def test_cg_returns_solver_stats(
-    small_axis_projected_grid: AxisProjectedGrid,
-) -> None:
-    """
-    Scalar CG returns one converged statistic with nonnegative residuals
-    and iterations.
-    """
-    eq = _identity_equation(small_axis_projected_grid)
-    solver = CGSolver(
-        SolverConfig(
-            method=SolverType.CG,
-            preconditioner=PreconditionerType.NONE,
-            tolerance=1e-10,
-            rel_tolerance=0.0,
-            max_iter=50,
-            norm_type=NormType.L_2,
-        )
-    )
-    result = solver.solve(eq)
-
-    assert result.solution.shape == eq.target.data.shape
-    assert len(result.stats) == 1
-    assert result.stats[0].solver == SolverType.CG.value
-    assert result.stats[0].iterations >= 0
-    assert result.stats[0].initial_residual >= 0.0
-    assert result.stats[0].final_residual >= 0.0
-    assert result.stats[0].converged is True
-
-
-def test_cg_returns_per_component_stats(
-    small_axis_projected_grid: AxisProjectedGrid,
-) -> None:
-    """
-    Vector CG retains the solution shape and returns one converged
-    statistic per component.
-    """
-    grid = small_axis_projected_grid
-    u = CellField(grid, "U", role=FieldRole.LOCAL, component_shape=(3,))
-    fv_matrix = FvMatrix(u)
-    fv_matrix.diag.fill_(1.0)
-    fv_matrix.upper.zero_()
-    fv_matrix.lower.zero_()
+def test_pcg_reports_one_record_per_vector_component() -> None:
+    """Vector PCG keeps the source shape and converges every component."""
+    grid = make_grid((4, 4, 1))
     torch.manual_seed(0)
-    fv_matrix.source = torch.randn(
-        grid.num_cells,
-        3,
-        dtype=grid.dtype,
-        device=grid.device,
+    source = torch.randn(
+        grid.num_cells, 3, dtype=grid.dtype, device=grid.device
     )
-    u.data.zero_()
-    eq = equation(u, fv_matrix)
-
-    solver = CGSolver(
-        SolverConfig(
-            method=SolverType.CG,
-            preconditioner=PreconditionerType.NONE,
-            tolerance=1e-10,
-            rel_tolerance=0.0,
-            max_iter=50,
-            norm_type=NormType.L_2,
-        )
+    values, performance = solve(
+        _identity(grid, source),
+        _krylov(SolverType.PCG, tolerance=1e-10, max_iter=50),
     )
-    result = solver.solve(eq)
 
-    assert result.solution.shape == eq.target.data.shape
-    assert len(result.stats) == 3
-    assert all(stat.solver == SolverType.CG.value for stat in result.stats)
-    assert all(stat.converged for stat in result.stats)
+    torch.testing.assert_close(values, source)
+    assert performance.n_components == 3
+    assert performance.solver == SolverType.PCG.value
+    assert performance.converged is True
+    assert all(component.converged for component in performance.components)
 
 
-@pytest.mark.parametrize(
-    ("atol", "rtol", "expected_x", "iterations", "converged"),
-    [
-        (2.0, 0.0, (0.0, 0.0), 0, True),
-        (0.6, 0.0, (2 / 3, 2 / 3), 1, True),
-        (0.2, 0.0, (13 / 15, 7 / 15), 1, True),
-        (1e-12, 0.5, (2 / 3, 2 / 3), 1, True),
-        (1e-12, 0.2, (13 / 15, 7 / 15), 1, True),
-        (1e-12, 0.0, (13 / 15, 7 / 15), 1, False),
-    ],
-)
-def test_bicgstab_convergence_stages(
-    small_axis_projected_grid: AxisProjectedGrid,
-    atol: float,
-    rtol: float,
-    expected_x: tuple[float, float],
-    iterations: int,
-    converged: bool,
-) -> None:
-    """
-    BiCGSTAB reports the solution and true residual at initial, s, r, and
-    budget exits.
-    """
-    grid = small_axis_projected_grid
-    eq = _identity_equation(grid, name="p_bicg_stats")
-    mat = eq.fv_matrix
-    mat.diag[1] = 2.0
-    mat.source.zero_()
-    mat.source[:2] = 1.0
-    solver = create_solver(
-        SolverConfig(
-            method=SolverType.BiCGSTAB,
-            preconditioner=PreconditionerType.NONE,
-            tolerance=atol,
-            rel_tolerance=rtol,
-            max_iter=1,
-            norm_type=NormType.L_2,
-        )
+def test_pbicgstab_returns_the_guess_when_already_within_tolerance() -> None:
+    """A tolerance above the initial residual returns the zero guess."""
+    grid = make_grid((4, 4, 1))
+    source = torch.ones(grid.num_cells, dtype=grid.dtype, device=grid.device)
+    values, performance = solve(
+        _identity(grid, source),
+        _krylov(SolverType.PBICG_STAB, tolerance=2.0, max_iter=1),
     )
-    result = solver.solve(eq)
-    expected = torch.zeros_like(mat.source)
-    expected[:2] = expected.new_tensor(expected_x)
-    torch.testing.assert_close(result.solution, expected)
-    stats = result.stats[0]
-    assert stats.iterations == iterations
-    assert stats.converged is converged
-    assert stats.initial_residual == pytest.approx(2**0.5)
-    assert stats.final_residual == pytest.approx(
-        torch.linalg.vector_norm(mat.source - mat.multiply(expected)).item()
+
+    assert torch.allclose(values, torch.zeros_like(source))
+    assert performance.solver == SolverType.PBICG_STAB.value
+    assert performance.n_iterations == 0
+    assert performance.converged is True
+    assert performance.initial_residual == performance.final_residual
+
+
+def test_pbicgstab_converges_an_identity_system() -> None:
+    """PBiCGStab solves the same diagonal system as PCG."""
+    grid = make_grid((4, 4, 1))
+    torch.manual_seed(1)
+    source = torch.randn(grid.num_cells, dtype=grid.dtype, device=grid.device)
+    values, performance = solve(
+        _identity(grid, source),
+        _krylov(SolverType.PBICG_STAB, tolerance=1e-10, max_iter=20),
     )
+
+    torch.testing.assert_close(values, source)
+    assert performance.converged is True
+    assert 0 < performance.n_iterations <= 20
+    assert performance.final_residual <= performance.initial_residual

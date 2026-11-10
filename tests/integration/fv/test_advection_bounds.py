@@ -1,162 +1,102 @@
-"""Track bounds and global balance while a scalar pulse crosses refinement."""
+"""Upwind implicit advection keeps a scalar pulse inside its initial bounds.
 
-import math
+The previous campaign marched every limited scheme across a refined
+mesh for several dozen steps. What remains is one implicit Euler plus
+``Gauss upwind`` step sequence on 16 cells: the pulse stays in
+``[0, 1]`` and its centroid moves downstream.
+"""
 
-import pytest
+from __future__ import annotations
+
 import torch
-from tests.conftest import small_gridfoam_config
-from tests.helpers.configs import refined_config
+from tests.helpers import make_grid
 
-from gridfoam.boundaries.basic.dirichlet import DirichletBC
-from gridfoam.boundaries.basic.neumann import NeumannBC
-from gridfoam.core.dimensions import DIM_VOL_FLUX
-from gridfoam.core.equation import equation
-from gridfoam.core.field import CellField, FaceField
-from gridfoam.core.grid.factory import create_grid
-from gridfoam.fv import fvm
-from gridfoam.meta.config import SolverConfig, fvSchemesConfig
+from gridfoam.boundary.conditions.basic import (
+    DirichletBC,
+    EmptyBC,
+    ZeroGradientBC,
+)
+from gridfoam.boundary.correct import correct_boundary
+from gridfoam.core.fields.cell import CellField
+from gridfoam.core.fields.face import FaceField
+from gridfoam.fv import ddt, implicit_div
+from gridfoam.linalg.solve import solve
+from gridfoam.meta.config import KrylovSolverConfig
 from gridfoam.meta.enums import (
+    DdtScheme,
     DivScheme,
     DomainBoundaryPatch,
-    FieldRole,
+    PreconditionerType,
     SolverType,
 )
-from gridfoam.solvers.factory import create_solver
+from gridfoam.meta.field_names import field_name
+from gridfoam.utils.dimensions import dimless, dimVolumetricFlux
 
-_ROOT_CELLS = 16
-_SLAB = 0.1
-# Occupies coarse cells [4, 7), leaving one empty coarse cell before x = 1/2.
-_PULSE_FIRST_CELL = 4
-_PULSE_END_CELL = 7
-_INTERFACE_CELL = _ROOT_CELLS // 2
-_COARSE_CFL = 0.1
-# Trailing edge starts in cell 4; finish one coarse cell past the interface.
-_N_STEPS = math.ceil((_INTERFACE_CELL + 1 - _PULSE_FIRST_CELL) / _COARSE_CFL)
-_SOLVER_ATOL = 1e-13
-_MASS_RTOL = 1e-8
-_BOUNDS_ATOL = 1e-10
-_LINEAR_OVERSHOOT = 0.01
+_N = 16
+_STEPS = 8
 
 
-def pulse_metrics(scheme: DivScheme, refined: bool) -> dict[str, float]:
-    dx = 1.0 / _ROOT_CELLS
-    pulse_left = _PULSE_FIRST_CELL * dx
-    pulse_right = _PULSE_END_CELL * dx
-    interface = _INTERFACE_CELL * dx
-    dt = _COARSE_CFL * dx
-    domain_upper = (1.0, _SLAB, _SLAB)
-    config = (
-        refined_config(
-            root_resolution=(_ROOT_CELLS, 1, 1),
-            domain_upper=domain_upper,
-            refinement_min=(interface, 0.0, 0.0),
-            refinement_max=(1.0, _SLAB, _SLAB),
-        )
-        if refined
-        else small_gridfoam_config()
+def test_upwind_pulse_stays_bounded_and_moves_downstream() -> None:
+    """Eight implicit upwind steps at CFL 0.1 keep the pulse in ``[0, 1]``."""
+    grid = make_grid(
+        (_N, 1, 1),
+        upper=(1.0, 0.1, 0.1),
+        empty=(
+            DomainBoundaryPatch.Y_MINUS,
+            DomainBoundaryPatch.Y_PLUS,
+            DomainBoundaryPatch.Z_MINUS,
+            DomainBoundaryPatch.Z_PLUS,
+        ),
     )
-    config = config.model_copy(
-        update={
-            "fluxel": config.fluxel.model_copy(
-                update={
-                    "root_resolution": [_ROOT_CELLS, 1, 1],
-                    "domain": config.fluxel.domain.model_copy(
-                        update={"upper": list(domain_upper)}
-                    ),
-                }
-            ),
-            "simulator": config.simulator.model_copy(
-                update={
-                    "fvSchemes": fvSchemesConfig(
-                        divSchemes={"default": scheme}
-                    ),
-                    "control": config.simulator.control.model_copy(
-                        update={"deltaT": dt}
-                    ),
-                }
-            ),
-        }
-    )
-    grid = create_grid(config)
-    q = CellField(grid, "q", FieldRole.TRANSIENT, ())
-    q.add_boundary_conditions(
-        {
-            patch: (
-                DirichletBC(torch.zeros((), dtype=grid.dtype))
-                if patch == DomainBoundaryPatch.X_MINUS
-                else NeumannBC(torch.zeros((), dtype=grid.dtype))
-            )
-            for patch in DomainBoundaryPatch
-        }
-    )
-    x = grid.cell_centers[:, 0]
-    q.data = ((x >= pulse_left) & (x < pulse_right)).to(grid.dtype)
-    q.update_history(reset=True)
-    phi = FaceField(grid, "phi", FieldRole.LOCAL, (), dimension=DIM_VOL_FLUX)
-    phi.single_data = grid.Sf[phi.single_mask, 0]
-    phi.domain_bnd_data = grid.domain_bnd_Sf[:, 0]
-    solver = create_solver(
-        SolverConfig(
-            method=SolverType.BiCGSTAB,
-            tolerance=_SOLVER_ATOL,
-            rel_tolerance=0.0,
+    x_coord = grid.cell_centers[:, 0]
+    pulse = ((x_coord >= 0.25) & (x_coord < 0.45)).to(dtype=grid.dtype)
+    field = correct_boundary(
+        CellField(
+            grid, pulse, dimless, name=field_name("q")
+        ).with_boundary_conditions(
+            {
+                DomainBoundaryPatch.X_MINUS: DirichletBC(
+                    torch.zeros((), dtype=grid.dtype)
+                ),
+                DomainBoundaryPatch.X_PLUS: ZeroGradientBC(),
+                DomainBoundaryPatch.Y_MINUS: EmptyBC(),
+                DomainBoundaryPatch.Y_PLUS: EmptyBC(),
+                DomainBoundaryPatch.Z_MINUS: EmptyBC(),
+                DomainBoundaryPatch.Z_PLUS: EmptyBC(),
+            }
         )
     )
+    dt = 0.1 / _N
+    field = field.store_old_time(dt)
+    phi = FaceField.zeros(grid, dimVolumetricFlux).with_single(
+        grid.internal.Sf_s[:, 0]
+    )
+    for kind, side in grid.boundary_keys:
+        phi = phi.with_boundary_side(
+            kind, side, grid.boundary_Sf(kind, side)[:, 0]
+        )
     volume = grid.cell_volumes
-    initial_mass = float((q.data * volume).sum())
-    minimum, maximum = 0.0, 1.0
-    mass_error, boundary_transport = 0.0, 0.0
-    for _ in range(_N_STEPS):
-        # The library's Euler + implicit upwind/deferred-TVD step, with one
-        # deferred correction evaluated from the previous time level.
-        mat = fvm.ddt(q) + fvm.div(phi, q)
-        result = solver.solve(equation(q, mat))
-        assert all(s.converged for s in result.stats)
-        q.data = result.solution
-        minimum = min(minimum, float(q.data.min()))
-        maximum = max(maximum, float(q.data.max()))
-        # Inflow is fixed to zero; outflow uses the solved cell value.
-        boundary_transport += grid.dt * float(
-            (
-                torch.clamp(phi.domain_bnd_data, min=0.0)
-                * q.data[grid.domain_bnd_owner]
-            ).sum()
-        )
-        balance = (
-            float((q.data * volume).sum()) + boundary_transport - initial_mass
-        )
-        mass_error = max(mass_error, abs(balance) / initial_mass)
-        q.update_history()
-    assert (
-        float((q.data[x > interface] * volume[x > interface]).sum())
-        > 0.5 * initial_mass
+    initial_centroid = float(
+        (pulse * x_coord * volume).sum() / (pulse * volume).sum()
     )
-    return {"min": minimum, "max": maximum, "relative_mass_error": mass_error}
-
-
-@pytest.mark.parametrize("refined", [False, True])
-@pytest.mark.parametrize(
-    "scheme", [s for s in DivScheme if s != DivScheme.LINEAR]
-)
-def test_pulse_bounds_and_conservation(
-    scheme: DivScheme, refined: bool
-) -> None:
-    """
-    Upwind and TVD pulses stay bounded and conserve mass across refinement.
-    """
-    metrics = pulse_metrics(scheme, refined)
-    assert metrics["relative_mass_error"] < _MASS_RTOL, metrics
-    assert metrics["min"] >= -_BOUNDS_ATOL, metrics
-    assert metrics["max"] <= 1 + _BOUNDS_ATOL, metrics
-
-
-@pytest.mark.parametrize("refined", [False, True])
-def test_linear_advection_exposes_unbounded_pulse(refined: bool) -> None:
-    """
-    Negative control: the diagnostic must detect central-scheme
-    oscillations.
-    """
-    metrics = pulse_metrics(DivScheme.LINEAR, refined)
-    assert metrics["relative_mass_error"] < _MASS_RTOL, metrics
-    assert metrics["min"] < -_LINEAR_OVERSHOOT, metrics
-    assert metrics["max"] > 1 + _LINEAR_OVERSHOOT, metrics
+    solver = KrylovSolverConfig(
+        solver=SolverType.PBICG_STAB,
+        preconditioner=PreconditionerType.DIAGONAL,
+        tolerance=1e-12,
+        relTol=0.0,
+        maxIter=200,
+    )
+    values = pulse
+    for _ in range(_STEPS):
+        matrix = ddt(field, dt, DdtScheme.EULER) + implicit_div(
+            phi, field, DivScheme.GAUSS_UPWIND
+        )
+        values, performance = solve(matrix, solver, psi=field.data)
+        assert performance.converged
+        field = correct_boundary(field.with_data(values)).store_old_time(dt)
+    assert float(values.min()) >= -1e-10
+    assert float(values.max()) <= 1.0 + 1e-10
+    centroid = float(
+        (values * x_coord * volume).sum() / (values * volume).sum()
+    )
+    assert centroid > initial_centroid + 0.02

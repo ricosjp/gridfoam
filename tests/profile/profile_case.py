@@ -18,6 +18,7 @@ from tests.profile.case import (
     CaseResult,
     add_case_arguments,
     config_id,
+    config_payload,
     configure_device,
     load_case,
     parse_resolution,
@@ -123,8 +124,8 @@ def profile_memory(
         CudaMemoryRecorder(
             directory,
             int(
-                config.simulator.control.endTime
-                / config.simulator.control.deltaT
+                config.simulator.control.end_time
+                / config.simulator.control.delta_t
             ),
             args.history_entries,
         )
@@ -210,7 +211,9 @@ def main() -> None:
         end_time=args.end_time,
     )
     # Store the exact effective configuration alongside every profile.
-    (args.output / "config.json").write_text(config.model_dump_json(indent=2))
+    (args.output / "config.json").write_text(
+        json.dumps(config_payload(config), indent=2)
+    )
     if args.mode == "time":
         profiler = Profiler()
         with profiler:

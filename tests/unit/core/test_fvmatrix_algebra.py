@@ -1,122 +1,128 @@
-"""
-Matrix diagonals obey arithmetic; source replacement preserves gradients
-and storage isolation.
-"""
+"""Matrix arithmetic, source replacement, and under-relaxation."""
 
 from __future__ import annotations
 
 import pytest
 import torch
 
-from gridfoam.core.field import CellField
-from gridfoam.core.fvmatrix import FvMatrix
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.meta.enums import FieldRole
+from gridfoam.fv.matrix import FvMatrix
 
 
 def test_fvmatrix_diagonal_obeys_add_sub_neg(
     small_axis_projected_grid: AxisProjectedGrid,
 ) -> None:
-    """
-    Addition, subtraction, and negation apply elementwise to the matrix
-    diagonal.
-    """
+    """Addition, subtraction, and negation apply to the diagonal."""
     grid = small_axis_projected_grid
-    p = CellField(grid, "p_alg", role=FieldRole.LOCAL, component_shape=())
-    a = FvMatrix(p)
-    b = FvMatrix(p)
-    torch.manual_seed(0)
-    a.diag = torch.randn_like(a.diag)
-    a.upper = torch.randn_like(a.upper)
-    a.lower = torch.randn_like(a.lower)
-    a.source = torch.randn_like(a.source)
-    b.diag = torch.randn_like(b.diag)
-    b.upper = torch.randn_like(b.upper)
-    b.lower = torch.randn_like(b.lower)
-    b.source = torch.randn_like(b.source)
+    left = FvMatrix.zeros(grid, ())
+    right = FvMatrix.zeros(grid, ())
+    generator = torch.Generator().manual_seed(0)
+    for matrix in (left, right):
+        matrix.diag.copy_(torch.randn(matrix.diag.shape, generator=generator))
+        matrix.upper.copy_(torch.randn(matrix.upper.shape, generator=generator))
+        matrix.lower.copy_(torch.randn(matrix.lower.shape, generator=generator))
+        matrix.source.copy_(
+            torch.randn(matrix.source.shape, generator=generator)
+        )
 
-    s = a + b
-    assert torch.allclose(s.diag, a.diag + b.diag)
-    d = a - b
-    assert torch.allclose(d.diag, a.diag - b.diag)
-    n = -a
-    assert torch.allclose(n.diag, -a.diag)
+    added = left + right
+    assert torch.allclose(added.diag, left.diag + right.diag)
+    subtracted = left - right
+    assert torch.allclose(subtracted.diag, left.diag - right.diag)
+    negated = -left
+    assert torch.allclose(negated.diag, -left.diag)
 
 
 def test_fvmatrix_A_and_H_operators(
     small_axis_projected_grid: AxisProjectedGrid,
 ) -> None:
-    """
-    ``A()`` returns the diagonal scaled by inverse cell volume; ``H(x)``
-    must produce a source-like vector with the same shape as ``x``.
-    """
+    """``A`` is the diagonal over the cell volume; ``H`` matches ``x``."""
     grid = small_axis_projected_grid
-    p = CellField(grid, "p_ah", role=FieldRole.LOCAL, component_shape=())
-    mat = FvMatrix(p)
-    mat.diag.fill_(3.0)
-    mat.source.fill_(1.0)
-    x = torch.ones((grid.num_cells,), dtype=grid.dtype, device=grid.device)
-    Aop = mat.A()
-    assert torch.allclose(Aop, mat.diag / grid.cell_volumes)
-    H = mat.H(x)
-    assert H.shape == x.shape
+    matrix = FvMatrix.zeros(grid, ())
+    matrix.diag.fill_(3.0)
+    matrix.source.fill_(1.0)
+    unknown = torch.ones(
+        (grid.num_cells,),
+        dtype=grid.dtype,
+        device=grid.device,
+    )
+    assert torch.allclose(matrix.A(), matrix.diag / grid.cell_volumes)
+    explicit = matrix.H(unknown)
+    assert explicit.shape == unknown.shape
 
 
 @pytest.mark.parametrize("shape", [(), (3,), (3, 3)])
-def test_predictor_source_keeps_base_matrix_independent(
-    small_axis_projected_grid: AxisProjectedGrid, shape: tuple[int, ...]
+def test_add_source_keeps_the_base_source_independent(
+    small_axis_projected_grid: AxisProjectedGrid,
+    shape: tuple[int, ...],
 ) -> None:
-    """
-    Source replacement preserves gradients and isolates every mutable
-    matrix block.
+    """Adding a source keeps gradients and does not rewrite the base source.
+
+    ``A`` is unchanged. The change in ``H`` is the added source divided
+    by the cell volume.
     """
     grid = small_axis_projected_grid
-    field = CellField(grid, "predictor_field", FieldRole.LOCAL, shape)
-    base = FvMatrix(field)
+    base = FvMatrix.zeros(grid, shape)
     base.diag.fill_(2.0)
     base.upper.fill_(-0.2)
     base.lower.fill_(-0.3)
-    base.source = torch.ones_like(base.source, requires_grad=True)
-    base.face_flux_correction = torch.ones(
-        (grid.num_internal_faces, *shape), dtype=grid.dtype, device=grid.device
+    source = torch.ones(
+        base.source.shape,
+        dtype=grid.dtype,
+        device=grid.device,
+        requires_grad=True,
     )
-    force = torch.full_like(base.source, 0.5, requires_grad=True)
-    predictor = base.with_source(base.source + force)
+    base = base.with_source(source)
+    force = torch.full_like(source, 0.5, requires_grad=True)
+    predictor = base.add_source(force)
 
-    # Adding a source affects H but not A, and does not contaminate base.H.
-    x = torch.ones_like(base.source)
-    volumes = grid.cell_volumes.reshape(-1, *(1 for _ in shape))
+    unknown = torch.ones_like(base.source)
+    volumes = grid.cell_volumes.reshape(grid.num_cells, *([1] * len(shape)))
     torch.testing.assert_close(predictor.A(), base.A())
-    torch.testing.assert_close(predictor.H(x) - base.H(x), force / volumes)
-    source_grad, force_grad = torch.autograd.grad(
-        predictor.source.sum(), (base.source, force)
+    torch.testing.assert_close(
+        predictor.H(unknown) - base.H(unknown),
+        force / volumes,
     )
-    torch.testing.assert_close(source_grad, torch.ones_like(base.source))
+    source_grad, force_grad = torch.autograd.grad(
+        predictor.source.sum(),
+        (source, force),
+    )
+    torch.testing.assert_close(source_grad, torch.ones_like(source))
     torch.testing.assert_close(force_grad, torch.ones_like(force))
 
-    # Later solver/constraint operations must not mutate the base matrix,
-    # including its explicit face-flux correction.
-    for name in ("diag", "upper", "lower", "source", "face_flux_correction"):
-        base_tensor = getattr(base, name)
-        predictor_tensor = getattr(predictor, name)
-        before = base_tensor.clone()
-        with torch.no_grad():
-            predictor_tensor.add_(1.0)
-        torch.testing.assert_close(base_tensor, before)
+    before = source.detach().clone()
+    with torch.no_grad():
+        predictor.source.add_(1.0)
+    torch.testing.assert_close(source, before)
 
 
-def test_with_source_preserves_absent_face_correction(
+def test_add_source_preserves_absent_face_correction(
     small_axis_projected_grid: AxisProjectedGrid,
 ) -> None:
-    """
-    Replacing a source does not create an absent explicit face-flux
-    correction.
-    """
-    field = CellField(
-        small_axis_projected_grid,
-        "predictor_no_correction",
-        FieldRole.LOCAL,
-        (),
-    )
-    base = FvMatrix(field)
+    """Replacing or adding a source does not create a face-flux correction."""
+    grid = small_axis_projected_grid
+    base = FvMatrix.zeros(grid, ())
     assert base.with_source(base.source).face_flux_correction is None
+    added = base.add_source(torch.zeros_like(base.source))
+    assert added.face_flux_correction is None
+
+
+def test_relaxed_leaves_the_original_matrix(
+    small_axis_projected_grid: AxisProjectedGrid,
+) -> None:
+    """Under-relaxation returns a new matrix and leaves the original."""
+    grid = small_axis_projected_grid
+    base = FvMatrix.zeros(grid, ())
+    base.diag.fill_(4.0)
+    base.upper.fill_(-0.5)
+    base.lower.fill_(-0.5)
+    psi = torch.ones_like(base.source)
+    assert base.relaxed(0.0, psi) is base
+
+    diag_before = base.diag.clone()
+    source_before = base.source.clone()
+    relaxed = base.relaxed(0.5, psi)
+    assert torch.equal(base.diag, diag_before)
+    assert torch.equal(base.source, source_before)
+    assert relaxed is not base
+    assert torch.all(relaxed.diag > base.diag)

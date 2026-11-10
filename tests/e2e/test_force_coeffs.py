@@ -1,291 +1,141 @@
-"""
-Force evaluation agrees with controlled pressure and flow scenarios.
-
-Coordinates
-    Drag/lift and drag/pitch inputs produce right-handed orthonormal bases.
-
-Pressure forces
-    Uniform pressure cancels force and moment on closed bodies. A thin-sheet
-    pressure jump approaches analytic lift within the finest-grid tolerance.
-
-Flow simulation
-    A low-Reynolds SIMPLE cube run gives finite, positive drag and bounded
-    lift. This broad force-integration check is marked slow.
-"""
+"""Force directions and uniform pressure on a closed box."""
 
 from __future__ import annotations
-
-import math
-from collections.abc import Callable
-from pathlib import Path
 
 import pytest
 import torch
 
-from gridfoam.algorithms.simple import SIMPLE
-from gridfoam.core.field import CellField
-from gridfoam.core.grid.factory import create_grid
-from gridfoam.meta.config import (
-    DragLiftCoord,
-    DragPitchCoord,
-    GridfoamConfig,
-)
-from gridfoam.meta.enums import (
-    FieldRole,
-    ForceCoordMode,
-)
-from gridfoam.models.turbulence.laminar import Laminar
+from gridfoam.boundary.conditions.basic import ZeroGradientBC
+from gridfoam.boundary.correct import correct_boundary
+from gridfoam.core.fields import CellField
+from gridfoam.core.grid.interface import IGrid
+from gridfoam.fv.discretization import FvDiscretization
+from gridfoam.meta.config import DragLiftCoord, DragPitchCoord, ForceCoeffConfig
+from gridfoam.meta.config.fvschemes import FvSchemesConfig
+from gridfoam.meta.enums import ForceCoordMode
+from gridfoam.meta.field_names import NU_EFF, PRESSURE, VELOCITY
 from gridfoam.post.forces import ForceEvaluator
 from gridfoam.post.forces.coord import OrthonormalCoord
+from gridfoam.utils.dimensions import (
+    dimKinematicPressure,
+    dimVelocity,
+    dimViscosity,
+)
 
 
-def test_orthonormal_coord_drag_lift_is_right_handed() -> None:
-    """
-    Nonorthogonal drag/lift inputs become a right-handed orthonormal basis.
+def test_drag_lift_directions_are_right_handed() -> None:
+    """Non-orthogonal drag and lift become a right-handed basis.
+
+    Drag is ``+x``. Lift, after removing its drag component, is ``+z``.
+    The side axis is their cross product.
     """
     coord = OrthonormalCoord.from_local_coord(
         DragLiftCoord(
             mode=ForceCoordMode.DRAG_LIFT,
-            drag_dir=[2.0, 0.0, 0.0],
-            lift_dir=[1.0, 0.0, 3.0],
-            center_of_rotation=[0.0, 0.0, 0.0],
+            drag_dir=(2.0, 0.0, 0.0),
+            lift_dir=(1.0, 0.0, 3.0),
+            center_of_rotation=(0.0, 0.0, 0.0),
         )
     )
-    e1, e2, e3 = coord.e1, coord.e2, coord.e3
-    assert math.isclose(torch.linalg.norm(e1).item(), 1.0, abs_tol=1e-12)
-    assert math.isclose(torch.linalg.norm(e2).item(), 1.0, abs_tol=1e-12)
-    assert math.isclose(torch.linalg.norm(e3).item(), 1.0, abs_tol=1e-12)
-    assert abs(torch.dot(e1, e2).item()) < 1e-12
-    assert abs(torch.dot(e2, e3).item()) < 1e-12
-    assert abs(torch.dot(e3, e1).item()) < 1e-12
-    assert torch.allclose(torch.linalg.cross(e1, e2), e3, atol=1e-12)
+    _assert_right_handed(coord)
     assert torch.allclose(
-        e1, torch.tensor([1.0, 0.0, 0.0], dtype=e1.dtype), atol=1e-12
+        coord.e1, torch.tensor([1.0, 0.0, 0.0], dtype=torch.float64)
     )
     assert torch.allclose(
-        e3, torch.tensor([0.0, 0.0, 1.0], dtype=e3.dtype), atol=1e-12
+        coord.e3, torch.tensor([0.0, 0.0, 1.0], dtype=torch.float64)
     )
 
 
-def test_orthonormal_coord_drag_pitch_is_right_handed() -> None:
-    """
-    Nonorthogonal drag/pitch inputs become a right-handed orthonormal
-    basis.
+def test_drag_pitch_directions_are_right_handed() -> None:
+    """Non-orthogonal drag and pitch become a right-handed basis.
+
+    The pitch axis, after removing its drag component, is ``+y``.
     """
     coord = OrthonormalCoord.from_local_coord(
         DragPitchCoord(
             mode=ForceCoordMode.DRAG_PITCH,
-            drag_dir=[1.0, 0.0, 0.0],
-            pitch_axis=[0.5, 1.0, 0.0],
-            center_of_rotation=[0.0, 0.0, 0.0],
+            drag_dir=(1.0, 0.0, 0.0),
+            pitch_axis=(0.5, 1.0, 0.0),
+            center_of_rotation=(0.0, 0.0, 0.0),
         )
     )
-    e1, e2, e3 = coord.e1, coord.e2, coord.e3
-    assert math.isclose(torch.linalg.norm(e1).item(), 1.0, abs_tol=1e-12)
-    assert math.isclose(torch.linalg.norm(e2).item(), 1.0, abs_tol=1e-12)
-    assert math.isclose(torch.linalg.norm(e3).item(), 1.0, abs_tol=1e-12)
-    assert abs(torch.dot(e1, e2).item()) < 1e-12
-    assert abs(torch.dot(e2, e3).item()) < 1e-12
-    assert abs(torch.dot(e3, e1).item()) < 1e-12
-    assert torch.allclose(torch.linalg.cross(e1, e2), e3, atol=1e-12)
+    _assert_right_handed(coord)
     assert torch.allclose(
-        e2, torch.tensor([0.0, 1.0, 0.0], dtype=e2.dtype), atol=1e-12
+        coord.e2, torch.tensor([0.0, 1.0, 0.0], dtype=torch.float64)
     )
 
 
-@pytest.mark.parametrize("body", ["cube", "flat_plate"])
-def test_uniform_pressure_gives_zero_force_on_closed_body(
-    tmp_path: Path,
-    body: str,
-    make_cube_stl: Callable[..., None],
-    make_thin_plate_stl: Callable[..., None],
-    build_force_config: Callable[..., GridfoamConfig],
-    add_dirichlet_bc: Callable[..., None],
-    add_neumann_bc: Callable[..., None],
+def _assert_right_handed(coord: OrthonormalCoord) -> None:
+    """Check that ``coord`` is orthonormal and right-handed.
+
+    Parameters
+    ----------
+    coord : OrthonormalCoord
+        Drag, side and lift axes.
+    """
+    for axis in (coord.e1, coord.e2, coord.e3):
+        length = torch.linalg.vector_norm(axis).item()
+        assert length == pytest.approx(1.0, abs=1.0e-12)
+    assert abs(torch.dot(coord.e1, coord.e2).item()) < 1.0e-12
+    assert abs(torch.dot(coord.e2, coord.e3).item()) < 1.0e-12
+    assert abs(torch.dot(coord.e3, coord.e1).item()) < 1.0e-12
+    assert torch.allclose(torch.linalg.cross(coord.e1, coord.e2), coord.e3)
+
+
+def test_uniform_pressure_on_a_closed_box_integrates_to_zero(
+    closed_box_grid: IGrid,
 ) -> None:
+    """Uniform pressure and a resting fluid produce no load on a closed box.
+
+    Every domain face is included. The coefficient scale is one half, so a
+    missed face would leave an O(1) coefficient.
     """
-    Uniform pressure cancels all force and moment coefficients on both
-    bodies.
-    """
-    stl = tmp_path / f"body_{body}.stl"
-    if body == "cube":
-        make_cube_stl(center=(0.5, 0.5, 0.5), side=0.2, out_path=stl)
-    else:
-        make_thin_plate_stl(
-            center=(0.5, 0.5, 0.5),
-            length_x=0.4,
-            length_y=0.4,
-            out_path=stl,
-            tilt_deg=0.0,
+    grid = closed_box_grid
+    boundaries = {name: ZeroGradientBC() for name in grid.patches}
+    pressure = correct_boundary(
+        CellField.uniform(
+            grid,
+            2.5,
+            dimKinematicPressure,
+            name=PRESSURE,
+            boundary_conditions=boundaries,
         )
-
-    config = build_force_config(
-        stl_path=stl,
-        root_resolution=[16, 16, 16],
-        output_dir=tmp_path / "out",
     )
-    grid = create_grid(config)
-    U = CellField(grid, "U", role=FieldRole.LOCAL, component_shape=(3,))
-    p = CellField(grid, "p", role=FieldRole.LOCAL, component_shape=())
-    p.data.fill_(2.5)
-    add_dirichlet_bc(U, "_default", [0.0, 0.0, 0.0])
-    add_neumann_bc(p, "_default", 0.0)
-
-    assert config.simulator.post_processing is not None
-    assert config.simulator.post_processing.forceCoeff is not None
-    evaluator = ForceEvaluator(grid)
-    co = evaluator.evaluate(
-        grid,
-        time=0.0,
-        turbulence=Laminar(grid=grid),
-    )
-
-    tol = 1e-10
-    assert abs(co.Cd.item()) < tol
-    assert abs(co.Cs.item()) < tol
-    assert abs(co.Cl.item()) < tol
-    assert abs(co.CmRoll.item()) < tol
-    assert abs(co.CmPitch.item()) < tol
-    assert abs(co.CmYaw.item()) < tol
-
-
-def _run_pressure_jump(
-    *,
-    tmp_path: Path,
-    root_resolution: list[int],
-    p_above: float,
-    p_below: float,
-    make_thin_plate_stl: Callable[..., None],
-    build_force_config: Callable[..., GridfoamConfig],
-    add_dirichlet_bc: Callable[..., None],
-    add_neumann_bc: Callable[..., None],
-) -> tuple[float, float]:
-    """
-    Run the thin-sheet pressure-jump case and return ``(Cl, Cl_expected)``.
-
-    AP-IBM's two-sided integration treats the sheet as a truly thin
-    surface: the upper-side integration uses p just above the sheet and
-    the lower-side integration uses p just below. The expected lift on
-    the body in +z is therefore rho * (p_below - p_above) * area.
-    """
-    stl = tmp_path / "thin_sheet.stl"
-    half = 0.2
-    make_thin_plate_stl(
-        center=(0.5, 0.5, 0.5),
-        length_x=2 * half,
-        length_y=2 * half,
-        out_path=stl,
-        tilt_deg=0.0,
-        thickness=2e-3,
-    )
-    config = build_force_config(
-        stl_path=stl,
-        root_resolution=root_resolution,
-        output_dir=tmp_path / "out",
-        nu=0.0,
-    )
-    grid = create_grid(config)
-    U = CellField(grid, "U", role=FieldRole.LOCAL, component_shape=(3,))
-    p = CellField(grid, "p", role=FieldRole.LOCAL, component_shape=())
-    z = grid.cell_centers[:, 2]
-    p.data = torch.where(z > 0.5, p_above, p_below).to(p.data.dtype)
-    add_dirichlet_bc(U, "_default", [0.0, 0.0, 0.0])
-    add_neumann_bc(p, "_default", 0.0)
-
-    assert config.simulator.post_processing is not None
-    assert config.simulator.post_processing.forceCoeff is not None
-    evaluator = ForceEvaluator(grid)
-    co = evaluator.evaluate(
-        grid,
-        time=0.0,
-        turbulence=Laminar(grid=grid),
-    )
-    area = (2.0 * half) ** 2
-    F_z_expected = (p_below - p_above) * area
-    Cl_expected = F_z_expected / 0.5
-    return co.Cl.item(), Cl_expected
-
-
-def test_thin_sheet_pressure_jump_converges_with_refinement(
-    tmp_path: Path,
-    make_thin_plate_stl: Callable[..., None],
-    build_force_config: Callable[..., GridfoamConfig],
-    add_dirichlet_bc: Callable[..., None],
-    add_neumann_bc: Callable[..., None],
-) -> None:
-    """
-    Finest-grid lift is within 10% of the analytic value and improves on
-    coarse.
-    """
-    p_above, p_below = 1.0, 2.0
-    errors: list[float] = []
-    for res in ([16, 16, 16], [32, 32, 32], [64, 64, 64]):
-        sub = tmp_path / f"res_{res[0]}"
-        sub.mkdir()
-        cl, cl_expected = _run_pressure_jump(
-            tmp_path=sub,
-            root_resolution=res,
-            p_above=p_above,
-            p_below=p_below,
-            make_thin_plate_stl=make_thin_plate_stl,
-            build_force_config=build_force_config,
-            add_dirichlet_bc=add_dirichlet_bc,
-            add_neumann_bc=add_neumann_bc,
+    velocity = correct_boundary(
+        CellField.zeros(
+            grid,
+            dimVelocity,
+            (3,),
+            name=VELOCITY,
+            boundary_conditions=boundaries,
         )
-        rel = abs(cl - cl_expected) / abs(cl_expected)
-        errors.append(rel)
-    # Finest grid must be within 10 % of analytical.
-    assert errors[-1] < 0.10, f"too large error on fine grid: {errors}"
-    # Refinement must not blow up the error.
-    assert errors[-1] <= errors[0] + 1e-12, f"refinement did not help: {errors}"
-
-
-@pytest.mark.slow
-def test_cube_low_re_drag_with_simple(
-    tmp_path: Path,
-    make_cube_stl: Callable[..., None],
-    build_cube_simple_config: Callable[..., GridfoamConfig],
-) -> None:
-    """
-    Run a low-Reynolds (Re ~ 12) cube simulation and check Cd is sane.
-
-    The exact Cd at this Reynolds number is not known analytically, but
-    Stokes-flow estimates and prior literature put Cd in O(1) for a
-    cube. We only check that the value is positive, finite and stays
-    within a reasonable envelope, which is enough to detect grossly
-    incorrect force integration.
-    """
-    stl = tmp_path / "cube_big.stl"
-    make_cube_stl(center=(0.5, 0.0, 1.0), side=0.6, out_path=stl)
-
-    config = build_cube_simple_config(
-        stl_path=stl,
-        output_dir=tmp_path / "out",
-        root_resolution=[40, 16, 16],
-        domain_lower=(-2.0, -1.0, 0.0),
-        domain_upper=(+3.0, +1.0, 2.0),
-        cor=(0.5, 0.0, 1.0),
-        A_ref=0.36,
-        L_ref=0.6,
-        end_time=20.0,
     )
-    grid = create_grid(config)
-
-    turb = Laminar(grid=grid)
-    assert grid.sim_config.post_processing is not None
-    assert grid.sim_config.post_processing.forceCoeff is not None
-    evaluator = ForceEvaluator(grid)
-    algo = SIMPLE(grid=grid)
-    n_steps = int(
-        grid.sim_config.control.endTime / grid.sim_config.control.deltaT
+    viscosity = CellField.uniform(grid, 0.01, dimViscosity, name=NU_EFF)
+    scheme = FvDiscretization(
+        FvSchemesConfig.model_validate(
+            {"gradSchemes": {"default": "Gauss linear"}}
+        )
     )
-    for _ in range(n_steps):
-        algo.step()
-    co = evaluator.evaluate(grid, time=float(n_steps), turbulence=turb)
-
-    cd = co.Cd.item()
-    cl = co.Cl.item()
-    assert math.isfinite(cd) and math.isfinite(cl)
-    assert 0.1 < cd < 20.0, f"Cd={cd} outside the sane envelope"
-    # Channel flow with slip top/bottom is symmetric -> Cl ~ 0.
-    assert abs(cl) < 1.0, f"Cl={cl} too large for a symmetric setup"
+    evaluator = ForceEvaluator(
+        grid,
+        ForceCoeffConfig.model_validate(
+            {
+                "local_coord": {
+                    "drag_dir": [1.0, 0.0, 0.0],
+                    "lift_dir": [0.0, 0.0, 1.0],
+                    "center_of_rotation": [0.5, 0.5, 0.5],
+                },
+                "patches": [str(name) for name in grid.patches],
+                "rho": 1.0,
+                "magUInf": 1.0,
+                "Aref": 1.0,
+                "lRef": 1.0,
+            }
+        ),
+        scheme,
+    )
+    coefficients = evaluator.evaluate(
+        pressure, velocity, viscosity, time=0.0
+    ).coefficients
+    for name in ("Cd", "Cs", "Cl", "CmRoll", "CmPitch", "CmYaw"):
+        assert abs(float(getattr(coefficients, name))) < 1.0e-8

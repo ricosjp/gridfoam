@@ -1,58 +1,110 @@
-"""
-Jacobi scales by inverse diagonal, NONE preserves values, and unknown types
-fail.
+"""Preconditioners act on an LDU system built from an ``FvMatrix``.
+
+``none`` copies the residual. ``diagonal`` scales by the reciprocal of
+that system's diagonal. An unknown preconditioner name is rejected when
+the Krylov entry is parsed.
 """
 
 from __future__ import annotations
 
-from typing import cast
+from dataclasses import replace
 
 import pytest
 import torch
-from beartype.roar import BeartypeCallHintParamViolation
+from pydantic import ValidationError
+from tests.helpers import make_grid
 
-from gridfoam.core.field import CellField
-from gridfoam.core.fvmatrix import FvMatrix
-from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.meta.enums import FieldRole, PreconditionerType
-from gridfoam.solvers.preconditioners import create_preconditioner
+from gridfoam.core.grid.interface import IGrid
+from gridfoam.fv.matrix import FvMatrix
+from gridfoam.linalg.ldu import LduSystem
+from gridfoam.linalg.preconditioner import (
+    DiagonalPreconditioner,
+    DicPreconditioner,
+    DiluPreconditioner,
+    FdicPreconditioner,
+    NoPreconditioner,
+)
+from gridfoam.linalg.preconditioner_factory import PreconditionerFactory
+from gridfoam.meta.config.fvsolution import parse_solver_config
+from gridfoam.meta.enums import PreconditionerType, SolverType
 
 
-def test_jacobi_preconditioner_scales_by_inverse_diag(
-    small_axis_projected_grid: AxisProjectedGrid,
+def _diagonal_matrix(grid: IGrid, diag_value: float) -> FvMatrix:
+    """Scalar matrix whose diagonal is constant and whose couplings are zero.
+
+    Parameters
+    ----------
+    grid : IGrid
+        Grid that sizes the matrix.
+    diag_value : float
+        Value written on every diagonal entry.
+
+    Returns
+    -------
+    FvMatrix
+        Diagonal operator on ``grid``.
+    """
+    zeros = FvMatrix.zeros(grid, ())
+    diag = torch.full(
+        (grid.num_cells,), diag_value, dtype=grid.dtype, device=grid.device
+    )
+    return replace(zeros, diag=diag)
+
+
+def test_diagonal_preconditioner_scales_by_reciprocal_diagonal() -> None:
+    """A diagonal LDU system scales the residual by ``1 / diag``."""
+    grid = make_grid((4, 4, 1))
+    matrix = _diagonal_matrix(grid, 4.0)
+    system = LduSystem.from_matrix(matrix)
+    residual = torch.ones(grid.num_cells, dtype=grid.dtype, device=grid.device)
+    scaled = DiagonalPreconditioner(system).apply(residual)
+    assert torch.allclose(scaled, residual * 0.25)
+
+
+def test_no_preconditioner_leaves_the_residual_unchanged() -> None:
+    """``none`` returns a copy of the residual."""
+    grid = make_grid((4, 4, 1))
+    matrix = _diagonal_matrix(grid, 4.0)
+    system = LduSystem.from_matrix(matrix)
+    residual = torch.randn(grid.num_cells, dtype=grid.dtype, device=grid.device)
+    applied = NoPreconditioner().apply(residual)
+    assert torch.allclose(applied, residual)
+    assert applied is not residual
+
+    factory = PreconditionerFactory()
+    config = parse_solver_config(
+        {"solver": SolverType.PCG, "preconditioner": PreconditionerType.NONE}
+    )
+    assert isinstance(factory.make(system, matrix, config), NoPreconditioner)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        (PreconditionerType.DIAGONAL, DiagonalPreconditioner),
+        (PreconditionerType.DIC, DicPreconditioner),
+        (PreconditionerType.DILU, DiluPreconditioner),
+        (PreconditionerType.FDIC, FdicPreconditioner),
+    ],
+)
+def test_factory_selects_the_named_preconditioner(
+    name: PreconditionerType,
+    expected: type,
 ) -> None:
-    """Jacobi preconditioning must multiply the residual by 1/diag."""
-    grid = small_axis_projected_grid
-    p = CellField(grid, "p_jac", role=FieldRole.LOCAL, component_shape=())
-    mat = FvMatrix(p)
-    mat.diag = torch.ones_like(mat.diag) * 4.0
-    pre = create_preconditioner(PreconditionerType.JACOBI, mat)
-    r = torch.ones((grid.num_cells,), dtype=grid.dtype, device=grid.device)
-    z = pre.apply(r)
-    assert torch.allclose(z, r * 0.25)
+    """The factory builds the preconditioner named on the Krylov entry."""
+    grid = make_grid((4, 4, 1))
+    matrix = _diagonal_matrix(grid, 4.0)
+    system = LduSystem.from_matrix(matrix)
+    config = parse_solver_config(
+        {"solver": SolverType.PCG, "preconditioner": name}
+    )
+    built = PreconditionerFactory().make(system, matrix, config)
+    assert isinstance(built, expected)
 
 
-def test_none_preconditioner_is_identity(
-    small_axis_projected_grid: AxisProjectedGrid,
-) -> None:
-    """NONE preconditioner must return the residual unchanged."""
-    grid = small_axis_projected_grid
-    p = CellField(grid, "p_none", role=FieldRole.LOCAL, component_shape=())
-    mat = FvMatrix(p)
-    pre = create_preconditioner(PreconditionerType.NONE, mat)
-    r = torch.randn((grid.num_cells,), dtype=grid.dtype, device=grid.device)
-    assert torch.allclose(pre.apply(r), r)
-
-
-def test_create_preconditioner_rejects_unknown_type(
-    small_axis_projected_grid: AxisProjectedGrid,
-) -> None:
-    """Factory must reject values outside ``PreconditionerType`` at runtime."""
-    grid = small_axis_projected_grid
-    p = CellField(grid, "p_bad", role=FieldRole.LOCAL, component_shape=())
-    mat = FvMatrix(p)
-    with pytest.raises(BeartypeCallHintParamViolation):
-        create_preconditioner(
-            cast(PreconditionerType, cast(object, "not-a-precon")),
-            mat,
+def test_unknown_preconditioner_is_rejected_at_parse() -> None:
+    """A preconditioner outside the Krylov set fails validation."""
+    with pytest.raises(ValidationError):
+        parse_solver_config(
+            {"solver": SolverType.PCG, "preconditioner": "jacobi"}
         )

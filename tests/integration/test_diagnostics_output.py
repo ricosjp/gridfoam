@@ -1,84 +1,72 @@
-"""
-SIMPLE steps feed continuity and component solver statistics into
-diagnostics CSV.
-"""
+"""``DiagnosticsCollector.record_step`` appends one CSV row per call."""
 
 from __future__ import annotations
 
-import csv
 from pathlib import Path
 
-from tests.helpers import simple_convergence_config
+from tests.helpers import make_grid
 
-from gridfoam.algorithms.simple import SIMPLE
-from gridfoam.core.grid.factory import create_grid
-from gridfoam.meta.config import (
-    ContinuityErrorConfig,
-    GridfoamConfig,
-    PostProcessingConfig,
-    SolverInfoConfig,
-)
+from gridfoam.algorithm.result import SolveRecord
+from gridfoam.core.fields import FaceField
+from gridfoam.linalg.performance import ScalarPerformance, SolverPerformance
+from gridfoam.meta.config import OutputConfig, PostProcessingConfig
+from gridfoam.meta.field_names import PHI, PRESSURE, VELOCITY
 from gridfoam.post.diagnostics import DiagnosticsCollector
+from gridfoam.utils.dimensions import dimVolumetricFlux
 
 
-def _config_with_diagnostics(tmp_path: Path) -> GridfoamConfig:
-    base = simple_convergence_config(tmp_path)
-    return base.model_copy(
-        update={
-            "simulator": base.simulator.model_copy(
-                update={
-                    "control": base.simulator.control.model_copy(
-                        update={"endTime": 3.0}
+def test_record_step_appends_a_csv_row(tmp_path: Path) -> None:
+    """A continuity report gains one data row when a step is recorded.
+
+    The collector writes the header when it is constructed. ``record_step``
+    appends the step. The same call also appends a solver-info row.
+    """
+    grid = make_grid((4, 4, 1))
+    phi = FaceField.zeros(grid, dimVolumetricFlux, name=PHI)
+    output = OutputConfig(
+        output_dir=tmp_path, base_name="diagnostics", overwrite_file=True
+    )
+    collector = DiagnosticsCollector(
+        PostProcessingConfig.model_validate(
+            {
+                "continuityError": {},
+                "solverInfo": {"fields": ["p"]},
+            }
+        ),
+        output,
+        {VELOCITY: 3, PRESSURE: 1},
+    )
+    continuity = tmp_path / "continuity_error.csv"
+    solvers = tmp_path / "solver_info.csv"
+    before = continuity.read_text().splitlines()
+    assert before == ["time,local,global,cumulative"]
+
+    collector.record_step(
+        1,
+        time=1.0,
+        delta_t=1.0,
+        phi=phi,
+        performances=[
+            SolveRecord(
+                PRESSURE,
+                SolverPerformance.from_scalar(
+                    "PCG",
+                    ScalarPerformance(
+                        initial_residual=0.2,
+                        final_residual=1.0e-8,
+                        n_iterations=3,
+                        converged=True,
                     ),
-                    "post_processing": PostProcessingConfig(
-                        continuityError=ContinuityErrorConfig(),
-                        solverInfo=SolverInfoConfig(fields=["U", "p"]),
-                    ),
-                }
+                ),
             )
-        }
+        ],
+        final=True,
     )
 
-
-def test_simple_run_writes_diagnostics_csv(tmp_path: Path) -> None:
-    """
-    Attached diagnostics emit one continuity and component-solver row per
-    SIMPLE step.
-    """
-    config = _config_with_diagnostics(tmp_path)
-    grid = create_grid(config)
-    algo = SIMPLE(grid)
-
-    output_dir = Path(config.simulator.control.output.output_dir)
-    diagnostics = DiagnosticsCollector.from_config(
-        grid,
-        config.simulator.post_processing,
-        output_dir,
-        n_steps=3,
-        delta_t=config.simulator.control.deltaT,
-    )
-    assert diagnostics is not None
-    algo.attach_diagnostics(diagnostics)
-
-    try:
-        for _ in range(3):
-            algo.step()
-    finally:
-        diagnostics.close()
-
-    continuity_path = output_dir / "continuity_error.csv"
-    solver_info_path = output_dir / "solver_info.csv"
-    assert continuity_path.is_file()
-    assert solver_info_path.is_file()
-
-    with continuity_path.open() as f:
-        continuity_rows = list(csv.reader(f))
-    with solver_info_path.open() as f:
-        solver_rows = list(csv.reader(f))
-
-    assert len(continuity_rows) == 4
-    assert continuity_rows[0] == ["time", "local", "global", "cumulative"]
-    assert len(solver_rows) == 4
-    assert solver_rows[0][0] == "time"
-    assert "U_0_solver" in solver_rows[0]
+    rows = continuity.read_text().splitlines()
+    assert len(rows) == len(before) + 1
+    assert rows[1].split(",")[0] == "1.0"
+    solver_rows = solvers.read_text().splitlines()
+    assert len(solver_rows) == 2
+    assert solver_rows[0].startswith("time,")
     assert "p_solver" in solver_rows[0]

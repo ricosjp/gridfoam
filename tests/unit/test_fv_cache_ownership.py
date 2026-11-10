@@ -1,95 +1,64 @@
-"""
-Grid and field caches are owned by instances and refresh after geometry
-invalidation.
-"""
+"""``grid.cache`` is per grid and is discarded by ``with_empty_patches``."""
 
 from __future__ import annotations
 
-import pathlib
+from tests.helpers.grids import refined_grid
 
-import torch
-from tests.helpers import channel_config, refined_grid
+from gridfoam.boundary.conditions.basic import EmptyBC, ZeroGradientBC
+from gridfoam.boundary.correct import correct_boundary
+from gridfoam.core.fields import CellField
+from gridfoam.core.grid._cache import GridDerivedCache
+from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.fv import grad
+from gridfoam.meta.config.patch_name import PatchName
+from gridfoam.meta.enums import DomainBoundaryPatch, GradScheme
+from gridfoam.meta.field_names import field_name
+from gridfoam.utils.dimensions import dimless
 
-from gridfoam.boundaries.utils import get_mask_and_size
-from gridfoam.core.field import CellField
-from gridfoam.core.grid.factory import create_grid
-from gridfoam.fv.boundary_ops import iter_boundary_batches
-from gridfoam.fv.kernels.face_geometry import face_geometry
-from gridfoam.meta.enums import DomainBoundaryPatch, FieldRole
 
+def _zero_gradient(grid: AxisProjectedGrid) -> CellField:
+    """Corrected scalar with zero gradient on every patch that has area.
 
-def test_face_geometry_is_cached_on_grid_fv_cache() -> None:
+    Parameters
+    ----------
+    grid : AxisProjectedGrid
+        Grid that owns the cells.
+
+    Returns
+    -------
+    CellField
+        Zero field after ``correct_boundary``.
     """
-    Face geometry is reused until invalidation, then rebuilt on the grid
-    cache.
+    conditions: dict[PatchName, ZeroGradientBC | EmptyBC] = {}
+    for name, blocks in grid.patches.items():
+        if all(block.Sf.abs().sum().item() == 0.0 for block in blocks):
+            conditions[name] = EmptyBC()
+        else:
+            conditions[name] = ZeroGradientBC()
+    field = CellField.zeros(grid, dimless, name=field_name("psi"))
+    return correct_boundary(field.with_boundary_conditions(conditions))
+
+
+def test_grid_cache_exists_and_with_empty_patches_discards_it() -> None:
+    """A copied grid has a new, empty derived cache.
+
+    An empty patch list returns the same grid, cache included.
     """
     grid = refined_grid()
-    geo1 = face_geometry(grid)
-    assert grid.fv_cache.face_geometry is geo1
-    assert face_geometry(grid) is geo1
+    assert isinstance(grid.cache, GridDerivedCache)
+    grad(_zero_gradient(grid), GradScheme.LEAST_SQUARES)
+    assert grid.cache.lsq_face_idx is not None
+    assert grid.cache.lsq_ata_inv is not None
 
-    grid.invalidate_derived_caches()
-    assert grid.fv_cache.face_geometry is None
-    geo2 = face_geometry(grid)
-    assert geo2 is not geo1
-    assert grid.fv_cache.face_geometry is geo2
-
-
-def test_boundary_batches_are_cached_on_field_fv_cache(
-    tmp_path: pathlib.Path,
-) -> None:
-    """
-    Boundary batches live on the field cache and are repopulated after
-    invalidation.
-    """
-    grid = create_grid(channel_config(tmp_path))
-    field = CellField(grid, "U", FieldRole.TRANSIENT, (3,))
-    batches1 = tuple(iter_boundary_batches(field))
-    assert len(batches1) > 0
-    assert field.fv_cache.boundary_batches == batches1
-
-    grid.invalidate_derived_caches()
-    assert field.fv_cache.boundary_batches is None
-    batches2 = tuple(iter_boundary_batches(field))
-    assert field.fv_cache.boundary_batches == batches2
-    assert batches2 is not batches1
-
-
-def test_boundary_mask_size_and_area_refresh_after_geometry_invalidation(
-    tmp_path: pathlib.Path,
-) -> None:
-    """
-    Invalidation refreshes patch masks, face counts, area vectors, and
-    magnitudes.
-    """
-    grid = create_grid(channel_config(tmp_path))
-    field = CellField(grid, "U", FieldRole.LOCAL, (3,))
-    patch = DomainBoundaryPatch.X_MINUS
-    mask, count = get_mask_and_size(grid, patch)
-    assert count == int(mask.sum())
-    assert get_mask_and_size(grid, patch)[0] is mask
-    batch = next(
-        b for b in iter_boundary_batches(field) if b.patch_name == patch
+    copied = grid.with_empty_patches(
+        (DomainBoundaryPatch.Z_MINUS, DomainBoundaryPatch.Z_PLUS)
     )
-    torch.testing.assert_close(batch.Sf, grid.domain_bnd_Sf[mask])
-    torch.testing.assert_close(
-        batch.mag_Sf, torch.linalg.vector_norm(batch.Sf, dim=1)
-    )
-
-    grid.domain_bnd_Sf.mul_(2)
-    grid.invalidate_derived_caches()
-    new_mask, new_count = get_mask_and_size(grid, patch)
-    assert new_mask is not mask
-    assert new_count == count
-    new_batch = next(
-        b for b in iter_boundary_batches(field) if b.patch_name == patch
-    )
-    torch.testing.assert_close(new_batch.Sf, 2 * batch.Sf)
-    torch.testing.assert_close(new_batch.mag_Sf, 2 * batch.mag_Sf)
-
-    grid.domain_bnd_dir_id[mask] = (
-        DomainBoundaryPatch.X_PLUS.to_direction().value
-    )
-    grid.invalidate_derived_caches()
-    _, new_count = get_mask_and_size(grid, patch)
-    assert new_count == 0
+    assert copied is not grid
+    assert isinstance(copied.cache, GridDerivedCache)
+    assert copied.cache is not grid.cache
+    assert copied.cache.lsq_face_idx is None
+    assert copied.cache.lsq_ata_inv is None
+    assert copied.cache.ldu_face_order is None
+    assert copied.cache.gamg_agglomeration is None
+    assert grid.cache.lsq_face_idx is not None
+    assert grid.with_empty_patches(()) is grid

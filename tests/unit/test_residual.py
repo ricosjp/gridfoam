@@ -1,69 +1,123 @@
-"""
-Residual helpers distinguish exact solutions, mismatches, and either
-tolerance hit.
-"""
+"""Algebraic residuals use ``L1`` magnitude and a strict convergence test."""
 
 from __future__ import annotations
 
 import torch
 
-from gridfoam.algorithms.utils.residual import (
-    continuity_residual,
-    field_initial_residual,
-    residual_satisfied,
-)
-from gridfoam.core.field import CellField, FaceField
-from gridfoam.core.fvmatrix import FvMatrix
+from gridfoam.boundary.conditions.basic import EmptyBC, ZeroGradientBC
+from gridfoam.boundary.correct import correct_boundary
+from gridfoam.core.fields import CellField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.fv import fvm
-from gridfoam.meta.enums import FieldRole
+from gridfoam.fv import laplacian
+from gridfoam.fv.matrix import FvMatrix
+from gridfoam.linalg.performance import (
+    converged,
+    magnitude,
+    normalised_residual,
+)
+from gridfoam.meta.config.fvsolution import KrylovSolverConfig
+from gridfoam.meta.config.patch_name import PatchName
+from gridfoam.meta.enums import (
+    LaplacianScheme,
+    NormType,
+    PreconditionerType,
+    SolverType,
+)
+from gridfoam.meta.field_names import field_name
+from gridfoam.utils.dimensions import dimless
 
 
-def test_field_initial_residual_zero_for_exact_solution(
+def _zero_field(grid: AxisProjectedGrid) -> CellField:
+    """Corrected zero scalar with zero gradient on patches that have area.
+
+    Parameters
+    ----------
+    grid : AxisProjectedGrid
+        Grid that owns the cells.
+
+    Returns
+    -------
+    CellField
+        Zero field after ``correct_boundary``.
+    """
+    conditions: dict[PatchName, ZeroGradientBC | EmptyBC] = {}
+    for name, blocks in grid.patches.items():
+        if all(block.Sf.abs().sum().item() == 0.0 for block in blocks):
+            conditions[name] = EmptyBC()
+        else:
+            conditions[name] = ZeroGradientBC()
+    field = CellField.zeros(grid, dimless, name=field_name("p"))
+    return correct_boundary(field.with_boundary_conditions(conditions))
+
+
+def test_zero_field_has_zero_algebraic_residual(
     small_axis_projected_grid: AxisProjectedGrid,
 ) -> None:
-    """Residual must be zero when the field satisfies the Laplacian system."""
-    grid = small_axis_projected_grid
-    p = CellField(grid, "p_res", role=FieldRole.LOCAL, component_shape=())
-    mat = fvm.laplacian(1.0, p)
-    p.data.fill_(0.0)
-    mat.source.fill_(0.0)
-    assert field_initial_residual(mat, p) == 0.0
+    """A zero unknown and a zero source have a zero matrix product.
 
-
-def test_continuity_residual_is_nonnegative(
-    small_axis_projected_grid: AxisProjectedGrid,
-) -> None:
-    """Continuity residual must be a non-negative scalar from div(phi)."""
-    grid = small_axis_projected_grid
-    phi = FaceField(grid, "phi_res", role=FieldRole.LOCAL, component_shape=())
-    phi.single_data = torch.randn_like(phi.single_data)
-    residual = continuity_residual(phi)
-    assert residual >= 0.0
-
-
-def test_residual_satisfied_absolute_or_relative() -> None:
+    The same is true of a zero field on a zero-gradient Laplacian.
     """
-    Either absolute or relative tolerance suffices; missing both fails
-    convergence.
+    grid = small_axis_projected_grid
+    matrix = FvMatrix.zeros(grid, ())
+    unknown = torch.zeros(
+        grid.num_cells,
+        dtype=grid.dtype,
+        device=grid.device,
+    )
+    assert torch.equal(matrix.multiply(unknown), unknown)
+    assert magnitude(matrix.residual(unknown), NormType.L_1) == 0.0
+
+    field = _zero_field(grid)
+    laplacian_matrix = laplacian(
+        1.0,
+        field,
+        LaplacianScheme.GAUSS_LINEAR_ORTHOGONAL,
+    )
+    product = laplacian_matrix.multiply(field.data)
+    assert torch.equal(product, laplacian_matrix.source)
+    assert magnitude(laplacian_matrix.residual(field.data), NormType.L_1) == (
+        0.0
+    )
+
+
+def test_magnitude_and_normalised_residual_use_the_requested_norm() -> None:
+    """``L1`` magnitude is the sum of absolute values, then divided."""
+    field = torch.tensor([1.0, -2.0, 3.0])
+    assert magnitude(field, NormType.L_1) == 6.0
+    assert normalised_residual(field, 2.0, NormType.L_1) == 3.0
+    config = KrylovSolverConfig(
+        solver=SolverType.PCG,
+        preconditioner=PreconditionerType.DIAGONAL,
+    )
+    assert config.norm_type is NormType.L_1
+
+
+def test_converged_is_strict_and_accepts_either_tolerance() -> None:
+    """Either absolute or relative tolerance suffices, and equality does not.
+
+    The relative test is ``final < rel_tol * initial``.
     """
-    assert residual_satisfied(1e-9, 1e-6, 0.0, 1.0)
-    assert not residual_satisfied(1e-3, 1e-6, 0.0, 1.0)
+    assert converged(1e-9, 1.0, 1e-6, 0.0)
+    assert not converged(1e-6, 1.0, 1e-6, 0.0)
+    assert not converged(1e-3, 1.0, 1e-6, 0.0)
     # Absolute miss, relative hit.
-    assert residual_satisfied(5e-5, 1e-6, 0.1, 1e-3)
+    assert converged(5e-5, 1e-3, 1e-6, 0.1)
     # Absolute hit, relative miss.
-    assert residual_satisfied(1e-7, 1e-6, 0.1, 1e-8)
-    assert not residual_satisfied(2e-4, 1e-6, 0.1, 1e-3)
+    assert converged(1e-7, 1e-8, 1e-6, 0.1)
+    assert not converged(2e-4, 1e-3, 1e-6, 0.1)
 
 
-def test_fvmatrix_residual_nonzero_for_mismatch(
+def test_residual_is_positive_for_a_mismatch(
     small_axis_projected_grid: AxisProjectedGrid,
 ) -> None:
-    """A field that does not satisfy Ax=b must yield a positive residual."""
+    """A field that does not satisfy ``A x = b`` has a positive residual."""
     grid = small_axis_projected_grid
-    p = CellField(grid, "p_bad", role=FieldRole.LOCAL, component_shape=())
-    mat = FvMatrix(p)
-    mat.diag.fill_(2.0)
-    mat.source.fill_(1.0)
-    p.data.fill_(1.0)
-    assert field_initial_residual(mat, p) > 0.0
+    matrix = FvMatrix.zeros(grid, ())
+    matrix.diag.fill_(2.0)
+    matrix.source.fill_(1.0)
+    unknown = torch.ones(
+        grid.num_cells,
+        dtype=grid.dtype,
+        device=grid.device,
+    )
+    assert magnitude(matrix.residual(unknown), NormType.L_1) > 0.0

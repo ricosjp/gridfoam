@@ -1,71 +1,76 @@
-"""
-Grid device moves preserve identity and topology while transferring
-geometry and fields.
-"""
+"""``AxisProjectedGrid.to`` copies the device and keeps the topology."""
 
 from __future__ import annotations
 
 import pytest
 import torch
-from tests.conftest import small_gridfoam_config
+from tests.helpers.grids import make_grid
 
-from gridfoam.core.field import CellField, FaceField
-from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.core.grid.factory import create_grid
-from gridfoam.meta.enums import DeviceType, FieldRole
-
-
-def _fresh_grid() -> AxisProjectedGrid:
-    grid = create_grid(small_gridfoam_config())
-    assert isinstance(grid, AxisProjectedGrid)
-    return grid
+from gridfoam.core.fields import CellField
+from gridfoam.meta.enums import BoundaryKind
+from gridfoam.meta.field_names import VELOCITY
+from gridfoam.utils.dimensions import dimVelocity
 
 
-def test_to_same_device_returns_same_object() -> None:
-    """Moving to the current device is a no-op on identity."""
-    grid = _fresh_grid()
-    assert grid.to("cpu") is grid
-    assert grid.to(torch.device("cpu")) is grid
+def test_to_same_device_shares_topology_storage() -> None:
+    """A same-device move returns a new grid that shares topology tensors.
+
+    Cell and face counts stay the same. The derived cache is not copied.
+    """
+    grid = make_grid()
+    sentinel = grid.owner[:1]
+    grid.cache.cache_lsq_face_idx(sentinel)
+    moved = grid.to(grid.device)
+
+    assert moved is not grid
+    assert moved.num_cells == grid.num_cells
+    assert moved.num_internal_faces == grid.num_internal_faces
+    assert moved.boundary_side_size(BoundaryKind.DOMAIN) == (
+        grid.boundary_side_size(BoundaryKind.DOMAIN)
+    )
+    assert moved.boundary_side_size(BoundaryKind.IMMERSED) == (
+        grid.boundary_side_size(BoundaryKind.IMMERSED)
+    )
+    assert torch.equal(moved.owner, grid.owner)
+    assert torch.equal(moved.neighbour, grid.neighbour)
+    assert moved.owner.data_ptr() == grid.owner.data_ptr()
+    assert moved.cell_centers.data_ptr() == grid.cell_centers.data_ptr()
+    assert grid.cache.lsq_face_idx is sentinel
+    assert moved.cache is not grid.cache
+    assert moved.cache.lsq_face_idx is None
 
 
-def test_to_preserves_topology_scalars() -> None:
-    """Device moves must not change topology counts."""
-    grid = _fresh_grid()
-    n_cells = grid.num_cells
-    n_faces = grid.num_internal_faces
-    n_bnd = grid.num_domain_bnd_faces
-    n_ib = grid.num_immersed_faces
-    grid.to("cpu")
-    assert grid.num_cells == n_cells
-    assert grid.num_internal_faces == n_faces
-    assert grid.num_domain_bnd_faces == n_bnd
-    assert grid.num_immersed_faces == n_ib
+def test_to_string_device_matches_torch_device() -> None:
+    """``\"cpu\"`` and ``torch.device(\"cpu\")`` select the same device."""
+    grid = make_grid()
+    from_string = grid.to("cpu")
+    from_device = grid.to(torch.device("cpu"))
+    assert from_string.device == grid.device
+    assert from_device.device == grid.device
+    assert torch.equal(from_string.owner, from_device.owner)
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA not available")
-def test_to_cuda_moves_geometry_and_registered_fields() -> None:
-    """Geometry and registered field buffers share the runtime device."""
-    grid = _fresh_grid()
-    u = CellField(grid, "U", FieldRole.LOCAL, (3,))
-    phi = FaceField(grid, "phi", FieldRole.LOCAL, ())
-    u.data[:] = 1.25
-    phi.single_data[:] = 0.5
-    u_cpu = u.data.detach().cpu().clone()
-    phi_cpu = phi.single_data.detach().cpu().clone()
+def test_to_cuda_moves_geometry_and_not_existing_fields() -> None:
+    """Geometry moves with the grid; an existing field stays where it is."""
+    grid = make_grid()
+    existing = CellField.zeros(grid, dimVelocity, (3,), name=VELOCITY)
+    n_cells = grid.num_cells
     owner_cpu = grid.owner.detach().cpu().clone()
-    sim_device = grid.sim_config.device
+    centers_cpu = grid.cell_centers.detach().cpu().clone()
 
-    assert grid.to("cuda") is grid
-    assert grid.device.type == "cuda"
-    assert u.data.device == grid.device
-    assert u.old_data is u.data
-    assert phi.single_data.device == grid.device
-    assert phi.domain_bnd_data.device == grid.device
-    assert phi.single_mask.device == grid.device
-    assert grid.owner.device == grid.device
-    assert torch.equal(u.data.cpu(), u_cpu)
-    assert torch.equal(phi.single_data.cpu(), phi_cpu)
-    assert torch.equal(grid.owner.cpu(), owner_cpu)
-    assert grid.sim_config.device == sim_device
-    assert sim_device == DeviceType.CPU
-    assert grid.to("cuda") is grid
+    moved = grid.to("cuda")
+    assert moved is not grid
+    assert moved.device.type == "cuda"
+    assert grid.device.type == "cpu"
+    assert existing.data.device.type == "cpu"
+    assert moved.num_cells == n_cells
+    assert moved.cell_centers.device == moved.device
+    assert moved.owner.device == moved.device
+    assert torch.equal(moved.owner.cpu(), owner_cpu)
+    assert torch.equal(moved.cell_centers.cpu(), centers_cpu)
+
+    on_device = CellField.zeros(moved, dimVelocity, (3,), name=VELOCITY)
+    assert on_device.data.device == moved.device
+    again = moved.to("cuda")
+    assert again.owner.data_ptr() == moved.owner.data_ptr()

@@ -8,6 +8,7 @@ flow_velocity: &flow_velocity [*inlet_speed, 0.0, 0.0]
 # Fluxel config (mesh generation)
 fluxel:
   domain:
+    coordinate_system: cartesian
     lower: [-5.0, -4.0, 0.0]
     upper: [15.0, 4.0, 8.0]
   root_resolution: [10, 4, 4]
@@ -36,99 +37,107 @@ simulator:
     precision: float64
   # Fv schemes settings corresponding to system/fvSchemes
   fvSchemes:
+    ddtSchemes:
+      default: steadyState
+    gradSchemes:
+      default: Gauss linear
     divSchemes:
-      default: upwind
+      default: Gauss upwind
+    laplacianSchemes:
+      default: Gauss linear corrected
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: corrected
   # Fv solution settings corresponding to system/fvSolution
   fvSolution:
-    adjustPhi: true  # OpenFOAM adjustPhi: scale adjustable outlet fluxes
-    algorithm:
-      type: simple
+    adjustPhi: true
+    SIMPLE:
       nNonOrthogonalCorrectors: 2
       residualControl:
-        U: 1e-8
-        p: 1e-8
-      relaxationFactors:
-        equations:
-          U: 0.7
-          p: 0.3
+        U: 1.0e-8
+        p: 1.0e-8
       pRefCell: 0
       pRefValue: 0.0
-      consistent: false  # OpenFOAM SIMPLE consistent formulation
+      consistent: false
+    relaxationFactors:
+      fields:
+        p: 0.3
+      equations:
+        U: 0.7
     solvers:
       U:
-        method: bicgstab
-        preconditioner: jacobi
-        tolerance: 1e-8
-        rel_tolerance: 0.1
-        max_iter: 2000
-        norm_type: l_2
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-8
+        relTol: 0.1
+        maxIter: 2000
+        normType: l_2
       p:
-        method: cg
-        preconditioner: jacobi
-        tolerance: 1e-7
-        rel_tolerance: 0.01
-        max_iter: 1000
-        norm_type: l_2
-      pFinal:  # unused by SIMPLE (OpenFOAM simpleFoam always solves "p")
-        method: cg
-        preconditioner: jacobi
-        tolerance: 1e-8
-        rel_tolerance: 0.0
-        max_iter: 1000
-        norm_type: l_2
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-7
+        relTol: 0.01
+        maxIter: 1000
+        normType: l_2
+      pFinal:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-8
+        relTol: 0.0
+        maxIter: 1000
+        normType: l_2
   # Conditions corresponding to 0.orig
   conditions:
     U:
+      dimension: "[0 1 -1 0 0 0 0]"
       internal: *flow_velocity
       boundary:
         inlet:
-          type: dirichlet
-          patches: [x_minus]
+          type: fixedValue
+          patches: [domain:xMinus]
           value: *flow_velocity
         outlet:
-          type: inlet_outlet
-          patches: [x_plus]
+          type: inletOutlet
+          patches: [domain:xPlus]
           value: [0.0, 0.0, 0.0]
         slip_wall:
           type: slip
-          patches: [y_minus, y_plus, z_plus]
+          patches: [domain:yMinus, domain:yPlus, domain:zPlus]
         floor:
-          type: dirichlet
-          patches: [z_minus]
+          type: fixedValue
+          patches: [domain:zMinus]
           value: *flow_velocity
         bike:
-          type: dirichlet
+          type: noSlip
           patches: [_default]
-          value: [0.0, 0.0, 0.0]
     p:
+      dimension: "[0 2 -2 0 0 0 0]"
       internal: 0.0
       boundary:
         inlet:
-          type: neumann
-          patches: [x_minus]
-          value: 0.0
+          type: zeroGradient
+          patches: [domain:xMinus]
         outlet:
-          type: dirichlet
-          patches: [x_plus]
+          type: fixedValue
+          patches: [domain:xPlus]
           value: 0.0
         slip_wall:
-          type: neumann
-          patches: [y_minus, y_plus, z_plus]
-          value: 0.0
+          type: zeroGradient
+          patches: [domain:yMinus, domain:yPlus, domain:zPlus]
         floor:
-          type: neumann
-          patches: [z_minus]
-          value: 0.0
+          type: zeroGradient
+          patches: [domain:zMinus]
         bike:
-          type: neumann
+          type: zeroGradient
           patches: [_default]
-          value: 0.0
   # Properties settings corresponding to constant/properties
   properties:
     transport:
-      type: newtonian
+      type: Newtonian
       nu: 0.1
     turbulence:
-      type: laminar
+      simulationType: laminar
+      model: Stokes
   # Device settings
   device: cuda

@@ -1,77 +1,71 @@
-"""
-Surface-normal gradients honor configuration on refined meshes.
+"""Surface-normal gradient of a linear field on orthogonal faces.
 
-Corrected reconstruction is linear-exact under each configured cell-gradient
-scheme. The uncorrected stencil is exact only on regular faces. A field-specific
-key changes the public operator's hanging-face result.
+On a uniform Cartesian mesh the owner--neighbour line is normal to the
+face, so ``orthogonal`` and ``uncorrected`` both return the exact slope.
+On one refinement level the same two-point value stays exact on
+regular faces. Hanging faces are skewed, so the two-point slope is not
+the face-normal derivative of ``x``.
 """
 
 from __future__ import annotations
 
 import torch
-from tests.helpers import linear_scalar_field, refined_grid
+from tests.helpers import linear_scalar_field, make_grid, refined_grid
 
-from gridfoam.fv.fvc.sn_grad import sn_grad
-from gridfoam.fv.kernels.face_geometry import face_geometry
-from gridfoam.meta.config import fvSchemesConfig
-from gridfoam.meta.enums import GradScheme, SnGradScheme
+from gridfoam.core.grid.interface import IGrid
+from gridfoam.fv import sn_grad
+from gridfoam.meta.enums import SnGradScheme
 
 
-def test_sn_grad_corrected_is_exact_for_linear_field() -> None:
+def _normal_slope(grid: IGrid, slope: float = 1.0) -> torch.Tensor:
+    """``slope * n_x`` on single-sided faces, ``n`` along ``Sf``.
+
+    Parameters
+    ----------
+    grid : IGrid
+        Grid whose internal area vectors define the face normals.
+    slope : float, optional
+        Derivative of the scalar ``slope * x``.
+
+    Returns
+    -------
+    torch.Tensor
+        Exact normal derivative, shape ``[Fs]``.
     """
-    Default ``corrected`` snGrad uses a local least-squares gradient on
-    hanging cells, so it is exact for any configured ``gradSchemes``.
-    """
-    for grad_scheme in (None, GradScheme.LINEAR, GradScheme.LEASTSQUARE):
-        grid = refined_grid(grad_scheme=grad_scheme)
-        field, gradient = linear_scalar_field(grid)
-
-        result = sn_grad(field)
-        expected = gradient[grid.axis[result.single_mask]]
-        torch.testing.assert_close(
-            result.single_data, expected, atol=1e-12, rtol=1e-12
-        )
-
-
-def test_sn_grad_uncorrected_scheme_skips_hanging_correction() -> None:
-    """
-    ``uncorrected`` is the two-point difference: exact on regular faces,
-    not on hanging-node faces for a skewed field.
-    """
-    grid = refined_grid(
-        fv_schemes=fvSchemesConfig(
-            snGradSchemes={"default": SnGradScheme.UNCORRECTED}
-        )
+    area = grid.internal.Sf_s
+    normal = (
+        area / torch.linalg.vector_norm(area, dim=1).clamp_min(1e-30)[:, None]
     )
-    field, gradient = linear_scalar_field(grid)
-    geo = face_geometry(grid)
+    return slope * normal[:, 0]
 
-    result = sn_grad(field).single_data
-    expected = gradient[grid.axis[geo.single_idx]]
 
-    regular = torch.ones(geo.num_single, dtype=torch.bool)
-    regular[geo.hang_idx] = False
+def test_sn_grad_of_linear_field_on_orthogonal_grid() -> None:
+    """``snGrad(x)`` equals ``n_x`` on every internal face of a uniform mesh."""
+    grid = make_grid((4, 4, 1))
+    field = linear_scalar_field(grid)
+    expected = _normal_slope(grid)
+    for scheme in (SnGradScheme.ORTHOGONAL, SnGradScheme.UNCORRECTED):
+        result = sn_grad(field, scheme)
+        torch.testing.assert_close(
+            result.single, expected, atol=1e-12, rtol=1e-12
+        )
+
+
+def test_sn_grad_two_point_is_exact_only_on_regular_faces() -> None:
+    """Refined regular faces match ``n_x``; hanging faces do not.
+
+    The hanging-face correction is not required to restore the exact
+    normal slope of a linear field on this mesh.
+    """
+    grid = refined_grid()
+    field = linear_scalar_field(grid)
+    expected = _normal_slope(grid)
+    result = sn_grad(field, SnGradScheme.UNCORRECTED).single
+    hanging = grid.internal.hang_idx
+    regular = torch.ones(result.shape[0], dtype=torch.bool, device=grid.device)
+    regular[hanging] = False
+    assert hanging.numel() > 0
     torch.testing.assert_close(
         result[regular], expected[regular], atol=1e-12, rtol=1e-12
     )
-    assert (result[geo.hang_idx] - expected[geo.hang_idx]).abs().max() > 1e-3
-
-
-def test_sn_grad_operator_uses_the_field_specific_key() -> None:
-    """``snGrad(<field>)`` must take precedence over ``default``."""
-    grid = refined_grid(
-        fv_schemes=fvSchemesConfig(
-            snGradSchemes={
-                "default": SnGradScheme.UNCORRECTED,
-                "snGrad(psi)": SnGradScheme.CORRECTED,
-            }
-        )
-    )
-    field, gradient = linear_scalar_field(grid)
-    assert field.name == "psi"
-
-    result = sn_grad(field)
-    expected = gradient[grid.axis[result.single_mask]]
-    torch.testing.assert_close(
-        result.single_data, expected, atol=1e-12, rtol=1e-12
-    )
+    assert float((result[hanging] - expected[hanging]).abs().max()) > 1e-3

@@ -19,25 +19,26 @@ from gridfoam.meta.enums import (
 
 def test_device_type_to_torch_device_cpu() -> None:
     """CPU device enum maps to ``torch.device("cpu")``."""
-    assert DeviceType.CPU.to_torch_device() == torch.device("cpu")
+    assert DeviceType.CPU.to_torch() == torch.device("cpu")
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA not available")
 def test_device_type_to_torch_device_cuda() -> None:
     """CUDA device enum maps to ``torch.device("cuda")`` when available."""
-    assert DeviceType.CUDA.to_torch_device() == torch.device("cuda")
+    assert DeviceType.CUDA.to_torch() == torch.device("cuda")
 
 
 def test_norm_type_to_norm_order() -> None:
-    """Norm enums convert to the order expected by ``torch.linalg.norm``."""
-    assert NormType.L_2.to_norm_order() == 2
-    assert NormType.L_inf.to_norm_order() == float("inf")
+    """Norm enums convert to the order expected by a p-norm."""
+    assert NormType.L_1.to_order() == 1.0
+    assert NormType.L_2.to_order() == 2.0
+    assert NormType.L_inf.to_order() == float("inf")
 
 
 def test_precision_type_to_torch_dtype() -> None:
     """Precision enums map to the corresponding torch dtypes."""
-    assert PrecisionType.FLOAT32.to_torch_dtype() is torch.float32
-    assert PrecisionType.FLOAT64.to_torch_dtype() is torch.float64
+    assert PrecisionType.FLOAT32.to_torch() is torch.float32
+    assert PrecisionType.FLOAT64.to_torch() is torch.float64
 
 
 @pytest.mark.parametrize(
@@ -54,5 +55,5 @@ def test_precision_type_to_torch_dtype() -> None:
 def test_domain_boundary_patch_to_direction(
     patch: DomainBoundaryPatch, direction: Direction
 ) -> None:
-    """Each domain boundary patch maps to the matching fluxel Direction."""
-    assert patch.to_direction() == direction
+    """Each domain boundary patch maps to the matching fluxel direction id."""
+    assert patch.direction_id == direction.value

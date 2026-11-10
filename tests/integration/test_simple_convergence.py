@@ -1,23 +1,45 @@
-"""Loose residual thresholds let SIMPLE report convergence after one step."""
+"""SIMPLE residual control can end a run before ``endTime``."""
 
 from __future__ import annotations
 
-import pathlib
+from pathlib import Path
 
-from tests.helpers import simple_convergence_config
+from tests.integration.algorithms.test_pressure_coupling import (
+    completed_steps,
+    flow_case,
+)
 
-from gridfoam.algorithms.simple import SIMPLE
-from gridfoam.core.grid.factory import create_grid
 
-
-def test_simple_has_converged_with_loose_residual_control(
-    tmp_path: pathlib.Path,
+def test_loose_residual_control_stops_before_end_time(
+    tmp_path: Path,
 ) -> None:
+    """A huge absolute tolerance stops SIMPLE on the first iteration.
+
+    ``endTime`` is two iterations. The run returns after one because
+    :attr:`RunState.converged` is set from ``residualControl``.
     """
-    With very loose residualControl thresholds, one SIMPLE step must mark
-    the algorithm as converged immediately.
-    """
-    grid = create_grid(simple_convergence_config(tmp_path))
-    algo = SIMPLE(grid)
-    algo.step()
-    assert algo.has_converged()
+    config = flow_case(
+        tmp_path,
+        end_time=2.0,
+        delta_t=1.0,
+        residual={"p": 1.0e20, "U": 1.0e20},
+    )
+    states = completed_steps(config)
+    assert len(states) == 1
+    assert states[0].index == 1
+    assert states[0].converged is True
+
+
+def test_unsatisfiable_residual_control_runs_to_end_time(
+    tmp_path: Path,
+) -> None:
+    """A negative tolerance is never met, so SIMPLE runs both iterations."""
+    config = flow_case(
+        tmp_path,
+        end_time=2.0,
+        delta_t=1.0,
+        residual={"p": -1.0},
+    )
+    states = completed_steps(config)
+    assert [state.index for state in states] == [1, 2]
+    assert all(state.converged is False for state in states)

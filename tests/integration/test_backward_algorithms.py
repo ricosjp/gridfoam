@@ -1,72 +1,78 @@
-"""Backward history advances once per time step through pressure correctors."""
+"""Time history is stored once per step and read by ``ddt``."""
+
+from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import Mock
 
-import pytest
 import torch
-from tests.helpers import channel_flow_config
+from tests.helpers import make_grid
+from tests.integration.algorithms.test_pressure_coupling import flow_case
 
-from gridfoam.algorithms.pimple import PIMPLE
-from gridfoam.algorithms.piso import PISO
-from gridfoam.core.grid.factory import create_grid
-from gridfoam.fv import fvc
-from gridfoam.fv.schemes.ddt import ddt_coefficients
-from gridfoam.meta.config import PIMPLEAlgorithm, PISOAlgorithm, fvSchemesConfig
-from gridfoam.meta.enums import AlgorithmType
+from gridfoam.boundary.correct import correct_boundary
+from gridfoam.core.fields import CellField
+from gridfoam.fv.operators.ddt import ddt, old_time_levels
+from gridfoam.meta.enums import DdtScheme
+from gridfoam.meta.field_names import VELOCITY
+from gridfoam.runner import Runner
+from gridfoam.utils.dimensions import dimless
 
 
-@pytest.mark.parametrize("pimple", [False, True])
-def test_backward_pressure_coupling_and_history(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pimple: bool
-) -> None:
+def test_store_old_time_is_what_euler_ddt_reads() -> None:
+    """Euler ``ddt`` uses the values archived by ``store_old_time``.
+
+    ``backward`` keeps two levels. One Euler archive does not.
     """
-    PISO/PIMPLE advance velocity and flux history once per step and retain
-    continuity.
+    grid = make_grid((4, 4, 1))
+    field = CellField.uniform(grid, 3.0, dimless, name=VELOCITY)
+    stored = field.store_old_time(0.2, levels=old_time_levels(DdtScheme.EULER))
+    assert old_time_levels(DdtScheme.EULER) == 1
+    assert old_time_levels(DdtScheme.BACKWARD) == 2
+    assert old_time_levels(DdtScheme.STEADY_STATE) == 0
+    assert stored.old_time is not None
+    assert stored.old_time.old_time is None
+    assert stored.delta_t0 == 0.2
+
+    matrix = ddt(stored, 0.1, DdtScheme.EULER)
+    torch.testing.assert_close(matrix.diag, grid.cell_volumes / 0.1)
+    torch.testing.assert_close(
+        matrix.source, grid.cell_volumes * (stored.old_time.data / 0.1)
+    )
+
+    nested = stored.store_old_time(
+        0.2, levels=old_time_levels(DdtScheme.BACKWARD)
+    )
+    assert nested.old_time is not None
+    assert nested.old_time.old_time is not None
+
+
+def test_one_piso_step_archives_the_start_field_once(tmp_path: Path) -> None:
+    """One PISO step stores the pre-step velocity and no older level.
+
+    The internal velocity is perturbed before the step. Euler keeps a
+    single ``old_time``, so a second archive during the pressure
+    correctors would replace that snapshot with the updated velocity.
     """
-    algorithm = (
-        PIMPLEAlgorithm(
-            type=AlgorithmType.PIMPLE, nCorrectors=2, nOuterCorrectors=3
-        )
-        if pimple
-        else PISOAlgorithm(type=AlgorithmType.PISO, nCorrectors=2)
+    config = flow_case(
+        tmp_path,
+        algorithm="PISO",
+        end_time=0.1,
+        delta_t=0.1,
+        n_correctors=2,
     )
-    config = channel_flow_config(tmp_path, algorithm)
-    config = config.model_copy(
-        update={
-            "simulator": config.simulator.model_copy(
-                update={
-                    "fvSchemes": fvSchemesConfig.model_validate(
-                        {"ddtSchemes": {"default": "backward"}}
-                    )
-                }
-            )
-        }
+    runner = Runner.from_config(config)
+    case = runner.prepare()
+    velocity = case.fields[VELOCITY]
+    data = velocity.data.clone()
+    data[:, 0] = torch.linspace(
+        0.2, 1.5, data.shape[0], dtype=data.dtype, device=data.device
     )
-    grid = create_grid(config)
-    algo = PIMPLE(grid) if pimple else PISO(grid)
-    assert ddt_coefficients(algo.U) == (1.0, 1.0, 0.0)
-    u_history = Mock(wraps=algo.U.update_history)
-    phi_history = Mock(wraps=algo.phi.update_history)
-    monkeypatch.setattr(algo.U, "update_history", u_history)
-    monkeypatch.setattr(algo.phi, "update_history", phi_history)
+    case.fields[VELOCITY] = correct_boundary(velocity.with_data(data))
+    initial = case.fields[VELOCITY].data.clone()
 
-    algo.step()
-    first_u = algo.U.data.clone()
-    first_phi = algo.phi.single_data.clone()
-    assert ddt_coefficients(algo.U) == (1.5, 2.0, 0.5)
-    algo.step()
-    assert u_history.call_count == 2
-    assert phi_history.call_count == 2
-    torch.testing.assert_close(algo.U.older_data, first_u)
-    torch.testing.assert_close(algo.phi.older_single_data, first_phi)
-    assert float(fvc.div(algo.phi).data.abs().max()) < 1e-8
-
-    grid.to("cpu")
-    torch.testing.assert_close(algo.U.older_data, first_u)
-    torch.testing.assert_close(algo.phi.older_single_data, first_phi)
-    # The same fixed-topology synchronization is used after IBM updates.
-    algo.U.sync_to_grid_topology()
-    algo.phi.sync_to_grid_topology()
-    assert ddt_coefficients(algo.U) == (1.0, 1.0, 0.0)
-    assert algo.phi.older_single_data is None
+    state = runner.run(case)
+    old = state.velocity.old_time
+    assert old is not None
+    assert old.old_time is None
+    assert state.velocity.delta_t0 == 0.1
+    torch.testing.assert_close(old.data, initial)
+    assert not torch.allclose(state.velocity.data, initial)

@@ -1,309 +1,186 @@
-"""
-Packed faces retain block order and physical axes and reject incompatible
-shapes.
-"""
+"""Packed faces keep single, domain, then both immersed sides."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import math
 from pathlib import Path
-from typing import Any, Self
 
-import graphlow as gl
 import pytest
-import pyvista as pv
 import torch
-from jaxtyping import Bool, Float, Int
-from tests.conftest import small_gridfoam_config
+from tests.helpers.grids import immersed_plane_grid
 
-from gridfoam.boundaries.basic.dirichlet import DirichletBC
-from gridfoam.core.field import CellField, FaceField, packed_face_n_rows
-from gridfoam.core.fv_cache import FvGridCache
+from gridfoam.boundary.conditions.basic import DirichletBC, EmptyBC
+from gridfoam.boundary.correct import correct_boundary
+from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.core.grid.base import GridBase
-from gridfoam.core.grid.factory import create_grid
-from gridfoam.fv import fvc, fvm
-from gridfoam.meta.config import DomainConfig, SimulatorConfig
-from gridfoam.meta.enums import DomainBoundaryPatch, FieldRole, IbmType
+from gridfoam.fv import interpolate, laplacian
+from gridfoam.meta.config.patch_name import PatchName
+from gridfoam.meta.enums import BoundaryKind, LaplacianScheme
+from gridfoam.meta.field_names import field_name
+from gridfoam.utils.dimensions import dimless
 
 
-class _NonAxisProjectedGrid(GridBase):
-    """Minimal non-AP grid so pack omits immersed blocks."""
+def _conditions(
+    grid: AxisProjectedGrid,
+    value: torch.Tensor,
+) -> dict[PatchName, DirichletBC | EmptyBC]:
+    """Dirichlet ``value`` on patches with area, ``EmptyBC`` otherwise.
 
-    def __init__(self) -> None:
-        self._device = torch.device("cpu")
-        self._dtype = torch.float64
-        self._n_cells = 4
-        self._n_internal = 4
-        self._n_bnd = 8
-        self._fv_cache = FvGridCache()
+    Parameters
+    ----------
+    grid : AxisProjectedGrid
+        Grid whose patches receive a condition.
+    value : torch.Tensor
+        Uniform Dirichlet value, shape ``[*component_shape]``.
 
-    def register_cellfield(self, field: CellField) -> None:
-        return None
-
-    def register_facefield(self, field: FaceField) -> None:
-        return None
-
-    def get_cellfield(self, name: str) -> CellField | None:
-        return None
-
-    def get_facefield(self, name: str) -> FaceField | None:
-        return None
-
-    def cellfield_names(self) -> Iterator[str]:
-        return iter(())
-
-    def facefield_names(self) -> Iterator[str]:
-        return iter(())
-
-    def get_domain_bnd_mask(
-        self, patch_name: DomainBoundaryPatch
-    ) -> Bool[torch.Tensor, " F"]:
-        return torch.zeros(self._n_bnd, dtype=torch.bool, device=self._device)
-
-    def to(
-        self,
-        device: torch.device | str,
-        *,
-        non_blocking: bool = False,
-    ) -> Self:
-        return self
-
-    @property
-    def surface_mesh(self) -> gl.TensorMesh[Any]:
-        raise NotImplementedError
-
-    @property
-    def sim_config(self) -> SimulatorConfig:
-        raise NotImplementedError
-
-    @property
-    def dt(self) -> float:
-        return 0.0
-
-    @property
-    def dtype(self) -> torch.dtype:
-        return self._dtype
-
-    @property
-    def device(self) -> torch.device:
-        return self._device
-
-    @property
-    def fv_cache(self) -> FvGridCache:
-        return self._fv_cache
-
-    @property
-    def num_cells(self) -> int:
-        return self._n_cells
-
-    @property
-    def num_internal_faces(self) -> int:
-        return self._n_internal
-
-    @property
-    def num_domain_bnd_faces(self) -> int:
-        return self._n_bnd
-
-    @property
-    def patch_name_to_id(self) -> dict[str, int]:
-        return {}
-
-    @property
-    def owner(self) -> Int[torch.Tensor, " F"]:
-        return torch.zeros(self._n_internal, dtype=torch.long)
-
-    @property
-    def neighbour(self) -> Int[torch.Tensor, " F"]:
-        return torch.zeros(self._n_internal, dtype=torch.long)
-
-    @property
-    def axis(self) -> Int[torch.Tensor, " F"]:
-        return torch.zeros(self._n_internal, dtype=torch.long)
-
-    @property
-    def domain_bnd_owner(self) -> Int[torch.Tensor, " F_bnd"]:
-        return torch.zeros(self._n_bnd, dtype=torch.long)
-
-    @property
-    def domain_bnd_dir_id(self) -> Int[torch.Tensor, " F_bnd"]:
-        return torch.zeros(self._n_bnd, dtype=torch.long)
-
-    @property
-    def cell_centers(self) -> Float[torch.Tensor, " C 3"]:
-        return torch.zeros((self._n_cells, 3), dtype=self._dtype)
-
-    @property
-    def cell_sizes(self) -> Float[torch.Tensor, " C 3"]:
-        return torch.zeros((self._n_cells, 3), dtype=self._dtype)
-
-    @property
-    def cell_volumes(self) -> Float[torch.Tensor, " C"]:
-        return torch.zeros(self._n_cells, dtype=self._dtype)
-
-    @property
-    def face_centers(self) -> Float[torch.Tensor, " F 3"]:
-        return torch.zeros((self._n_internal, 3), dtype=self._dtype)
-
-    @property
-    def Sf(self) -> Float[torch.Tensor, "F 3"]:
-        return torch.zeros((self._n_internal, 3), dtype=self._dtype)
-
-    @property
-    def domain_bnd_face_centers(self) -> Float[torch.Tensor, " F_bnd 3"]:
-        return torch.zeros((self._n_bnd, 3), dtype=self._dtype)
-
-    @property
-    def domain_bnd_Sf(self) -> Float[torch.Tensor, " F_bnd 3"]:
-        return torch.zeros((self._n_bnd, 3), dtype=self._dtype)
-
-
-def _axis_projected_grid_with_ib(tmp_path: Path) -> AxisProjectedGrid:
-    stl_path = tmp_path / "cube.stl"
-    box = pv.Box(bounds=(0.3, 0.7, 0.3, 0.7, 0.0, 0.1), quads=False)
-    box.triangulate().save(str(stl_path))
-    config = small_gridfoam_config(output_dir=tmp_path)
-    config = config.model_copy(
-        update={
-            "fluxel": config.fluxel.model_copy(
-                update={
-                    "domain": DomainConfig(
-                        lower=[0.0, 0.0, 0.0],
-                        upper=[1.0, 1.0, 0.1],
-                    ),
-                    "mesh_path": stl_path,
-                    "ibm_type": IbmType.AXIS_PROJECTED,
-                }
-            )
-        }
-    )
-    grid = create_grid(config)
-    assert isinstance(grid, AxisProjectedGrid)
-    return grid
-
-
-def test_pack_row_count_without_immersed_blocks() -> None:
-    """Non-AP grids pack only single-sided and domain-boundary faces."""
-    grid = _NonAxisProjectedGrid()
-    phi = FaceField(grid, "phi", FieldRole.LOCAL, ())
-    n_expected = phi.num_single_sided + grid.num_domain_bnd_faces
-    assert phi.pack().shape[0] == n_expected
-    assert packed_face_n_rows(grid) == n_expected
-    assert not hasattr(phi, "_immersed_upper")
-
-
-def test_pack_row_count_on_axis_projected_grid(tmp_path: Path) -> None:
+    Returns
+    -------
+    dict
+        One condition for every patch on ``grid``.
     """
-    AP layout adds both immersed sides: F_single + F_bnd + 2 * F_immersed.
-    """
-    grid = _axis_projected_grid_with_ib(tmp_path)
-    phi = FaceField(grid, "phi", FieldRole.LOCAL, ())
-    n_expected = (
-        phi.num_single_sided
-        + grid.num_domain_bnd_faces
-        + 2 * grid.num_immersed_faces
-    )
-    assert grid.num_immersed_faces > 0
-    assert phi.packed_n_rows() == n_expected
-    assert phi.pack().shape[0] == n_expected
-    assert packed_face_n_rows(grid) == n_expected
+    conditions: dict[PatchName, DirichletBC | EmptyBC] = {}
+    for name, blocks in grid.patches.items():
+        if all(block.Sf.abs().sum().item() == 0.0 for block in blocks):
+            conditions[name] = EmptyBC()
+        else:
+            conditions[name] = DirichletBC(value)
+    return conditions
 
 
-def test_unpack_roundtrip_preserves_blocks(tmp_path: Path) -> None:
-    """unpack(pack(phi)) restores every face block."""
-    grid = _axis_projected_grid_with_ib(tmp_path)
-    phi = FaceField(grid, "phi", FieldRole.LOCAL, (3,))
-    phi.single_data[:] = 1.0
-    phi.domain_bnd_data[:] = 2.0
-    phi.immersed_upper[:] = 3.0
-    phi.immersed_lower[:] = 4.0
-    single = phi.single_data.clone()
-    bnd = phi.domain_bnd_data.clone()
-    upper = phi.immersed_upper.clone()
-    lower = phi.immersed_lower.clone()
-
-    phi.unpack(phi.pack())
-
-    assert torch.equal(phi.single_data, single)
-    assert torch.equal(phi.domain_bnd_data, bnd)
-    assert torch.equal(phi.immersed_upper, upper)
-    assert torch.equal(phi.immersed_lower, lower)
-
-
-def test_unpack_rejects_wrong_row_count(
+def test_pack_row_count_without_immersed_faces(
     small_axis_projected_grid: AxisProjectedGrid,
 ) -> None:
-    """Row count must match packed_n_rows."""
-    phi = FaceField(
-        small_axis_projected_grid, "phi_pack_bad", FieldRole.LOCAL, ()
-    )
-    packed = phi.pack()
-    with pytest.raises(ValueError, match="shape"):
-        phi.unpack(packed[:-1])
+    """A body-free grid packs single-sided faces and the domain side."""
+    grid = small_axis_projected_grid
+    phi = FaceField.zeros(grid, dimless)
+    n_expected = phi.single.shape[0] + phi.domain.shape[0]
+    assert phi.immersed_owner.shape[0] == 0
+    assert phi.immersed_neighbour.shape[0] == 0
+    assert phi.pack().shape[0] == n_expected
+    assert grid.packed_face_rows == n_expected
 
 
-def test_unpack_rejects_wrong_tensor_axes(
+def test_pack_row_count_includes_both_immersed_sides(tmp_path: Path) -> None:
+    """An immersed grid adds the owner side and the neighbour side."""
+    grid = immersed_plane_grid(tmp_path, 4, 0.3)
+    phi = FaceField.zeros(grid, dimless)
+    n_immersed = grid.boundary_side_size(BoundaryKind.IMMERSED)
+    n_expected = phi.single.shape[0] + phi.domain.shape[0] + 2 * n_immersed
+    assert n_immersed > 0
+    assert phi.immersed_owner.shape[0] == n_immersed
+    assert phi.immersed_neighbour.shape[0] == n_immersed
+    assert phi.pack().shape[0] == n_expected
+    assert grid.packed_face_rows == n_expected
+
+
+def test_from_packed_roundtrip_preserves_blocks(tmp_path: Path) -> None:
+    """``from_packed(pack(phi))`` restores every face block."""
+    grid = immersed_plane_grid(tmp_path, 4, 0.3)
+    phi = FaceField.zeros(grid, dimless, (3,))
+    phi.single.fill_(1.0)
+    phi.domain.fill_(2.0)
+    phi.immersed_owner.fill_(3.0)
+    phi.immersed_neighbour.fill_(4.0)
+
+    restored = FaceField.from_packed(grid, phi.pack(), dimless)
+    assert torch.equal(restored.single, phi.single)
+    assert torch.equal(restored.domain, phi.domain)
+    assert torch.equal(restored.immersed_owner, phi.immersed_owner)
+    assert torch.equal(restored.immersed_neighbour, phi.immersed_neighbour)
+
+
+def test_from_packed_rejects_wrong_row_count(
     small_axis_projected_grid: AxisProjectedGrid,
 ) -> None:
-    """Physical axes must match component_shape."""
-    phi = FaceField(
-        small_axis_projected_grid, "phi_pack_k", FieldRole.LOCAL, ()
-    )
+    """The packed row count must equal ``packed_face_rows``."""
+    grid = small_axis_projected_grid
+    phi = FaceField.zeros(grid, dimless)
+    with pytest.raises(ValueError, match="packed rows"):
+        FaceField.from_packed(grid, phi.pack()[:-1], dimless)
+
+
+def test_from_packed_keeps_the_trailing_component_shape(
+    small_axis_projected_grid: AxisProjectedGrid,
+) -> None:
+    """The axes after the face row are the component shape."""
+    grid = small_axis_projected_grid
     packed = torch.zeros(
-        (phi.packed_n_rows(), 2), dtype=phi.grid.dtype, device=phi.grid.device
+        (grid.packed_face_rows, 3),
+        dtype=grid.dtype,
+        device=grid.device,
     )
-    with pytest.raises(ValueError, match="shape"):
-        phi.unpack(packed)
+    restored = FaceField.from_packed(grid, packed, dimless)
+    assert restored.component_shape == (3,)
+    assert restored.single.shape[1:] == (3,)
+    assert restored.domain.shape[1:] == (3,)
 
 
-def test_pack_layout_is_single_then_bnd_then_immersed(
+def test_pack_layout_is_single_domain_then_immersed_sides(
     tmp_path: Path,
 ) -> None:
-    """Packed axis-0 order is [single | domain_bnd | upper | lower]."""
-    grid = _axis_projected_grid_with_ib(tmp_path)
-    phi = FaceField(grid, "phi", FieldRole.LOCAL, ())
-    phi.single_data[:] = 1.0
-    phi.domain_bnd_data[:] = 2.0
-    phi.immersed_upper[:] = 3.0
-    phi.immersed_lower[:] = 4.0
+    """Packed axis 0 is ``[single | domain | owner | neighbour]``."""
+    grid = immersed_plane_grid(tmp_path, 4, 0.3)
+    phi = FaceField.zeros(grid, dimless)
+    phi.single.fill_(1.0)
+    phi.domain.fill_(2.0)
+    phi.immersed_owner.fill_(3.0)
+    phi.immersed_neighbour.fill_(4.0)
     packed = phi.pack()
-    n_single = phi.num_single_sided
-    n_bnd = grid.num_domain_bnd_faces
-    n_ib = grid.num_immersed_faces
-    assert torch.equal(packed[:n_single], phi.single_data)
-    assert torch.equal(packed[n_single : n_single + n_bnd], phi.domain_bnd_data)
+    n_single = phi.single.shape[0]
+    n_domain = phi.domain.shape[0]
+    n_immersed = phi.immersed_owner.shape[0]
+    owner_end = n_single + n_domain + n_immersed
+    assert torch.equal(packed[:n_single], phi.single)
+    assert torch.equal(packed[n_single : n_single + n_domain], phi.domain)
     assert torch.equal(
-        packed[n_single + n_bnd : n_single + n_bnd + n_ib],
-        phi.immersed_upper,
+        packed[n_single + n_domain : owner_end],
+        phi.immersed_owner,
     )
-    assert torch.equal(packed[n_single + n_bnd + n_ib :], phi.immersed_lower)
+    assert torch.equal(packed[owner_end:], phi.immersed_neighbour)
 
 
 @pytest.mark.parametrize("component_shape", [(), (3,), (3, 3)])
-def test_immersed_tensor_boundary_diffusion(
-    tmp_path: Path, component_shape: tuple[int, ...]
+def test_constant_dirichlet_fills_immersed_faces(
+    tmp_path: Path,
+    component_shape: tuple[int, ...],
 ) -> None:
+    """A constant Dirichlet value is the immersed face value.
+
+    The Laplacian of that field then balances: ``A psi`` equals the
+    source.
     """
-    Constant scalar, vector, and tensor BCs fill immersed faces and balance
-    diffusion.
-    """
-    grid = _axis_projected_grid_with_ib(tmp_path)
-    q = CellField(grid, "q_tensor_ib", FieldRole.LOCAL, component_shape)
-    value = torch.arange(1, q.num_components + 1, dtype=grid.dtype).reshape(
-        component_shape
+    grid = immersed_plane_grid(tmp_path, 4, 0.3)
+    n_components = math.prod(component_shape)
+    value = torch.arange(
+        1,
+        n_components + 1,
+        dtype=grid.dtype,
+        device=grid.device,
+    ).reshape(component_shape)
+    field = CellField.uniform(
+        grid,
+        value,
+        dimless,
+        boundary_conditions=_conditions(grid, value),
+        name=field_name("q"),
     )
-    q.data[:] = value
-    bc = DirichletBC(value)
-    q.add_boundary_conditions(dict.fromkeys(DomainBoundaryPatch, bc))
-    q.add_boundary_conditions(dict.fromkeys(grid.patch_name_to_id, bc))
-    face = fvc.interpolate(q)
-    for block in (face.immersed_upper, face.immersed_lower):
-        assert block.shape == (grid.num_immersed_faces, *component_shape)
+    field = correct_boundary(field)
+    face = interpolate(field)
+    n_immersed = grid.boundary_side_size(BoundaryKind.IMMERSED)
+    for block in (face.immersed_owner, face.immersed_neighbour):
+        assert block.shape == (n_immersed, *component_shape)
         torch.testing.assert_close(block, value.expand_as(block))
-    mat = fvm.laplacian(0.2, q)
-    torch.testing.assert_close(
-        mat.multiply(q.data), mat.source, atol=1e-12, rtol=1e-12
+    matrix = laplacian(
+        0.2,
+        field,
+        LaplacianScheme.GAUSS_LINEAR_CORRECTED,
     )
-    for mask in (grid.ap_owner_near_boundary, grid.ap_neighbour_near_boundary):
-        assert mask.shape == (grid.num_immersed_faces,)
-        assert mask.dtype == torch.bool
+    torch.testing.assert_close(
+        matrix.multiply(field.data),
+        matrix.source,
+        atol=1e-12,
+        rtol=1e-12,
+    )
+    for side in (grid.owner_side_face, grid.neighbour_side_face):
+        assert side.is_near.shape == (n_immersed,)
+        assert side.is_near.dtype == torch.bool

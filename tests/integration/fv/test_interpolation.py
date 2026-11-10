@@ -1,174 +1,96 @@
-"""
-Face interpolation reproduces linear fields on uniform and refined meshes.
+"""Linear cell-to-face interpolation on uniform and once-refined meshes.
 
-Internal faces
-    Offset correction vanishes on uniform grids and restores hanging-face
-    accuracy. Public interpolation preserves vector components.
-
-Boundary faces
-    Fields without BCs extrapolate owner values. Interpolated gradients of
-    linear fields remain constant on internal and domain faces.
+On a uniform mesh the face centre lies on the owner--neighbour segment,
+so the two-point value of a linear field is the face-centre value and
+the hanging-face correction is idle. On a refined mesh that correction
+is applied only on hanging faces; regular faces stay at the two-point
+value.
 """
 
 from __future__ import annotations
 
 import torch
-from tests.conftest import small_gridfoam_config
-from tests.helpers import linear_scalar_field, refined_grid
+from tests.helpers import linear_scalar_field, make_grid, refined_grid
 
-from gridfoam.core.field import CellField
-from gridfoam.core.grid.factory import create_grid
-from gridfoam.fv.fvc.grad import grad
-from gridfoam.fv.fvc.interpolate import interpolate
-from gridfoam.fv.kernels.face_geometry import face_geometry
-from gridfoam.fv.kernels.face_interpolation import (
-    correct_internal_values,
-    linear_internal_face_values,
-)
-from gridfoam.meta.enums import FieldRole
+from gridfoam.boundary.conditions.basic import EmptyBC, ZeroGradientBC
+from gridfoam.boundary.correct import correct_boundary
+from gridfoam.core.fields.cell import CellField
+from gridfoam.fv import interpolate
+from gridfoam.fv.interpolate.weights import linear_face_values
+from gridfoam.meta.field_names import field_name
+from gridfoam.utils.dimensions import dimless
 
 
-def test_linear_internal_face_values_is_exact_on_uniform_mesh() -> None:
-    """Linear interpolation is exact for a linear field on a uniform mesh."""
-    grid = create_grid(small_gridfoam_config())
-    field, gradient = linear_scalar_field(grid)
-    geo = face_geometry(grid)
+def test_linear_interpolation_is_exact_on_a_uniform_mesh() -> None:
+    """Internal faces of ``x`` match the face-centre coordinate."""
+    grid = make_grid((4, 4, 1))
+    field = linear_scalar_field(grid)
+    face_x = grid.face_centers[grid.internal.single_idx, 0]
 
-    values = linear_internal_face_values(field)
-    expected = grid.face_centers[geo.single_mask] @ gradient + 7.0
-
-    torch.testing.assert_close(values, expected, atol=1e-12, rtol=1e-12)
-
-
-def test_correct_internal_values_match_base_values_on_uniform_mesh() -> None:
-    """Face-offset correction vanishes on a uniform mesh."""
-    grid = create_grid(small_gridfoam_config())
-    field, gradient = linear_scalar_field(grid)
-    grad_data = gradient.expand(grid.num_cells, -1)
-
-    base_values = linear_internal_face_values(field)
-    corrected = correct_internal_values(field, base_values, grad_data)
-
-    torch.testing.assert_close(corrected, base_values, atol=1e-12, rtol=1e-12)
-
-
-def test_correct_internal_values_improve_on_offset_faces() -> None:
-    """Face-offset correction improves linear values on a refined mesh."""
-    grid = refined_grid()
-    field, gradient = linear_scalar_field(grid)
-    geo = face_geometry(grid)
-    centroid = (
-        geo.w_s[:, None] * grid.cell_centers[geo.owner_s]
-        + (1.0 - geo.w_s)[:, None] * grid.cell_centers[geo.neighbour_s]
-    )
-    offset = grid.face_centers[geo.single_mask] - centroid
-    offset_faces = torch.linalg.vector_norm(offset, dim=1) > 0.0
-    assert bool(offset_faces.any().item())
-
-    base_values = linear_internal_face_values(field)
-    grad_data = gradient.expand(grid.num_cells, -1)
-    corrected = correct_internal_values(field, base_values, grad_data)
-    expected = grid.face_centers[geo.single_mask] @ gradient + 7.0
-
-    base_error = (
-        (base_values[offset_faces] - expected[offset_faces]).abs().max().item()
-    )
-    corrected_error = (
-        (corrected[offset_faces] - expected[offset_faces]).abs().max().item()
-    )
-    assert corrected_error < base_error
-
-
-def test_interpolate_is_exact_on_uniform_mesh() -> None:
-    """
-    On a uniform mesh, hierarchy-aware linear must match the analytic
-    linear field at face centres (the offset correction vanishes).
-    """
-    grid = create_grid(small_gridfoam_config())
-    field, gradient = linear_scalar_field(grid)
-    geo = face_geometry(grid)
-
-    interpolated = interpolate(field)
-    expected = grid.face_centers[geo.single_mask] @ gradient + 7.0
-
-    torch.testing.assert_close(
-        interpolated.single_data, expected, atol=1e-12, rtol=1e-12
-    )
-
-
-def test_interpolate_is_exact_on_hanging_faces_of_refined_mesh() -> None:
-    """
-    On a refined mesh, public linear must recover the analytic linear field
-    on hanging-node faces, where the two-point value alone is only O(h).
-    """
-    grid = refined_grid()
-    field, gradient = linear_scalar_field(grid)
-    geo = face_geometry(grid)
-    assert geo.num_hanging > 0
-
-    base_values = linear_internal_face_values(field)
-    corrected = interpolate(field).single_data
-    expected = grid.face_centers[geo.single_idx] @ gradient + 7.0
-
-    hang = geo.hang_idx
-    assert (base_values[hang] - expected[hang]).abs().max().item() > 1e-3
-    torch.testing.assert_close(corrected, expected, atol=1e-12, rtol=1e-12)
-
-
-def test_interpolate_extrapolates_boundary_faces_without_bcs() -> None:
-    """
-    A derived field without boundary conditions (e.g. grad(p), HbyA) must
-    receive zero-gradient extrapolated boundary values instead of zeros.
-    """
-    grid = refined_grid()
-    field = CellField(grid, "derived_no_bc", FieldRole.LOCAL, (3,))
-    field.data = torch.randn_like(field.data)
-
+    two_point = linear_face_values(grid, field.data)
     interpolated = interpolate(field)
 
-    expected = field.data[grid.domain_bnd_owner]
+    torch.testing.assert_close(two_point, face_x, atol=1e-12, rtol=1e-12)
     torch.testing.assert_close(
-        interpolated.domain_bnd_data, expected, atol=0.0, rtol=0.0
+        interpolated.single, face_x, atol=1e-12, rtol=1e-12
+    )
+    torch.testing.assert_close(
+        interpolated.single, two_point, atol=1e-12, rtol=1e-12
     )
 
 
-def test_interpolate_of_gradient_field_is_exact_across_hanging_faces() -> None:
-    """
-    grad(psi) of a linear field is constant and carries no BCs. Its
-    interpolation must stay exact on internal and domain faces; a zero
-    boundary fill would corrupt the skew correction of boundary cells.
-    """
+def test_hanging_correction_leaves_regular_faces_unchanged() -> None:
+    """Regular refined faces keep the exact two-point value of ``x``."""
     grid = refined_grid()
-    field, gradient = linear_scalar_field(grid)
-    grad_field = grad(field)
+    field = linear_scalar_field(grid)
+    face_x = grid.face_centers[grid.internal.single_idx, 0]
+    hanging = grid.internal.hang_idx
+    regular = torch.ones(face_x.shape[0], dtype=torch.bool, device=grid.device)
+    regular[hanging] = False
+    assert hanging.numel() > 0
 
-    grad_f = interpolate(grad_field)
+    interpolated = interpolate(field).single
 
-    expected_single = gradient.expand_as(grad_f.single_data)
-    expected_bnd = gradient.expand_as(grad_f.domain_bnd_data)
     torch.testing.assert_close(
-        grad_f.single_data, expected_single, atol=1e-12, rtol=1e-12
+        interpolated[regular], face_x[regular], atol=1e-12, rtol=1e-12
     )
     torch.testing.assert_close(
-        grad_f.domain_bnd_data, expected_bnd, atol=1e-12, rtol=1e-12
-    )
-
-
-def test_interpolate_vector_field_preserves_components() -> None:
-    """
-    Vector interpolation must keep component count and fill each component
-    independently from the cell values.
-    """
-    grid = create_grid(small_gridfoam_config())
-    field = CellField(grid, "U_interp", FieldRole.LOCAL, (3,))
-    field.data = grid.cell_centers.clone()
-
-    interpolated = interpolate(field)
-    assert interpolated.num_components == 3
-    assert interpolated.single_data.shape[1] == 3
-    torch.testing.assert_close(
-        interpolated.single_data,
-        grid.face_centers[interpolated.single_mask],
+        interpolated[regular],
+        linear_face_values(grid, field.data)[regular],
         atol=1e-12,
         rtol=1e-12,
     )
+
+
+def test_zero_gradient_boundary_copies_the_adjacent_cell() -> None:
+    """A corrected zero-gradient boundary is the adjacent cell value."""
+    grid = make_grid((4, 4, 1))
+    data = grid.cell_centers.clone()
+    patches = {}
+    for name, blocks in grid.patches.items():
+        if blocks and all(block.Sf.abs().sum() == 0 for block in blocks):
+            patches[name] = EmptyBC()
+        else:
+            patches[name] = ZeroGradientBC()
+    field = correct_boundary(
+        CellField(
+            grid, data, dimless, name=field_name("U")
+        ).with_boundary_conditions(patches)
+    )
+    assert field.component_shape == (3,)
+
+    interpolated = interpolate(field)
+
+    assert interpolated.component_shape == (3,)
+    face_centres = grid.face_centers[grid.internal.single_idx]
+    torch.testing.assert_close(
+        interpolated.single, face_centres, atol=1e-12, rtol=1e-12
+    )
+    for kind, side in grid.boundary_keys:
+        cells = grid.boundary_cells(kind, side)
+        torch.testing.assert_close(
+            interpolated.boundary_side(kind, side),
+            field.data[cells],
+            atol=0.0,
+            rtol=0.0,
+        )

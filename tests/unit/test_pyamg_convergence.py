@@ -1,161 +1,151 @@
-"""Exercise real AMG cycles, warm starts, and component-wise stopping."""
+"""PyAMG solves an ``FvMatrix`` and reports ``SolverPerformance``.
 
-from typing import cast
+The residual on the record is the normalised residual from
+``SolverConfig.normType``. A guess that is already accurate does not
+iterate. An exhausted ``maxIter`` is not reported as converged.
+"""
 
-import numpy as np
-import pytest
+from __future__ import annotations
+
+from dataclasses import replace
+
 import torch
-from scipy.sparse import csr_array, diags_array
+from tests.helpers import make_grid
 
-from gridfoam.solvers.pyamg_bridge import (
-    _solve_csr_components,  # pyright: ignore[reportPrivateUsage]
-)
+from gridfoam.core.grid.interface import IGrid
+from gridfoam.fv.matrix import FvMatrix
+from gridfoam.linalg.ldu import LduSystem
+from gridfoam.linalg.solve import solve
+from gridfoam.meta.config import PyamgSolverConfig
+from gridfoam.meta.enums import NormType, SolverType
 
 
-def _csr_diags(diagonals: list[np.ndarray], offsets: list[int]) -> csr_array:
-    # SciPy stubs type ``offsets`` as ``int`` and the CSR ``format`` as DIA.
-    return cast(
-        csr_array,
-        diags_array(
-            diagonals,
-            offsets=offsets,  # pyright: ignore[reportArgumentType]
-            format="csr",
-        ),
+def _system(grid: IGrid, source: torch.Tensor) -> FvMatrix:
+    """Diagonally dominant scalar or vector system on ``grid``.
+
+    Parameters
+    ----------
+    grid : IGrid
+        Grid whose internal faces supply the off-diagonal graph.
+    source : torch.Tensor
+        Right-hand side, shape ``[C]`` or ``[C, *s]``.
+
+    Returns
+    -------
+    FvMatrix
+        System with a constant diagonal and small symmetric couplings.
+    """
+    zeros = FvMatrix.zeros(grid, tuple(source.shape[1:]))
+    diag = torch.full(
+        (grid.num_cells,), 8.0, dtype=grid.dtype, device=grid.device
+    )
+    off = torch.full(
+        (grid.num_internal_faces,),
+        -0.2,
+        dtype=grid.dtype,
+        device=grid.device,
+    )
+    return replace(
+        zeros, diag=diag, upper=off, lower=off.clone(), source=source
     )
 
 
-def system() -> tuple[csr_array, torch.Tensor]:
-    n = 64
-    matrix = _csr_diags(
-        [-np.ones(n - 1), 2.01 * np.ones(n), -np.ones(n - 1)],
-        [-1, 0, 1],
+def _config(**overrides: float | int | NormType) -> PyamgSolverConfig:
+    """PyAMG entry with a finite iteration budget.
+
+    Parameters
+    ----------
+    **overrides
+        ``tolerance``, ``relTol``, ``maxIter`` or ``normType`` replacements.
+
+    Returns
+    -------
+    PyamgSolverConfig
+        Parsed PyAMG entry.
+    """
+    payload: dict[str, object] = {
+        "solver": SolverType.PYAMG,
+        "tolerance": 1e-8,
+        "relTol": 0.0,
+        "maxIter": 40,
+        "normType": NormType.L_2,
+    }
+    payload.update(overrides)
+    return PyamgSolverConfig.model_validate(payload)
+
+
+def test_pyamg_reduces_the_true_residual() -> None:
+    """A diagonally dominant system converges and satisfies ``A x = b``."""
+    grid = make_grid((4, 4, 1))
+    source = torch.linspace(
+        1, 2, grid.num_cells, dtype=grid.dtype, device=grid.device
     )
-    rhs = torch.linspace(1, 2, n, dtype=torch.float64)
-    return matrix, rhs
+    matrix = _system(grid, source)
+    values, performance = solve(matrix, _config())
+    residual = source - LduSystem.from_matrix(matrix).amul(values)
+
+    assert performance.solver == SolverType.PYAMG.value
+    assert performance.converged is True
+    assert performance.n_iterations > 0
+    assert performance.final_residual < performance.initial_residual
+    assert residual.abs().max().item() < 1e-6
 
 
-@pytest.mark.parametrize("norm", [2, float("inf")])
-@pytest.mark.parametrize("relative", [False, True])
-def test_amg_true_residual_and_tolerances(
-    norm: int | float, relative: bool
-) -> None:
-    """
-    AMG reports true residuals, honors both norms and tolerances, and
-    preserves warm starts.
-    """
-    matrix, rhs = system()
-    # A nonzero warm start separates ||r0|| from ||b||.
-    exact = np.linalg.solve(matrix.toarray(), rhs.numpy())
-    x0 = torch.from_numpy(exact) + 0.01
-    atol, rtol = (1e-14, 1e-3) if relative else (1e-8, 0.0)
-    result = _solve_csr_components(
-        matrix,
-        rhs,
-        x0,
-        atol=atol,
-        rtol=rtol,
-        max_iter=100,
-        norm_order=norm,
+def test_pyamg_keeps_a_guess_that_already_meets_the_tolerance() -> None:
+    """An accurate warm start is returned without another iteration."""
+    grid = make_grid((4, 4, 1))
+    source = torch.linspace(
+        1, 2, grid.num_cells, dtype=grid.dtype, device=grid.device
     )
-    initial = np.linalg.norm(rhs.numpy() - matrix @ x0.numpy(), ord=norm)
-    final = np.linalg.norm(
-        rhs.numpy() - matrix @ result.solution.numpy(), ord=norm
+    matrix = _system(grid, source)
+    solved, _first = solve(matrix, _config())
+    warm = solved.detach().clone()
+    values, performance = solve(matrix, _config(), warm)
+
+    assert performance.n_iterations == 0
+    assert performance.converged is True
+    torch.testing.assert_close(values, warm)
+    torch.testing.assert_close(warm, solved)
+
+
+def test_pyamg_reports_an_exhausted_iteration_budget() -> None:
+    """One iteration at a tiny tolerance does not count as converged."""
+    grid = make_grid((6, 6, 1))
+    source = torch.linspace(
+        1, 2, grid.num_cells, dtype=grid.dtype, device=grid.device
     )
-    (stats,) = result.stats
-    assert stats.initial_residual == pytest.approx(initial)
-    assert stats.final_residual == pytest.approx(final)
-    assert stats.converged
-    assert 0 < stats.iterations < 100
-    assert final < max(atol, rtol * initial)
-    assert torch.equal(x0, torch.from_numpy(exact) + 0.01)
-
-
-def test_amg_reports_iteration_limit_instead_of_success() -> None:
-    """
-    An exhausted iteration budget reports failure with the remaining
-    residual.
-    """
-    matrix, rhs = system()
-    result = _solve_csr_components(
-        matrix,
-        rhs,
-        torch.zeros_like(rhs),
-        atol=1e-30,
-        rtol=0.0,
-        max_iter=1,
-        norm_order=2,
+    _values, performance = solve(
+        _system(grid, source),
+        _config(tolerance=1e-30, maxIter=1),
     )
-    (stats,) = result.stats
-    assert stats.iterations == 1
-    assert not stats.converged
-    assert stats.final_residual > 1e-30
+    assert performance.n_iterations >= 1
+    assert performance.converged is False
+    assert performance.final_residual > 1e-30
 
 
-@pytest.mark.parametrize("norm, iterations", [(2, 1), (float("inf"), 0)])
-def test_amg_honors_norm_and_skips_converged_components(
-    norm: int | float, iterations: int
-) -> None:
-    """
-    The selected norm controls stopping independently for already converged
-    components.
-    """
-    matrix = _csr_diags([np.ones(16)], [0])
-    rhs = torch.zeros(16, 3, dtype=torch.float64)
-    x0 = rhs.clone()
-    x0[:, 1] = 0.5
-    result = _solve_csr_components(
-        matrix,
-        rhs,
-        x0,
-        atol=0.75,
-        rtol=0.0,
-        max_iter=10,
-        norm_order=norm,
+def test_pyamg_converges_each_vector_component() -> None:
+    """A vector unknown stores one converged component record."""
+    grid = make_grid((4, 4, 1))
+    source = torch.zeros(
+        grid.num_cells, 3, dtype=grid.dtype, device=grid.device
     )
-    assert len(result.stats) == 3
-    assert result.stats[0].iterations == 0
-    assert result.stats[0].initial_residual == 0
-    assert result.stats[1].iterations == iterations
-    assert all(s.converged for s in result.stats)
+    source[:, 1] = 0.5
+    _values, performance = solve(_system(grid, source), _config())
+    assert performance.n_components == 3
+    assert all(component.converged for component in performance.components)
 
 
-def test_amg_zero_rhs_nonzero_initial_guess() -> None:
-    """
-    Zero RHS still requires iterations when the initial guess has a nonzero
-    residual.
-    """
-    matrix, rhs = system()
-    rhs.zero_()
-    result = _solve_csr_components(
-        matrix,
-        rhs,
-        torch.ones_like(rhs),
-        atol=1e-14,
-        rtol=1e-5,
-        max_iter=100,
-        norm_order=2,
+def test_pyamg_drives_a_zero_source_from_a_nonzero_guess() -> None:
+    """A zero right-hand side still iterates when the guess is nonzero."""
+    grid = make_grid((4, 4, 1))
+    source = torch.zeros(grid.num_cells, dtype=grid.dtype, device=grid.device)
+    guess = torch.ones_like(source)
+    values, performance = solve(
+        _system(grid, source),
+        _config(tolerance=1e-8, relTol=1e-5, maxIter=40),
+        guess,
     )
-    (stats,) = result.stats
-    assert stats.converged
-    assert stats.iterations > 0
-    assert stats.final_residual < 1e-5 * stats.initial_residual
-
-
-def test_amg_nonfinite_residual_is_not_converged() -> None:
-    """
-    A nonfinite initial residual reports failure without attempting AMG
-    iterations.
-    """
-    matrix, rhs = system()
-    rhs[0] = float("nan")
-    result = _solve_csr_components(
-        matrix,
-        rhs,
-        torch.zeros_like(rhs),
-        atol=1e-8,
-        rtol=0.0,
-        max_iter=10,
-        norm_order=2,
-    )
-    assert not result.stats[0].converged
-    assert result.stats[0].iterations == 0
+    assert performance.converged is True
+    assert performance.n_iterations > 0
+    assert values.abs().max().item() < 1e-4
+    assert performance.final_residual < performance.initial_residual

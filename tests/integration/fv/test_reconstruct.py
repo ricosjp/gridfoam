@@ -1,69 +1,80 @@
-"""
-Face flux reconstructs uniform and linear velocities across octree refinement.
+"""``reconstruct`` recovers a cell velocity from its face flux.
 
-Uniform velocity is recovered in every cell and written into the target field.
-The linear U=(x, 2y, -3z) case checks component values on a refined 3-D grid.
+Empty spanwise patches drop the corresponding area, so the check uses a
+cube with one refined octant and no empty patches. A uniform velocity
+and the linear field ``(x, 2y, -3z)`` are recovered at cell centres.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import torch
-from tests.helpers import refined_3d_grid, refined_grid
+from tests.helpers import refined_3d_grid
+from torch import Tensor
 
-from gridfoam.core.field import CellField, FaceField
-from gridfoam.core.grid.base import GridBase
-from gridfoam.fv import fvc
-from gridfoam.meta.enums import FieldRole, GradScheme
-
-
-def _uniform_case(
-    grid: GridBase, U_ref: tuple[float, float, float]
-) -> tuple[FaceField, torch.Tensor]:
-    U_vec = torch.tensor(U_ref, dtype=grid.dtype, device=grid.device)
-    phi = FaceField(grid, "phi_uniform_rec", FieldRole.LOCAL, ())
-    single_mask = phi.single_mask
-    phi.single_data = grid.Sf[single_mask] @ U_vec
-    phi.domain_bnd_data = grid.domain_bnd_Sf @ U_vec
-    return phi, U_vec
+from gridfoam.core.fields.face import FaceField
+from gridfoam.core.grid.interface import IGrid
+from gridfoam.fv import reconstruct
+from gridfoam.utils.dimensions import dimVolumetricFlux
 
 
-def test_reconstruct_recovers_uniform_velocity_on_refined_grid() -> None:
+def _flux_from_velocity(
+    grid: IGrid, at_point: Callable[[Tensor], Tensor]
+) -> FaceField:
+    """Integrate ``U(x_f) · Sf`` on internal faces and boundary sides.
+
+    Parameters
+    ----------
+    grid : IGrid
+        Grid that owns the faces.
+    at_point : callable
+        Maps face centres ``[N, 3]`` to a velocity ``[N, 3]``.
+
+    Returns
+    -------
+    FaceField
+        Scalar flux. Internal values follow ``Sf``; boundary values are
+        outward.
     """
-    A uniform velocity must be recovered exactly in every cell, including
-    coarse cells whose faces are split into hanging-node sub-faces.
-    """
-    grid = refined_grid()
-    phi, U_vec = _uniform_case(grid, (1.0, 0.5, -0.25))
-    U = CellField(grid, "U_rec", FieldRole.LOCAL, (3,))
+    internal = grid.internal
+    centres = grid.face_centers[internal.single_idx]
+    single = torch.sum(at_point(centres) * internal.Sf_s, dim=1)
+    phi = FaceField.zeros(grid, dimVolumetricFlux).with_single(single)
+    for kind, side in grid.boundary_keys:
+        face_centres = grid.boundary_centers(kind, side)
+        area = grid.boundary_Sf(kind, side)
+        phi = phi.with_boundary_side(
+            kind, side, torch.sum(at_point(face_centres) * area, dim=1)
+        )
+    return phi
 
-    u_data = fvc.reconstruct(phi, U)
 
-    expected = U_vec.expand_as(u_data)
-    torch.testing.assert_close(u_data, expected, atol=1e-12, rtol=1e-12)
-    torch.testing.assert_close(U.data, expected, atol=1e-12, rtol=1e-12)
+def test_reconstruct_recovers_a_uniform_velocity() -> None:
+    """A constant velocity is recovered in every cell of a refined cube."""
+    grid = refined_3d_grid()
+    velocity = torch.tensor(
+        [1.0, 0.5, -0.25], dtype=grid.dtype, device=grid.device
+    )
+    phi = _flux_from_velocity(
+        grid, lambda centres: velocity.expand(centres.shape[0], 3)
+    )
+
+    reconstructed = reconstruct(phi)
+
+    torch.testing.assert_close(
+        reconstructed, velocity.expand_as(reconstructed), atol=1e-12, rtol=1e-12
+    )
 
 
-def test_reconstruct_recovers_linear_velocity_on_3d_refined_grid() -> None:
-    """
-    ``U = (x, 2y, -3z)`` is linear, so the area-weighted average of the
-    face-normal velocities equals the cell-centre value on Cartesian cells.
-    """
-    grid = refined_3d_grid(GradScheme.LEASTSQUARE)
+def test_reconstruct_recovers_a_linear_velocity() -> None:
+    """``U = (x, 2y, -3z)`` is recovered at cell centres."""
+    grid = refined_3d_grid()
     scale = torch.tensor([1.0, 2.0, -3.0], dtype=grid.dtype, device=grid.device)
 
-    phi = FaceField(grid, "phi_linear_rec", FieldRole.LOCAL, ())
-    single_mask = phi.single_mask
-    U_faces = grid.face_centers[single_mask] * scale
-    phi.single_data = torch.sum(
-        U_faces * grid.Sf[single_mask], dim=1, keepdim=False
-    )
-    U_bnd = grid.domain_bnd_face_centers * scale
-    phi.domain_bnd_data = torch.sum(
-        U_bnd * grid.domain_bnd_Sf, dim=1, keepdim=False
-    )
-    U = CellField(grid, "U_rec_linear", FieldRole.LOCAL, (3,))
+    def at_point(centres: torch.Tensor) -> torch.Tensor:
+        return centres * scale
 
-    u_data = fvc.reconstruct(phi, U)
-
+    reconstructed = reconstruct(_flux_from_velocity(grid, at_point))
     expected = grid.cell_centers * scale
-    torch.testing.assert_close(u_data, expected, atol=1e-12, rtol=1e-12)
+    torch.testing.assert_close(reconstructed, expected, atol=1e-12, rtol=1e-12)

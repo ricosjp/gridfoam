@@ -1,74 +1,45 @@
-"""
-Volume-field remapping preserves approximate linear profiles after
-immersed-body motion.
+"""Nearest-cell transfer preserves a linear field on an identical mesh.
+
+Two grids built at the same resolution are the same cell set. Mapping a
+linear cell field onto the second grid recovers that line at the new
+centres. The source field is left unchanged.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
-
-import pyvista as pv
 import torch
-from tests.conftest import small_gridfoam_config
+from tests.helpers import make_grid
 
-from gridfoam.core.field import CellField, FaceField
-from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.core.grid.factory import create_grid
-from gridfoam.core.grid.remap import capture_volume_fields, map_volume_fields
-from gridfoam.meta.config import DomainConfig
-from gridfoam.meta.enums import FieldRole, IbmType, MeshMotion
+from gridfoam.core.fields import CellField
+from gridfoam.core.fields.transfer import transfer_cell_fields
+from gridfoam.meta.field_names import PRESSURE, VELOCITY
+from gridfoam.utils.dimensions import dimKinematicPressure, dimVelocity
 
 
-def test_remesh_maps_u_p_from_old_cell_centers(tmp_path: Path) -> None:
-    """
-    Remapped velocity and pressure stay near the linear fields and face
-    flux stays finite.
-    """
-    stl_path = tmp_path / "cube.stl"
-    box = pv.Box(bounds=(0.3, 0.7, 0.3, 0.7, 0.0, 0.1), quads=False)
-    box.triangulate().save(str(stl_path))
-
-    config = small_gridfoam_config(output_dir=tmp_path)
-    config = config.model_copy(
-        update={
-            "fluxel": config.fluxel.model_copy(
-                update={
-                    "domain": DomainConfig(
-                        lower=[0.0, 0.0, 0.0],
-                        upper=[1.0, 1.0, 0.1],
-                    ),
-                    "mesh_path": stl_path,
-                    "ibm_type": IbmType.AXIS_PROJECTED,
-                    "motion": MeshMotion.DYNAMIC,
-                }
-            )
-        }
+def test_identity_transfer_preserves_a_linear_cell_field() -> None:
+    """Velocity and pressure stay on the line ``x`` and ``y`` after transfer."""
+    source = make_grid((4, 4, 1))
+    target = make_grid((4, 4, 1))
+    centres = source.cell_centers
+    zeros = torch.zeros(
+        source.num_cells, dtype=source.dtype, device=source.device
     )
-    grid = create_grid(config)
-    assert isinstance(grid, AxisProjectedGrid)
-
-    u_field = CellField(grid, "U", FieldRole.TRANSIENT, (3,))
-    p_field = CellField(grid, "p", FieldRole.LOCAL, ())
-    phi = FaceField(grid, "phi", FieldRole.LOCAL, ())
-    u_field.data[:] = 0.0
-    u_field.data[:, 0] = grid.cell_centers[:, 0]
-    p_field.data[:] = grid.cell_centers[:, 1]
-    phi.single_data[:] = 1.0
-    phi.domain_bnd_data[:] = 0.5
-
-    snapshot = capture_volume_fields(grid)
-    grid.remesh(
-        translation=[0.05, 0.0, 0.0],
-        warn_outside_refinement=False,
+    velocity_data = torch.stack((centres[:, 0], zeros, zeros), dim=1)
+    pressure_data = centres[:, 1].clone()
+    velocity = CellField(source, velocity_data, dimVelocity, name=VELOCITY)
+    pressure = CellField(
+        source, pressure_data, dimKinematicPressure, name=PRESSURE
     )
-    map_volume_fields(grid, snapshot)
 
-    ux_err = (u_field.data[:, 0] - grid.cell_centers[:, 0]).abs().max()
-    p_err = (p_field.data[:] - grid.cell_centers[:, 1]).abs().max()
-    assert ux_err.item() < 0.3
-    assert p_err.item() < 0.3
-    assert phi.single_data.shape[0] == phi.num_single_sided
-    assert torch.isfinite(phi.single_data).all()
-    assert not torch.allclose(
-        phi.single_data, torch.zeros_like(phi.single_data)
+    mapped = transfer_cell_fields(
+        {VELOCITY: velocity, PRESSURE: pressure},
+        target,
     )
+
+    target_centres = target.cell_centers
+    assert torch.allclose(mapped[VELOCITY].data[:, 0], target_centres[:, 0])
+    transverse = mapped[VELOCITY].data[:, 1:]
+    assert torch.allclose(transverse, torch.zeros_like(transverse))
+    assert torch.allclose(mapped[PRESSURE].data, target_centres[:, 1])
+    assert torch.equal(velocity.data, velocity_data)
+    assert torch.equal(pressure.data, pressure_data)

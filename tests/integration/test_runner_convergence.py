@@ -1,74 +1,59 @@
-"""Steady convergence ends a run; PIMPLE convergence ends only an outer loop."""
+"""Steady residual control ends the run; a PIMPLE outer loop does not."""
+
+from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import Mock
 
-import pytest
-import pyvista as pv
-from tests.helpers import channel_flow_config, simple_convergence_config
+from tests.integration.algorithms.test_pressure_coupling import (
+    completed_steps,
+    flow_case,
+)
 
-from gridfoam import runner
-from gridfoam.algorithms.pimple import PIMPLE
-from gridfoam.algorithms.simple import SIMPLE
-from gridfoam.core.grid.factory import create_grid
-from gridfoam.meta.config import PIMPLEAlgorithm, ResidualControlEntry
-from gridfoam.meta.enums import AlgorithmType
+from gridfoam.meta.field_names import PRESSURE
 
 
-@pytest.mark.parametrize("transient", [False, True])
-def test_runner_stops_only_for_simulation_convergence(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, transient: bool
-) -> None:
+def test_runner_stops_when_simple_residuals_are_met(tmp_path: Path) -> None:
+    """``Runner.iterate`` yields one step when SIMPLE has already converged.
+
+    ``endTime`` asks for two iterations. The second is not started.
     """
-    Steady convergence stops the run; transient steps continue and the
-    final state is written.
-    """
-    if transient:
-        config = channel_flow_config(
-            tmp_path,
-            PIMPLEAlgorithm(
-                type=AlgorithmType.PIMPLE,
-                nCorrectors=1,
-                nOuterCorrectors=3,
-                residualControl={"U": 1e20},
-            ),
-        )
-        algo = PIMPLE(create_grid(config))
-    else:
-        algo = SIMPLE(create_grid(simple_convergence_config(tmp_path)))
-
-    control = algo.grid.sim_config.control.model_copy(
-        update={"endTime": 3.0, "deltaT": 1.0, "writeInterval": 10}
+    config = flow_case(
+        tmp_path,
+        end_time=2.0,
+        delta_t=1.0,
+        residual={"p": 1.0e20, "U": 1.0e20},
     )
-    steps = [
-        runner.StepData(i, control, algo, pv.UnstructuredGrid())
-        for i in range(1, 4)
-    ]
-    monkeypatch.setattr(runner, "manual_step", Mock(return_value=iter(steps)))
-    step_spy = Mock(wraps=algo.step)
-    monkeypatch.setattr(algo, "step", step_spy)
-    write_spy = Mock()
-    monkeypatch.setattr(runner, "save_export_fields_as_vtu", write_spy)
-
-    runner.all_run(tmp_path / "unused.yaml")
-
-    assert algo.has_converged()
-    assert step_spy.call_count == (3 if transient else 1)
-    # The final state is written even if it is off the output interval.
-    write_spy.assert_called_once()
+    states = completed_steps(config)
+    assert len(states) == 1
+    assert states[0].converged is True
+    assert states[-1].time == 1.0
 
 
-def test_simple_ignores_relative_residual_control(tmp_path: Path) -> None:
+def test_pimple_outer_convergence_does_not_stop_the_run(
+    tmp_path: Path,
+) -> None:
+    """A converged PIMPLE outer loop still advances until ``endTime``.
+
+    ``RunState.converged`` stays false. Each step solves pressure fewer
+    times than ``nOuterCorrectors`` because the loose tolerance ends the
+    outer loop after the extra final iteration.
     """
-    SIMPLE requires an absolute residual hit even after a large relative
-    reduction.
-    """
-    algo = SIMPLE(create_grid(simple_convergence_config(tmp_path)))
-    algo._residual_control = {  # pyright: ignore[reportPrivateUsage]
-        "U": ResidualControlEntry(tolerance=1e-6, rel_tolerance=0.1)
-    }
-    algo._record_residual("U", 1.0)  # pyright: ignore[reportPrivateUsage]
-    algo._record_residual("U", 0.01)  # pyright: ignore[reportPrivateUsage]
-    assert not algo.has_converged()  # relative reduction alone is insufficient
-    algo._record_residual("U", 1e-7)  # pyright: ignore[reportPrivateUsage]
-    assert algo.has_simulation_converged()
+    n_outer = 3
+    config = flow_case(
+        tmp_path,
+        algorithm="PIMPLE",
+        end_time=0.2,
+        delta_t=0.1,
+        residual={"p": 1.0e20, "U": 1.0e20},
+        n_outer=n_outer,
+        n_correctors=1,
+    )
+    states = completed_steps(config)
+    assert [state.index for state in states] == [1, 2]
+    assert all(state.converged is False for state in states)
+    assert states[-1].time == 0.2
+    for state in states:
+        n_pressure = sum(
+            record.name == PRESSURE for record in state.performances
+        )
+        assert 0 < n_pressure < n_outer

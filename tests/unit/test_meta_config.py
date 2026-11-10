@@ -1,26 +1,23 @@
 """
-Configuration normalizes scheme keys and values and retains
-solver/diagnostic defaults.
+Configuration parses OpenFOAM scheme lines and retains solver and
+diagnostic defaults.
 """
 
 from __future__ import annotations
 
-from typing import cast
-
 from gridfoam.meta.config import (
     ContinuityErrorConfig,
+    FvSchemesConfig,
+    FvSolutionConfig,
+    KrylovSolverConfig,
     PostProcessingConfig,
     ResidualControlEntry,
     SIMPLEAlgorithm,
-    SolverConfig,
     SolverInfoConfig,
-    fvSchemesConfig,
-    fvSolutionConfig,
 )
 from gridfoam.meta.enums import (
-    AlgorithmType,
-    DivScheme,
     GradScheme,
+    NormType,
     PreconditionerType,
     SolverType,
 )
@@ -28,82 +25,79 @@ from gridfoam.meta.enums import (
 
 def test_fvschemes_regularizes_div_scheme_keys() -> None:
     """Extra whitespace around div-scheme keys is stripped on validation."""
-    cfg = fvSchemesConfig(
-        divSchemes={
-            "default  ,  linear": DivScheme.LINEAR,
-        },
+    cfg = FvSchemesConfig.model_validate(
+        {"divSchemes": {"default  ,  linear": "Gauss linear"}}
     )
-    assert cfg.divSchemes is not None
-    assert "default, linear" in cfg.divSchemes
-    assert cfg.divSchemes["default, linear"] is DivScheme.LINEAR
+    assert "default, linear" in cfg.div_schemes
+    assert str(cfg.div_schemes["default, linear"]) == "Gauss linear"
 
 
 def test_fvschemes_accepts_grad_scheme_values() -> None:
-    """Grad-scheme values may be supplied as strings and coerced to enums."""
-    cfg = fvSchemesConfig(
-        gradSchemes=cast(
-            "dict[str, GradScheme]",
-            {
-                "default": "linear",
-                "grad(p)": "leastsquare",
-            },
-        ),
+    """Grad-scheme lines coerce to Gauss linear and leastSquares."""
+    cfg = FvSchemesConfig.model_validate(
+        {
+            "gradSchemes": {
+                "default": "Gauss linear",
+                "grad(p)": "leastSquares",
+            }
+        }
     )
-
-    assert cfg.gradSchemes is not None
-    assert cfg.gradSchemes["default"] is GradScheme.LINEAR
-    assert cfg.gradSchemes["grad(p)"] is GradScheme.LEASTSQUARE
+    parsed = cfg.parsed_grad
+    assert parsed["default"] is not None
+    assert parsed["default"].scheme is GradScheme.GAUSS_LINEAR
+    assert parsed["grad(p)"] is not None
+    assert parsed["grad(p)"].scheme is GradScheme.LEAST_SQUARES
 
 
 def test_solver_config_defaults() -> None:
     """
-    Solver defaults are no preconditioner, tolerance 1e-6, and a
-    1000-iteration limit.
+    Krylov defaults are no preconditioner, tolerance 1e-6, 1000 iterations,
+    and the OpenFOAM L1 residual norm.
     """
-    sc = SolverConfig(method=SolverType.CG)
+    sc = KrylovSolverConfig(solver=SolverType.PCG)
     assert sc.preconditioner is PreconditionerType.NONE
     assert sc.tolerance == 1e-6
     assert sc.max_iter == 1000
+    assert sc.norm_type is NormType.L_1
 
 
 def test_residual_control_entry_and_adjust_phi_defaults() -> None:
     """
-    Residual settings retain scalar/object entries and flux adjustment
-    defaults to enabled.
+    A bare residual-control number is an absolute tolerance, and flux
+    adjustment defaults to enabled.
     """
-    entry = ResidualControlEntry(tolerance=1e-6, rel_tolerance=0.01)
+    entry = ResidualControlEntry(tolerance=1e-6, relTol=0.01)
     assert entry.tolerance == 1e-6
-    assert entry.rel_tolerance == 0.01
+    assert entry.rel_tol == 0.01
 
-    algo = SIMPLEAlgorithm(
-        type=AlgorithmType.SIMPLE,
-        residualControl={
-            "p": 1e-8,
-            "U": ResidualControlEntry(tolerance=1e-6, rel_tolerance=0.1),
-        },
-        consistent=True,
+    algo = SIMPLEAlgorithm.model_validate(
+        {
+            "residualControl": {
+                "p": 1e-8,
+                "U": {"tolerance": 1e-6, "relTol": 0.1},
+            },
+            "consistent": True,
+        }
     )
     assert algo.consistent is True
-    assert algo.residualControl["p"] == 1e-8
+    assert algo.residual_control["p"].tolerance == 1e-8
+    assert algo.residual_control["U"].rel_tol == 0.1
 
-    fv = fvSolutionConfig(
-        algorithm=algo,
-        solvers={"p": SolverConfig(method=SolverType.CG)},
+    fv = FvSolutionConfig(
+        solvers={"p": KrylovSolverConfig(solver=SolverType.PCG)},
+        SIMPLE=algo,
     )
-    assert fv.adjustPhi is True
+    assert fv.adjust_phi is True
 
 
 def test_post_processing_diagnostics_config_parses() -> None:
-    """
-    Diagnostics retain default phi, requested solver fields, and the output
-    interval.
-    """
+    """Diagnostics retain requested solver fields and the output interval."""
     cfg = PostProcessingConfig(
         continuityError=ContinuityErrorConfig(),
         solverInfo=SolverInfoConfig(fields=["U", "p"], writeInterval=2),
     )
-    assert cfg.continuityError is not None
-    assert cfg.continuityError.phi == "phi"
-    assert cfg.solverInfo is not None
-    assert cfg.solverInfo.fields == ["U", "p"]
-    assert cfg.solverInfo.writeInterval == 2
+    assert cfg.continuity_error is not None
+    assert cfg.continuity_error.write_interval == 1
+    assert cfg.solver_info is not None
+    assert cfg.solver_info.fields == ["U", "p"]
+    assert cfg.solver_info.write_interval == 2

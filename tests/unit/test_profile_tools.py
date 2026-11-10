@@ -5,7 +5,12 @@ from pathlib import Path
 import pytest
 from tests.profile import benchmark_openfoam
 from tests.profile.benchmark_results import BenchmarkRow, load_rows, upsert_rows
-from tests.profile.case import DEFAULT_CONFIG, available_devices, load_case
+from tests.profile.case import (
+    DEFAULT_CONFIG,
+    available_devices,
+    config_payload,
+    load_case,
+)
 
 
 def test_case_overrides_do_not_change_source_config() -> None:
@@ -17,12 +22,12 @@ def test_case_overrides_do_not_change_source_config() -> None:
     cpu = load_case(DEFAULT_CONFIG, "cpu", resolution=(5, 2, 2), steps=2)
     cuda = load_case(DEFAULT_CONFIG, "cuda", resolution=(5, 2, 2), steps=2)
     assert DEFAULT_CONFIG.read_bytes() == original
-    cpu_data = cpu.model_dump(mode="json")
-    cuda_data = cuda.model_dump(mode="json")
+    cpu_data = config_payload(cpu)
+    cuda_data = config_payload(cuda)
     assert cpu_data["simulator"].pop("device") == "cpu"
     assert cuda_data["simulator"].pop("device") == "cuda"
     assert cpu_data == cuda_data
-    assert cpu.simulator.control.endTime == 2 * cpu.simulator.control.deltaT
+    assert cpu.simulator.control.end_time == 2 * cpu.simulator.control.delta_t
     assert cpu.fluxel.mesh_path is not None
     assert cpu.fluxel.mesh_path.is_absolute()
 

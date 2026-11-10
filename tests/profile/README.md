@@ -17,8 +17,10 @@ requesting CUDA alone fails when it is unavailable.
 ## Choosing the workload
 
 The shared configuration is `tests/profile/data/config.yaml`. Profiling uses
-its resolution and duration; benchmarking sweeps `(5, 2, 2)`, `(10, 4, 4)`,
-`(20, 8, 8)`, and `(40, 16, 16)` unless overridden. The largest CPU case can
+its resolution and duration when no CLI overrides are given. The benchmark
+CLI defaults to a sweep of `(5, 2, 2)`, `(10, 4, 4)`, `(20, 8, 8)`, and
+`(40, 16, 16)`. The Make targets set `PERF_ARGS="--resolution 40,16,16"`
+by default, selecting only the largest resolution. The largest CPU case can
 take a long time. Use a short run to check the tools first:
 
 ```sh

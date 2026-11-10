@@ -1,53 +1,28 @@
-"""Rank-generic physical-axis helpers match the explicit tensor operations."""
+"""Cell and face fields report a scalar or vector component shape."""
 
-import pytest
-import torch
+from __future__ import annotations
 
-from gridfoam.core.shapes import (
-    broadcast_entity,
-    sum_physical,
-)
+from tests.helpers.fields import linear_scalar_field
 
-
-def test_broadcast_entity_aligns_coefficients_without_copying() -> None:
-    """
-    Entity coefficients gain singleton physical axes while retaining
-    storage and values.
-    """
-    coeff = torch.arange(8, dtype=torch.float32)
-    for shape in ((), (3,), (3, 3)):
-        values = torch.empty((8, *shape))
-        aligned = broadcast_entity(coeff, values)
-        assert aligned.shape == (8,) + (1,) * len(shape)
-        assert aligned.data_ptr() == coeff.data_ptr()
-        torch.testing.assert_close(aligned.reshape(-1), coeff)
-    assert coeff.shape == (8,)
+from gridfoam.core.fields import CellField, FaceField
+from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.utils.dimensions import dimless, dimVelocity
 
 
-@pytest.mark.parametrize("component_shape", [(), (3,), (3, 3)])
-@pytest.mark.parametrize("coeff_shape", [(4, 1), (1,)])
-def test_broadcast_entity_rejects_incompatible_entity_coefficients(
-    component_shape: tuple[int, ...], coeff_shape: tuple[int, ...]
+def test_component_shape_reports_scalar_and_vector(
+    small_axis_projected_grid: AxisProjectedGrid,
 ) -> None:
-    """
-    Broadcasting rejects a wrong entity count or an already expanded
-    coefficient array.
-    """
-    coeff = torch.ones(coeff_shape)
-    value = torch.ones((4, *component_shape))
-    with pytest.raises(ValueError, match="broadcast_entity requires"):
-        broadcast_entity(coeff, value)
+    """A scalar component shape is ``()`` and a vector shape is ``(3,)``."""
+    grid = small_axis_projected_grid
+    scalar = CellField.zeros(grid, dimless)
+    vector = CellField.zeros(grid, dimVelocity, (3,))
+    assert scalar.component_shape == ()
+    assert scalar.is_scalar
+    assert vector.component_shape == (3,)
+    assert not vector.is_scalar
+    assert FaceField.zeros(grid, dimless).component_shape == ()
+    assert FaceField.zeros(grid, dimVelocity, (3,)).component_shape == (3,)
 
-
-def test_broadcast_entity_and_sum_physical() -> None:
-    """
-    Mask broadcasting and tensor reduction retain the entity axis; scalars
-    stay unchanged.
-    """
-    n = 4
-    mask = torch.tensor([True, False, True, False])
-    tensor = torch.arange(n * 9, dtype=torch.float32).reshape(n, 3, 3)
-    aligned = broadcast_entity(mask, tensor)
-    assert aligned.shape == (n, 1, 1)
-    torch.testing.assert_close(sum_physical(tensor), tensor.sum(dim=(1, 2)))
-    torch.testing.assert_close(sum_physical(tensor[:, 0, 0]), tensor[:, 0, 0])
+    linear = linear_scalar_field(grid)
+    assert linear.component_shape == ()
+    assert linear.is_scalar

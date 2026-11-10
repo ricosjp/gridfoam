@@ -62,8 +62,8 @@ def measure_case(args: argparse.Namespace) -> CsvRow:
         resolution=resolution,
         n_cells=0,
         elapsed_s=0,
-        end_time=control.endTime,
-        delta_t=control.deltaT,
+        end_time=control.end_time,
+        delta_t=control.delta_t,
         config_id=config_id(config),
         cpu_threads=torch.get_num_threads(),
     )

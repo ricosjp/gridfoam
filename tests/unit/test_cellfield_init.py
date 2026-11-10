@@ -1,172 +1,85 @@
-"""
-Configured values initialize physical field axes and remain intact during
-VTU export.
-"""
+"""Explicit values initialise a cell field and keep its component axes."""
 
 from __future__ import annotations
 
-import pathlib
+import math
 
 import pytest
 import torch
+from tests.helpers.grids import make_grid
 
-from gridfoam.core.dimensions import DIM_KIN_PRESSURE, DIM_VELOCITY
-from gridfoam.core.field import CellField
-from gridfoam.core.grid.factory import create_grid
-from gridfoam.fv import fvc
-from gridfoam.io.vtu import to_unstructured_grid, update_export_cell_data
-from gridfoam.meta.config import (
-    ConditionConfig,
-    ControlConfig,
-    DomainConfig,
-    FluxelConfig,
-    GridfoamConfig,
-    LaminarConfig,
-    ManualAlgorithm,
-    NewtonianTransportConfig,
-    OutputConfig,
-    PropertiesConfig,
-    SimulatorConfig,
-    SolverConfig,
-    fvSchemesConfig,
-    fvSolutionConfig,
-)
-from gridfoam.meta.enums import (
-    AlgorithmType,
-    DeviceType,
-    FieldRole,
-    IbmType,
-    PrecisionType,
-    SolverType,
-    TransportModelType,
-    TurbulenceType,
-)
+from gridfoam.core.fields import CellField
+from gridfoam.meta.field_names import PRESSURE, VELOCITY, field_name
+from gridfoam.utils.dimensions import dimKinematicPressure, dimless, dimVelocity
 
 
-def _gridfoam_config_with_conditions() -> GridfoamConfig:
-    return GridfoamConfig(
-        fluxel=FluxelConfig(
-            domain=DomainConfig(
-                lower=[0.0, 0.0, 0.0],
-                upper=[1.0, 1.0, 0.1],
-            ),
-            root_resolution=[4, 4, 1],
-            target_level=0,
-            n_leaf_refinement=0,
-            mesh_path=None,
-            ibm_type=IbmType.AXIS_PROJECTED,
-        ),
-        simulator=SimulatorConfig(
-            control=ControlConfig(
-                deltaT=0.01,
-                endTime=0.02,
-                writeInterval=1,
-                output=OutputConfig(
-                    output_dir=pathlib.Path("/tmp/gridfoam_pytest_out"),
-                    base_name="pytest",
-                ),
-                precision=PrecisionType.FLOAT64,
-            ),
-            fvSchemes=fvSchemesConfig(),
-            fvSolution=fvSolutionConfig(
-                algorithm=ManualAlgorithm(type=AlgorithmType.MANUAL),
-                solvers={"p": SolverConfig(method=SolverType.CG)},
-            ),
-            conditions={
-                "U": ConditionConfig(
-                    internal=[1.5, 0.0, 0.0],
-                    boundary={},
-                ),
-                "p": ConditionConfig(
-                    internal=2.5,
-                    boundary={},
-                ),
-                "bad": ConditionConfig(
-                    internal=1.0,
-                    boundary={},
-                ),
-            },
-            properties=PropertiesConfig(
-                transport=NewtonianTransportConfig(
-                    type=TransportModelType.NEWTONIAN,
-                    nu=0.1,
-                ),
-                turbulence=LaminarConfig(type=TurbulenceType.LAMINAR),
-            ),
-            device=DeviceType.CPU,
-        ),
+def test_uniform_fills_every_cell_from_the_value() -> None:
+    """``uniform`` broadcasts the value and stores its dimension."""
+    grid = make_grid()
+    velocity = torch.tensor(
+        [1.5, 0.0, 0.0],
+        dtype=grid.dtype,
+        device=grid.device,
     )
+    field = CellField.uniform(grid, velocity, dimVelocity, name=VELOCITY)
+    torch.testing.assert_close(field.data, velocity.expand_as(field.data))
+    assert field.dimension == dimVelocity
+    assert field.component_shape == (3,)
+    assert field.name == VELOCITY
 
 
-def test_cellfield_initializes_from_conditions_internal() -> None:
-    """
-    Fields listed in config conditions must be filled from internal values.
-    """
-    grid = create_grid(_gridfoam_config_with_conditions())
-    U = CellField(grid, "U", FieldRole.LOCAL, component_shape=(3,))
-    p = CellField(grid, "p", FieldRole.LOCAL, component_shape=())
-
-    expected_u = torch.tensor([1.5, 0.0, 0.0], dtype=grid.dtype)
-    expected_p = torch.tensor(2.5, dtype=grid.dtype)
-    torch.testing.assert_close(U.data, expected_u.expand_as(U.data))
-    torch.testing.assert_close(p.data, expected_p.expand_as(p.data))
-    assert U.dimension == DIM_VELOCITY
-    assert p.dimension == DIM_KIN_PRESSURE
-
-
-def test_cellfield_without_conditions_stays_zero() -> None:
-    """Fields absent from conditions must start at zero."""
-    grid = create_grid(_gridfoam_config_with_conditions())
-    field = CellField(grid, "k", FieldRole.LOCAL, component_shape=())
-
+def test_zeros_starts_at_zero() -> None:
+    """``zeros`` is a zero field of the requested dimension."""
+    grid = make_grid()
+    field = CellField.zeros(grid, dimKinematicPressure, name=PRESSURE)
     torch.testing.assert_close(field.data, torch.zeros_like(field.data))
+    assert field.dimension == dimKinematicPressure
+    assert field.component_shape == ()
 
 
-def test_cellfield_rejects_mismatched_internal_length() -> None:
-    """Internal value count must match num_components."""
-    grid = create_grid(_gridfoam_config_with_conditions())
-
-    with pytest.raises(ValueError, match="internal.*shape"):
-        CellField(grid, "bad", FieldRole.LOCAL, component_shape=(3,))
-
-
-def test_nested_tensor_config_and_vtu_export() -> None:
-    """
-    Nested tensor values reach cells and faces; VTU flattening leaves field
-    axes intact.
-    """
-    config = _gridfoam_config_with_conditions()
-    value = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]]
-    tensor_condition = ConditionConfig.model_validate(
-        {
-            "internal": value,
-            "export": True,
-            "boundary": {
-                "wall": {
-                    "type": "dirichlet",
-                    "patches": ["x_minus"],
-                    "value": value,
-                }
-            },
-        }
-    )
-    config = config.model_copy(
-        update={
-            "simulator": config.simulator.model_copy(
-                update={"conditions": {"stress": tensor_condition}}
-            )
-        }
-    )
-    grid = create_grid(config)
-    stress = CellField(grid, "stress", FieldRole.LOCAL, (3, 3))
-    expected = torch.tensor(value, dtype=grid.dtype)
-    torch.testing.assert_close(stress.data, expected.expand_as(stress.data))
-    face = fvc.interpolate(stress)
+def test_cellfield_data_can_be_filled_in_place() -> None:
+    """The cell tensor of a frozen field can be written in place."""
+    grid = make_grid()
+    field = CellField.zeros(grid, dimless, name=field_name("k"))
+    field.data.fill_(1.25)
     torch.testing.assert_close(
-        face.domain_bnd_data, expected.expand_as(face.domain_bnd_data)
+        field.data,
+        torch.full_like(field.data, 1.25),
     )
-    exported = to_unstructured_grid(grid)
-    update_export_cell_data(exported, grid)
-    assert exported.cell_data["stress"].shape == (grid.num_cells, 9)
-    # Export's external representation must never replace the field data.
+
+
+def test_cellfield_rejects_the_wrong_cell_count() -> None:
+    """The leading axis must contain one row per cell."""
+    grid = make_grid()
+    data = torch.zeros(
+        (grid.num_cells + 1, 3),
+        dtype=grid.dtype,
+        device=grid.device,
+    )
+    with pytest.raises(ValueError, match="cells"):
+        CellField(grid, data, dimVelocity, name=VELOCITY)
+
+
+def test_tensor_component_axes_survive_a_vtk_style_flatten() -> None:
+    """A rank-2 value stays rank 2; a C-order copy is what VTK stores."""
+    grid = make_grid()
+    value = torch.arange(
+        1,
+        10,
+        dtype=grid.dtype,
+        device=grid.device,
+    ).reshape(3, 3)
+    stress = CellField.uniform(
+        grid,
+        value,
+        dimless,
+        name=field_name("stress"),
+    )
+    torch.testing.assert_close(stress.data, value.expand_as(stress.data))
+    flat = stress.data.detach().reshape(
+        grid.num_cells,
+        math.prod(stress.component_shape),
+    )
+    assert flat.shape == (grid.num_cells, 9)
     assert stress.data.shape == (grid.num_cells, 3, 3)
+    assert stress.component_shape == (3, 3)

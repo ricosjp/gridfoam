@@ -1,117 +1,81 @@
-"""
-Physical dimensions follow kinematic presets, explicit overrides, and field
-compatibility.
-"""
+"""Kinematic presets multiply, divide, and reject a mismatched dimension."""
 
 from __future__ import annotations
 
 import pytest
+from phlower_tensor.utils.exceptions import DimensionIncompatibleError
 from tests.helpers.grids import refined_grid
 
-from gridfoam.core.dimensions import (
-    DIM_KIN_PRESSURE,
-    DIM_LENGTH,
-    DIM_VELOCITY,
-    DIM_VOL_FLUX,
+from gridfoam.core.fields import CellField
+from gridfoam.utils.dimensions import (
     DimensionMismatchError,
     assert_compatible,
-    default_field_dimension,
-    dim_div,
-    dim_mul,
-    resolve_field_dimension,
+    dimAcceleration,
+    dimArea,
+    dimKinematicPressure,
+    dimLength,
+    dimless,
+    dimTemperature,
+    dimTime,
+    dimVelocity,
+    dimViscosity,
+    dimVolume,
+    dimVolumetricFlux,
     to_dimensions,
 )
-from gridfoam.core.field import CellField, get_or_create_cellfield
-from gridfoam.fv import fvc
-from gridfoam.meta.enums import FieldRole
 
 
-def test_preset_dimensions_match_kinematic_conventions() -> None:
-    """
-    U, p, and phi use kinematic dimensions; derived field names have no
-    preset.
-    """
-    assert default_field_dimension("U") == DIM_VELOCITY
-    assert default_field_dimension("p") == DIM_KIN_PRESSURE
-    assert default_field_dimension("phi") == DIM_VOL_FLUX
-    assert default_field_dimension("grad(p)") is None
+def test_kinematic_presets_match_openfoam_dimensions() -> None:
+    """Velocity, pressure, flux, and viscosity use kinematic exponents."""
+    assert dimVelocity == dimLength / dimTime
+    assert dimKinematicPressure == dimArea / (dimTime * dimTime)
+    assert dimVolumetricFlux == dimVolume / dimTime
+    assert dimViscosity == dimArea / dimTime
+    assert dimless == to_dimensions([0, 0, 0, 0, 0, 0, 0])
 
 
-def test_dim_mul_and_dim_div_propagate_exponents() -> None:
-    """
-    Length/time yields velocity, and velocity times area yields volumetric
-    flux.
-    """
-    velocity = dim_div(DIM_LENGTH, to_dimensions({"T": 1}))
-    assert velocity == DIM_VELOCITY
+def test_products_and_quotients_propagate_exponents() -> None:
+    """Length over time is velocity; velocity times area is volumetric flux."""
+    velocity = dimLength / to_dimensions({"T": 1})
+    assert velocity == dimVelocity
 
-    flux = dim_mul(DIM_VELOCITY, to_dimensions({"L": 2}))
-    assert flux == DIM_VOL_FLUX
+    flux = dimVelocity * to_dimensions({"L": 2})
+    assert flux == dimVolumetricFlux
 
 
-def test_assert_compatible_skips_when_tracking_disabled() -> None:
-    """Either missing dimension disables compatibility checking."""
-    assert_compatible(None, DIM_VELOCITY, "ignored")
-    assert_compatible(DIM_VELOCITY, None, "ignored")
+def test_assert_compatible_accepts_equal_dimensions() -> None:
+    """Equal dimension sets pass the compatibility check."""
+    assert_compatible(dimVelocity, dimLength / dimTime, "velocity")
 
 
 def test_assert_compatible_raises_on_mismatch() -> None:
-    """
-    Velocity and kinematic pressure dimensions cannot be treated as
-    compatible.
-    """
+    """Velocity and kinematic pressure are not one dimension set."""
     with pytest.raises(DimensionMismatchError):
         assert_compatible(
-            DIM_VELOCITY, DIM_KIN_PRESSURE, "velocity vs pressure"
+            dimVelocity,
+            dimKinematicPressure,
+            "velocity vs pressure",
         )
 
 
-def test_resolve_field_dimension_prefers_explicit_over_default() -> None:
-    """
-    An explicit dimension overrides both configuration and the field-name
-    preset.
-    """
-    resolved = resolve_field_dimension(
-        "U",
-        explicit={"Theta": 1},
-        config={"L": 1, "T": -1},
-    )
-    assert resolved == to_dimensions({"Theta": 1})
+def test_to_dimensions_uses_the_explicit_exponents() -> None:
+    """A symbol map, a bracket string, and seven exponents parse as given."""
+    assert to_dimensions({"Theta": 1}) == dimTemperature
+    assert to_dimensions("[0 1 -1 0 0 0 0]") == dimVelocity
+    assert to_dimensions([0, 2, -1, 0, 0, 0, 0]) == dimViscosity
 
 
-def test_grad_pressure_dimension_is_acceleration_like() -> None:
-    """
-    The pressure gradient divides kinematic pressure dimensions by length.
-    """
+def test_pressure_over_length_is_acceleration() -> None:
+    """Dividing kinematic pressure by length yields acceleration."""
+    acceleration = dimKinematicPressure / dimLength
+    assert acceleration == dimAcceleration
+    assert acceleration == to_dimensions({"L": 1, "T": -2})
+
+
+def test_cellfield_addition_rejects_a_different_dimension() -> None:
+    """Adding two cell fields requires one shared dimension set."""
     grid = refined_grid()
-    p = CellField(
-        grid,
-        "p",
-        FieldRole.LOCAL,
-        component_shape=(),
-        dimension=DIM_KIN_PRESSURE,
-    )
-    grad_p = fvc.grad(p)
-    expected = dim_div(DIM_KIN_PRESSURE, DIM_LENGTH)
-    assert grad_p.dimension == expected
-    assert grad_p.dimension == to_dimensions({"L": 1, "T": -2})
-
-
-def test_get_or_create_cellfield_checks_existing_dimension() -> None:
-    """
-    Field reuse preserves identity but rejects a conflicting physical
-    dimension.
-    """
-    grid = refined_grid()
-    first = get_or_create_cellfield(
-        grid, "U", FieldRole.LOCAL, (3,), dimension=DIM_VELOCITY
-    )
-    second = get_or_create_cellfield(
-        grid, "U", FieldRole.LOCAL, (3,), dimension=DIM_VELOCITY
-    )
-    assert first is second
-
-    with pytest.raises(DimensionMismatchError):
-        get_or_create_cellfield(
-            grid, "U", FieldRole.LOCAL, (3,), dimension=DIM_KIN_PRESSURE
-        )
+    velocity = CellField.zeros(grid, dimVelocity, (3,))
+    pressure = CellField.zeros(grid, dimKinematicPressure, (3,))
+    with pytest.raises(DimensionIncompatibleError):
+        _ = velocity + pressure

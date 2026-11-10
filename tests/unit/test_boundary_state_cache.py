@@ -1,116 +1,209 @@
-"""Boundary states are reused until field data or dependent flux changes."""
+"""Stored boundary values are reused until ``with_data`` drops them."""
 
 from __future__ import annotations
 
-import pathlib
+from collections.abc import Mapping
+from typing import override
 
 import torch
-from tests.helpers import channel_config
+from tests.helpers.grids import make_grid
 
-from gridfoam.boundaries.basic.dirichlet import DirichletBC
-from gridfoam.core.field import CellField, FaceField
-from gridfoam.core.grid.base import GridBase
-from gridfoam.core.grid.factory import create_grid
-from gridfoam.fv import fvc
-from gridfoam.fv.boundary_ops import iter_boundary_states
-from gridfoam.meta.enums import DomainBoundaryPatch, FaceSide, FieldRole
-from gridfoam.meta.types import PatchName
+from gridfoam.boundary.conditions.basic import (
+    DirichletBC,
+    EmptyBC,
+    ZeroGradientBC,
+)
+from gridfoam.boundary.conditions.flow import InletOutletBC
+from gridfoam.boundary.conditions.types import Evaluation
+from gridfoam.boundary.correct import (
+    correct_boundary,
+    evaluate_local_boundaries,
+)
+from gridfoam.core.fields import CellField, FaceField
+from gridfoam.core.grid._patch_faces import PatchFaces
+from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.fv import grad, interpolate, sn_grad
+from gridfoam.meta.config.patch_name import PatchName
+from gridfoam.meta.enums import DomainBoundaryPatch
+from gridfoam.meta.field_names import PHI, VELOCITY, field_name
+from gridfoam.utils.dimensions import (
+    PhlowerDimensionTensor,
+    dimless,
+    dimVelocity,
+    dimVolumetricFlux,
+)
 
 
 class _CountingDirichlet(DirichletBC):
-    def __init__(self, value: torch.Tensor):
+    """Dirichlet condition that counts ``evaluate`` calls."""
+
+    def __init__(self, value: torch.Tensor) -> None:
         super().__init__(value)
         self.calls = 0
 
-    def evaluate(
-        self,
-        field: CellField,
-        patch_name: PatchName,
-        side: FaceSide = FaceSide.UPPER,
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    @override
+    def evaluate(self, field: CellField, patch: PatchFaces) -> Evaluation:
+        """Count this call, then return the fixed value."""
         self.calls += 1
-        return super().evaluate(field, patch_name, side)
+        return super().evaluate(field, patch)
 
 
-def _scalar_field(
-    grid: GridBase, name: str
-) -> tuple[CellField, _CountingDirichlet]:
-    field = CellField(grid, name, FieldRole.LOCAL, ())
-    field.data = grid.cell_centers[:, 0].clone()
-    bc = _CountingDirichlet(torch.tensor(2.0, dtype=grid.dtype))
-    field.add_boundary_conditions({DomainBoundaryPatch.X_MINUS: bc})
-    return field, bc
+def _conditions(
+    grid: AxisProjectedGrid,
+    specified: Mapping[PatchName, DirichletBC | InletOutletBC | ZeroGradientBC],
+) -> dict[PatchName, DirichletBC | InletOutletBC | ZeroGradientBC | EmptyBC]:
+    """Fill zero-area patches with ``EmptyBC``.
 
+    Parameters
+    ----------
+    grid : AxisProjectedGrid
+        Grid whose patches must all be present.
+    specified : Mapping
+        Conditions for the patches this test names.
 
-def test_boundary_state_is_evaluated_once_per_data_generation(
-    tmp_path: pathlib.Path,
-) -> None:
-    """Several operators in one solver step share a single BC evaluation."""
-    grid = create_grid(channel_config(tmp_path))
-    field, bc = _scalar_field(grid, "psi_cache")
-
-    fvc.interpolate(field)
-    fvc.grad(field)
-    fvc.sn_grad(field)
-    list(iter_boundary_states(field))
-    assert bc.calls == 1
-
-
-def test_boundary_state_cache_invalidates_on_data_change(
-    tmp_path: pathlib.Path,
-) -> None:
+    Returns
+    -------
+    dict
+        One condition for every patch.
     """
-    Tensor replacement and in-place writes both trigger a fresh boundary
-    evaluation.
-    """
-    grid = create_grid(channel_config(tmp_path))
-    field, bc = _scalar_field(grid, "psi_cache_inval")
-    fvc.interpolate(field)
-    assert bc.calls == 1
+    conditions: dict[
+        PatchName,
+        DirichletBC | InletOutletBC | ZeroGradientBC | EmptyBC,
+    ] = {}
+    for name, blocks in grid.patches.items():
+        if all(block.Sf.abs().sum().item() == 0.0 for block in blocks):
+            conditions[name] = specified.get(name, EmptyBC())
+        else:
+            conditions[name] = specified[name]
+    return conditions
 
-    # Replacing the tensor invalidates the cache ...
-    field.data = field.data * 2.0
-    fvc.interpolate(field)
-    assert bc.calls == 2
 
-    # ... and so does an in-place modification.
-    field.data[:] = 1.0
-    states = list(iter_boundary_states(field))
-    assert bc.calls == 3
-    torch.testing.assert_close(
-        states[0].psi_b, torch.full_like(states[0].psi_b, 2.0)
+def _scalar(
+    grid: AxisProjectedGrid,
+    data: torch.Tensor,
+    dimension: PhlowerDimensionTensor,
+    patches: Mapping[PatchName, DirichletBC | ZeroGradientBC],
+    name: str,
+) -> CellField:
+    """Corrected scalar field with ``data`` copied into the cells."""
+    field = CellField(
+        grid,
+        data,
+        dimension,
+        name=field_name(name),
+        boundary=None,
+    )
+    return correct_boundary(
+        field.with_boundary_conditions(_conditions(grid, patches))
     )
 
 
-def test_boundary_state_cache_tracks_bc_dependencies(
-    tmp_path: pathlib.Path,
-) -> None:
-    """
-    inletOutlet reads ``phi``; changing phi in place must re-evaluate the
-    velocity boundary state even though U itself is unchanged.
-    """
-    grid = create_grid(channel_config(tmp_path))
-    U = CellField(grid, "U", FieldRole.LOCAL, (3,))  # BCs from the config
-    phi = FaceField(grid, "phi", FieldRole.LOCAL, ())
-    outlet = grid.get_domain_bnd_mask(DomainBoundaryPatch.X_PLUS)
-    U.data = torch.ones_like(U.data)
+def test_boundary_state_is_evaluated_once_per_correction() -> None:
+    """Operators read the stored boundary and do not evaluate it again."""
+    grid = make_grid(resolution=(4, 2, 1))
+    counted = _CountingDirichlet(torch.tensor(2.0, dtype=grid.dtype))
+    wall = ZeroGradientBC()
+    field = _scalar(
+        grid,
+        grid.cell_centers[:, 0].clone(),
+        dimless,
+        {
+            DomainBoundaryPatch.X_MINUS: counted,
+            DomainBoundaryPatch.X_PLUS: wall,
+            DomainBoundaryPatch.Y_MINUS: wall,
+            DomainBoundaryPatch.Y_PLUS: wall,
+        },
+        "psi_cache",
+    )
+    assert counted.calls == 1
 
-    phi.domain_bnd_data[outlet] = 1.0  # outflow -> zero gradient -> U_P
-    outflow_state = [
-        s
-        for s in iter_boundary_states(U)
-        if s.batch.patch_name == DomainBoundaryPatch.X_PLUS
-    ][0]
+    interpolate(field)
+    grad(field)
+    sn_grad(field)
+    assert counted.calls == 1
+    patch = grid.patches[DomainBoundaryPatch.X_MINUS][0]
+    face = field.boundary
+    assert face is not None and face.values is not None
     torch.testing.assert_close(
-        outflow_state.psi_b, torch.ones_like(outflow_state.psi_b)
+        face.values.psi.domain[patch.idx],
+        torch.full_like(face.values.psi.domain[patch.idx], 2.0),
     )
 
-    phi.domain_bnd_data[outlet] = -1.0  # inflow -> fixed inlet value (0)
-    inflow_state = [
-        s
-        for s in iter_boundary_states(U)
-        if s.batch.patch_name == DomainBoundaryPatch.X_PLUS
-    ][0]
-    torch.testing.assert_close(
-        inflow_state.psi_b, torch.zeros_like(inflow_state.psi_b)
+
+def test_with_data_drops_the_stored_boundary() -> None:
+    """``with_data`` clears the evaluation so the next correction reruns."""
+    grid = make_grid(resolution=(4, 2, 1))
+    counted = _CountingDirichlet(torch.tensor(2.0, dtype=grid.dtype))
+    wall = ZeroGradientBC()
+    field = _scalar(
+        grid,
+        grid.cell_centers[:, 0].clone(),
+        dimless,
+        {
+            DomainBoundaryPatch.X_MINUS: counted,
+            DomainBoundaryPatch.X_PLUS: wall,
+            DomainBoundaryPatch.Y_MINUS: wall,
+            DomainBoundaryPatch.Y_PLUS: wall,
+        },
+        "psi_cache_inval",
     )
+    assert counted.calls == 1
+
+    replaced = field.with_data(field.data * 2.0)
+    assert replaced.boundary is not None
+    assert replaced.boundary.values is None
+    replaced = correct_boundary(replaced)
+    assert counted.calls == 2
+
+    # An in-place write does not drop the stored evaluation.
+    replaced.data[:] = 1.0
+    interpolate(replaced)
+    assert counted.calls == 2
+
+
+def test_inlet_outlet_follows_the_flux_passed_to_evaluate() -> None:
+    """Outflow copies the cell; inflow uses the prescribed inlet value."""
+    grid = make_grid(resolution=(4, 2, 1))
+    inlet = torch.zeros(3, dtype=grid.dtype, device=grid.device)
+    cell = torch.tensor(
+        [1.0, 0.0, 0.0],
+        dtype=grid.dtype,
+        device=grid.device,
+    )
+    outlet = InletOutletBC(inlet)
+    wall = ZeroGradientBC()
+    velocity = CellField.uniform(
+        grid,
+        cell,
+        dimVelocity,
+        boundary_conditions=_conditions(
+            grid,
+            {
+                DomainBoundaryPatch.X_MINUS: wall,
+                DomainBoundaryPatch.X_PLUS: outlet,
+                DomainBoundaryPatch.Y_MINUS: wall,
+                DomainBoundaryPatch.Y_PLUS: wall,
+            },
+        ),
+        name=VELOCITY,
+    )
+    patch = grid.patches[DomainBoundaryPatch.X_PLUS][0]
+    phi = FaceField.zeros(grid, dimVolumetricFlux, name=PHI)
+
+    def corrected(face_flux: float) -> torch.Tensor:
+        phi.domain[patch.idx] = face_flux
+        evaluations = evaluate_local_boundaries(velocity)
+        evaluations[patch.name, patch.kind, patch.side] = outlet.evaluate(
+            velocity,
+            patch,
+            phi=phi,
+        )
+        field = correct_boundary(velocity, evaluations)
+        boundary = field.boundary
+        assert boundary is not None and boundary.values is not None
+        return boundary.values.psi.domain[patch.idx]
+
+    outflow = corrected(1.0)
+    torch.testing.assert_close(outflow, cell.expand_as(outflow))
+    inflow = corrected(-1.0)
+    torch.testing.assert_close(inflow, torch.zeros_like(inflow))

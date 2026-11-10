@@ -1,6 +1,10 @@
-"""
-Diagnostics CSV preserves intervals, final rows, component statistics, and
-flush behavior.
+"""Diagnostics CSV rows follow the collector's interval and column names.
+
+Continuity and solver files are written when the step is on the
+configured interval or the caller marks it final. Vector columns use
+``Ux``, ``Uy`` and ``Uz``. The converged flag is the field-level flag,
+repeated for every component. An empty post-processing configuration
+writes no files.
 """
 
 from __future__ import annotations
@@ -9,99 +13,108 @@ import csv
 from pathlib import Path
 
 import pytest
+from tests.helpers import make_grid
 
-from gridfoam.core.field import CellField, FaceField
-from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.algorithm.result import SolveRecord
+from gridfoam.core.fields import FaceField
+from gridfoam.linalg.performance import ScalarPerformance, SolverPerformance
 from gridfoam.meta.config import (
     ContinuityErrorConfig,
+    OutputConfig,
     PostProcessingConfig,
     SolverInfoConfig,
 )
-from gridfoam.meta.enums import FieldRole
+from gridfoam.meta.field_names import field_name
 from gridfoam.post.diagnostics import DiagnosticsCollector
-from gridfoam.solvers.base import SolveStats
+from gridfoam.utils.dimensions import dimVolumetricFlux
 
 
 @pytest.fixture
-def diagnostics_output_dir(tmp_path: Path) -> Path:
-    return tmp_path / "out"
+def diagnostics_output(tmp_path: Path) -> OutputConfig:
+    """Output directory used by one diagnostics test.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Pytest temporary directory.
+
+    Returns
+    -------
+    OutputConfig
+        Configuration that writes into ``tmp_path``.
+    """
+    return OutputConfig(output_dir=tmp_path / "out", base_name="diagnostics")
+
+
+def _zero_flux() -> FaceField:
+    """Scalar flux that is zero on every face.
+
+    Returns
+    -------
+    FaceField
+        Zero volumetric flux on a tiny grid.
+    """
+    return FaceField.zeros(make_grid((4, 4, 1)), dimVolumetricFlux)
 
 
 def test_collector_writes_continuity_rows_on_interval(
-    small_axis_projected_grid: AxisProjectedGrid,
-    diagnostics_output_dir: Path,
+    diagnostics_output: OutputConfig,
 ) -> None:
-    """
-    Continuity CSV includes its header, interval rows, and the off-interval
-    final step.
-    """
-    grid = small_axis_projected_grid
+    """Interval rows and a final off-interval step are written."""
     config = PostProcessingConfig(
         continuityError=ContinuityErrorConfig(writeInterval=2),
     )
-    phi = FaceField(grid, "phi", role=FieldRole.LOCAL, component_shape=())
-    phi.single_data.zero_()
-
-    collector = DiagnosticsCollector.from_config(
-        grid,
+    collector = DiagnosticsCollector(
         config,
-        diagnostics_output_dir,
-        n_steps=5,
-        delta_t=1.0,
+        diagnostics_output,
+        {field_name("p"): 1},
     )
-    assert collector is not None
-    with collector:
-        for step in range(1, 6):
-            collector.record_step(step, phi, {})
+    phi = _zero_flux()
+    for step in range(1, 6):
+        collector.record_step(
+            step,
+            time=float(step),
+            delta_t=1.0,
+            phi=phi,
+            performances=[],
+            final=step == 5,
+        )
 
-    csv_path = diagnostics_output_dir / "continuity_error.csv"
-    with csv_path.open() as f:
-        rows = list(csv.reader(f))
+    csv_path = diagnostics_output.output_dir / "continuity_error.csv"
+    with csv_path.open(encoding="utf-8") as handle:
+        rows = list(csv.reader(handle))
 
     assert rows[0] == ["time", "local", "global", "cumulative"]
-    assert len(rows) == 4  # header + steps 2, 4, 5
-    assert rows[1][0] == "2.0"
+    assert [row[0] for row in rows[1:]] == ["2.0", "4.0", "5.0"]
 
 
-def test_collector_writes_solver_info_with_flush(
-    small_axis_projected_grid: AxisProjectedGrid,
-    diagnostics_output_dir: Path,
+def test_collector_writes_solver_info_immediately(
+    diagnostics_output: OutputConfig,
 ) -> None:
-    """
-    Solver CSV is readable before close and close does not duplicate the
-    last row.
-    """
-    grid = small_axis_projected_grid
+    """A solver row is on disk after ``record_step`` and is not repeated."""
     config = PostProcessingConfig(
         solverInfo=SolverInfoConfig(fields=["p"], writeInterval=1),
     )
-    phi = FaceField(grid, "phi", role=FieldRole.LOCAL, component_shape=())
-    phi.single_data.zero_()
-    stats = {
-        "p": (
-            SolveStats(
-                solver="cg",
-                initial_residual=1.0,
-                final_residual=1e-4,
-                iterations=3,
-                converged=True,
-            ),
-        )
-    }
-
-    collector = DiagnosticsCollector.from_config(
-        grid,
-        config,
-        diagnostics_output_dir,
-        n_steps=1,
-        delta_t=0.5,
+    performance = SolverPerformance.from_scalar(
+        "PCG",
+        ScalarPerformance(1.0, 1e-4, 3, True),
     )
-    assert collector is not None
-    collector.record_step(1, phi, stats)
+    collector = DiagnosticsCollector(
+        config,
+        diagnostics_output,
+        {field_name("p"): 1},
+    )
+    collector.record_step(
+        1,
+        time=0.5,
+        delta_t=0.5,
+        phi=_zero_flux(),
+        performances=[SolveRecord(field_name("p"), performance)],
+    )
 
-    csv_path = diagnostics_output_dir / "solver_info.csv"
-    with csv_path.open() as f:
-        rows = list(csv.reader(f))
+    csv_path = diagnostics_output.output_dir / "solver_info.csv"
+    with csv_path.open(encoding="utf-8") as handle:
+        rows = list(csv.reader(handle))
     assert rows[0] == [
         "time",
         "p_solver",
@@ -111,89 +124,85 @@ def test_collector_writes_solver_info_with_flush(
         "p_converged",
     ]
     assert rows[1][0] == "0.5"
-    assert rows[1][1] == "cg"
+    assert rows[1][1] == "PCG"
+    assert rows[1][4] == "3"
     assert rows[1][5] == "1"
 
-    collector.close()
-    with csv_path.open() as f:
-        assert len(list(csv.reader(f))) == 2
+    with csv_path.open(encoding="utf-8") as handle:
+        assert len(list(csv.reader(handle))) == 2
 
 
-def test_collector_writes_vector_solver_info_per_component(
-    small_axis_projected_grid: AxisProjectedGrid,
-    diagnostics_output_dir: Path,
+def test_collector_writes_vector_columns_per_component(
+    diagnostics_output: OutputConfig,
 ) -> None:
-    """
-    Vector CSV columns retain each component's iteration count and
-    convergence flag.
-    """
-    grid = small_axis_projected_grid
-    _u = CellField(grid, "U", role=FieldRole.LOCAL, component_shape=(3,))
+    """Vector columns keep each component residual and share one flag."""
     config = PostProcessingConfig(
         solverInfo=SolverInfoConfig(fields=["U"], writeInterval=1),
     )
-    phi = FaceField(grid, "phi", role=FieldRole.LOCAL, component_shape=())
-    phi.single_data.zero_()
-    stats = {
-        "U": (
-            SolveStats("bicgstab", 1.0, 1e-3, 2, True),
-            SolveStats("bicgstab", 0.5, 2e-3, 3, True),
-            SolveStats("bicgstab", 0.2, 3e-3, 4, False),
-        )
-    }
-
-    collector = DiagnosticsCollector.from_config(
-        grid,
-        config,
-        diagnostics_output_dir,
-        n_steps=1,
-        delta_t=1.0,
+    performance = SolverPerformance(
+        "PBiCGStab",
+        (
+            ScalarPerformance(1.0, 1e-3, 2, True),
+            ScalarPerformance(0.5, 2e-3, 3, True),
+            ScalarPerformance(0.2, 3e-3, 4, False),
+        ),
     )
-    assert collector is not None
-    collector.record_step(1, phi, stats)
-    collector.close()
+    collector = DiagnosticsCollector(
+        config,
+        diagnostics_output,
+        {field_name("U"): 3},
+    )
+    collector.record_step(
+        1,
+        time=1.0,
+        delta_t=1.0,
+        phi=_zero_flux(),
+        performances=[SolveRecord(field_name("U"), performance)],
+    )
 
-    csv_path = diagnostics_output_dir / "solver_info.csv"
-    with csv_path.open() as f:
-        rows = list(csv.reader(f))
+    csv_path = diagnostics_output.output_dir / "solver_info.csv"
+    with csv_path.open(encoding="utf-8") as handle:
+        rows = list(csv.reader(handle))
 
     assert rows[0] == [
         "time",
-        "U_0_solver",
-        "U_0_initial",
-        "U_0_final",
-        "U_0_iters",
-        "U_0_converged",
-        "U_1_solver",
-        "U_1_initial",
-        "U_1_final",
-        "U_1_iters",
-        "U_1_converged",
-        "U_2_solver",
-        "U_2_initial",
-        "U_2_final",
-        "U_2_iters",
-        "U_2_converged",
+        "Ux_solver",
+        "Ux_initial",
+        "Ux_final",
+        "Ux_iters",
+        "Ux_converged",
+        "Uy_solver",
+        "Uy_initial",
+        "Uy_final",
+        "Uy_iters",
+        "Uy_converged",
+        "Uz_solver",
+        "Uz_initial",
+        "Uz_final",
+        "Uz_iters",
+        "Uz_converged",
     ]
     assert rows[1][4] == "2"
     assert rows[1][9] == "3"
     assert rows[1][14] == "4"
-    assert rows[1][15] == "0"
+    assert rows[1][5] == rows[1][10] == rows[1][15] == "0"
 
 
-def test_from_config_returns_none_when_disabled(
-    small_axis_projected_grid: AxisProjectedGrid,
-    diagnostics_output_dir: Path,
+def test_empty_post_processing_writes_no_files(
+    diagnostics_output: OutputConfig,
 ) -> None:
-    """
-    An empty post-processing configuration creates no diagnostics
-    collector.
-    """
-    collector = DiagnosticsCollector.from_config(
-        small_axis_projected_grid,
+    """Continuity and solver writers stay absent when neither is configured."""
+    collector = DiagnosticsCollector(
         PostProcessingConfig(),
-        diagnostics_output_dir,
-        n_steps=1,
-        delta_t=1.0,
+        diagnostics_output,
+        {field_name("p"): 1},
     )
-    assert collector is None
+    collector.record_step(
+        1,
+        time=1.0,
+        delta_t=1.0,
+        phi=None,
+        performances=[],
+    )
+    assert not (diagnostics_output.output_dir / "continuity_error.csv").exists()
+    assert not (diagnostics_output.output_dir / "solver_info.csv").exists()
