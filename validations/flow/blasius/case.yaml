@@ -21,7 +21,7 @@ simulator:
     writeInterval: 1000
     precision: float64
     output:
-      output_dir: validation/flow/blasius/outputs
+      output_dir: validations/flow/blasius/outputs
       base_name: blasius
       overwrite_file: true
 

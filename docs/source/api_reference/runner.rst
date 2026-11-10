@@ -1,7 +1,27 @@
 .. _api-runner:
 
-Runner
-======
+Running a simulation
+====================
+
+Use ``Runner`` to load a YAML case, build its mesh and fields, and run it with
+scheduled output. Paths in the case remain relative to the working directory.
+
+.. code-block:: python
+
+   from gridfoam.runner import Runner
+
+   runner = Runner.from_config("examples/cavity/gridfoam/case.yaml")
+   state = runner.run()
+   velocity = state.fields["U"]
+
+Set the case's device for your environment before running. Use
+``runner.iterate()`` to inspect each completed step, or ``runner.prepare()``
+to obtain a simulation before stepping. Fully consume the iterator to finish
+VTK conversion. For fixed-grid sensitivity and optimization workflows,
+``prepare_flow_problem`` provides a separate interface.
+
+Case execution
+--------------
 
 .. currentmodule:: gridfoam.runner
 
@@ -9,18 +29,40 @@ Runner
    :toctree: generated
    :template: autosummary/class.rst
 
-   StepData
+   Runner
+   Simulation
+   RunState
+   CaseMesh
+   TimeControl
+   SnapshotWriter
+   PostProcessor
+
+Differentiable flow problems
+----------------------------
+
+.. currentmodule:: gridfoam.runner
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/function.rst
 
-   manual_run
-   manual_step
-   all_run
+   prepare_flow_problem
 
-Runtime configuration
----------------------
+Flow results
+------------
+
+.. currentmodule:: gridfoam.runner
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   FlowProblem
+   FlowResult
+   FlowConvergenceError
+
+Runtime type checks
+-------------------
 
 .. currentmodule:: gridfoam.runtime_config
 

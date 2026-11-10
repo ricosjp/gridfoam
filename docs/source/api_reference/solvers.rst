@@ -3,38 +3,117 @@
 Linear solvers
 ==============
 
-Factory
--------
+Linear solvers take an ``FvMatrix`` and return a solution tensor with residual
+and iteration records. ``SolverProvider`` selects a solver from ``fvSolution``
+by field name, including a ``Final`` entry when requested.
 
-.. currentmodule:: gridfoam.solvers
+The default differentiation mode uses an implicit adjoint. Krylov solvers
+also support ``grad_mode="unrolled"``; GAMG, smoothSolver, and PyAMG support
+the adjoint mode only.
+
+Solve a matrix
+--------------
+
+.. currentmodule:: gridfoam.linalg.solve
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/function.rst
 
-   create_solver
+   solve
+   make_solver
 
-Base types
-----------
+Solver selection
+----------------
 
-.. currentmodule:: gridfoam.solvers.base
+.. currentmodule:: gridfoam.linalg.solver_provider
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/class.rst
 
-   LinearSolver
-   SolveResult
-   SolveStats
+   SolverProvider
 
-Adjoint utilities
------------------
+Interfaces
+----------
 
-.. currentmodule:: gridfoam.solvers.adjoint
+.. currentmodule:: gridfoam.linalg.interfaces
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   ILinearSolver
+   IPreconditioner
+   IPreconditionerFactory
+   ISolverProvider
+
+Residual records
+----------------
+
+.. currentmodule:: gridfoam.linalg.performance
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   ScalarPerformance
+   SolverPerformance
+
+Krylov methods
+--------------
+
+.. currentmodule:: gridfoam.linalg.krylov
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   PcgSolver
+   PBiCgSolver
+   PBiCgStabSolver
+
+Multigrid
+---------
+
+.. currentmodule:: gridfoam.linalg.gamg
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   GamgSolver
+   GamgPreconditioner
+
+Smoother
+--------
+
+.. currentmodule:: gridfoam.linalg.smooth
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   SmoothSolver
+
+PyAMG
+-----
+
+.. currentmodule:: gridfoam.linalg.pyamg
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   PyamgSolver
+
+Implicit differentiation
+------------------------
+
+.. currentmodule:: gridfoam.linalg.adjoint
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/function.rst
 
-   attach_implicit_adjoint
-   assemble_ldu_grads
+   attach_adjoint

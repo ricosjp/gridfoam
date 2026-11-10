@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg role="img" aria-labelledby="concept-title concept-desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="219.499747pt" height="229.824pt" viewBox="0 0 219.499747 229.824" xmlns="http://www.w3.org/2000/svg" version="1.1">
+<title id="concept-title">flow ghia cavity</title>
+<desc id="concept-desc">Lid-driven cavity at Re 100, with no-slip walls and two centreline sampling cuts.</desc>
+ <title>flow ghia cavity</title>
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:title>flow ghia cavity</dc:title>
+    <dc:description>Lid-driven cavity at Re 100, with no-slip walls and two centreline sampling cuts.</dc:description>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 229.824 
+L 219.499747 229.824 
+L 219.499747 0 
+L 0 0 
+z
+" style="fill: #ffffff"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 45.223291 187.181772 
+L 174.276456 187.181772 
+L 174.276456 58.128608 
+L 45.223291 58.128608 
+z
+" clip-path="url(#pebcf6d14e2)" style="fill: #eef4fa; stroke: #233349; stroke-width: 3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 144.700327 116.492482 
+C 144.004021 112.543534 142.643454 108.741005 140.67652 105.246695 
+C 138.709585 101.752385 136.164583 98.61657 133.149806 95.972681 
+C 130.135029 93.328792 126.693851 91.214869 122.972699 89.720861 
+C 119.251547 88.226853 115.303959 87.374256 111.297909 87.199348 
+C 107.291859 87.02444 103.284984 87.529738 99.44778 88.693741 
+C 95.610577 89.857744 91.998254 91.663704 88.764519 94.034777 
+C 85.530783 96.40585 82.722161 99.307921 80.458163 102.617504 
+C 78.194164 105.927088 76.507363 109.596566 75.469533 113.4698 
+C 74.431703 117.343034 74.057777 121.364297 74.363665 125.362479 
+C 74.669554 129.360662 75.650856 133.27824 77.265817 136.948517 
+C 78.880777 140.618794 81.106161 143.988963 83.847275 146.915621 
+C 86.588389 149.842279 89.805795 152.283317 93.36259 154.134868 
+C 96.919386 155.986418 100.764396 157.221841 104.734012 157.788568 
+C 108.703628 158.355296 112.740737 158.245173 116.673555 157.462887 
+C 120.606373 156.680601 124.378317 155.237406 127.828887 153.194712 
+C 131.279457 151.152018 134.359007 148.539214 136.9365 145.467478 
+" clip-path="url(#pebcf6d14e2)" style="fill: none; stroke: #008577; stroke-width: 2; stroke-linejoin: miter"/>
+   </g>
+   <g id="line2d_1">
+    <path d="M 45.223291 58.128608 
+L 174.276456 58.128608 
+" clip-path="url(#pebcf6d14e2)" style="fill: none; stroke: #2563eb; stroke-width: 4; stroke-linecap: square"/>
+   </g>
+   <g id="line2d_2">
+    <path d="M 109.749873 187.181772 
+L 109.749873 58.128608 
+" clip-path="url(#pebcf6d14e2)" style="fill: none; stroke-dasharray: 5.55,2.4; stroke-dashoffset: 0; stroke: #7c4dcc; stroke-width: 1.5"/>
+   </g>
+   <g id="line2d_3">
+    <path d="M 45.223291 122.65519 
+L 174.276456 122.65519 
+" clip-path="url(#pebcf6d14e2)" style="fill: none; stroke-dasharray: 5.55,2.4; stroke-dashoffset: 0; stroke: #7c4dcc; stroke-width: 1.5"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 60.12931 42.642228 
+Q 109.750721 42.642228 157.136064 42.642228 
+" style="fill: none; stroke: #2563eb; stroke-width: 2; stroke-linecap: round"/>
+    <path d="M 152.736064 40.442228 
+L 157.136064 42.642228 
+L 152.736064 44.842228 
+z
+" style="fill: #2563eb; stroke: #2563eb; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="text_1">
+    <text style="font-size: 11px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #233349" x="109.749873" y="28.723168" transform="rotate(-0 109.749873 28.723168)">Moving lid: U = 1</text>
+   </g>
+   <g id="patch_5">
+    <path d="M 144.594228 116.914908 
+Q 144.594228 123.300985 144.594228 127.450995 
+" style="fill: none; stroke: #008577; stroke-width: 2; stroke-linecap: round"/>
+    <path d="M 146.794228 123.050995 
+L 144.594228 127.450995 
+L 142.394228 123.050995 
+z
+" style="fill: #008577; stroke: #008577; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="text_2">
+    <text style="font-size: 11px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #233349" x="109.749873" y="208.107067" transform="rotate(-0 109.749873 208.107067)">Other three walls: no slip</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="pebcf6d14e2">
+   <rect x="12.96" y="12.96" width="193.579747" height="203.904"/>
+  </clipPath>
+ </defs>
+</svg>

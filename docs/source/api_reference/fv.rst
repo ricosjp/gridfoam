@@ -3,70 +3,91 @@
 Finite-volume operators
 =======================
 
-Package namespace
------------------
+``FvDiscretization`` binds a case's ``fvSchemes`` to two interfaces:
+``fvc`` evaluates explicit terms, while ``fvm`` assembles a finite-volume
+matrix. Operator lookup uses field names and falls back to the configured
+``default``. The lower-level functions accept their numerical choices directly.
+
+Configured operators
+--------------------
 
 .. currentmodule:: gridfoam.fv
 
-The ``fvc`` and ``fvm`` subpackages are re-exported from :mod:`gridfoam.fv`.
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
 
-Explicit operators (``fvc``)
-----------------------------
+   FvDiscretization
+   Fvc
+   Fvm
+   FiniteVolumeOperatorFactory
 
-.. currentmodule:: gridfoam.fv.fvc
+Matrix assembly
+---------------
+
+.. currentmodule:: gridfoam.fv
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   FvMatrix
+   InternalCoeffs
+
+Explicit evaluation and interpolation
+-------------------------------------
+
+.. currentmodule:: gridfoam.fv
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/function.rst
 
    grad
+   gauss_gradient
    interpolate
+   surface_interpolate
    sn_grad
    div
+   gauss_div
+   flux
    reconstruct
+   fvc_laplacian
 
-Implicit operators (``fvm``)
-----------------------------
+Implicit operators and time history
+-----------------------------------
 
-.. currentmodule:: gridfoam.fv.fvm
+.. currentmodule:: gridfoam.fv
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/function.rst
 
    ddt
-   div
+   implicit_div
    laplacian
+   ddt_corr
+   old_time_levels
 
-Flux utilities
---------------
+Equation assembly and solving
+-----------------------------
 
-.. currentmodule:: gridfoam.fv.flux
+.. currentmodule:: gridfoam.equation.helper
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/function.rst
 
-   correct_flux
-   compute_phi_hbya
-   flux_from_face_velocity
+   solve_equation
+   solve_relaxed
 
-Face geometry
--------------
+Scalar transport
+----------------
 
-Static face geometry is cached on ``grid.fv_cache`` and rebuilt after
-``remesh``, ``update_ib``, or ``to``.
-
-.. currentmodule:: gridfoam.fv.kernels
+.. currentmodule:: gridfoam.equation.scalar
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/class.rst
 
-   FaceGeometry
-
-.. autosummary::
-   :toctree: generated
-   :template: autosummary/function.rst
-
-   face_geometry
+   ScalarTransportEquation

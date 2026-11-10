@@ -5,7 +5,7 @@ and ``nu = 1``.  The solution is ``sin(pi x) exp(-pi^2 t)``.
 
 Run from the repository root:
 
-    uv run python validation/analytical/diffusion/run.py
+    uv run python validations/analytical/diffusion/run.py
 """
 
 from __future__ import annotations

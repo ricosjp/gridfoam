@@ -3,32 +3,41 @@
 Boundary conditions
 ===================
 
-Factory
--------
+Boundary conditions describe how a cell field meets each mesh patch.
+Local conditions use the field and geometry alone. Coupled conditions also
+read quantities such as flux, velocity, or thermal properties. Their
+results are stored on the field's ``BoundaryField``.
 
-.. currentmodule:: gridfoam.boundaries
+Construction and evaluation
+---------------------------
+
+.. currentmodule:: gridfoam.boundary
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/function.rst
 
    create_boundary_condition
+   evaluate_local_boundaries
+   correct_boundary
+   apply_fixed_cells
 
-Base contract
--------------
+Interfaces
+----------
 
-.. currentmodule:: gridfoam.boundaries.base
+.. currentmodule:: gridfoam.boundary
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/class.rst
 
    BoundaryCondition
+   LocalBoundaryCondition
 
 Basic conditions
 ----------------
 
-.. currentmodule:: gridfoam.boundaries.basic
+.. currentmodule:: gridfoam.boundary
 
 .. autosummary::
    :toctree: generated
@@ -36,17 +45,49 @@ Basic conditions
 
    DirichletBC
    NeumannBC
-   EmptyBC
+   ZeroGradientBC
+   NoSlipBC
    SlipBC
+   EmptyBC
+   CalculatedBC
 
-Derived conditions
-------------------
+Flow conditions
+---------------
 
-.. currentmodule:: gridfoam.boundaries.derived
+.. currentmodule:: gridfoam.boundary
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/class.rst
 
-   FixedFluxPressure
    InletOutletBC
+   PressureInletOutletVelocityBC
+   TotalPressureBC
+   FixedFluxPressureBC
+
+Heat and radiation
+------------------
+
+.. currentmodule:: gridfoam.boundary
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   ExternalWallHeatFluxTemperatureBC
+   MarshakRadiationBC
+
+Wall functions
+--------------
+
+.. currentmodule:: gridfoam.boundary
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   KqRWallFunctionBC
+   NutKWallFunctionBC
+   EpsilonWallFunctionBC
+   NutUSpaldingWallFunctionBC
+   AlphatWallFunctionBC

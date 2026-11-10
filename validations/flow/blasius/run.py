@@ -7,7 +7,7 @@ flow to leave the domain. The sample is the cell column nearest
 
 Run from the repository root:
 
-    uv run python validation/flow/blasius/run.py
+    uv run python validations/flow/blasius/run.py
 """
 
 from __future__ import annotations

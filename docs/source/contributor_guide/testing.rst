@@ -1,175 +1,108 @@
 .. _contributor-testing:
 
-Tests
-=====
+Testing
+========
 
-The default test run excludes tests marked ``benchmark``, ``profile``, and
-``slow``. When unsure where a test belongs, ask whether it needs a real fluxel
-mesh or several production components wired together. If not, prefer a unit
-test; if it does, use an integration test.
+Choose the smallest test that can show whether the behavior is correct.
+Use unit tests for isolated logic, integration tests for cooperating
+components, and end-to-end tests for complete user workflows.
 
-Writing behavior-focused tests
-------------------------------
-
-Describe the contract a failure would break. A module docstring summarizes
-the guarantees covered by the file; group them by concern when the file spans
-several responsibilities. Test names state the condition and expected behavior,
-and a short docstring explains the relevant boundary case or reason for the
-check. Keep both descriptions within what the assertions actually verify.
-Annotate test functions with ``-> None``.
-
-Keep setup, action, and assertions easy to follow. Use comments for numerical
-assumptions, tolerance choices, or non-obvious setup rather than repeating the
-docstring. Prefer small helpers that expose the inputs relevant to the test.
-
-Use ``pytest.mark.parametrize`` for independent examples of the same contract,
-with descriptive IDs when values alone do not explain the case. Keep sequential
-operations together when their order is the behavior under test, such as cache
-invalidation, history advancement, or checkpoint replay.
-
-Test a shared rule once where practical, while retaining checks for each
-caller's own responsibilities. For example, common scheme lookup precedence
-can be exercised through one operator, but every operator still needs a case
-where its field-specific key overrides ``default``. Integration tests then
-check that the configured scheme changes the numerical operator.
-
-Preserve boundary cases, independent numerical references, and gradient checks
-when consolidating tests. For storage isolation, mutate the actual saved-from
-tensor and verify that the snapshot is unchanged; mutating an upstream tensor
-that already has separate storage cannot establish copying.
-
-Unit tests (``tests/unit/``)
-------------------------------
-
-**Goals**
-
-* Validate logic and contracts with minimal dependencies and fast feedback.
-* Keep failures easy to localize.
-
-**What belongs here**
-
-* Pure helpers (convergence checks, threshold helpers, etc.).
-* Pydantic models and enums.
-* Factories and branching (e.g. passing an unknown kind via a mock), without mesh or heavy I/O.
-
-**Rules of thumb**
-
-* **Do not** build fluxel meshes or attach real grids (unless a trivial stub is enough).
-* Prefer speed so CI stays cheap.
-
-Integration tests (``tests/integration/``)
-------------------------------------------
-
-**Goals**
-
-* Exercise paths where several modules connect, under assumptions closer to production.
-
-**What belongs here**
-
-* Building a mesh via ``create_grid``, then running ``CellField`` / ``FvMatrix`` together with linear solvers.
-* Loading example **YAML** from the repo and validating ``GridfoamConfig``.
-
-**Rules of thumb**
-
-* Share a small grid via session-scoped fixtures (e.g. in ``tests/conftest.py``) to amortize mesh cost.
-* Keep narrow assertions in unit tests; integration tests should focus on **wiring** correctness.
-
-End-to-end tests (``tests/e2e/``)
-----------------------------------
-
-Use end-to-end tests for complete user-visible workflows, including configured
-simulation execution and post-processing output. Keep them few and focused;
-lower-level numerical behavior belongs in unit or integration tests.
-
-Profile tests (``tests/profile/``)
-----------------------------------
-
-Benchmarks and profiling scripts measure runtime or memory behavior. They are
-not part of the default correctness suite. Mark expensive pytest cases with the
-registered ``benchmark``, ``profile``, or ``slow`` markers as appropriate.
-
-``make benchmark``, ``make profile-time``, and ``make profile-memory`` run CPU
-and CUDA sequentially with separate results. Set ``PERF_DEVICES=cpu`` or
-``PERF_DEVICES=cuda`` for a single device. To try a short workload:
-
-.. code-block:: console
-
-   $ make profile-time PERF_ARGS="--steps 2 --resolution '5 2 2'"
-   $ make profile-memory PERF_DEVICES=cuda PROFILE_ARGS="--native"
-
-Time reports are written to ``tests/profile/outputs/time/{cpu,cuda}/`` and
-memory reports to ``tests/profile/outputs/memory/{cpu,cuda}/``. Memory reports
-include Memray host allocations and, for CUDA, PyTorch allocator counters and
-snapshots. See ``tests/profile/README.md`` for output definitions, benchmark
-comparison limits, and the script layout.
-
-Quick comparison
-----------------
-
-.. list-table::
-   :header-rows: 1
-   :widths: 20 40 40
-
-   * - Aspect
-     - Unit (``unit``)
-     - Integration (``integration``)
-   * - Grid (fluxel)
-     - Avoid
-     - Use
-   * - File I/O (config YAML, etc.)
-     - Avoid
-     - OK for bundled examples
-   * - Main focus
-     - Functions, types, configuration
-     - Component integration and realistic paths
-
-How to run
-----------
-
-Run the complete default CPU suite with coverage:
-
-.. code-block:: console
-
-   $ make cpu-test
+Run the checks
+--------------
 
 Run a focused test while developing:
 
 .. code-block:: console
 
-   $ uv run pytest tests/unit/path/to/test_file.py
-   $ uv run pytest tests/unit/path/to/test_file.py::test_name
+   $ uv run pytest tests/unit/meta/test_config_yaml.py
 
-Run the same static checks used by CI:
+Run the default suite with coverage, or the static checks used by CI:
 
 .. code-block:: console
 
+   $ make cpu-test
    $ make lint
 
-The CPU CI job synchronizes the ``test`` dependency group with the ``cpu`` and
-``graphlow`` extras, then runs ``make cpu-test``.
+The default suite excludes ``slow``, ``profile``, and ``benchmark`` tests.
+``make cpu-test`` reports missing coverage lines and the five slowest tests.
+The CPU CI job installs the ``test`` dependency group with the ``cpu`` extra
+before running this target.
 
-Differentiability tests
+Choose where the test belongs
+-----------------------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Location
+     - Use it for
+   * - ``tests/unit/``
+     - Parsers, configuration models, factories, and numerical helpers that
+       can be checked without building a real mesh.
+   * - ``tests/integration/``
+     - Mesh-based operators, field and solver interactions, and configuration
+       that connects several components.
+   * - ``tests/e2e/``
+     - Complete simulations and their user-visible outputs.
+   * - ``tests/profile/``
+     - Runtime and memory measurements, separate from correctness checks.
+
+Keep unit tests small and failures easy to locate. Integration tests should
+exercise the connection between components with a small representative mesh.
+Share fixtures where this saves setup cost without coupling tests through
+mutable state. Reserve full example runs for behavior that needs the complete
+workflow.
+
+Make the behavior clear
 -----------------------
 
-When a change affects matrix assembly, a linear solve, or another
-differentiable numerical path, test both the primal result and its gradient.
-Use double precision and a small deterministic problem for finite-difference
-or PyTorch gradient comparisons. Solver changes must preserve the default
-implicit-adjoint path; test ``grad_mode="unrolled"`` separately when it is
-supported.
+Name each test for the condition and expected result. A module docstring
+summarizes what the file covers; a short test docstring explains a boundary
+case or numerical assumption when needed. Keep setup, action, and assertions
+easy to follow, and annotate test functions with ``-> None``.
 
-Assertions should check tensor shape, dtype, and device when these are part of
-the contract. Avoid detaching tensors in the implementation merely to make a
-test pass.
+Use ``pytest.mark.parametrize`` for independent examples of the same rule.
+Keep sequential operations in one test when their order matters, such as
+history advancement or replay. Small helpers should expose the inputs relevant
+to the test instead of hiding them.
 
-Coverage
---------
+Avoid duplicating a shared rule across every caller, but retain checks for
+each caller's own responsibilities. For example, test scheme lookup precedence
+once, then check that each operator actually uses its selected scheme.
 
-The full test command is:
+When consolidating tests, preserve boundary cases, independent numerical
+references, and gradient checks. To test copying, mutate the tensor from
+which the snapshot was saved and verify that the snapshot stays unchanged.
+Mutating an unrelated tensor does not establish storage isolation.
+
+Check numerical results and gradients
+-------------------------------------
+
+Use an analytical result or an independent implementation when possible.
+Explain tolerance choices and convergence thresholds. Check tensor shape,
+dtype, and device when they are part of the contract.
+
+If a change affects a differentiable path, check both the primal result and
+its gradient. Small deterministic problems in double precision are suitable
+for finite differences or comparison with a dense PyTorch reference. Solver
+changes must preserve the default implicit adjoint; test
+``grad_mode="unrolled"`` separately when supported.
+
+Measure performance separately
+------------------------------
+
+``make benchmark``, ``make profile-time``, and ``make profile-memory`` run CPU
+and CUDA sequentially with separate results. Set ``PERF_DEVICES=cpu`` or
+``PERF_DEVICES=cuda`` to select one device. For a short profiling run:
 
 .. code-block:: console
 
-   make cpu-test
+   $ make profile-time PERF_DEVICES=cpu PERF_ARGS="--steps 2 --resolution '5 2 2'"
 
-This runs pytest against ``tests`` with source coverage, missing-line output,
-and the five slowest durations.
+Time reports go to ``tests/profile/outputs/time/{cpu,cuda}/`` and memory
+reports to ``tests/profile/outputs/memory/{cpu,cuda}/``. Memory reports include
+host allocations and, for CUDA, PyTorch allocator counters and snapshots.
+See ``tests/profile/README.md`` for workload options and how to interpret the
+measurements. Mark expensive pytest cases with ``benchmark``, ``profile``,
+or ``slow`` as appropriate.

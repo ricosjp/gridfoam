@@ -22,7 +22,7 @@ simulator:
     writeInterval: 100
     precision: float64
     output:
-      output_dir: validation/heat/heated_cavity/outputs
+      output_dir: validations/heat/heated_cavity/outputs
       base_name: heated_cavity
       overwrite_file: true
 

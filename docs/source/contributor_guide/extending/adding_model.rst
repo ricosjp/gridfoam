@@ -3,62 +3,49 @@
 Adding a physical model
 =======================
 
-Transport models
-----------------
+Physical models live under ``gridfoam.physics`` and use the numerical layers
+to assemble constitutive terms or solve transport equations. Choose the domain
+that owns the new model: flow, turbulence, or heat.
 
-A transport model subclasses ``models.transport.base.TransportModel`` and
-provides ``nu()``. Add model-specific configuration as a frozen Pydantic model
-with a literal discriminator, then include it in the ``TransportModel``
-discriminated union.
+Viscosity and constitutive relations
+------------------------------------
 
-Registration requires:
+Laminar viscosity is evaluated in ``physics/flow/viscosity.py``. Add the
+model's parameters to ``meta/config/property.py`` and its serialized choice
+to the appropriate enum. Keep the calculation in PyTorch so parameters can
+remain differentiable.
 
-#. A ``TransportModelType`` enum value.
-#. A configuration model and union entry in ``meta/config.py``.
-#. The implementation in ``models/transport``.
-#. A branch in ``models/transport/factory.py``.
-#. Parsing, factory, and property-value tests.
+For a turbulence closure, see ``physics/turbulence/closure.py`` and the model
+metadata in ``physics/turbulence/models.py``. The metadata describes required
+fields and transport terms; update it when the model introduces either.
 
-``NewtonianTransport`` is the reference implementation.
+Transported turbulence models
+-----------------------------
 
-Turbulence models
------------------
+Implement ``ITurbulenceModel`` under ``physics/turbulence/transport/``.
+``momentum_viscosity`` supplies the state used by the momentum equation;
+``correct`` returns the updated turbulence state after pressure correction.
+The caller passes the evolving velocity, flux, and time-step information.
 
-A turbulence model subclasses ``models.turbulence.base.TurbulenceModel`` and
-implements:
+Register the configuration in ``meta/config/property.py`` and construction
+in ``physics/turbulence/transport/factory.py``. Use ``TurbulenceState`` to carry
+model fields and solve records. The k–epsilon and Spalart–Allmaras
+implementations provide examples of transported models; ``AlgebraicTransport``
+provides the algebraic path.
 
-``correct(U, phi)``
-   Solve or update the closure model after the flow fields change.
+Heat and other domains
+----------------------
 
-``nu_eff()``
-   Return effective viscosity with shape ``[C]``.
+Temperature, buoyancy, and radiation are implemented under ``physics/heat/``.
+A new physical domain can be a sibling package that uses ``fv`` and
+``equation``. Pass coupling inputs explicitly and keep the model independent
+of ``algorithm`` and ``runner``.
 
-The base class creates the configured transport model and registers a
-cell-centred ``nu_t`` field. Use ``get_or_create_cellfield`` and
-``core.name.make_field_name`` for additional model fields so that registry and
-phase naming behavior remain consistent.
+Validate the model
+------------------
 
-Registration requires:
-
-#. A ``TurbulenceType`` enum value.
-#. A discriminated configuration model and union entry.
-#. The implementation in ``models/turbulence``.
-#. A branch in ``models/turbulence/factory.py``.
-#. Algorithm wiring if the model needs additional solve statistics or
-   correction sequencing.
-#. Unit and coupled-flow tests.
-
-An implementation file alone does not make a model user-selectable. For
-example, the current factory accepts only the laminar model even though other
-work-in-progress modules may exist.
-
-Numerical and differentiation rules
------------------------------------
-
-* Allocate fields and constants with the grid's dtype and device.
-* Keep model state in registered fields when other components must look it up.
-* Avoid NumPy conversion or tensor detachment in constitutive calculations.
-* Document whether ``correct`` mutates fields and when algorithms must call it.
-* Test limiting cases, such as zero turbulent viscosity recovering the
-  transport-model value.
-* Add gradient tests when a model parameter is intended to be optimized.
+Check configuration parsing, model selection, and a known numerical limit.
+For example, zero turbulent viscosity should recover the molecular value.
+Use the grid's dtype and device, preserve field shapes, and document which
+state the model returns. Include a coupled case when the model changes the
+flow workflow, and a gradient check for parameters intended for optimization.

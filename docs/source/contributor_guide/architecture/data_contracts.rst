@@ -7,63 +7,60 @@ These contracts are shared across operators, solvers, and algorithms. Prefer
 the public types in :doc:`../../api_reference/core` when linking from other
 pages.
 
-CellField
----------
+Cell fields and history
+-----------------------
 
-``CellField.data`` has shape ``(C,) + component_shape``, where ``C`` is the
-number of cells and ``component_shape`` contains the physical axes. A field
-registers itself with its grid and loads configured initial and boundary
-values. Fields with
-``FieldRole.TRANSIENT`` keep a cloned previous time level; other roles do not.
+``CellField.data`` has shape ``(C, *component_shape)``, where ``C`` is the
+number of cells. A field also carries physical dimensions, a name, boundary
+conditions, and optional history. The runner constructs configured fields;
+they do not register themselves on the grid.
 
-FaceField
----------
+Methods such as ``with_data`` return a new field. ``with_data`` retains the
+boundary conditions but drops their evaluated values, which must be refreshed
+before an operator needs them. Arithmetic produces calculated fields.
 
-Face values are separated by topology:
+``store_old_time(dt, levels=...)`` returns a field with archived time levels.
+``old_time`` links to the previous field and ``delta_t0`` stores the associated
+interval. ``prev_iter`` is separate history used for relaxation. PISO and
+PIMPLE archive the transient state once per time step.
 
-* ``single_data`` stores ordinary, single-sided internal faces.
-* ``domain_bnd_data`` stores domain-boundary faces.
-* ``immersed_upper`` and ``immersed_lower`` store the two sides of immersed
-  faces on an ``AxisProjectedGrid``.
+Face fields
+-----------
 
-:meth:`~gridfoam.core.field.FaceField.pack` concatenates these blocks along
-axis 0 in the order
-``[single | domain_bnd | immersed_upper | immersed_lower]``.
-Immersed blocks are omitted on non-axis-projected grids.
-:func:`~gridfoam.core.field.packed_face_n_rows` returns the packed row count
-from the grid alone.
+``FaceField`` keeps four blocks:
 
-Operators must preserve this distinction. In particular, immersed faces must
-not be treated as ordinary internal faces.
+* ``single`` for ordinary internal faces;
+* ``domain`` for domain-boundary faces;
+* ``immersed_owner`` and ``immersed_neighbour`` for the two immersed sides.
 
-FV caches
----------
+:meth:`~gridfoam.core.fields.FaceField.pack` concatenates them in that order.
+``grid.packed_face_rows`` gives the total row count. Preserve these distinctions
+when writing an operator: an immersed boundary side is not an ordinary
+internal face.
 
-Derived FV data is owned by the object it describes, not by module globals:
+Derived data
+------------
 
-* ``grid.fv_cache`` (:class:`~gridfoam.core.FvGridCache`) holds static face
-  geometry (:class:`~gridfoam.fv.kernels.FaceGeometry`) and read-only patch
-  masks with their CPU face counts.
-* ``field.fv_cache`` (:class:`~gridfoam.core.FvFieldCache`) holds boundary
-  batches (including area vectors and magnitudes), evaluated boundary states,
-  and fixed Dirichlet constraint selections. Constraint selections cache only
-  geometry choices; prescribed values and their autograd graph are rebuilt.
+``grid.cache`` holds quantities derived from that grid, including least-squares
+geometry and solver-related topology. Replacing the grid after a geometry or
+device change must also replace those cached quantities.
 
-Call :meth:`~gridfoam.core.grid.base.GridBase.invalidate_derived_caches`
-after topology, immersed-boundary, or device changes (``remesh``,
-``update_ib``, ``to``).
+``BoundaryField`` separates patch conditions from their evaluated values and
+coefficients. Re-evaluate coupled boundaries when their input fields change.
+Prescribed values and their autograd graph must come from the current fields.
 
-FvMatrix and Equation
----------------------
+Matrices and equations
+----------------------
 
-``FvMatrix`` stores LDU coefficients, a source tensor, and an optional explicit
-face-flux correction. Matrix algebra composes equation terms, while
-``Equation`` pairs the assembled matrix with its target ``CellField`` for a
-linear solver. Assemble every term and explicit source before calling
-``equation(field, matrix)``. This applies immersed Dirichlet cell constraints
-to the solve matrix without modifying the input; without constraints, the
-input is reused. Keep the original matrix for physical flux reconstruction.
-See `Immersed Dirichlet constraints`_ for the constraint and flux contracts.
+``FvMatrix`` stores LDU coefficients, boundary contributions, a source tensor,
+and an optional explicit face-flux correction. Matrix arithmetic combines
+equation terms. Implementations of ``IEquation`` assemble those terms and use
+shared helpers for weighting, relaxation, and solving.
+
+``solve_relaxed`` applies immersed fixed-cell constraints after the full
+equation has been assembled and relaxed. Retain the original matrix when
+reconstructing physical fluxes; eliminating constrained rows and columns
+changes its face couplings. See `Immersed Dirichlet constraints`_ below.
 
 Physical tensor layout
 ----------------------
@@ -89,21 +86,20 @@ flow.
      - ``(3, 3)``
      - ``(N, 3, 3)``
 
-``component_shape`` is the sole shape metadata; ``tensor_rank`` and
-``num_components`` are derived. Constructors take ``component_shape`` instead
-of ``num_components``. Setters and packed imports reject incompatible shapes;
-there is no automatic conversion from scalar columns or flattened tensors.
+``component_shape`` describes the trailing tensor axes. Keep scalar fields
+as ``(N,)`` and tensor fields in their physical shape. For example, given a
+prepared ``grid``:
 
 .. code-block:: python
 
-   p = CellField(grid, "p", FieldRole.LOCAL, component_shape=())
-   U = CellField(grid, "U", FieldRole.TRANSIENT, component_shape=(3,))
-   stress = CellField(grid, "stress", FieldRole.LOCAL, component_shape=(3, 3))
-   p.reset_data(0.0)
-   U.reset_data([1.0, 0.0, 0.0])
-   stress.reset_data([[1.0, 0.0, 0.0],
-                      [0.0, 1.0, 0.0],
-                      [0.0, 0.0, 1.0]])
+   from gridfoam.core.fields import CellField
+   from gridfoam.utils.dimensions import dimKinematicPressure, dimVelocity
+
+   p = CellField.uniform(grid, 0.0, dimKinematicPressure, name="p")
+   U = CellField.uniform(grid, [1.0, 0.0, 0.0], dimVelocity, name="U")
+
+These fields have no boundary conditions yet. Supply ``boundary_conditions``
+when constructing fields that will be used in boundary-aware operators.
 
 Initial and prescribed boundary values omit the entity axis too. In YAML,
 write ``internal: 0.0`` and ``value: 0.0`` for scalars, and nested lists for
@@ -120,23 +116,25 @@ Velocity reconstruction and flux construction require a vector velocity and
 scalar volumetric flux. Slip boundaries support scalars and vectors; fixed
 flux pressure requires a scalar pressure.
 
-Volumes, area magnitudes, distances, interpolation weights, boundary mixing
-fractions, and LDU coefficients are entity scalars ``(N,)``. Boundary reference
-values and gradients carry the target field's tensor axes. Matrix sources,
+Volumes, area magnitudes, distances, interpolation weights, and shared LDU
+coefficients are entity scalars ``(N,)``. Boundary reference values and gradients
+carry the target field's tensor axes; mixing fractions broadcast to those axes. Matrix sources,
 solutions, face corrections, histories and cached values preserve those axes.
 Solvers iterate physical component indices and solve each scalar component
 as ``(N_cell,)``. Adjoint gradients sum over all physical tensor axes for the
 shared scalar LDU coefficients.
 
 Separate shape alignment from physical formulas. Use
-``gridfoam.core.shapes.broadcast_entity`` to validate an entity scalar
-``(N,)`` and create a view with singleton axes matching the physical field.
+``gridfoam.utils.broadcast.broadcast_to`` to align an entity scalar
+``(N,)`` with the rank of a physical field by adding trailing singleton axes.
 Then write the formula with ordinary arithmetic:
 
 .. code-block:: python
 
-   f = broadcast_entity(fraction, psi_owner)
-   distance = broadcast_entity(mag_d, psi_owner)
+   from gridfoam.utils.broadcast import broadcast_to
+
+   f = broadcast_to(fraction, psi_owner)
+   distance = broadcast_to(mag_d, psi_owner)
    neumann_value = psi_owner + distance * ref_grad
    psi_boundary = f * ref_value + (1.0 - f) * neumann_value
 
@@ -197,10 +195,10 @@ are not converted into Dirichlet constraints. A partially mixed condition
 at exactly zero distance raises ``ValueError`` because its value contribution
 cannot be evaluated by division by the distance.
 
-``equation(field, matrix)`` applies the near-boundary Dirichlet constraints
-**after** assembling the full equation and its explicit sources. When
-constraints are present, it creates a separate solve matrix using
-``FvMatrix.with_fixed_values``: prescribed columns move to the source, both
+The equation solve helpers apply near-boundary Dirichlet constraints
+**after** assembling and relaxing the full equation and its explicit sources.
+When constraints are present, ``FvMatrix.with_fixed_values`` creates a separate
+solve matrix: prescribed columns move to the source, both
 row and column couplings are removed, and the prescribed row becomes a
 scaled identity row. Symmetry is preserved. Nonzero diagonal entries are
 retained; zero entries use a unit value with the sign of the diagonal sum

@@ -7,7 +7,7 @@ of ``system/schemesToTest`` that this code implements.
 
 Run from the repository root:
 
-    uv run python validation/schemes/divergence_example/run.py
+    uv run python validations/schemes/divergence_example/run.py
 """
 
 from __future__ import annotations

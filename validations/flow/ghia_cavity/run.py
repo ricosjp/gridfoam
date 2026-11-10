@@ -6,7 +6,7 @@ two centreline profiles.
 
 Run from the repository root:
 
-    uv run python validation/flow/ghia_cavity/run.py
+    uv run python validations/flow/ghia_cavity/run.py
 """
 
 from __future__ import annotations

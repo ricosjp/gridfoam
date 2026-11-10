@@ -6,7 +6,7 @@ boundary, so ``psi = sin(pi x) sin(pi y)``.  The figure is the centreline
 
 Run from the repository root:
 
-    uv run python validation/analytical/poisson/run.py
+    uv run python validations/analytical/poisson/run.py
 """
 
 from __future__ import annotations

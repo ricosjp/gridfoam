@@ -5,7 +5,7 @@
 
 Run from the repository root:
 
-    uv run python validation/analytical/poiseuille/run.py
+    uv run python validations/analytical/poiseuille/run.py
 """
 
 from __future__ import annotations

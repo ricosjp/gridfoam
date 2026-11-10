@@ -1,0 +1,108 @@
+.. _examples:
+
+Examples
+========
+
+The cases under ``examples/`` demonstrate complete simulation, optimization,
+and sensitivity workflows. Run all commands from the repository root. Check
+``simulator.device`` in each YAML file against your installation; see
+:doc:`../user_guide/running_cases` for device selection and output settings.
+
+Flow and heat transfer
+----------------------
+
+Each case below has a ``gridfoam/case.yaml`` and a ``gridfoam/run.py``. For
+example:
+
+.. code-block:: console
+
+   $ uv run python examples/cavity/gridfoam/run.py
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Directory
+     - Demonstration
+   * - ``cavity``
+     - Lid-driven cavity.
+   * - ``cavity_with_baffle``
+     - Cavity with an immersed baffle.
+   * - ``hagen_poiseuille``
+     - Pressure-driven channel flow.
+   * - ``cylinder``
+     - Flow past a cylinder.
+   * - ``ahmed_body``
+     - External flow around an Ahmed body.
+   * - ``motorBike_laminar``
+     - Laminar flow around a motorbike geometry.
+   * - ``conduction``
+     - Steady wall conduction with buoyancy disabled.
+   * - ``heated_cavity``
+     - Natural convection in a differentially heated cavity.
+
+Some flow examples include an ``openfoam/Allrun`` companion. When that file
+is present and OpenFOAM is configured, run it from the repository root:
+
+.. code-block:: console
+
+   $ ./examples/cavity/openfoam/Allrun
+
+For numerical comparisons with reference profiles, see :doc:`../validations/index`.
+The heat-transfer-coefficient wall case is documented under
+:doc:`../validations/heat/wall_htc`.
+
+Moving boundaries
+-----------------
+
+``dynamic_motions/update_ib`` translates a prism on a fixed mesh.
+``dynamic_motions/remesh`` also moves the refined region with the body.
+Run their scripts to include the motion callbacks:
+
+.. code-block:: console
+
+   $ uv run python examples/dynamic_motions/update_ib/run.py
+   $ uv run python examples/dynamic_motions/remesh/run.py
+
+Optimization
+------------
+
+Each case under ``examples/optimize/<name>/`` constructs a synthetic
+observation and adjusts one parameter to recover it. For example:
+
+.. code-block:: console
+
+   $ uv run python examples/optimize/lid_velocity/run.py
+
+* ``wall_temperature`` recovers the hot-wall temperature from a slab probe.
+* ``lid_velocity`` recovers cavity lid speed from a near-lid velocity probe.
+* ``inlet_velocity`` recovers inlet speed from a downstream probe.
+* ``viscosity`` recovers kinematic viscosity from a channel centreline probe.
+* ``inlet_pressure`` recovers inlet pressure from channel speed.
+* ``prandtl`` recovers the Prandtl number from a temperature probe.
+
+The shared ``examples/_differentiable.py`` helper accepts boundary values,
+viscosity, Prandtl number, and equation-term weights as tensor inputs. It
+unrolls a fixed number of SIMPLE iterations and differentiates each linear
+solve with an implicit adjoint.
+
+``examples/optimize/simple_from_yaml.py`` demonstrates viscosity estimation
+from a YAML case. ``examples/optimize/simple_fixed_point.py`` demonstrates
+a converged fixed-point adjoint instead. For the reusable Python interfaces,
+see :doc:`../api_reference/runner` and :doc:`../api_reference/algorithms`.
+
+Sensitivity to equation terms
+-----------------------------
+
+The scripts under ``examples/sensitivity/`` scale assembled terms and compare
+autograd with central finite differences at unit weights:
+
+.. code-block:: console
+
+   $ uv run python examples/sensitivity/outlet_velocity/run.py
+   $ uv run python examples/sensitivity/temperature/run.py
+
+``outlet_velocity`` measures the outlet mean velocity of a pressure-driven
+channel. ``temperature`` measures a mean temperature in forced convection.
+Their ``operators`` mappings identify the momentum or energy terms being
+perturbed.

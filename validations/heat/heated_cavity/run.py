@@ -18,7 +18,7 @@ Reference on the centre lines, Pr = 0.71:
 
 Run from the repository root:
 
-    uv run python validation/heat/heated_cavity/run.py
+    uv run python validations/heat/heated_cavity/run.py
 """
 
 from __future__ import annotations

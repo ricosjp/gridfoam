@@ -19,6 +19,7 @@ os.environ.setdefault("GRIDFOAM_RUNTIME_TYPE_CHECKS", "0")
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 DOCS_SOURCE_DIR = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(DOCS_SOURCE_DIR))
+sys.path.insert(0, str(DOCS_SOURCE_DIR / "_ext"))
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 # -- Project information -----------------------------------------------------
@@ -41,8 +42,11 @@ extensions = [
     "numpydoc",
     # UX
     "sphinx_copybutton",
+    "sphinx_codeautolink",
     # Diagrams
     "sphinxcontrib.mermaid",
+    # Validation plots regenerated during the build (custom extension in _ext/).
+    "validation_plots",
 ]
 
 templates_path = ["_templates"]
@@ -73,6 +77,7 @@ html_css_files = ["custom.css"]
 # PyData theme options (minimal defaults; expand as needed).
 html_theme_options = {
     "navbar_align": "content",
+    "collapse_navigation": True,
     "logo": {
         "text": "gridfoam",
         "image_light": "_static/logo.webp",

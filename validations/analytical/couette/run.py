@@ -6,7 +6,7 @@ this as the laminar Couette verification.
 
 Run from the repository root:
 
-    uv run python validation/analytical/couette/run.py
+    uv run python validations/analytical/couette/run.py
 """
 
 from __future__ import annotations

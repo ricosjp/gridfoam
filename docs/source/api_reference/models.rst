@@ -3,48 +3,121 @@
 Physical models
 ===============
 
-Transport
+Physical models assemble constitutive terms and transport equations using
+the finite-volume operators. They are grouped under ``gridfoam.physics`` by
+physical domain. The flow algorithms decide when to update each model.
+
+Momentum equation
+-----------------
+
+.. currentmodule:: gridfoam.physics.flow.momentum
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   MomentumEquation
+
+Laminar viscosity
+-----------------
+
+.. currentmodule:: gridfoam.physics.flow.viscosity
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/function.rst
+
+   kinematic_viscosity
+   strain_rate
+
+Viscous and Reynolds stresses
+-----------------------------
+
+.. currentmodule:: gridfoam.physics.flow.stress
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/function.rst
+
+   viscous_stress_divergence
+   reynolds_divergence
+
+Turbulence state
+----------------
+
+.. currentmodule:: gridfoam.physics.turbulence.state
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   TurbulenceState
+
+Turbulent viscosity
+-------------------
+
+.. currentmodule:: gridfoam.physics.turbulence.closure
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/function.rst
+
+   turbulent_viscosity
+
+Turbulence model construction
+-----------------------------
+
+.. currentmodule:: gridfoam.physics.turbulence.transport.factory
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/function.rst
+
+   make_turbulence
+
+Turbulence interface
+--------------------
+
+.. currentmodule:: gridfoam.physics.turbulence.transport.interfaces
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   ITurbulenceModel
+
+Temperature equation
+--------------------
+
+.. currentmodule:: gridfoam.physics.heat.boussinesq
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   TemperatureEquation
+
+Buoyancy and heat transfer
+--------------------------
+
+.. currentmodule:: gridfoam.physics.heat.boussinesq
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/function.rst
+
+   density_ratio
+   buoyancy_source
+   solve_temperature
+
+Radiation
 ---------
 
-.. currentmodule:: gridfoam.models.transport
-
-.. autosummary::
-   :toctree: generated
-   :template: autosummary/function.rst
-
-   create_transport_model
-
-.. currentmodule:: gridfoam.models.transport.base
+.. currentmodule:: gridfoam.physics.heat.radiation
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/class.rst
 
-   TransportModel
-
-Turbulence
-----------
-
-.. currentmodule:: gridfoam.models.turbulence
-
-.. autosummary::
-   :toctree: generated
-   :template: autosummary/class.rst
-
-   Laminar
-
-.. currentmodule:: gridfoam.models.turbulence.factory
-
-.. autosummary::
-   :toctree: generated
-   :template: autosummary/function.rst
-
-   create_turbulence_model
-
-.. currentmodule:: gridfoam.models.turbulence.base
-
-.. autosummary::
-   :toctree: generated
-   :template: autosummary/class.rst
-
-   TurbulenceModel
+   RadiationState
+   RadiationEquation

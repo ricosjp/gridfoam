@@ -10,7 +10,7 @@ Newtonian models in commercial solvers and in rheology.
 
 Run from the repository root:
 
-    uv run python validation/transport/power_law/run.py
+    uv run python validations/transport/power_law/run.py
 """
 
 from __future__ import annotations

@@ -3,8 +3,8 @@
 Extending gridfoam
 ==================
 
-Pick the page that matches the change you are making. Each page is a checklist
-with implementation and testing details.
+Pick the page that matches the change you are making. Each page explains the relevant
+interface, how to connect the implementation, and what to test.
 
 .. list-table::
    :header-rows: 1

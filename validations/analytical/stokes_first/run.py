@@ -6,7 +6,7 @@ guides of commercial incompressible solvers use this profile.
 
 Run from the repository root:
 
-    uv run python validation/analytical/stokes_first/run.py
+    uv run python validations/analytical/stokes_first/run.py
 """
 
 from __future__ import annotations

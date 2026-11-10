@@ -1,62 +1,76 @@
 .. _api-algorithms:
 
-Algorithms
-==========
+Flow algorithms
+===============
 
-Pressure--velocity algorithms
+Flow algorithms coordinate momentum, pressure, heat, and turbulence updates.
+Each driver accepts a ``CouplingState`` and ``StepTime`` and returns an
+``AlgorithmResult``. SIMPLE advances a steady iteration; PISO and PIMPLE
+advance a transient time step.
+
+Drivers and state
+-----------------
+
+.. currentmodule:: gridfoam.algorithm
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   Simple
+   Piso
+   Pimple
+   CouplingState
+   StepTime
+   AlgorithmResult
+   IFlowAlgorithm
+   CouplingIteration
+
+Construction
+------------
+
+.. currentmodule:: gridfoam.algorithm
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/function.rst
+
+   make_flow_algorithm
+
+Potential-flow initialization
 -----------------------------
 
-.. currentmodule:: gridfoam.algorithms.simple
+.. currentmodule:: gridfoam.algorithm
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/class.rst
 
-   SIMPLE
+   PotentialFlowSolver
 
-.. currentmodule:: gridfoam.algorithms.piso
+Initialize velocity and flux
+----------------------------
 
-.. autosummary::
-   :toctree: generated
-   :template: autosummary/class.rst
-
-   PISO
-
-.. currentmodule:: gridfoam.algorithms.pimple
-
-.. autosummary::
-   :toctree: generated
-   :template: autosummary/class.rst
-
-   PIMPLE
-
-Reference-value helpers
------------------------
-
-.. currentmodule:: gridfoam.algorithms.utils
+.. currentmodule:: gridfoam.algorithm
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/function.rst
 
-   needs_reference_value
-   set_reference_value
+   potential_flow
 
-Factory and base
-----------------
+Fixed-point adjoints
+--------------------
 
-.. currentmodule:: gridfoam.algorithms.factory
-
-.. autosummary::
-   :toctree: generated
-   :template: autosummary/function.rst
-
-   create_algorithm
-
-.. currentmodule:: gridfoam.algorithms.base
+.. currentmodule:: gridfoam.adjoint
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/class.rst
 
-   AlgorithmBase
+   FixedPointAdjoint
+   SimpleProblem
+   SimpleInputs
+   FlowState
+   IterationControl
+   AdjointResult

@@ -6,9 +6,9 @@ v0.3.0
 Summary
 -------
 
-Version ``0.3.0`` is the current development release. It updates immersed-boundary
-data contracts, boundary treatment, pressure-solver selection, and performance
-reporting.
+Version ``0.3.0`` updated immersed-boundary data contracts, boundary treatment,
+pressure-solver selection, and performance reporting. These notes describe
+that release; see :doc:`../user_guide/configuration` for the current format.
 
 Changed
 -------

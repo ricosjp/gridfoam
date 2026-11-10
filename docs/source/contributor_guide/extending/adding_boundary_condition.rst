@@ -3,84 +3,53 @@
 Adding a boundary condition
 ===========================
 
-Boundary conditions convert patch data into the common value-fraction form
-used by finite-volume operators.
+A boundary condition provides the values and coefficients that an operator
+needs at a mesh patch. All conditions share a value-fraction representation;
+their required runtime inputs determine how they are evaluated.
 
-Contract
---------
+Choose the interface
+--------------------
 
-Subclass ``boundaries.base.BoundaryCondition`` and implement:
+Use ``LocalBoundaryCondition`` when the condition needs only its field and
+patch geometry. Implement ``evaluate(field, patch)`` with a ``PatchFaces``
+argument. ``DirichletBC`` and ``NeumannBC`` are small examples.
 
-``type``
-   The corresponding ``BoundaryConditionType``.
+A condition that reads other fields subclasses ``BoundaryCondition`` and
+declares those inputs in its own evaluation method. ``InletOutletBC`` reads
+flux, for example. The owning flow or physical-model stage must supply these
+inputs and refresh the evaluation when they change.
 
-``evaluate(field, patch_name, side)``
-   Return ``(fraction, ref_value, ref_grad)`` with shapes ``[F_patch]``,
-   ``[F_patch, *component_shape]``, and ``[F_patch, *component_shape]``.
+Each condition declares its ``BoundaryConditionType``. Check the
+``fixes_value`` and ``assignable`` flags when the condition prescribes values.
 
-``fraction=1`` represents a Dirichlet contribution and ``fraction=0`` a
-Neumann contribution. Mixed conditions may return values between zero and one.
+Return boundary coefficients
+----------------------------
 
-Implementation outline
-----------------------
+Evaluation returns ``(fraction, ref_value, ref_gradient)``. Reference values
+and gradients have shape ``(F_patch, *component_shape)``. The fraction must
+broadcast to that shape. One selects the prescribed value; zero selects the
+adjacent cell value plus the distance times the normal gradient. Intermediate
+fractions blend the two contributions.
 
-.. code-block:: python
+Use ``boundary/conditions/helpers.py`` for shared shape and geometry handling.
+Allocate tensors with the field's dtype and device, and respect the patch's
+boundary kind and side. ``correct_boundary`` combines evaluations into the
+field's stored boundary state.
 
-   from gridfoam.boundaries.base import BoundaryCondition
+Convection uses the condition for both flow directions. Put inlet/outlet
+switching in the condition itself. Near immersed boundaries, fully fixed
+values can also constrain cells; see :ref:`architecture-data-contracts`.
 
+Make the condition selectable
+-----------------------------
 
-   class ExampleBC(BoundaryCondition):
-       @property
-       def type(self):
-           return BoundaryConditionType.EXAMPLE
+#. Add its value to ``BoundaryConditionType`` in ``meta/enums.py``.
+#. Add parameters and a configuration variant in ``meta/config/condition.py``.
+#. Implement it in the appropriate module under ``boundary/conditions/``.
+#. Add construction in ``boundary/conditions/factory.py``.
+#. Wire evaluation into the owning stage if it needs coupled fields.
+#. Export the class if it is part of the public boundary interface.
 
-       def evaluate(self, field, patch_name, side=FaceSide.UPPER):
-           mask = get_mask(field.grid, patch_name, side)
-           # Allocate all outputs with field.grid dtype and device.
-           ...
-           return fraction, ref_value, ref_grad
-
-Use ``boundaries.utils.get_mask`` for domain and immersed patches. Respect the
-``side`` argument; it distinguishes upper and lower immersed-boundary values.
-Masks are cached and must be treated as read-only. Use ``get_mask_and_size``
-when allocation also needs the patch face count, avoiding repeated GPU
-synchronization.
-
-Convection honors the evaluated condition for both flux directions. Implement
-inlet/outlet switching in the condition itself. Near immersed boundaries,
-fully Dirichlet values may constrain the adjacent cell at equation assembly;
-Neumann and partially mixed values retain their gradient contribution. See
-:ref:`architecture-data-contracts` for geometry selection and zero-distance
-behavior.
-
-Place the implementation in:
-
-* ``boundaries/basic`` when it only uses configured values and local geometry.
-* ``boundaries/derived`` when it looks up fields such as ``phi`` or ``rAU``.
-
-Registration checklist
-----------------------
-
-#. Add a serialized value to ``BoundaryConditionType`` in ``meta/enums.py``.
-#. Extend ``BoundaryConditionConfig`` in ``meta/config.py`` if new parameters
-   are required.
-#. Add construction logic to ``boundaries/factory.py``.
-#. Export the class from the relevant package only if it is part of the public
-   package interface.
-#. Add YAML parsing and boundary-evaluation tests.
-
-Testing checklist
------------------
-
-Test:
-
-* output shapes, dtype, and device;
-* domain-boundary masks;
-* both immersed ``FaceSide`` values when supported;
-* missing or invalid configuration values;
-* a finite-volume operator using the condition when its assembly behavior is
-  new.
-
-Use ``DirichletBC`` or ``NeumannBC`` as the smallest basic examples and
-``InletOutletBC`` or ``FixedFluxPressure`` as examples that depend on runtime
-field state.
+Check output shapes, dtype, device, domain patches, and both immersed sides.
+Test invalid inputs and the relevant limiting cases. Add an operator-level
+test when the new condition changes matrix or flux assembly.

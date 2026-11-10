@@ -3,109 +3,105 @@
 Running cases
 =============
 
-All bundled examples live under ``examples/`` and are started from the
-repository root with ``uv run``.
+The ``examples/`` directory contains complete cases and Python scripts that
+run them. Start from the repository root. Each case's YAML sets its device,
+mesh, numerical methods, and output directory.
 
-Introductory cases (CPU-friendly)
----------------------------------
-
-.. list-table::
-   :header-rows: 1
-   :widths: 30 35 35
-
-   * - Case
-     - Command
-     - Notes
-   * - Lid-driven cavity
-     - ``uv run examples/cavity/gridfoam/run.py``
-     - No immersed body; good first run.
-   * - Cavity with baffle
-     - ``uv run examples/cavity_with_baffle/gridfoam/run.py``
-     - Includes a small STL immersed surface.
-   * - Hagen–Poiseuille
-     - ``uv run examples/hagen_poiseuille/gridfoam/run.py``
-     - Channel flow validation; longer time integration.
-
-External-flow cases
--------------------
-
-.. list-table::
-   :header-rows: 1
-   :widths: 30 35 35
-
-   * - Case
-     - Command
-     - Notes
-   * - Cylinder
-     - ``uv run examples/cylinder/gridfoam/run.py``
-     - CUDA config; long run time. See :doc:`../example_gallery/cylinder`.
-   * - Ahmed body
-     - ``uv run examples/ahmed_body/gridfoam/run.py``
-     - CUDA; requires writable output directory.
-   * - MotorBike
-     - ``uv run examples/motorBike/gridfoam/run.py``
-     - CUDA; large immersed surface.
-
-Optimization
-------------
-
-.. list-table::
-   :header-rows: 1
-   :widths: 30 35 35
-
-   * - Case
-     - Command
-     - Notes
-   * - Inlet temperature
-     - ``uv run examples/optimize/inlet_temperature/run.py``
-     - Differentiable optimization example; see config in the same directory.
-
-Moving immersed boundary
-------------------------
-
-These cases require ``fluxel.motion: dynamic``. Run them from the repository
-root.
-
-.. list-table::
-   :header-rows: 1
-   :widths: 30 35 35
-
-   * - Case
-     - Command
-     - Notes
-   * - ``update_ib``
-     - ``uv run examples/dynamic_motions/update_ib/run.py``
-     - Short +x translation of a square prism on a fixed mesh. A refined
-       corridor covers the path; the immersed Dirichlet equals the body
-       velocity. Geometry is updated before each PISO step.
-   * - ``remesh``
-     - ``uv run examples/dynamic_motions/remesh/run.py``
-     - Same translating prism, but AMR follows the body. ``U``, ``p``, and
-       ``phi`` are mapped after each remesh; the wall velocity matches the
-       translation.
-
-Outputs
--------
-
-Each case writes VTU files to the ``output_dir`` declared in its YAML
-configuration. Post-processing scripts such as
-``examples/cylinder/plot_comparison.py`` are separate from the solver run and
-are not executed during documentation builds.
-
-Hardware extras
+Choose a device
 ---------------
 
-CUDA examples require a matching PyTorch extra during installation:
+Install one PyTorch extra: ``cpu``, ``cu118``, or ``cu124``. For example:
 
 .. code-block:: console
 
-   $ uv sync --extra cu124 --extra graphlow --group dev
+   $ uv sync --extra cu124 --group dev
 
-Replace ``cu124`` with ``cu118`` when appropriate. Do not install CPU and CUDA
-extras together.
+Use a CUDA extra that matches your environment, and set
+``simulator.device: cuda`` in the case. For CPU, install the ``cpu`` extra
+and set ``simulator.device: cpu``. Several bundled cases select CUDA,
+including the small cavity; installing CPU dependencies alone does not
+change a case's device setting.
 
-See also
---------
+Flow and heat transfer
+----------------------
 
-* :doc:`quickstart`
-* :doc:`../example_gallery/index`
+Each case below has a ``gridfoam/case.yaml`` and a ``gridfoam/run.py``.
+For example, run the cavity with:
+
+.. code-block:: console
+
+   $ uv run examples/cavity/gridfoam/run.py
+
+Replace ``cavity`` with the directory name in the table. You can also run
+these cases directly with ``uv run python -m gridfoam.runner PATH_TO_CASE``.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Directory under ``examples/``
+     - What it demonstrates
+   * - ``cavity``
+     - A lid-driven cavity without an immersed body; a useful first case.
+   * - ``cavity_with_baffle``
+     - Cavity flow around an immersed surface supplied as an STL file.
+   * - ``hagen_poiseuille``
+     - Pressure-driven channel flow.
+   * - ``conduction``
+     - Heat conduction.
+   * - ``heated_cavity``
+     - Buoyancy-driven flow and heat transfer.
+   * - ``cylinder``
+     - External flow around a cylinder.
+   * - ``ahmed_body``
+     - External flow around an Ahmed body.
+   * - ``motorBike_laminar``
+     - Laminar external flow around a motorbike geometry.
+
+External-flow cases use larger geometries and may take substantially longer
+than the cavity. Check the mesh resolution and run duration before starting.
+
+Sensitivity analysis and optimization
+-------------------------------------
+
+These examples use simulation gradients to measure sensitivity or adjust a
+parameter. Run their Python scripts, which contain the objective and gradient
+or optimization workflow:
+
+.. code-block:: console
+
+   $ uv run examples/sensitivity/outlet_velocity/run.py
+   $ uv run examples/optimize/lid_velocity/run.py
+
+Additional optimization cases under ``examples/optimize/`` vary inlet velocity,
+inlet pressure, viscosity, wall temperature, and the Prandtl number. Each has
+its own ``case.yaml`` and ``run.py``. The ``examples/sensitivity/temperature``
+case demonstrates a temperature sensitivity calculation.
+
+Moving immersed boundaries
+--------------------------
+
+The scripts under ``examples/dynamic_motions/`` move a square prism along the
+positive x-axis. Both use ``fluxel.motion: dynamic`` and prescribe the body's
+velocity at the immersed wall.
+
+.. code-block:: console
+
+   $ uv run examples/dynamic_motions/update_ib/run.py
+   $ uv run examples/dynamic_motions/remesh/run.py
+
+``update_ib`` keeps the mesh fixed and updates the immersed geometry before
+each PISO step. Its refined corridor covers the body's path. ``remesh`` moves
+the refined region with the body and transfers the fields to the new mesh.
+Use these scripts to retain the motion hooks when running the cases.
+
+Find the output
+---------------
+
+``simulator.control.output.output_dir`` sets the destination. The runner saves
+field snapshots at the configured write intervals and converts them to VTK
+after the run completes. Analysis and plotting scripts are separate from the
+solver run; building the documentation does not run the examples.
+
+To create a case of your own, copy a YAML file from ``assets/`` or an example
+directory and follow :doc:`configuration`.

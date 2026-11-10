@@ -20,7 +20,7 @@ simulator:
     writeInterval: 1000
     precision: float64
     output:
-      output_dir: validation/flow/ghia_re1000/outputs
+      output_dir: validations/flow/ghia_re1000/outputs
       base_name: ghia1000
       overwrite_file: true
 

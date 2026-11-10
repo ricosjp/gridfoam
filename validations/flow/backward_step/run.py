@@ -8,7 +8,7 @@ velocity in the cells on the downstream floor.
 
 Run from the repository root:
 
-    uv run python validation/flow/backward_step/run.py
+    uv run python validations/flow/backward_step/run.py
 """
 
 from __future__ import annotations

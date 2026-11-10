@@ -8,7 +8,7 @@ and OpenFOAM's ``laplacianFoam`` solves the same problem.
 
 Run from the repository root:
 
-    uv run python validation/heat/conduction/run.py
+    uv run python validations/heat/conduction/run.py
 """
 
 from __future__ import annotations

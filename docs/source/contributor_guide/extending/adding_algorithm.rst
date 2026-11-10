@@ -3,77 +3,58 @@
 Adding or changing an algorithm
 ===============================
 
-Algorithms own the order in which equations are assembled, solved, corrected,
-and reported. Reusable discretization belongs in ``fv``; algorithms should
-compose those operators rather than reimplement them.
+A flow algorithm defines the order of momentum, heat, pressure, and turbulence
+updates. Reuse the finite-volume operators and physical models for the
+calculations themselves.
 
-Contract
---------
+Start from the shared workflow
+------------------------------
 
-Subclass ``algorithms.base.AlgorithmBase`` and provide:
+The drivers in ``gridfoam.algorithm`` implement ``IFlowAlgorithm``. A step
+takes a ``CouplingState`` and ``StepTime`` and returns an ``AlgorithmResult``
+containing the updated state, solve records, and convergence information.
 
-``grid``
-   The algorithm's ``GridBase``.
+``CouplingIteration`` runs the shared stages in this order: viscosity,
+momentum prediction, energy, pressure correction, an optional after-pressure
+hook, and turbulence correction. The driver controls how often this sequence
+runs. Transient drivers archive old time levels once before the corrector
+loops.
 
-``turbulence``
-   Its active ``TurbulenceModel``.
+Place shared stages in ``algorithm/coupling/`` and pressure or flux helpers
+in ``algorithm/support/``. Keep loop counts, final-iteration decisions, and
+convergence policy in the driver that owns them.
 
-``step()``
-   Advance one algorithm step.
+Add a driver
+------------
 
-At the end of a completed step, call the shared diagnostics finalization with
-the corrected face flux and solver statistics. Preserve the expected history
-update timing for transient fields.
+#. Define its configuration in ``meta/config/fvsolution.py`` and update the
+   top-level validation if it introduces another coupling choice.
+#. Implement ``IFlowAlgorithm`` under ``algorithm/``, using the existing
+   coupling stages where their behavior matches.
+#. Add construction to ``algorithm/factory.py``.
+#. Check how ``runner.Simulation`` advances the new driver and decides when
+   a run has converged.
+#. Add tests for configuration, step ordering, and a complete small case.
 
-Shared pressure correction
---------------------------
+Preserve pressure and history behavior
+--------------------------------------
 
-SIMPLE, PISO, and PIMPLE share pressure-equation and flux-correction helpers
-in ``algorithms/utils/pressure_correction.py`` (``solve_pressure_poisson``,
-``apply_simplec``, ``correct_phi``, ``correct_velocity``). Put behavior there
-when its mathematics and ordering are genuinely common. Algorithm-specific
-loop counts, relaxation, solver-key selection, and convergence decisions
-remain in the concrete class. SIMPLE always solves pressure with ``p``.
-PISO/PIMPLE pass ``final_solver`` as ``pFinal`` only on the last inner
-corrector's last non-orthogonal pass.
+Solver selection must distinguish ordinary and final corrections. SIMPLE
+uses the regular pressure solver. Transient algorithms request the final
+entry only when their correction policy calls for it; ``SolverProvider``
+handles the fallback when that entry is absent.
 
-Assemble explicit sources before constructing ``equation(field, matrix)``.
-For momentum prediction, use ``with_source`` to add pressure to a separate
-matrix and constrain the pressure-free matrix separately for ``H/A``.
-Pass the original pressure matrix to flux correction, since the constrained
-solve matrix has eliminated face couplings. Explicit updates must restore
-immersed Dirichlet cell values. The details are in
-:ref:`architecture-data-contracts`.
+Assemble explicit sources before applying fixed-cell constraints. Keep the
+pressure-free momentum matrix for pressure correction, and retain the
+unconstrained pressure matrix for flux reconstruction. Reapply prescribed
+immersed cell values after explicit field updates. See
+:ref:`architecture-data-contracts` for the details.
 
-Other shared helpers include:
+Check the result
+----------------
 
-* ``residual.py`` for OpenFOAM-style residual control;
-* ``reference_value.py`` for singular pressure-system references.
-
-Registration checklist
-----------------------
-
-#. Add an ``AlgorithmType`` value.
-#. Add a frozen, discriminator-based configuration model.
-#. Include it in the ``Algorithm`` union in ``meta/config.py``.
-#. Implement the class under ``algorithms``.
-#. Register it in ``algorithms/factory.py``.
-#. Confirm how ``runner.manual_step`` should instantiate and step it.
-#. Add configuration, step-level, convergence, and end-to-end tests.
-
-Testing checklist
------------------
-
-Test more than successful execution:
-
-* equation and corrector ordering;
-* configured loop counts;
-* pressure reference behavior for all-Neumann pressure boundaries;
-* final face-flux continuity;
-* residual-control stopping;
-* field-history updates for transient algorithms;
-* solver statistics passed to diagnostics;
-* consistency across SIMPLE/PISO/PIMPLE when shared helpers change.
-
-Use small deterministic cases for integration tests. A full example case is
-appropriate only when validating the complete user workflow.
+Use small deterministic cases to check corrector counts, all-Neumann pressure
+references, final flux continuity, residual stopping, and transient history.
+Verify solve records as well as fields: diagnostics and convergence decisions
+read those records. Changes to shared stages should be exercised through
+SIMPLE, PISO, and PIMPLE.

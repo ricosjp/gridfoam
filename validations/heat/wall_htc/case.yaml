@@ -22,7 +22,7 @@ simulator:
     writeInterval: 1
     precision: float64
     output:
-      output_dir: validation/heat/wall_htc/outputs
+      output_dir: validations/heat/wall_htc/outputs
       base_name: wall_htc
       overwrite_file: true
 

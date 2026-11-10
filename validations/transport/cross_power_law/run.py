@@ -10,7 +10,7 @@ cylinder tutorial itself has no analytical profile.
 
 Run from the repository root:
 
-    uv run python validation/transport/cross_power_law/run.py
+    uv run python validations/transport/cross_power_law/run.py
 """
 
 from __future__ import annotations

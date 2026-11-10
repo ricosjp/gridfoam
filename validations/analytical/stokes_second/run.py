@@ -6,7 +6,7 @@ The exact wave is ``exp(-k y) cos(t - k y)`` with
 
 Run from the repository root:
 
-    uv run python validation/analytical/stokes_second/run.py
+    uv run python validations/analytical/stokes_second/run.py
 """
 
 from __future__ import annotations

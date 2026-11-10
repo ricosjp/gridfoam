@@ -1,18 +1,12 @@
 .. _api-pre-post-io:
 
-Pre-processing, post-processing, and I/O
-==========================================
+Diagnostics and output
+======================
 
-Potential flow initialization
------------------------------
-
-.. currentmodule:: gridfoam.pre.potential_flow
-
-.. autosummary::
-   :toctree: generated
-   :template: autosummary/class.rst
-
-   PotentialFlow
+The runner records diagnostics and field snapshots during a simulation.
+On normal completion it converts the saved mesh and fields to VTK. Use
+``export_snapshots`` to convert an existing snapshot series separately.
+Potential-flow initialization is documented with the :doc:`algorithms`.
 
 Diagnostics
 -----------
@@ -25,8 +19,8 @@ Diagnostics
 
    DiagnosticsCollector
 
-Force evaluation
-----------------
+Forces
+------
 
 .. currentmodule:: gridfoam.post.forces
 
@@ -36,8 +30,32 @@ Force evaluation
 
    ForceEvaluator
 
-VTU output
-----------
+Region statistics
+-----------------
+
+.. currentmodule:: gridfoam.post.regions
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   RegionEvaluator
+   BoxRegion
+   MaskRegion
+
+Snapshot data
+-------------
+
+.. currentmodule:: gridfoam.io
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   FieldSnapshot
+
+Read and write snapshots
+------------------------
 
 .. currentmodule:: gridfoam.io
 
@@ -45,12 +63,18 @@ VTU output
    :toctree: generated
    :template: autosummary/function.rst
 
-   save_export_fields_as_vtu
+   read_field_snapshot
+   read_snapshot_series
+   write_field_snapshot
+   write_fluxel_mesh_snapshot
 
-.. currentmodule:: gridfoam.io.vtu
+Convert to VTK
+--------------
+
+.. currentmodule:: gridfoam.io
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/function.rst
 
-   to_unstructured_grid
+   export_snapshots

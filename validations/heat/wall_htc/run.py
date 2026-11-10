@@ -6,7 +6,7 @@ and ``Ta = 1``, so the solution stays ``T = y``.
 
 Run from the repository root:
 
-    uv run python validation/heat/wall_htc/run.py
+    uv run python validations/heat/wall_htc/run.py
 """
 
 from __future__ import annotations

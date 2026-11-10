@@ -21,7 +21,7 @@ simulator:
     writeInterval: 1
     precision: float64
     output:
-      output_dir: validation/heat/conduction/outputs
+      output_dir: validations/heat/conduction/outputs
       base_name: conduction
       overwrite_file: true
 

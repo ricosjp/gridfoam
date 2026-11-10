@@ -10,7 +10,7 @@ fluxel:
   root_resolution: [80, 32, 1]
   target_level: 0
   n_leaf_refinement: 0
-  mesh_path: validation/flow/backward_step/step.stl
+  mesh_path: validations/flow/backward_step/step.stl
   ibm_type: axis_projected
   motion: static
 
@@ -22,7 +22,7 @@ simulator:
     writeInterval: 1000
     precision: float64
     output:
-      output_dir: validation/flow/backward_step/outputs
+      output_dir: validations/flow/backward_step/outputs
       base_name: step
       overwrite_file: true
 

@@ -11,7 +11,7 @@ size, with a slope-2 line.
 
 Run from the repository root:
 
-    uv run python validation/flow/kovasznay/run.py
+    uv run python validations/flow/kovasznay/run.py
 """
 
 from __future__ import annotations

@@ -28,8 +28,13 @@ Where content belongs
 ``docs/source/user_guide``
    Installation, configuration, and running examples.
 
-``docs/source/example_gallery``
-   Case studies with committed figures and source references.
+``docs/source/examples``
+   Runnable simulation, optimization, and sensitivity workflows.
+
+``docs/source/validations``
+   Verification setups, reference solutions, and numerical results. Concept
+   diagrams are SVGs in ``_static/validations/``; result plots are staged from
+   ``validations/<category>/<case>/plots/`` during the build.
 
 ``docs/source/api_reference``
    Public Python API generated from explicit autosummary lists.
@@ -44,6 +49,9 @@ Writing conventions
 -------------------
 
 * Write documentation and Python docstrings in English.
+* Start with what the reader can do, then explain the steps and their result.
+* Introduce a term before using its abbreviation, and keep implementation
+  details close to the task that needs them.
 * Use NumPy-style Python docstrings.
 * Document public attributes with an ``Attributes`` section and, for
   properties or class-level fields, a one-line attribute docstring so
@@ -52,6 +60,10 @@ Writing conventions
   ``[C, *component_shape]`` and ``[F_patch, *component_shape]``.
 * Distinguish current behavior from planned behavior explicitly.
 * Link to a design concept instead of copying it into several task pages.
+* Keep diagram text to axes, symbols, legends, and short labels. Put
+  explanations in captions or body text. For validation reference graphs,
+  match the result plot's coordinates, scales, and case parameters; identify
+  qualitative sketches in the caption.
 * Prefer references to stable classes or modules over exhaustive file trees,
   which become stale quickly.
 

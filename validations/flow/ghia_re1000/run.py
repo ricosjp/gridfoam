@@ -5,7 +5,7 @@ mesh is 65x65.  Convection is ``linearUpwind``.
 
 Run from the repository root:
 
-    uv run python validation/flow/ghia_re1000/run.py
+    uv run python validations/flow/ghia_re1000/run.py
 """
 
 from __future__ import annotations

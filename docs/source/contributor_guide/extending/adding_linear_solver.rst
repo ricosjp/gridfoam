@@ -3,76 +3,59 @@
 Adding a linear solver or preconditioner
 ========================================
 
-Linear solver contract
-----------------------
+Linear solvers live in ``gridfoam.linalg``. They solve an assembled matrix
+and return its solution and convergence record, leaving field updates to the
+caller.
 
-Subclass ``solvers.base.LinearSolver`` and implement:
+Implement the solver interface
+------------------------------
 
-``_solve_primal(eq)``
-   Solve the equation and return ``SolveResult``. Statistics are reported per
-   field component.
+Implement ``ILinearSolver.solve`` and ``solve_system`` from
+``linalg/interfaces.py``. The first handles a field matrix; the second handles
+one scalar component. Use ``solve_components`` to share the component loop
+and differentiation behavior where appropriate.
 
-``solve_transpose(A_T, rhs)``
-   Solve the transposed system for the implicit adjoint.
+Return a ``SolverPerformance`` with per-component ``ScalarPerformance``
+records. Report initial and final normalized residuals, iteration counts,
+convergence, and singularity consistently. Shared helpers in
+``linalg/performance.py`` implement the norm and tolerance rules.
 
-Do not override ``solve`` only to bypass the base implementation. It controls
-the differentiation mode: the default primal solve runs under
-``torch.no_grad()``, then attaches an implicit adjoint. Krylov implementations
-may support ``grad_mode="unrolled"`` through the same entry point.
-``grad_mode`` is currently set on the solver instance; it is not part of
-``SolverConfig`` YAML.
+The default ``grad_mode`` is ``adjoint``. Preserve the transposed solve needed
+by ``attach_adjoint``. Krylov solvers also support ``unrolled`` mode, which
+records the iterations. Reject unsupported modes explicitly.
 
-``.detach().cpu().numpy()`` is acceptable only when an external library such
-as PyAMG requires a host sparse matrix for the primal solve. The public
-solution and transpose path must still return PyTorch tensors for the
-implicit-adjoint interface.
+Connect configuration and construction
+--------------------------------------
 
-Registration checklist
-----------------------
+#. Add the serialized choice to ``SolverType`` in ``meta/enums.py``.
+#. Add or extend a solver variant in ``meta/config/fvsolution.py`` and include
+   it in parsing.
+#. Implement the solver under ``linalg/``.
+#. Construct it in ``linalg/solve.py``.
+#. Check that ``SolverProvider`` can select it by field name, including
+   ``Final`` entries.
 
-#. Add a value to ``SolverType`` in ``meta/enums.py``.
-#. Extend ``SolverConfig`` only when the solver has new user-facing options.
-#. Add the implementation under ``solvers``.
-#. Register it in ``solvers/factory.py``.
-#. Ensure OpenFOAM-style keys such as ``pFinal`` still resolve through
-   ``solvers/resolver.py``.
-#. Add convergence, multi-component, transpose, and adjoint tests.
+For an external library such as PyAMG, convert to its required host format at
+the library boundary. Return tensors with the original dtype, device, and
+shape, and retain the implicit-adjoint path.
 
-Solver behavior
----------------
+Add a preconditioner
+--------------------
 
-Use the shared ``SolveStats`` and ``SolveResult`` types. A solver must apply
-``atol``, ``rtol``, and its iteration limit consistently and report whether it
-converged. Preserve the input matrix and equation field; callers may reuse
-assembled coefficients and inspect solver statistics.
+Implement ``IPreconditioner.apply`` and ``apply_transpose``. The transpose
+method must apply the transpose of the actual preconditioning operation;
+report unsupported transpose actions with ``NotImplementedError``.
 
-Use helpers in ``solvers/krylov.py`` when adding another Krylov method so that
-component-wise and transpose behavior remains consistent.
+Add its configuration choice and construction in
+``linalg/preconditioner_factory.py``. Document matrix restrictions such as
+symmetry or positive definiteness, and test the preconditioner through a
+compatible solver.
 
-Adding a preconditioner
------------------------
+Validate the result and gradient
+--------------------------------
 
-Subclass ``solvers.preconditioners.Preconditioner`` and implement its apply
-contract. Then:
-
-#. Add a ``PreconditionerType`` value.
-#. Register it in ``create_preconditioner``.
-#. Add focused tests under ``tests/unit/solvers``.
-#. Test it through at least one compatible linear solver.
-
-Document matrix restrictions. For example, a solver or preconditioner that
-requires symmetry or positive definiteness must fail clearly or be selected
-only for equations that satisfy that requirement.
-
-Differentiation tests
----------------------
-
-Test the primal solution first, then compare gradients of the implicit-adjoint
-path against a small dense reference or finite differences. Include gradients
-with respect to the LDU coefficients and source when the solver supports them.
-For iterative PyTorch solvers, compare the unrolled mode separately.
-
-External-library solvers may convert the primal matrix to another sparse
-format, but the public solution must return with the expected PyTorch dtype,
-device, and shape, and ``solve_transpose`` must remain available for the
-adjoint path.
+Compare small systems with an independent dense solution. Cover multiple
+components, an already-converged initial guess, iteration limits, and the
+transposed system. Check implicit gradients with respect to coefficients and
+sources. If the solver supports unrolled differentiation, test that mode
+separately.

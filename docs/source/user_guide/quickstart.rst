@@ -3,32 +3,56 @@
 Quickstart
 ==========
 
-Run the lid-driven cavity example on CPU. Commands assume the repository root
-as the working directory.
+This guide runs a lid-driven cavity: fluid in a box moves because the top
+wall slides. The example uses PISO to advance velocity and pressure in time.
+Run the commands below from the repository root.
 
-Prerequisites
--------------
+Install gridfoam
+----------------
 
-* Python 3.12
-* `uv <https://docs.astral.sh/uv/>`_
-* Git submodules initialized (``lib/fluxel``)
-
-Install and run
----------------
+You need Python 3.12 and `uv <https://docs.astral.sh/uv/>`_. Install the CPU
+dependencies and development tools with:
 
 .. code-block:: console
 
-   $ git submodule update --init --recursive
-   $ uv sync --extra cpu --extra graphlow --group dev
-   $ uv run examples/cavity/gridfoam/run.py
+   $ uv sync --extra cpu --group dev
 
-The script reads ``examples/cavity/gridfoam/data/config.yaml``, advances a PISO
-simulation, and writes VTU files under ``examples/cavity/gridfoam/outputs``.
+Fluxel and graphlow are installed as project dependencies. For a CUDA
+environment, see :doc:`../contributor_guide/development_setup`.
+
+Select CPU in the case
+----------------------
+
+Open ``examples/cavity/gridfoam/case.yaml`` and change ``device: cuda`` to
+``device: cpu`` inside the ``simulator`` block. The bundled case selects CUDA,
+so this change is required for the CPU installation above.
+
+The other settings already define the mesh, moving wall, initial fields,
+time step, and output directory.
+
+Run the simulation
+------------------
+
+.. code-block:: console
+
+   $ uv run python -m gridfoam.runner examples/cavity/gridfoam/case.yaml
+
+The runner loads and validates the YAML, builds the mesh, and advances the
+simulation to ``endTime``. It saves field snapshots during the run and converts
+them to VTK when the run completes.
+
+View the results
+----------------
+
+Results are written to ``examples/cavity/gridfoam/outputs``, as specified by
+``simulator.control.output.output_dir``. Open the generated VTK files in
+ParaView to inspect the velocity ``U`` and pressure ``p``. The example enables
+``overwrite_file``, so use a different output directory if you want to keep
+results from several runs.
 
 Next steps
 ----------
 
-* :doc:`configuration` — YAML structure and main configuration blocks
-* :doc:`running_cases` — other bundled examples
-* :doc:`../example_gallery/index` — case studies with figures
-* :doc:`../api_reference/runner` — programmatic runner API
+* :doc:`configuration` explains the settings used in the case file.
+* :doc:`running_cases` lists other examples and their hardware settings.
+* :doc:`../api_reference/runner` shows how to run a case from Python.

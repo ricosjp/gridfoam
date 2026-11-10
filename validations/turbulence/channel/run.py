@@ -13,7 +13,7 @@ Spalart–Allmaras, which integrates through the viscous sublayer.
 
 Run from the repository root:
 
-    uv run python validation/turbulence/channel/run.py
+    uv run python validations/turbulence/channel/run.py
 """
 
 from __future__ import annotations

@@ -7,7 +7,7 @@ channel flow is a standard commercial-solver and rheology check.
 
 Run from the repository root:
 
-    uv run python validation/transport/herschel_bulkley/run.py
+    uv run python validations/transport/herschel_bulkley/run.py
 """
 
 from __future__ import annotations

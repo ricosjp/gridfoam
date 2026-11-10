@@ -3,48 +3,22 @@
 Architecture
 ============
 
-gridfoam is a differentiable finite-volume CFD solver built around PyTorch
-tensors and a fluxel hierarchical mesh. Packages are split by responsibility
-rather than by simulation case.
+gridfoam separates the data used by a simulation from the numerical operations
+that update it. Grids and fields hold geometry and physical values; operators
+assemble equations; physical models and coupling algorithms decide which
+equations to solve. The runner connects these parts to a YAML case and output.
 
-Packages at a glance
---------------------
+A simulation follows this path:
 
-``meta``
-   Configuration models, enums, and shared types.
+#. ``Runner.from_config`` validates the case settings.
+#. ``Runner.prepare`` builds the mesh, fields, models, and coupling algorithm.
+#. Optional potential-flow initialization supplies initial velocity and flux.
+#. ``Runner.iterate`` advances time or SIMPLE iterations and collects results.
+#. The writer saves snapshots and converts the completed series to VTK.
 
-``core``
-   Grid, fields, matrices, and equations.
-
-``boundaries``
-   Boundary-condition evaluation in value-fraction form.
-
-``fv``
-   Explicit (``fvc``) and implicit (``fvm``) finite-volume operators.
-
-``models``
-   Transport and turbulence closures.
-
-``solvers``
-   Linear solvers and implicit adjoints.
-
-``algorithms``
-   Pressure--velocity sequencing (SIMPLE, PISO, PIMPLE).
-
-``pre``, ``post``, ``io``, ``runner``
-   Initialization, diagnostics, VTU output, and top-level orchestration.
-
-Runtime path
-------------
-
-#. Validate YAML as ``GridfoamConfig``.
-#. Build the grid and register configured fields.
-#. Optionally run potential-flow initialization.
-#. Create SIMPLE, PISO, or PIMPLE and advance steps.
-#. Emit diagnostics, force coefficients, and VTU output.
-
-Go deeper
----------
+For a Python entry point, see :doc:`../../api_reference/runner`. To change
+an implementation, first find its owning package, then check the shared data
+contracts and dependency rules below.
 
 .. toctree::
    :maxdepth: 1

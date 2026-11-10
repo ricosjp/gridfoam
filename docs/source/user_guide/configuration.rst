@@ -3,114 +3,132 @@
 Configuration
 =============
 
-Simulations are driven by YAML files validated as
-:class:`~gridfoam.meta.config.GridfoamConfig`. Paths inside a config file are
-resolved relative to the repository root unless you change the working
-directory before running a case.
+A case is a YAML file describing the mesh, fields, numerical methods, and
+output. Start with a working case from ``examples/`` or ``assets/`` and change
+one part at a time. The runner validates the file as
+:class:`~gridfoam.meta.config.GridfoamConfig` before building the mesh.
 
-Top-level structure
--------------------
+Paths inside the YAML are relative to the working directory. Run bundled
+cases from the repository root so that geometry and output paths resolve as
+intended.
 
-A typical configuration contains:
+Find the setting you need
+-------------------------
 
-``fluxel``
-   Mesh generation: domain bounds, octree resolution, immersed-surface path,
-   IBM type, and optional ``motion`` (``static`` or ``dynamic``).
-   ``static`` (default) builds the mesh once. ``dynamic`` keeps a fluxel
-   session so the IBM can be updated when the boundary moves.
+The two main blocks are ``fluxel`` and ``simulator``:
 
-``simulator``
-   Solver settings, boundary and initial conditions, and output control.
+.. list-table::
+   :header-rows: 1
+   :widths: 35 65
 
-``version``
-   Configuration schema version. Use ``version: 0.3.0`` for the configuration
-   format shipped with gridfoam ``0.3.0``.
-   When the configuration format changes, set this value to the gridfoam
-   version that introduces the change. Releases that leave the format
-   unchanged retain the existing schema version; for example, a ``0.3.1``
-   bug-fix release with no format changes continues to use ``version: 0.3.0``.
-   This value currently documents the format; it is not validated by the loader.
+   * - Setting
+     - Purpose
+   * - ``fluxel``
+     - Domain bounds, mesh resolution, refinement, and immersed geometry.
+   * - ``simulator.device``
+     - ``cpu`` or ``cuda``; choose a device supported by your installation.
+   * - ``simulator.control``
+     - Time step, end time, output schedule, and floating-point precision.
+   * - ``simulator.conditions``
+     - Initial values, physical dimensions, and boundary conditions for each field.
+   * - ``simulator.properties``
+     - Flow properties, turbulence, and optional heat-transfer models.
+   * - ``simulator.fvSchemes``
+     - Discretization methods for derivatives, convection, and diffusion.
+   * - ``simulator.fvSolution``
+     - Pressure–velocity coupling, linear solvers, and relaxation.
 
-Simulator blocks
-----------------
+``simulator.application`` defaults to ``incompressibleFlow``. An
+``equations`` application instead runs the scalar equations listed under
+``simulator.equations`` and has no pressure–velocity algorithm.
 
-``simulator.control``
-   Time step, end time, write interval, output directory, and floating-point
-   precision.
+Some bundled files include a top-level ``version`` entry. The current loader
+does not validate this entry or use it to select a schema; accepted settings
+are defined by the installed configuration models.
 
-``simulator.fvSchemes``
-   Discretization schemes for time derivatives, gradients, divergence,
-   surface-normal gradients, and Laplacian terms. ``divSchemes``,
-   ``gradSchemes`` (default ``leastsquare``), ``snGradSchemes`` and
-   ``laplacianSchemes`` (default ``corrected``) are actively dispatched.
-   ``ddtSchemes`` selects ``euler`` (default) or ``backward`` (BDF2).
-   On an octree grid the ``corrected`` schemes add the explicit skewness
-   correction on hanging-node (2:1) faces only; ``uncorrected`` skips it.
+Set the run duration and output
+-------------------------------
 
-``simulator.fvSolution``
-   Pressure--velocity algorithm (SIMPLE, PISO, or PIMPLE), linear solvers per
-   field, optional potential-flow initialization, and ``adjustPhi`` behaviour.
-   For SIMPLE/PIMPLE, ``consistent: true`` selects SIMPLEC
-   (``rAtU = 1/(1/rAU - H1)`` with ``rAU = 1/A``).
-   PIMPLE bounds the denominator below by ``0.1/rAU``. PISO has no
-   ``consistent`` option.
+For PISO and PIMPLE, ``deltaT`` is the time-step size and ``endTime`` is the
+simulation end time. SIMPLE uses iteration counts: set ``deltaT: 1.0`` and
+an integer ``endTime``.
 
-``simulator.conditions``
-   Initial field values and boundary conditions per patch.
+With ``writeControl: timeStep``, ``writeInterval`` is a positive integer
+number of steps. ``runTime`` schedules output by simulation time;
+``adjustableRunTime`` also shortens steps to land on the write times.
+The runner writes the final state when the run ends or SIMPLE converges.
 
-``simulator.properties``
-   Transport and turbulence model selection.
+Set the output destination under ``simulator.control.output``. Change
+``output_dir`` when you want to keep separate runs. If ``overwrite_file`` is
+false, the runner rejects an existing output series before starting.
 
-Field and solver keys
----------------------
+For adaptive transient flow stepping, set ``adjustTimeStep: true`` and
+provide ``maxCo``. Otherwise the runner uses ``deltaT``, shortening the final
+step if needed to reach ``endTime``.
 
-Field names in ``fvSolution.solvers`` follow OpenFOAM conventions.
+Define fields and boundaries
+----------------------------
 
-SIMPLE always uses ``p``. A ``pFinal`` entry is ignored, as in OpenFOAM
-``simpleFoam``.
+Use numbers for scalar fields, three-element lists for vectors, and nested
+lists for tensors. For example, scalar pressure uses ``internal: 0.0``;
+velocity uses ``internal: [0.0, 0.0, 0.0]``. A one-element list such as
+``[0.0]`` is not a scalar.
 
-PISO and PIMPLE use ``pFinal``, if present, only on the last
-non-orthogonal pass of the last inner corrector (OpenFOAM
-``p.select(finalInnerIter)``), in each PIMPLE outer iteration. Every other
-pressure solve uses ``p``; omitting ``pFinal`` makes all passes use ``p``.
+Each boundary entry has a type and a ``patches`` list. Domain patch names
+include ``domain:xMinus`` and ``domain:xPlus``; aliases such as ``x_minus``
+and ``x_plus`` are also accepted. Immersed surfaces can use custom names.
 
-Boundary patches may use reserved domain names such as ``x_minus`` and
-``x_plus``, or custom patch names for immersed surfaces.
+Choose the condition that represents the physical boundary:
 
-Field values and boundary behavior
-----------------------------------
+* ``fixedValue`` prescribes a value on both inflow and outflow.
+* ``zeroGradient`` uses the adjacent cell value at the boundary.
+* ``fixedGradient`` extrapolates from the adjacent cell using a prescribed
+  normal gradient.
+* ``inletOutlet`` prescribes a value on reverse inflow and uses zero gradient
+  on outflow.
 
-Write scalar values as numbers (``internal: 0.0``, ``value: 0.0``), vectors
-as three-element lists, and tensors as nested lists. A scalar list such as
-``[0.0]`` has the wrong physical shape, even if YAML validation accepts it;
-field initialization checks the shape.
-
-Dirichlet values apply on both inflow and outflow. Use ``inlet_outlet`` to
-select a prescribed value on reverse inflow and zero gradient on outflow.
-Nonzero Neumann gradients extrapolate from the adjacent cell in either
-direction.
-
-For axis-projected immersed boundaries, sufficiently close Dirichlet faces
-constrain the adjacent cell directly. Algorithms preserve these values after
-velocity correction and pressure relaxation; pressure flux correction closes
-the constrained cell's mass balance. This is automatic and requires no new
-YAML option. See :ref:`architecture-data-contracts` for the distance criterion
+For axis-projected immersed boundaries, a fixed-value face sufficiently close
+to a cell centre constrains that cell directly. The algorithms preserve the
+value during velocity and pressure updates. This requires no extra YAML
+setting; see :ref:`architecture-data-contracts` for the geometric criterion
 and accuracy limits.
 
-Reusable templates
-------------------
-
-``assets/{simple,piso,pimple}.yaml`` are Jinja templates despite their YAML
-extension. Render their placeholders before loading them as a
-``GridfoamConfig``; ``assets/README.md`` lists the required parameters.
-Runnable case configurations are under ``examples/``. SIMPLE templates omit
-``pFinal`` because only the ``p`` tolerances affect its pressure solves.
-
-Second-order time integration
+Choose the coupling algorithm
 -----------------------------
 
-Use ``backward`` for second-order backward differentiation (BDF2), following
-OpenCFD OpenFOAM v2606's stationary-volume time coefficients:
+For incompressible flow, include exactly one of ``SIMPLE``, ``PISO``, or
+``PIMPLE`` under ``fvSolution``. SIMPLE advances a steady iteration. PISO
+advances a transient step with pressure correctors. PIMPLE adds outer
+iterations within each transient step.
+
+SIMPLE and PIMPLE accept ``consistent: true`` for SIMPLEC coupling. PISO does
+not have this option. ``potentialFlow`` enables optional potential-flow
+initialization, and ``adjustPhi`` controls the associated continuity-flux
+adjustment.
+
+Linear solvers are keyed by field name under ``fvSolution.solvers``. SIMPLE
+uses the regular pressure entry, ``p``. PISO and PIMPLE can select ``pFinal``
+for the last pressure correction; if it is absent, they use ``p``. The same
+naming convention applies to ``p_rgh`` in buoyant cases. See the
+:doc:`../api_reference/solvers` for solver selection from Python.
+
+Choose discretization schemes
+-----------------------------
+
+Each ``fvSchemes`` dictionary contains a ``default`` and optional entries for
+particular terms. A named entry takes precedence over ``default``. For
+example, ``ddt(U)`` selects the time scheme for velocity. A selected ``none``
+entry, or a missing entry without a default, raises an error when that term
+is needed.
+
+Copy scheme names from a current case. Common choices include ``Euler`` or
+``backward`` for time derivatives, ``Gauss linear`` or ``leastSquares`` for
+gradients, and ``Gauss upwind`` for convection. Names are case-sensitive.
+
+Second-order time integration
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use ``backward`` for second-order backward differentiation (BDF2):
 
 .. code-block:: yaml
 
@@ -119,119 +137,114 @@ OpenCFD OpenFOAM v2606's stationary-volume time coefficients:
        ddtSchemes:
          default: backward
 
-Field-specific keys such as ``ddt(U): backward`` override ``default``.
-Existing configurations retain Euler. For constant time steps BDF2 uses
-``(1.5*q_new - 2*q_old + 0.5*q_older) / deltaT``; the coefficients also
-account for unequal consecutive step sizes. The built-in runner still uses
-a fixed ``deltaT``; adaptive time-step selection is not added by this option.
+This is an excerpt to merge into a complete case. For constant time steps,
+BDF2 uses ``(1.5*q_new - 2*q_old + 0.5*q_older) / deltaT``. Its coefficients
+also account for unequal consecutive step sizes. The first step uses Euler
+because a second previous level is not yet available.
 
-``fvm.ddt`` and PISO/PIMPLE's ``fvc.ddt_corr`` use the same time weights.
-Cell fields using ``backward`` must have role ``TRANSIENT``. Two previous
-levels and the previous interval are retained. The first step uses Euler
-because there is only one previous level. PISO/PIMPLE update their histories
-once per completed time step, regardless of the number of correctors.
-Constructing a new algorithm starts fresh history from the current values.
+PISO and PIMPLE archive velocity and flux together once per time step,
+regardless of the number of correctors. When assembling a transient equation
+manually, use ``CellField.store_old_time`` to retain the levels required by
+the scheme before advancing the field. The time derivative and flux
+correction must use matching histories and step sizes.
 
-For manual scalar solves, set the initial data and call
-``field.update_history(reset=True)`` before the first step. After each
-completed solve, call ``field.update_history()`` once, while ``grid.dt``
-still refers to that completed step. For manual velocity/flux coupling,
-advance or reset ``U`` and ``phi`` histories together. Inconsistent BDF2
-histories raise an error in ``ddt_corr``.
-
-Remeshing and IBM geometry synchronization discard the second history
-level and restart with Euler. Repeated geometry changes therefore do not
-retain second-order time accuracy. This implementation assumes stationary
-cell volumes between stored time levels; it does not add moving-volume
-ALE/GCL time terms or conservative transfer of two old mesh histories.
-Stored old levels remain connected to autograd for transient sensitivities.
+Geometry changes that discard history restart with Euler. Repeated remeshing
+therefore does not retain second-order time accuracy. The time operators
+assume stationary cell volumes between stored levels; they do not include
+moving-volume ALE terms or conservative transfer of two old mesh histories.
 
 Discontinuous diffusion coefficients
-------------------------------------
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-For a scalar diffusivity that jumps across cell faces, select harmonic
-interpolation for the corresponding Laplacian:
+When scalar diffusivity jumps between cells, harmonic interpolation combines
+the two cell values using their distances from the face:
+``(d_O + d_N) / (d_O/gamma_O + d_N/gamma_N)``. This represents materials in
+series with a common diffusion flux.
+
+For a diffusivity field named ``gamma`` and a transported field named ``T``:
 
 .. code-block:: yaml
 
    simulator:
      fvSchemes:
        laplacianSchemes:
-         default: corrected
-         laplacian(T): Gauss harmonic corrected
+         default: Gauss linear corrected
+         laplacian(gamma,T): Gauss harmonic corrected
 
-This applies to ``fvm.laplacian(gamma, T)``. The lookup key uses the name of
-the transported field (``T``), since ``gamma`` is a tensor or scalar rather
-than a named field in this API. The spelling of the scheme matches OpenCFD
-OpenFOAM v2606; the lookup syntax remains gridfoam's existing syntax.
+The key includes both field names when diffusivity is a ``CellField``.
+For a numeric diffusivity, it uses only the transported field:
+``laplacian(T)``. ``Gauss harmonic uncorrected`` omits the explicit geometric
+correction.
 
-The face value is ``(d_O + d_N) / (d_O/gamma_O + d_N/gamma_N)``, where the
-distances are measured along the face normal. Thus materials in series
-carry a common diffusion flux even when their coefficients or cell widths
-differ greatly. The same coefficient multiplies the implicit flux and the
-explicit hanging-face correction. ``Gauss harmonic uncorrected`` omits that
-correction. ``Gauss linear corrected`` and ``Gauss linear uncorrected`` are
-also accepted; existing ``linear``, ``corrected`` and ``uncorrected`` values
-retain linear coefficient interpolation.
+Harmonic interpolation requires finite, nonnegative scalar diffusivity.
+A zero coefficient blocks diffusion through the affected internal face.
+Boundary diffusivity uses the adjacent cell value. The scheme does not locate
+an interface inside a cell, represent contact resistance, or provide an
+anisotropic diffusion model. Check convergence when a material interface
+also crosses skewed faces.
 
-Harmonic interpolation accepts finite, nonnegative scalar diffusivity.
-A zero coefficient blocks its internal faces; negative or nonfinite values
-raise an error. The all-zero mean has no unique derivative, and the
-implementation uses a finite autograd convention at that point.
-Boundary diffusivity is still the adjacent cell value. This option does
-not locate an interface inside a cell or implement anisotropic diffusion
-or contact resistance. The existing skewness correction also does not
-reconstruct separate gradients on each side of a material interface;
-general skewed discontinuous problems still require convergence checks.
+Understand convergence
+----------------------
 
-Linear solver convergence
--------------------------
+There are two separate stopping decisions: when to finish a linear solve,
+and when the coupled flow has converged.
 
-CG, BiCGSTAB, and PyAMG use the configured ``norm_type`` to measure the
-unnormalized algebraic residual ``b - A x``. Each component converges when
-its residual norm is less than ``max(tolerance, rel_tolerance * initial)``;
-``initial`` is measured from that component's initial guess for this solve.
-Setting ``rel_tolerance`` to zero leaves only the absolute criterion.
+Linear solver tolerances
+~~~~~~~~~~~~~~~~~~~~~~~~
 
-PyAMG checks the true residual after each V-cycle and reports actual
-initial/final residuals and cycle counts per component. An initial guess
-already within tolerance takes zero cycles. Exhausting ``max_iter`` without
-meeting the criterion returns ``converged=False``. The same tolerance and
-norm settings apply to the transpose solve used by the implicit adjoint.
-These linear-solver criteria are distinct from outer ``residualControl``.
+``tolerance`` and ``relTol`` belong to each entry in ``fvSolution.solvers``.
+The default ``normType`` is ``l1``. Krylov, GAMG, smoothSolver, and PyAMG
+report the normalized residual ``||b - A x|| / normFactor``. The factor uses
+the same norm of ``|A x - A x_bar| + |b - A x_bar|``, with a small positive
+floor; ``x_bar`` is the mean initial solution extended over the cells.
+With ``l1``, this follows OpenFOAM's scaled L1 residual definition.
 
-Residual control
-----------------
+Each component converges when its residual is below ``tolerance`` or below
+``relTol`` times its initial residual. Set ``relTol: 0`` to use only the
+absolute criterion. ``maxIter`` limits the solve; reaching the limit without
+meeting a tolerance is reported as non-convergence.
 
-``residualControl`` lists fields and a ``tolerance`` (absolute). A float
-shorthand is that absolute tolerance.
+PyAMG measures the true residual after each V-cycle and reports the actual
+cycle count. An initial guess already within tolerance requires no cycles.
+The implicit-adjoint transpose solve uses the configured norm and tolerances
+as well.
 
-SIMPLE stops the run when every listed field is below ``tolerance``.
-``rel_tolerance`` is ignored.
+Coupled-flow residual control
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-PIMPLE uses the same check to end the *time step*, not the run. It tests
-the previous outer iteration before starting the next, skipping the first
-and the scheduled last. A pass still runs one final outer iteration.
-Each field converges if ``residual < tolerance``, or if
-``rel_tolerance > 0`` and
-``residual < rel_tolerance * residual0`` (``residual0`` is the first
-solve of that time step). Pressure uses the initial residual of the last
-pressure solve, including non-orthogonal corrections.
+``residualControl`` belongs to the ``SIMPLE`` or ``PIMPLE`` block. It checks
+the initial residual of the latest solve for each listed field, using the
+same normalization as the linear solver. For vector and tensor fields, the
+reported residual is the maximum across components.
 
-These residuals are RHS-normalized L2, not OpenFOAM's scaled L1. Do not
-copy OpenFOAM tolerance values expecting the same magnitude.
+A number is shorthand for an absolute tolerance. For example:
 
-Example excerpt
----------------
+.. code-block:: yaml
 
-.. literalinclude:: ../../../examples/cavity/gridfoam/data/config.yaml
+   residualControl:
+     p: 1.0e-5
+     U:
+       tolerance: 1.0e-5
+       relTol: 0.01
+
+Every listed field must meet either its absolute tolerance or its relative
+tolerance. Relative tolerances use the first iteration of the SIMPLE run or
+PIMPLE time step as the baseline; set ``relTol: 0`` to disable them.
+
+For SIMPLE, convergence ends the run. For PIMPLE, it ends the outer-corrector
+loop for the current time step, with one final outer iteration after early
+convergence. The simulation continues to the next time step.
+
+Example and further reading
+---------------------------
+
+The cavity case provides a complete starting point. Its control block is:
+
+.. literalinclude:: ../../../examples/cavity/gridfoam/case.yaml
    :language: yaml
-   :lines: 15-59
+   :start-at:   control:
+   :end-before:   # system/fvSchemes
 
-Further reading
----------------
-
-* :doc:`running_cases` — paths and hardware notes for each bundled example
-* :doc:`../contributor_guide/extending/configuration` — how to extend
-  configuration models and enums
-* :doc:`../api_reference/meta` — configuration and enum reference
+* :doc:`running_cases` lists the bundled simulations.
+* :doc:`../api_reference/meta` describes the configuration models.
+* :doc:`../contributor_guide/extending/configuration` explains how to add an option.

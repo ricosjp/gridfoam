@@ -10,7 +10,7 @@ curve of the tutorial is absent.
 
 Run from the repository root:
 
-    uv run python validation/schemes/weighted_flux_example/run.py
+    uv run python validations/schemes/weighted_flux_example/run.py
 """
 
 from __future__ import annotations

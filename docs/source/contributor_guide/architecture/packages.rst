@@ -3,75 +3,64 @@
 Packages
 ========
 
-Use this page to find where a change belongs. ``__init__.py`` files are
-omitted from the tree.
+Use this map to find the code responsible for a change. All package names
+below are relative to ``src/gridfoam/``.
 
-Source map
-----------
+Configuration and data
+----------------------
 
-.. code-block:: text
+``meta`` defines configuration models, serialized choices, field names, and
+term names. YAML validation lives in ``meta/config/``, split by the part of
+the case it describes.
 
-   src/gridfoam/
-   ├── meta/            # config, enums, shared types
-   ├── core/            # grid, field, fvmatrix, equation
-   ├── boundaries/      # basic/ and derived/ conditions
-   ├── fv/              # fvc/, fvm/, schemes/, kernels/, flux helpers
-   ├── models/          # transport/ and turbulence/
-   ├── solvers/         # krylov, pyamg, adjoint/
-   ├── algorithms/      # simple, piso, pimple, utils/
-   ├── pre/             # potential flow
-   ├── post/            # diagnostics, forces
-   ├── io/              # VTU export
-   ├── runner.py
-   ├── runtime_config.py
-   └── logging.py
+``core`` holds grid interfaces and cell, face, and boundary fields. These
+objects describe geometry and values without deciding how a simulation
+advances. Grid-derived caches live with the grid.
 
-Responsibilities
-----------------
+``boundary`` constructs and evaluates boundary conditions. Basic, flow,
+thermal, and wall conditions live under ``boundary/conditions/``. Evaluation
+produces the values and coefficients used by the numerical operators.
 
-``meta``
-   Configuration models, enums, and shared type aliases. New values exposed in
-   YAML normally begin here.
+Numerical methods
+-----------------
 
-``core``
-   Mesh interfaces, cell- and face-centred fields, finite-volume matrices, and
-   equations. Grid- and field-owned FV cache containers (``fv_cache``) live
-   here without importing their numerical builders. ``CellField`` constructs
-   configured boundary conditions, and ``Equation`` uses ``fv.boundary_ops``
-   to select immersed Dirichlet cell constraints. These are narrow integration
-   points; operator assembly and algorithm policy remain in their own layers.
+``fv`` contains finite-volume operators, interpolation, and ``FvMatrix``.
+``FvDiscretization`` connects validated scheme selections to its ``fvc``
+(explicit evaluation) and ``fvm`` (matrix assembly) interfaces.
 
-``boundaries``
-   Boundary-condition contracts and implementations. Every condition is
-   reduced to value-fraction form: ``(fraction, ref_value, ref_grad)``.
+``linalg`` solves the assembled linear systems. It owns preconditioners,
+solver selection, residual records, and the implicit adjoint of a linear solve.
 
-``fv``
-   Finite-volume operators and scheme dispatch. ``fvc`` operators evaluate
-   fields explicitly, while ``fvm`` operators assemble an ``FvMatrix``.
-   Selectable discretizations live in ``schemes`` and must not import
-   ``fvc`` or ``fvm``. Shared tensor kernels live in ``kernels`` and fill
-   slots on ``grid.fv_cache`` / ``field.fv_cache``. Some FV helpers, such
-   as ``adjust_phi``, also depend on boundary-condition types.
+``equation`` composes term matrices and manages relaxation and solving.
+``IEquation`` is the interface for an equation; shared helpers apply operator
+weights and call the configured linear solver.
 
-``models``
-   Transport and turbulence models that provide physical properties and close
-   the governing equations. Models currently depend on ``core`` and ``meta``;
-   they do not import ``fv``.
+Physics and coupling
+--------------------
 
-``solvers``
-   Linear solvers, preconditioners, solver-key resolution, and implicit
-   adjoint support.
+``physics`` groups models by domain: ``flow`` for momentum and viscosity,
+``turbulence`` for closures and transported turbulence fields, and ``heat``
+for temperature, buoyancy, and radiation. Models use the numerical layers
+to assemble and solve their equations.
 
-``algorithms``
-   Pressure--velocity coupling and time-stepping algorithms such as SIMPLE,
-   PISO, and PIMPLE. Shared helpers live under ``algorithms/utils``. The
-   algorithm base may also emit diagnostics through ``post``.
+``algorithm`` coordinates those models. Its SIMPLE, PISO, and PIMPLE drivers
+share stages under ``algorithm/coupling/``. Pressure, flux, Courant-number,
+and wall-distance helpers live under ``algorithm/support/``. Potential-flow
+initialization also belongs to this package.
 
-``pre``, ``post``, and ``io``
-   Potential-flow initialization, diagnostics and force evaluation, and VTU
-   output. ``pre`` may reuse helpers from ``algorithms/utils`` without owning
-   a full algorithm.
+``adjoint`` provides fixed-point adjoint methods and replayable problem
+adapters. This is separate from the linear-solve adjoint in ``linalg``.
 
-``runner``
-   Top-level orchestration: parse configuration, create the grid and algorithm,
-   run steps, collect diagnostics, and write output.
+Running and observing a case
+----------------------------
+
+``runner`` loads a case, builds the mesh and fields, advances the simulation,
+and schedules output. It also rebuilds the simulation after remeshing and
+provides an interface for differentiable flow problems.
+
+``post`` evaluates diagnostics, forces, and statistics over selected regions.
+``io`` reads and writes snapshots and converts them to VTK. ``utils`` contains
+shared dimension, broadcasting, and numerical helpers.
+
+See :doc:`guidelines` for dependency rules and :doc:`../extending/index`
+for the steps involved in adding a feature.

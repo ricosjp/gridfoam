@@ -1,9 +1,16 @@
 .. _api-core:
 
-Core
-====
+Grids and fields
+================
 
-.. currentmodule:: gridfoam.core
+The core types describe mesh geometry and cell, face, and boundary data.
+See :doc:`../contributor_guide/architecture/data_contracts` for tensor shapes
+and the relationships between these objects.
+
+Field types
+-----------
+
+.. currentmodule:: gridfoam.core.fields
 
 .. autosummary::
    :toctree: generated
@@ -11,59 +18,64 @@ Core
 
    CellField
    FaceField
-   FvMatrix
-   FvGridCache
-   FvFieldCache
-   GridBase
-   FieldNameParts
+   BoundaryField
+   BoundaryEvaluation
+   CellFieldTransfer
+
+Field transfer
+--------------
+
+.. currentmodule:: gridfoam.core.fields
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/function.rst
 
-   equation
-   create_grid
-   make_field_name
-   parse_field_name
+   transfer_cell_fields
 
-Field helpers
--------------
+Grid interface
+--------------
 
-.. currentmodule:: gridfoam.core.field
+.. currentmodule:: gridfoam.core.grid.interface
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   IGrid
+
+Axis-projected grid
+-------------------
+
+.. currentmodule:: gridfoam.core.grid.axis_projected
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   AxisProjectedGrid
+
+Field names
+-----------
+
+.. currentmodule:: gridfoam.meta.field_names
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/function.rst
 
-   get_or_create_cellfield
-   get_or_create_facefield
-   packed_face_n_rows
+   field_name
+   div_field_name
+   viscous_stress_name
 
 Physical dimensions
 -------------------
 
-.. currentmodule:: gridfoam.core.dimensions
+.. currentmodule:: gridfoam.utils.dimensions
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/function.rst
 
    to_dimensions
-   resolve_field_dimension
-   default_field_dimension
    assert_compatible
-   dim_mul
-   dim_div
-   dim_pow
-   dimension_config
-
-Equation container
-------------------
-
-.. currentmodule:: gridfoam.core.equation
-
-.. autosummary::
-   :toctree: generated
-   :template: autosummary/class.rst
-
-   Equation

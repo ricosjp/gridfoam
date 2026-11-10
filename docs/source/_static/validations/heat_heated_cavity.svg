@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg role="img" aria-labelledby="concept-title concept-desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="283.132235pt" height="229.824pt" viewBox="0 0 283.132235 229.824" xmlns="http://www.w3.org/2000/svg" version="1.1">
+<title id="concept-title">heat heated cavity</title>
+<desc id="concept-desc">Hot left and cold right walls drive clockwise natural convection; top and bottom are adiabatic, with gravity downward.</desc>
+ <title>heat heated cavity</title>
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:title>heat heated cavity</dc:title>
+    <dc:description>Hot left and cold right walls drive clockwise natural convection; top and bottom are adiabatic, with gravity downward.</dc:description>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 229.824 
+L 283.132235 229.824 
+L 283.132235 0 
+L 0 0 
+z
+" style="fill: #ffffff"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 59.604706 186.211765 
+L 192.875294 186.211765 
+L 192.875294 52.941176 
+L 59.604706 52.941176 
+z
+" clip-path="url(#pb2c98ee9f4)" style="fill: #eef4fa; stroke: #233349; stroke-width: 3; stroke-linejoin: miter"/>
+   </g>
+   <g id="line2d_1">
+    <path d="M 59.604706 186.211765 
+L 59.604706 52.941176 
+" clip-path="url(#pb2c98ee9f4)" style="fill: none; stroke: #cc493c; stroke-width: 6; stroke-linecap: square"/>
+   </g>
+   <g id="line2d_2">
+    <path d="M 192.875294 186.211765 
+L 192.875294 52.941176 
+" clip-path="url(#pb2c98ee9f4)" style="fill: none; stroke: #2563eb; stroke-width: 6; stroke-linecap: square"/>
+   </g>
+   <g id="text_1">
+    <text style="font-size: 11px; font-family: 'DejaVu Sans'; fill: #cc493c" transform="translate(29.956461 115.832818)">Hot</text>
+    <text style="font-size: 11px; font-family: 'DejaVu Sans'; fill: #cc493c" transform="translate(24.65068 129.034967)">T = 1</text>
+   </g>
+   <g id="text_2">
+    <text style="font-size: 11px; font-family: 'DejaVu Sans'; fill: #2563eb" transform="translate(204.638531 115.833248)">Cold</text>
+    <text style="font-size: 11px; font-family: 'DejaVu Sans'; fill: #2563eb" transform="translate(201.900563 129.035396)">T = 0</text>
+   </g>
+   <g id="text_3">
+    <text style="font-size: 11px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #233349" x="126.24" y="35.80844" transform="rotate(-0 126.24 35.80844)">Adiabatic</text>
+   </g>
+   <g id="text_4">
+    <text style="font-size: 11px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #233349" x="126.24" y="206.394793" transform="rotate(-0 126.24 206.394793)">Adiabatic</text>
+   </g>
+   <g id="patch_3">
+    <path d="M 83.593412 150.894327 
+Q 83.593412 116.243537 83.593412 83.828814 
+" style="fill: none; stroke: #008577; stroke-width: 2; stroke-linecap: round"/>
+    <path d="M 81.393412 88.228814 
+L 83.593412 83.828814 
+L 85.793412 88.228814 
+z
+" style="fill: #008577; stroke: #008577; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 94.922144 76.929882 
+Q 129.572934 76.929882 161.987656 76.929882 
+" style="fill: none; stroke: #008577; stroke-width: 2; stroke-linecap: round"/>
+    <path d="M 157.587656 74.729882 
+L 161.987656 76.929882 
+L 157.587656 79.129882 
+z
+" style="fill: #008577; stroke: #008577; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 168.886588 88.258614 
+Q 168.886588 122.909405 168.886588 155.324127 
+" style="fill: none; stroke: #008577; stroke-width: 2; stroke-linecap: round"/>
+    <path d="M 171.086588 150.924127 
+L 168.886588 155.324127 
+L 166.686588 150.924127 
+z
+" style="fill: #008577; stroke: #008577; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 157.557856 162.223059 
+Q 122.907066 162.223059 90.492344 162.223059 
+" style="fill: none; stroke: #008577; stroke-width: 2; stroke-linecap: round"/>
+    <path d="M 94.892344 164.423059 
+L 90.492344 162.223059 
+L 94.892344 160.023059 
+z
+" style="fill: #008577; stroke: #008577; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 250.181647 81.591425 
+Q 250.181647 119.572834 250.181647 155.318175 
+" style="fill: none; stroke: #233349; stroke-width: 2; stroke-linecap: round"/>
+    <path d="M 252.381647 150.918175 
+L 250.181647 155.318175 
+L 247.981647 150.918175 
+z
+" style="fill: #233349; stroke: #233349; stroke-width: 2; stroke-linecap: round"/>
+   </g>
+   <g id="text_5">
+    <text style="font-size: 11px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #233349" x="250.181647" y="58.46401" transform="rotate(-0 250.181647 58.46401)">g</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="pb2c98ee9f4">
+   <rect x="12.96" y="12.96" width="257.212235" height="203.904"/>
+  </clipPath>
+ </defs>
+</svg>

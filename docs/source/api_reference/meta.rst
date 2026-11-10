@@ -3,19 +3,40 @@
 Configuration and enums
 =======================
 
-Top-level configuration
------------------------
+YAML cases are parsed into typed configuration models. Start with
+:doc:`../user_guide/configuration` for the file structure; use these references
+when reading or creating configurations in Python.
 
-.. currentmodule:: gridfoam.meta
+Case configuration
+------------------
+
+.. currentmodule:: gridfoam.meta.config
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/class.rst
 
    GridfoamConfig
+   SimulatorConfig
+   AxisProjectedFluxelConfig
+   ControlConfig
+   FvSchemesConfig
+   FvSolutionConfig
+   ConditionConfig
 
-Enums
------
+Loading YAML
+------------
+
+.. currentmodule:: gridfoam.meta.config.top
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/function.rst
+
+   load_config
+
+Mesh and field choices
+----------------------
 
 .. currentmodule:: gridfoam.meta.enums
 
@@ -23,26 +44,48 @@ Enums
    :toctree: generated
    :template: autosummary/class.rst
 
-   IbmType
+   ImmersedBoundaryMethodType
    MeshMotion
    DeviceType
+   ApplicationType
    DomainBoundaryPatch
-   FieldRole
+   BoundaryKind
+   FaceSide
+   BoundaryConditionType
+   PrecisionType
+   WriteControl
+
+Numerical methods
+-----------------
+
+.. currentmodule:: gridfoam.meta.enums
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
    DdtScheme
    GradScheme
    DivScheme
    LaplacianScheme
+   SnGradScheme
    SolverType
+   SolverGradMode
    NormType
    PreconditionerType
-   PrecisionType
-   FaceSide
-   BoundaryConditionType
-   ForceCoordMode
-   AlgorithmType
+
+Physical models
+---------------
+
+.. currentmodule:: gridfoam.meta.enums
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
    TransportModelType
    TurbulenceType
-
-Field-level configuration models live in :mod:`gridfoam.meta.config` and are
-validated as part of :class:`~gridfoam.meta.GridfoamConfig`. See
-:doc:`../user_guide/configuration` for YAML structure.
+   LaminarModelType
+   RASModelType
+   LESModelType
+   ForceCoordMode

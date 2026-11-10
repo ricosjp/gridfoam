@@ -21,7 +21,7 @@ simulator:
     writeInterval: 1000
     precision: float64
     output:
-      output_dir: validation/flow/kovasznay/outputs
+      output_dir: validations/flow/kovasznay/outputs
       base_name: kovasznay
       overwrite_file: true
 
