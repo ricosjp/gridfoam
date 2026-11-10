@@ -1,50 +1,34 @@
-# Configuration templates
+Case YAML templates
+===================
 
-`simple.yaml`, `piso.yaml`, and `pimple.yaml` are Jinja templates for immersed
-external flow. Render them before YAML parsing; the runner does not expand
-`{{ ... }}` placeholders. Run from the repository root so mesh and output
-paths resolve consistently.
+Starter cases under ``assets/``, grouped by physics rather than by
+solver name alone.
 
-| Parameter | Meaning |
-| --- | --- |
-| `mesh_path` | Immersed surface file path |
-| `magU_ref` | Inlet speed and reference speed for force coefficients |
-| `nu` | Kinematic viscosity |
-| `A_ref`, `L_ref` | Reference area and length for SIMPLE force coefficients |
+Layout
+------
 
-For example, render and validate a SIMPLE configuration:
+* ``laminar/`` — Stokes / laminar Newtonian flow
 
-```python
-from pathlib import Path
+  * ``simple.yaml`` — steady SIMPLE
+  * ``piso.yaml`` — transient PISO
+  * ``pimple.yaml`` — transient PIMPLE
 
-import yaml
-from jinja2 import Environment, StrictUndefined
+* ``heat/`` — Boussinesq heat transfer (needs ``properties.boussinesq``
+  **and** field ``T``; ``T`` alone does not enable heat)
 
-from gridfoam.meta.config import GridfoamConfig
+  * ``simple_conduction.yaml`` — ``beta = 0``, pure conduction
+  * ``simple_boussinesq.yaml`` — differentially heated cavity
+  * ``simple_wall_htc.yaml`` — HTC wall (``externalWallHeatFluxTemperature``)
 
-template = Environment(undefined=StrictUndefined).from_string(
-    Path("assets/simple.yaml").read_text()
-)
-rendered = template.render(
-    mesh_path="experiments/re_vs_cd/data/sphere.stl",
-    magU_ref=1.0,
-    nu=0.01,
-    A_ref=1.0,
-    L_ref=1.0,
-)
-config = GridfoamConfig.model_validate(yaml.safe_load(rendered))
-```
+* ``ras/`` — Reynolds-averaged turbulence
 
-Choose physical parameters, domain, resolution, output path, and device for
-your case before running. The templates default to CUDA; use
-`simulator.device: cpu` for CPU. Jinja2 is available in the development
-environment through the documentation dependencies.
+  * ``simple_k_epsilon.yaml``
+  * ``simple_spalart_allmaras.yaml``
 
-SIMPLE uses only `p` for pressure solves. PISO/PIMPLE optionally use `pFinal`
-on the last inner corrector's last non-orthogonal pass, in each PIMPLE outer
-iteration. Scalar initial and boundary values are numbers such as `0.0`;
-vectors use three-element lists.
+Copy a file, change the mesh / BCs / ``output_dir``, then run from the
+repository root::
 
-See the [configuration guide](../docs/source/user_guide/configuration.rst)
-for boundary behavior and the [case guide](../docs/source/user_guide/running_cases.rst)
-for runnable examples.
+    uv run python -c "from gridfoam.runner import Runner; Runner.from_config('assets/...').run()"
+
+Worked examples with OpenFOAM companions live under ``examples/``.
+Benchmark checks live under ``validation/``.

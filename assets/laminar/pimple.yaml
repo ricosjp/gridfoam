@@ -1,0 +1,138 @@
+# Laminar PIMPLE channel (pimpleFoam-style).
+# Each comment names the OpenFOAM file that block replaces.
+# gridfoam config file version
+version: 0.0.1
+
+# system/blockMeshDict
+fluxel:
+  domain:
+    coordinate_system: cartesian
+    lower: [0.0, 0.0, 0.0]
+    upper: [1.0, 0.1, 0.1]
+  root_resolution: [32, 16, 1]
+  target_level: 0
+  n_leaf_refinement: 0
+  ibm_type: axis_projected
+  motion: static
+
+simulator:
+  # system/controlDict
+  control:
+    deltaT: 0.01
+    endTime: 0.1
+    writeControl: timeStep
+    writeInterval: 1
+    # gridfoam; OpenFOAM selects this with WM_PRECISION_OPTION
+    precision: float64
+    # gridfoam writers; OpenFOAM writes time directories in the case
+    output:
+      output_dir: outputs/laminar_pimple
+      base_name: laminar_pimple
+      overwrite_file: true
+
+  # system/fvSchemes
+  fvSchemes:
+    ddtSchemes:
+      default: Euler
+    gradSchemes:
+      default: Gauss linear
+    divSchemes:
+      default: none
+      div(phi,U): Gauss upwind
+      div((nuEff*dev2(T(grad(U))))): Gauss linear
+    laplacianSchemes:
+      default: Gauss linear orthogonal
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: orthogonal
+    wallDist:
+      method: meshWave
+    fluxRequired:
+      p: true
+
+  # system/fvSolution
+  fvSolution:
+    solvers:
+      p:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-6
+        relTol: 0.05
+      pFinal:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-6
+        relTol: 0
+      U:
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-5
+        relTol: 0
+      UFinal:
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-5
+        relTol: 0
+    PIMPLE:
+      nOuterCorrectors: 2
+      nCorrectors: 1
+      nNonOrthogonalCorrectors: 0
+      momentumPredictor: true
+      ddtCorr: true
+      turbOnFinalIterOnly: false
+      consistent: false
+      transonic: false
+      pRefCell: 0
+      pRefValue: 0
+    relaxationFactors:
+      fields:
+        p: 0.3
+      equations:
+        U: 0.7
+    adjustPhi: true
+
+  # 0/U and 0/p
+  conditions:
+    U:
+      dimension: "[0 1 -1 0 0 0 0]"
+      internal: [1.0, 0.0, 0.0]
+      boundary:
+        inlet:
+          type: fixedValue
+          patches: [x_minus]
+          value: [1.0, 0.0, 0.0]
+        outlet:
+          type: zeroGradient
+          patches: [x_plus]
+        walls:
+          type: noSlip
+          patches: [y_minus, y_plus, z_minus, z_plus]
+    p:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        inlet:
+          type: zeroGradient
+          patches: [x_minus]
+        outlet:
+          type: fixedValue
+          patches: [x_plus]
+          value: 0.0
+        walls:
+          type: zeroGradient
+          patches: [y_minus, y_plus, z_minus, z_plus]
+
+  # constant/transportProperties and constant/turbulenceProperties
+  properties:
+    # constant/transportProperties (`type` is OpenFOAM transportModel)
+    transport:
+      type: Newtonian
+      nu: 0.01
+    # constant/turbulenceProperties
+    turbulence:
+      simulationType: laminar
+      model: Stokes
+
+  # gridfoam run device; OpenFOAM has no counterpart
+  device: cuda
