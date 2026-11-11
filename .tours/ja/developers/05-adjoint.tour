@@ -1,0 +1,79 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
+  "title": "08 JA: 微分と随伴を実装する",
+  "description": "線形求解の陰的随伴と、定常反復の固定点随伴。勾配を運ぶスキーム、ソルバ、学習ループ向け。勾配の使い方は「03 JA: 感度解析と最適化を使う」です。",
+  "steps": [
+    {
+      "title": "グラフを切るのは明示した境界だけ",
+      "description": "微分したい量は PyTorch テンソルのまま保持します。NumPy への変換は、グラフを落とすと決めた外部ライブラリかシリアライズの境界だけです。\n\n線形ソルバの既定は陰的随伴です。順方向の反復は勾配追跡なしで走り、`attach_adjoint` が逆方向を足します。Krylov ソルバは `grad_mode=\"unrolled\"` で反復を記録できます。これは Python 引数であり、ケースファイルの設定ではありません。",
+      "file": "docs/source/contributor_guide/architecture/guidelines.rst",
+      "pattern": "implicit adjoint"
+    },
+    {
+      "title": "求解 1 回の勾配モード",
+      "description": "`adjoint` は切り離した値で解き、転置求解を 1 回付けます。`unrolled` は Krylov 反復をグラフに残します。初期推定はどちらのモードでも微分しません。GAMG、smoothSolver、PyAMG は `unrolled` を拒否します。",
+      "file": "src/gridfoam/meta/enums.py",
+      "pattern": "class SolverGradMode"
+    },
+    {
+      "title": "方程式が呼ぶ入口",
+      "description": "`solve` の `grad_mode` の既定は `ADJOINT` です。設定オブジェクトも、注入した `ILinearSolver` も、この引数を受けます。",
+      "file": "src/gridfoam/linalg/solve.py",
+      "pattern": "def solve"
+    },
+    {
+      "title": "解に VJP を載せる",
+      "description": "順方向は与えられた解を返し、係数と解を保存します。`_adjoint_vjp` が `autograd.Function` の backward です。返ったテンソルを場へ戻せば、勾配はソースと LDU 係数まで届きます。",
+      "file": "src/gridfoam/linalg/adjoint.py",
+      "pattern": "def attach_adjoint"
+    },
+    {
+      "title": "転置求解の 1 回",
+      "description": "`lambda` は `A^T lambda = dL/dpsi` を解きます。ソース勾配は `lambda`、対角勾配は `-lambda_i psi_i`、上三角の勾配は `-lambda[lower] psi[upper]`、下三角の勾配は `-lambda[upper] psi[lower]` です。収束しない転置求解は例外になります。零勾配を黙って返すことはありません。",
+      "file": "src/gridfoam/linalg/adjoint.py",
+      "pattern": "def _adjoint_vjp"
+    },
+    {
+      "title": "制約は組立のあと",
+      "description": "緩和と固定セル制約を課したあと、上の `grad_mode` で解きます。境界係数は組立前に評価します。行列の契約は、制約行を消す前の結合を残します。フラックス再構成にその結合が必要なためです。この経路に載るスキームは、小さい決定的な問題で主変数と勾配の両方を比較します。",
+      "file": "src/gridfoam/equation/helper.py",
+      "pattern": "def solve_relaxed"
+    },
+    {
+      "title": "展開される外側反復",
+      "description": "最適化例が使う共有ヘルパは、外側の SIMPLE ループを Python のグラフに残し、内側の線形求解だけを陰的随伴にします。反復が増えると、残る中間状態も増えます。ヘルパが扱うのは熱を含む層流 SIMPLE で、固定点アダプタより範囲が広いです。",
+      "file": "examples/_differentiable.py",
+      "pattern": "outer SIMPLE loop is"
+    },
+    {
+      "title": "収束点だけを微分する",
+      "description": "定常問題では、順方向を `no_grad` で収束させ、軌跡を残しません。パラメータが勾配を必要とするときだけ、収束状態へベクトル・ヤコビアン積を付けます。\n\nこれは一次微分です。格子トポロジが変わる問題や過渡の履歴には、別の問題アダプタと随伴法が必要です。順方向も逆方向も収束が必要で、失敗は `AdjointConvergenceError` です。",
+      "file": "src/gridfoam/adjoint/fixed_point.py",
+      "pattern": "class FixedPointAdjoint"
+    },
+    {
+      "title": "逆方向は 1 反復を再実行する",
+      "description": "収束状態で `step` を 1 回だけ記録し、その VJP を随伴反復へ適用します。順方向の軌跡をテープに残す必要はありません。随伴反復は、線形化写像として収束する必要があります。",
+      "file": "src/gridfoam/adjoint/fixed_point.py",
+      "pattern": "def _attach"
+    },
+    {
+      "title": "SIMPLE を固定点問題にする",
+      "description": "`setup` は求解しません。パラメータに依存するテンソルと場の型だけを結び直します。格子、離散化、線形ソルバは再利用します。同じコールバックが、逆方向では切り離したパラメータで走ります。\n\n現在のアダプタは、エネルギーなしの層流 SIMPLE です。輸送乱流、熱、放射、ユーザ方程式、過渡アルゴリズムは対象外で、黙って凍結もしません。再生中に固定境界セルの集合が変わることはエラーです。収束しない線形求解もエラーです。",
+      "file": "src/gridfoam/adjoint/simple.py",
+      "pattern": "def step"
+    },
+    {
+      "title": "小さいキャビティの具体例",
+      "description": "格子とスキームは一度組みます。`(nu, lid_speed)` は再生のたびに結び直します。損失はキャビティ上半分の平均 `Ux` です。スクリプトはファイルを書きません。\n\n```sh\nuv run python examples/optimize/simple_fixed_point.py\n```",
+      "file": "examples/optimize/simple_fixed_point.py",
+      "pattern": "def build_problem"
+    },
+    {
+      "title": "主変数と勾配の両方を確認する",
+      "description": "固定点写像そのものは `tests/unit/adjoint/test_fixed_point.py` です。SIMPLE キャビティの平均速度は `test_simple.py` です。線形ソルバの VJP は `tests/unit/linalg/test_adjoint.py` です。変更のあとは、小さい決定的な問題で値と勾配の両方を比較します。",
+      "file": "tests/unit/adjoint/test_simple.py",
+      "pattern": "def _solve_mean"
+    }
+  ]
+}

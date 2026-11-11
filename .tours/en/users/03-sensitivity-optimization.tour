@@ -1,0 +1,43 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
+  "title": "03 EN: Use sensitivity and optimization",
+  "description": "Match a boundary value or a material property with gradients. Implementing the linear-solver adjoint is the developer tour \"08 EN: Implement derivatives and adjoints\".",
+  "steps": [
+    {
+      "title": "Two ways to use a gradient",
+      "description": "`examples/optimize/` recovers one parameter from a synthetic observation. `examples/sensitivity/` compares autograd with central finite differences for the weights of assembled terms.\n\nNeither workflow writes VTK or CSV. Check `simulator.device` in each YAML file.",
+      "file": "docs/source/examples/index.rst",
+      "pattern": "synthetic"
+    },
+    {
+      "title": "A boundary value as a parameter",
+      "description": "The lid speed is an `nn.Parameter`. The fit updates it until the mean `Ux` near the lid matches the target. The boundary value stays a tensor, so the gradient reaches the moving wall.\n\n```sh\nuv run python examples/optimize/lid_velocity/run.py\n```\n\nThe same pattern under `examples/optimize/` recovers inlet speed, wall temperature, viscosity, inlet pressure, and the Prandtl number.",
+      "file": "examples/optimize/lid_velocity/run.py",
+      "pattern": "dirichlet"
+    },
+    {
+      "title": "The outer iterations are unrolled",
+      "description": "The shared helper runs SIMPLE for an exact number of iterations. Each linear solve uses its implicit adjoint, and the outer iterations remain on the computation graph. Memory grows with the iteration count.\n\nThe inputs you can replace are:\n\n- `dirichlet` — `fixedValue` data, keeping the tensor gradient\n- `nu` — scales the case kinematic viscosity\n- `pr` — scales laminar thermal diffusion by `Pr_case / pr`\n- `operators` — scales assembled terms\n\nTransported turbulence, radiation, and user-defined extra equations are outside this helper.",
+      "file": "examples/_differentiable.py",
+      "pattern": "implicit derivative"
+    },
+    {
+      "title": "Sensitivity to term weights",
+      "description": "The quantity of interest is the mean velocity near the outlet of a pressure-driven channel. The following momentum terms are perturbed around unit weights, and `dJ/dw` is compared with a central difference:\n\n- `laplacian(nuEff,U)` — viscous diffusion\n- `div(phi,U)` — convection\n- `div((nuEff*dev2(T(grad(U)))))` — explicit stress divergence\n\nThe temperature example is `examples/sensitivity/temperature/run.py`.",
+      "file": "examples/sensitivity/outlet_velocity/run.py",
+      "pattern": "\"laplacian\\(nuEff,U\\)\""
+    },
+    {
+      "title": "Differentiate only the converged fixed point",
+      "description": "A converged steady state can be differentiated without keeping every iteration on the graph. The forward pass records no trajectory. The backward pass repeats the vector-Jacobian product of one iteration at the converged state.\n\nThis uses less memory than unrolling and is meant for steady problems. The script treats viscosity and lid speed as parameters together.\n\n```sh\nuv run python examples/optimize/simple_fixed_point.py\n```",
+      "file": "examples/optimize/simple_fixed_point.py",
+      "pattern": "def build_problem"
+    },
+    {
+      "title": "The library entry point",
+      "description": "`prepare_flow_problem` builds the mesh and schemes once. Each `solve` creates fresh fields and an algorithm. No snapshots are written.\n\nPass exactly one of `steps` or `convergence`. `steps` performs that many updates even when the field already looks steady. `convergence` is SIMPLE-only and differentiates the updates executed before stopping; the stopping decision itself is not differentiated. YAML `endTime` and `residualControl` do not stop this loop.\n\nThe initial velocity has shape `(number of cells, 3)`. Conversion to the grid dtype keeps its gradient. The supported range is a fixed mesh, laminar Stokes flow, a Newtonian fluid, and the fields `U` and `p`. Heat and moving meshes use `examples/_differentiable.py`.",
+      "file": "src/gridfoam/runner/flow_problem.py",
+      "pattern": "Differentiate the executed updates"
+    }
+  ]
+}

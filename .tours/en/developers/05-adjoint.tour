@@ -1,0 +1,79 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
+  "title": "08 EN: Implement derivatives and adjoints",
+  "description": "The implicit adjoint of a linear solve, and the fixed-point adjoint of a steady iteration. For schemes, solvers, and training loops that carry gradients. Using those gradients is the tour \"03 EN: Use sensitivity and optimization\".",
+  "steps": [
+    {
+      "title": "Cut the graph only at an explicit boundary",
+      "description": "Keep differentiable quantities as PyTorch tensors. Convert to NumPy only at an external-library or serialization boundary that is meant to drop the graph.\n\nLinear solvers default to an implicit adjoint. The forward iteration runs without gradient tracking, and `attach_adjoint` supplies the backward path. Krylov solvers can record the iteration with `grad_mode=\"unrolled\"`. That is a Python argument, not a case-file setting.",
+      "file": "docs/source/contributor_guide/architecture/guidelines.rst",
+      "pattern": "implicit adjoint"
+    },
+    {
+      "title": "Gradient mode of one solve",
+      "description": "`adjoint` solves on detached values and attaches one transposed solve. `unrolled` records a Krylov iteration on the graph. The initial guess is not differentiated in either mode. GAMG, smoothSolver, and PyAMG reject `unrolled`.",
+      "file": "src/gridfoam/meta/enums.py",
+      "pattern": "class SolverGradMode"
+    },
+    {
+      "title": "The entry point equations call",
+      "description": "The default `grad_mode` of `solve` is `ADJOINT`. A configuration object and an injected `ILinearSolver` both receive that argument.",
+      "file": "src/gridfoam/linalg/solve.py",
+      "pattern": "def solve"
+    },
+    {
+      "title": "Attach a VJP to the solution",
+      "description": "The forward pass returns the given solution and saves the coefficients and the solution. `_adjoint_vjp` is the `autograd.Function` backward. Putting the returned tensor back on the field carries gradients through the source and the LDU coefficients.",
+      "file": "src/gridfoam/linalg/adjoint.py",
+      "pattern": "def attach_adjoint"
+    },
+    {
+      "title": "One transposed solve",
+      "description": "`lambda` solves `A^T lambda = dL/dpsi`. The source gradient is `lambda`, the diagonal gradient is `-lambda_i psi_i`, the upper coefficient gradient is `-lambda[lower] psi[upper]`, and the lower coefficient gradient is `-lambda[upper] psi[lower]`. A transposed solve that does not converge raises; it does not silently return a zero gradient.",
+      "file": "src/gridfoam/linalg/adjoint.py",
+      "pattern": "def _adjoint_vjp"
+    },
+    {
+      "title": "Constraints come after assembly",
+      "description": "Relaxation and fixed-cell constraints are applied, and then the system is solved with the `grad_mode` above. Boundary coefficients are evaluated before assembly. The matrix contract keeps the couplings from before constrained rows are eliminated, because flux reconstruction needs them. A scheme on this path should compare both the primal result and the gradient on a small deterministic problem.",
+      "file": "src/gridfoam/equation/helper.py",
+      "pattern": "def solve_relaxed"
+    },
+    {
+      "title": "The unrolled outer iteration",
+      "description": "The shared helper used by the optimization examples keeps the outer SIMPLE loop on the Python graph and makes only the inner linear solves implicit adjoints. More iterations retain more intermediate state. The helper covers laminar SIMPLE, including heat, which is a wider range than the fixed-point adapter.",
+      "file": "examples/_differentiable.py",
+      "pattern": "outer SIMPLE loop is"
+    },
+    {
+      "title": "Differentiate only the converged point",
+      "description": "For a steady problem, the forward pass converges under `no_grad` and records no trajectory. A vector-Jacobian product is attached to the converged state only when a parameter requires a gradient.\n\nThis is a first-order derivative. A changing mesh topology or a transient history needs another problem adapter and adjoint method. Both the forward and backward solves must converge; failure raises `AdjointConvergenceError`.",
+      "file": "src/gridfoam/adjoint/fixed_point.py",
+      "pattern": "class FixedPointAdjoint"
+    },
+    {
+      "title": "Backward replays one iteration",
+      "description": "At the converged state, `step` is recorded once and its VJP is applied through the adjoint iteration. The forward trajectory does not need to stay on the tape. The adjoint iteration has to converge as a linearized map.",
+      "file": "src/gridfoam/adjoint/fixed_point.py",
+      "pattern": "def _attach"
+    },
+    {
+      "title": "SIMPLE as a fixed-point problem",
+      "description": "`setup` does not solve. It rebinds only the tensors and field templates that depend on the parameters. The grid, discretisation, and linear solvers are reused. The same callback runs during backward on detached parameter leaves.\n\nThe current adapter is laminar SIMPLE without energy. Transported turbulence, heat, radiation, user equations, and transient algorithms are outside it; they are not silently frozen. A change in the set of fixed boundary cells during replay is an error, as is a linear solve that does not converge.",
+      "file": "src/gridfoam/adjoint/simple.py",
+      "pattern": "def step"
+    },
+    {
+      "title": "A small cavity as a concrete example",
+      "description": "The mesh and schemes are built once. `(nu, lid_speed)` is rebound on every replay. The loss is the mean `Ux` in the upper half of the cavity. The script writes no files.\n\n```sh\nuv run python examples/optimize/simple_fixed_point.py\n```",
+      "file": "examples/optimize/simple_fixed_point.py",
+      "pattern": "def build_problem"
+    },
+    {
+      "title": "Check the primal and the gradient",
+      "description": "The fixed-point map itself is `tests/unit/adjoint/test_fixed_point.py`. Mean velocity in a SIMPLE cavity is `test_simple.py`. The linear-solver VJP is `tests/unit/linalg/test_adjoint.py`. After a change, compare both values and gradients on a small deterministic problem.",
+      "file": "tests/unit/adjoint/test_simple.py",
+      "pattern": "def _solve_mean"
+    }
+  ]
+}

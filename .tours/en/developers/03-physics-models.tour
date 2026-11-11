@@ -1,0 +1,55 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
+  "title": "06 EN: Add a physical model",
+  "description": "How viscosity, turbulence, and heat reach the momentum and energy equations. For constitutive relations and transport equations. The discretisation itself is \"05 EN: Add a finite-volume scheme\".",
+  "steps": [
+    {
+      "title": "The domain chooses the package",
+      "description": "A physical model uses the numerical layers to evaluate a constitutive relation or to solve a transport equation. Leave the discretisation in `fv`.\n\n- Laminar viscosity — `physics/flow/viscosity.py`\n- Turbulence closures — `physics/turbulence/closure.py` and `models.py`\n- Transported turbulence — `physics/turbulence/transport/`\n- Temperature, buoyancy, and radiation — `physics/heat/`\n\nCoefficients and serialized names belong in `meta/config/property.py` and `meta/enums.py`. Keep the calculation in PyTorch so a material property can be an optimization input.",
+      "file": "docs/source/contributor_guide/extending/adding_model.rst",
+      "pattern": "Physical models live under"
+    },
+    {
+      "title": "Names and coefficients the user selects",
+      "description": "`properties` holds transport, turbulence, optional Boussinesq, and radiation. Add a new model name as a configuration class and an enum in this area first. The numerical formula stays out of the configuration model.",
+      "file": "src/gridfoam/meta/config/property.py",
+      "pattern": "class PropertiesConfig"
+    },
+    {
+      "title": "Laminar viscosity",
+      "description": "This is the cell-centred kinematic viscosity, following OpenFOAM's viscosityModel. The strain rate comes from the velocity gradient. The return value stays a tensor, so gradients of `nu` and of non-Newtonian coefficients reach the momentum equation.",
+      "file": "src/gridfoam/physics/flow/viscosity.py",
+      "pattern": "def kinematic_viscosity"
+    },
+    {
+      "title": "Momentum only sees nuEff",
+      "description": "The momentum equation does not know which turbulence model produced the viscosity. It passes `nuEff` to the Laplacian and to the stress divergence. Term signs are applied here. Pressure and buoyancy stay out of this dictionary; the predictor adds them to the right-hand side.",
+      "file": "src/gridfoam/physics/flow/momentum.py",
+      "pattern": "laplacian_name\\(VELOCITY, NU_EFF\\)"
+    },
+    {
+      "title": "Contract for transported turbulence",
+      "description": "A transported model implements two methods:\n\n- `momentum_viscosity` — effective viscosity for momentum. A state that already carries `nu_eff` is returned unchanged, keeping the previous correction.\n- `correct` — update the turbulence fields after the pressure equation.\n\nThe model keeps the discretisation, linear solvers, term weights, and Crank–Nicolson history. The methods receive the evolving velocity, flux, and time step.",
+      "file": "src/gridfoam/physics/turbulence/transport/interfaces.py",
+      "pattern": "def momentum_viscosity"
+    },
+    {
+      "title": "Select an implementation from configuration",
+      "description": "This function branches to k-epsilon, realizable k-epsilon, Spalart–Allmaras, and the algebraic models. A new transported model needs a configuration class, a branch here, and the required-field metadata in `physics/turbulence/models.py`. `AlgebraicTransport` is the algebraic example.",
+      "file": "src/gridfoam/physics/turbulence/transport/factory.py",
+      "pattern": "def make_turbulence"
+    },
+    {
+      "title": "Temperature and buoyancy",
+      "description": "The energy equation is `TemperatureEquation`. Density ratio, the buoyancy source, and the hydrostatic flux are functions in the same module, called by the coupling stage. YAML enables heat with both `boussinesq` and a field named `T`. The conduction starter sets `beta: 0` to disable buoyancy.",
+      "file": "src/gridfoam/physics/heat/boussinesq.py",
+      "pattern": "class TemperatureEquation"
+    },
+    {
+      "title": "Check that the coefficient reaches the equation",
+      "description": "Unit tests for viscosity, stress, turbulence transport, and Boussinesq live in this directory. After adding a model, check that its coefficient enters the momentum or energy terms, in addition to checking that the configuration parses.",
+      "directory": "tests/unit/physics"
+    }
+  ],
+  "nextTour": "07 EN: Add a pressure–velocity algorithm"
+}

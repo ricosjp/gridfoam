@@ -1,0 +1,68 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
+  "title": "07 JA: 圧力速度アルゴリズムを追加する",
+  "description": "SIMPLE、PISO、PIMPLE が共有する段と、ドライバだけが持つ反復回数。更新順序を変える人向け。",
+  "steps": [
+    {
+      "title": "順序と計算を分ける",
+      "description": "流れアルゴリズムが決めるのは、運動量、熱、圧力、乱流をどの順で何回更新するかです。対流スキームと粘性式は、既存の `fv` と `physics` に残します。\n\n新しいドライバには次が必要です。\n\n1. `meta/config/fvsolution.py` の設定\n2. `IFlowAlgorithm` の実装\n3. `algorithm/factory.py` の分岐\n4. `Simulation` が収束を判定する場所\n5. 設定、段の順序、小さい完走ケースのテスト",
+      "file": "docs/source/contributor_guide/extending/adding_algorithm.rst",
+      "pattern": "A flow algorithm defines the order"
+    },
+    {
+      "title": "1 ステップの入出力",
+      "description": "`step` は `CouplingState` と `StepTime` を受けます。更新後の状態、求解記録、収束情報を `AlgorithmResult` で返します。状態は速度、圧力、フラックス、粘性、任意の温度を持ちます。",
+      "file": "src/gridfoam/algorithm/interfaces.py",
+      "pattern": "class IFlowAlgorithm"
+    },
+    {
+      "title": "ユーザが選ぶドライバ",
+      "description": "`SIMPLE`、`PISO`、`PIMPLE` のうちちょうど 1 つが結合アルゴリズムです。複数を書くと検証で失敗します。反復回数、非直交補正、圧力参照セルは、対応する設定クラスにあります。",
+      "file": "src/gridfoam/meta/config/fvsolution.py",
+      "pattern": "class FvSolutionConfig"
+    },
+    {
+      "title": "ランナーは具象クラスで分岐しない",
+      "description": "SIMPLE の設定があれば `Simple`、PISO なら `Piso`、PIMPLE なら `Pimple` を返します。乱流設定が空のとき、ドライバは状態として渡された粘性を使います。",
+      "file": "src/gridfoam/algorithm/factory.py",
+      "pattern": "if config\\.SIMPLE is not None"
+    },
+    {
+      "title": "共有する段の順序",
+      "description": "3 つのドライバは、同じ段をこの順で呼びます。\n\n粘性 → 運動量予測 → エネルギー → 圧力補正 → after-pressure フック → 乱流\n\n1 つの段を差し替えるときは `dataclasses.replace` を使います。繰り返し回数、最終反復の判定、収束方針はドライバが持ちます。過渡ドライバは、補正ループの前に旧時刻を 1 回だけ保存します。",
+      "file": "src/gridfoam/algorithm/coupling/iteration.py",
+      "pattern": "class CouplingIteration"
+    },
+    {
+      "title": "圧力補正の内側",
+      "description": "凍結した運動量行列に対し、この段は HbyA、圧力 Poisson 方程式、速度とフラックスの更新を `nCorrectors` 回繰り返します。非直交の追加反復もこの段です。`constrainHbyA` などの境界制約は `algorithm/support` にあります。",
+      "file": "src/gridfoam/algorithm/coupling/corrector.py",
+      "pattern": "class PressureCorrector"
+    },
+    {
+      "title": "SIMPLE は時間項なしの 1 周",
+      "description": "定常反復は共有順序を 1 回実行します。`StepTime` は無視されるので、運動量、熱、乱流は `ddt` を組みません。`grad_mode` は線形ソルバへ渡り、既定は陰的随伴です。このドライバが絶対残差を判定します。相対残差の初回基準は、呼び出し側がステップをまたいで保持します。",
+      "file": "src/gridfoam/algorithm/simple.py",
+      "pattern": "def step"
+    },
+    {
+      "title": "PISO は時刻を 1 回保存する",
+      "description": "1 時間ステップは旧時刻を 1 回保存し、予測子のあと圧力補正を `nCorrectors` 回実行します。圧力は緩和しません。フラックスは時間補正 `ddtCorr` を使います。乱流補正は圧力ループのあとです。",
+      "file": "src/gridfoam/algorithm/piso.py",
+      "pattern": "One time step archives"
+    },
+    {
+      "title": "PIMPLE は外側補正を繰り返す",
+      "description": "旧時刻の保存は、時間ステップにつき 1 回のままです。そのあと共有順序を外側補正の回数だけ繰り返します。after-pressure フックは最終外側反復だけで走ります。`TurbulencePolicy` が、乱流を毎回行うか最終外側だけかを選びます。",
+      "file": "src/gridfoam/algorithm/pimple.py",
+      "pattern": "Archive fields and run outer correctors"
+    },
+    {
+      "title": "停止はランナーが見る",
+      "description": "ランナーはステップの先頭でユーザスカラーを保存し、流れの旧時刻はドライバに任せます。SIMPLE の `converged` はここでの残差判定で立ち、`Runner.iterate` がそのフラグを見て停止します。新しいドライバの停止条件は、この判定にも反映します。",
+      "file": "src/gridfoam/runner/simulation.py",
+      "pattern": "archive_equations\\(self, dt0\\)"
+    }
+  ],
+  "nextTour": "08 JA: 微分と随伴を実装する"
+}

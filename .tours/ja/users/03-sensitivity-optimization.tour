@@ -1,0 +1,43 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
+  "title": "03 JA: 感度解析と最適化を使う",
+  "description": "勾配で境界値や物性を目標に合わせる。線形ソルバの随伴を実装する作業は、開発者向けの「08 JA: 微分と随伴を実装する」です。",
+  "steps": [
+    {
+      "title": "勾配の 2 つの使い方",
+      "description": "`examples/optimize/` は合成した観測からパラメータを 1 つ戻します。`examples/sensitivity/` は、組み立てた項の重みについて自動微分と中心差分を比較します。\n\nどちらも VTK も CSV も書きません。各 YAML の `simulator.device` を確認してください。",
+      "file": "docs/source/examples/index.rst",
+      "pattern": "synthetic"
+    },
+    {
+      "title": "境界値をパラメータにする",
+      "description": "蓋速度は `nn.Parameter` です。蓋付近の平均 `Ux` が目標に合うまで更新します。境界値はテンソルのままなので、勾配は移動壁まで届きます。\n\n```sh\nuv run python examples/optimize/lid_velocity/run.py\n```\n\n`examples/optimize/` の同じ形で、入口速度、壁温、粘性、入口圧力、Prandtl 数を戻せます。",
+      "file": "examples/optimize/lid_velocity/run.py",
+      "pattern": "dirichlet"
+    },
+    {
+      "title": "外側反復は展開する",
+      "description": "共有ヘルパは SIMPLE を指定した回数だけ実行します。各線形求解は陰的随伴を使い、外側反復は計算グラフに残ります。メモリは反復数に応じて増えます。\n\n差し替えられる入力は次です。\n\n- `dirichlet` — `fixedValue` の値。テンソルの勾配を保持する\n- `nu` — ケースの動粘性係数をスケールする\n- `pr` — 層流の温度拡散を `Pr_case / pr` でスケールする\n- `operators` — 組み立て済みの項をスケールする\n\n輸送乱流、放射、ユーザ定義の追加方程式は、このヘルパの対象外です。",
+      "file": "examples/_differentiable.py",
+      "pattern": "implicit derivative"
+    },
+    {
+      "title": "項の重みに対する感度",
+      "description": "関心量は、圧力駆動チャネルの出口付近の平均流速です。次の運動量項を単位重みのまわりで動かし、`dJ/dw` を中心差分と比較します。\n\n- `laplacian(nuEff,U)` — 粘性拡散\n- `div(phi,U)` — 対流\n- `div((nuEff*dev2(T(grad(U)))))` — 明示的な応力発散\n\n温度の例は `examples/sensitivity/temperature/run.py` です。",
+      "file": "examples/sensitivity/outlet_velocity/run.py",
+      "pattern": "\"laplacian\\(nuEff,U\\)\""
+    },
+    {
+      "title": "収束した固定点だけを微分する",
+      "description": "収束した定常状態は、すべての反復をグラフに残さずに微分できます。順方向は軌跡を記録しません。逆方向は、収束状態における 1 反復のベクトル・ヤコビアン積を繰り返します。\n\n展開よりメモリが小さく、定常問題向けです。このスクリプトは粘性と蓋速度を同時にパラメータにします。\n\n```sh\nuv run python examples/optimize/simple_fixed_point.py\n```",
+      "file": "examples/optimize/simple_fixed_point.py",
+      "pattern": "def build_problem"
+    },
+    {
+      "title": "ライブラリとしての入口",
+      "description": "`prepare_flow_problem` は格子とスキームを一度組みます。`solve` のたびに場とアルゴリズムを作り直します。スナップショットは書きません。\n\n`steps` か `convergence` のどちらか一方を渡します。`steps` は、場がすでに定常に見えてもその回数だけ更新します。`convergence` は SIMPLE 専用で、停止するまでに実行した更新を微分します。停止判定そのものは微分しません。YAML の `endTime` と `residualControl` は、このループを止めません。\n\n初期速度の形状は `(セル数, 3)` です。格子の dtype への変換は勾配を保持します。対応範囲は固定格子、層流 Stokes、Newton 流体、場は `U` と `p` です。熱と移動格子は `examples/_differentiable.py` を使います。",
+      "file": "src/gridfoam/runner/flow_problem.py",
+      "pattern": "Differentiate the executed updates"
+    }
+  ]
+}

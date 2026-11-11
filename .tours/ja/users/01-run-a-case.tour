@@ -1,0 +1,86 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
+  "title": "01 JA: ケースを実行する",
+  "description": "同梱の lid-driven cavity を例に、YAML から VTK までの実行経路を追う。gridfoam を初めて動かす人向け。",
+  "steps": [
+    {
+      "title": "このリポジトリでできること",
+      "description": "gridfoam は Fluxel の階層格子上の非圧縮有限体積ソルバです。SIMPLE、PISO、PIMPLE、埋め込み境界、熱、乱流を扱え、勾配は PyTorch が供給します。\n\nまず `examples/` のケースを動かし、自分の計算は `assets/` をコピーして作ります。ソルバ自体を変更するときは、開発者向けの「04 JA: パッケージの歩き方」へ進んでください。",
+      "file": "README.md",
+      "pattern": "Differentiable fluid simulation on hierarchical grids"
+    },
+    {
+      "title": "コピーして使う雛形",
+      "description": "`assets/` は完成した計算ではなく、層流・熱・RANS の出発点です。リポジトリルートで次を実行します。\n\n```sh\ncp assets/laminar/piso.yaml my-case.yaml\n```\n\n`simulator.device` を `cpu` か `cuda` に合わせ、`output_dir` を結果の置き場にします。熱輸送には温度場 `T` と `simulator.properties.boussinesq` の両方が必要です。",
+      "file": "assets/README.md",
+      "pattern": "Starter cases"
+    },
+    {
+      "title": "格子は fluxel ブロック",
+      "description": "ケースは格子の `fluxel` と計算の `simulator` の 2 ブロックです。このキャビティは 0.1 × 0.1 × 0.01 の直方体で、根の解像度は `[20, 20, 1]`、細分化なし、軸投影の埋め込み境界、静止格子です。\n\n厚み方向は 1 セルです。ファイル後半の `empty` 境界と組んで、流れは二次元になります。YAML 内のパスは作業ディレクトリ相対なので、実行はリポジトリルートから行います。",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "root_resolution"
+    },
+    {
+      "title": "時間刻みと出力先",
+      "description": "`control` は OpenFOAM の controlDict に相当します。このケースは PISO なので、`deltaT` は時間刻み、`endTime` は終了時刻です。SIMPLE では `deltaT: 1` と整数の `endTime` が反復回数になります。\n\n`writeInterval` の 20 ステップごとにスナップショットを書き、実行完了時に VTK へ変換します。`overwrite_file: true` は、同じ `output_dir` にある既存の系列を置き換えます。",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "output_dir"
+    },
+    {
+      "title": "離散化スキーム",
+      "description": "`fvSchemes` のキーは OpenFOAM と同じ名前です。項ごとの指定がなければ `default` を使います。\n\n対流 `div(phi,U)` は `Gauss linear` です。`default: none` は、名前の無い発散項をエラーにします。別のスキームへは落ちません。ラプラシアンは非直交補正なしの `Gauss linear orthogonal` です。",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "divSchemes"
+    },
+    {
+      "title": "境界条件",
+      "description": "各場は次元、内部値、境界を持ちます。速度はベクトル `[Ux, Uy, Uz]`、圧力はスカラーです。\n\n上面 `domain:yPlus` は速度 1 の移動壁です。ほかの側面は `noSlip`、厚み方向は `empty` です。パッチ名は Fluxel の面です。壁の圧力は `zeroGradient` です。",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "movingWall:"
+    },
+    {
+      "title": "物性とデバイス",
+      "description": "`properties` は constant/transportProperties に相当します。流体は動粘性係数 `nu: 0.01` の Newton 流体で、乱流設定は層流 Stokes です。\n\n同梱ケースは `device: cuda` です。CPU 版で実行する前に `cpu` へ変えます。",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "device: cuda"
+    },
+    {
+      "title": "Python からの実行",
+      "description": "例のスクリプトは YAML を読み、最後まで進めます。リポジトリルートで次を実行します。\n\n```sh\nuv run python examples/cavity/gridfoam/run.py\n```\n\nカレントディレクトリがリポジトリルートでないと、YAML 内のパスが解決できず終了します。",
+      "file": "examples/cavity/gridfoam/run.py",
+      "pattern": "Runner\\.from_config"
+    },
+    {
+      "title": "コマンドライン",
+      "description": "同じ実行はモジュールとしても起動できます。\n\n```sh\nuv run python -m gridfoam.runner examples/cavity/gridfoam/case.yaml\n```\n\n引数はケース YAML のパスだけです。ログは INFO で、ステップ番号と時刻を出します。",
+      "file": "src/gridfoam/runner/__main__.py",
+      "pattern": "Run a Gridfoam YAML case"
+    },
+    {
+      "title": "検証してから計算に入る",
+      "description": "`from_config` は YAML を読み、時間刻み、場、ソルバ、スキーム、出力先を検証して `GridfoamConfig` にします。数値計算はまだ走っていません。SIMPLE と PISO の同時指定はここで失敗します。`overwrite_file: false` で出力先に既存の系列がある場合も失敗します。",
+      "file": "src/gridfoam/runner/runner.py",
+      "pattern": "def from_config"
+    },
+    {
+      "title": "prepare が最初のステップ前まで作る",
+      "description": "`prepare` の順序は固定です。格子、セル場、`Simulation`、ケースが設定していればポテンシャル流れの初期化です。このメソッドの終わりで、速度、圧力、フラックスが揃います。",
+      "file": "src/gridfoam/runner/runner.py",
+      "pattern": "CaseMesh\\.from_config"
+    },
+    {
+      "title": "1 ステップの順序",
+      "description": "`iterate` は実行が終わるまで次を繰り返します。\n\n1. 任意の `before_step`。移動境界はここで `case.remesh` を呼ぶ\n2. 時間を進める\n3. `Simulation.step`\n4. ポスト処理\n5. 書き出しスケジュールに合えばスナップショット\n\nSIMPLE は収束すると `endTime` より前でも停止できます。例外にはステップ番号と時刻が付きます。イテレータを途中で止めると、それまでに書いた配列は残ります。VTK 変換は完走したあとだけ行われます。",
+      "file": "src/gridfoam/runner/runner.py",
+      "pattern": "case\\.step\\(clock\\.index"
+    },
+    {
+      "title": "完走後に VTK になる",
+      "description": "ループ中は配列スナップショットを書きます。`finish` が正常終了後に VTK（`.vtu` / `.pvd`）へ変換します。キャビティの出力先は `examples/cavity/gridfoam/outputs` です。ParaView で速度 `U` と圧力 `p` を開きます。",
+      "file": "src/gridfoam/runner/output.py",
+      "pattern": "export_snapshots\\(case\\.config"
+    }
+  ],
+  "nextTour": "02 JA: ケース設定を読む"
+}

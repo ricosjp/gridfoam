@@ -1,0 +1,74 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
+  "title": "05 EN: Add a finite-volume scheme",
+  "description": "Follow a YAML scheme line until it becomes operator coefficients. For convection, gradient, diffusion, and time schemes.",
+  "steps": [
+    {
+      "title": "Four places to touch",
+      "description": "Finite-volume code belongs in `gridfoam.fv`. An explicit operator returns values or a field. An implicit operator assembles an `FvMatrix`. Keep the operator independent of the physical equation that uses it.\n\nAdd a scheme in this order:\n\n1. Add its serialized name in `meta/enums.py`.\n2. Parse its arguments into a typed selection in `meta/config/scheme_lines.py`.\n3. Implement the numerical behavior under `fv/operators/` or `fv/interpolate/`.\n4. Return that implementation from `fv/factory.py`.\n\nA time scheme keeps `ddt` and `ddt_corr` consistent and states how many old time levels the algorithm must archive.",
+      "file": "docs/source/contributor_guide/extending/adding_fv_scheme.rst",
+      "pattern": "Finite-volume code belongs"
+    },
+    {
+      "title": "The name written in YAML",
+      "description": "The value of `DivScheme` is the string written in `divSchemes`. Its methods decide what may follow that name:\n\n- `needs_flux` — the scheme reads the face flux `phi`\n- `is_limited` — a limiter blends central and upwind\n- `needs_grad` — a gradient scheme follows the name (`linearUpwind` and `LUST`)\n- `takes_coeff` — a coefficient follows `limitedLinear`\n\nA `V` suffix selects the vector TVD ratio. Gradient, Laplacian, time, and surface-normal schemes are enums in the same file.",
+      "file": "src/gridfoam/meta/enums.py",
+      "pattern": "class DivScheme"
+    },
+    {
+      "title": "The parsed selection",
+      "description": "Operators see this frozen data: the scheme, its coefficient, the gradient scheme, and `bounded`. Keep the raw YAML string out of the operator.",
+      "file": "src/gridfoam/meta/config/scheme_lines.py",
+      "pattern": "class DivSelection"
+    },
+    {
+      "title": "Split the line",
+      "description": "This parser separates a leading `bounded`, a coefficient, and the gradient named after `linearUpwind` or `LUST`. An unknown name or a coefficient outside its range raises `ValueError`. During configuration validation, a gradient key may be accepted unresolved.",
+      "file": "src/gridfoam/meta/config/scheme_lines.py",
+      "pattern": "def parse_div"
+    },
+    {
+      "title": "The term key, or default",
+      "description": "An explicit term key wins. Otherwise the `default` entry is used. A missing entry and default, or a selected `none`, is an error. There is no further implicit scheme. `none` also stands alone, with no arguments.",
+      "file": "src/gridfoam/meta/config/fvschemes.py",
+      "pattern": "def select_scheme"
+    },
+    {
+      "title": "Field names form the key",
+      "description": "The names inside `div(<names>)` are the `name` attributes of the face field and cell field, joined by commas. A field with no name cannot select a scheme. Gradient, Laplacian, and time lookups use the same rule.",
+      "file": "src/gridfoam/fv/discretization.py",
+      "pattern": "def div_scheme"
+    },
+    {
+      "title": "Implicit and explicit share the table",
+      "description": "`Fvm.div` looks up `div(<phi>, <psi>)` and assembles an `FvMatrix` with the factory's operator. Explicit `Fvc` reads the same `divSchemes` table and returns values. A new operator family needs an entry point on this class.",
+      "file": "src/gridfoam/fv/discretization.py",
+      "pattern": "Assemble the implicit convection"
+    },
+    {
+      "title": "From a selection to an implementation",
+      "description": "This method only forwards the selection to `GaussDiv`. Override it to replace that family. Equations and algorithms continue to use `IOperatorFactory`.",
+      "file": "src/gridfoam/fv/factory.py",
+      "pattern": "def div\\(self, selection: DivSelection\\)"
+    },
+    {
+      "title": "Coefficients of the convection matrix",
+      "description": "Implicit convection builds LDU coefficients from the scalar face flux `phi` and the owner weight. `lower = -w phi` and `upper = (1 - w) phi`, then the diagonal is the negative row sum.\n\nA corrected scheme stores `phi` times the explicit face correction in the source and in `face_flux_correction`, because flux reconstruction uses that correction. Use the grid's dtype and device, and handle internal faces, domain boundaries, and both immersed sides through the existing face interface.",
+      "file": "src/gridfoam/fv/operators/div.py",
+      "pattern": "lower_s = -weight"
+    },
+    {
+      "title": "Face values live in interpolation",
+      "description": "Linear, upwind, TVD limiting, and the explicit correction live here, outside the operator body. A scheme that needs a gradient receives `grad_scheme`. A limiter can be tested in this layer before assembling a whole mesh.",
+      "file": "src/gridfoam/fv/interpolate/surface.py",
+      "pattern": "def surface_interpolate"
+    },
+    {
+      "title": "Start from constant and linear fields",
+      "description": "The first expected results are constant and linear fields. Then check the property the scheme is meant to improve: conservation, convergence, boundedness, or symmetry. Cover scalars, multi-component fields, and the relevant boundary types. Corrected schemes need non-orthogonal or hanging-face geometry.\n\nMesh-based checks belong in `tests/integration/fv/`. Parser and limiter coefficients belong in `tests/unit/`. A scheme on a differentiable path also needs a gradient comparison.",
+      "file": "tests/unit/fv/operators/test_div.py",
+      "pattern": "def _constant_divergence"
+    }
+  ],
+  "nextTour": "06 EN: Add a physical model"
+}

@@ -1,0 +1,87 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
+  "title": "01 EN: Run a case",
+  "description": "Follow the bundled lid-driven cavity from its YAML file to VTK. Start here to run gridfoam.",
+  "steps": [
+    {
+      "title": "What this repository does",
+      "description": "gridfoam is a finite-volume solver for incompressible flow on Fluxel hierarchical grids. It supports SIMPLE, PISO, and PIMPLE, immersed boundaries, heat transfer, and turbulence. PyTorch supplies the gradients.\n\nRun a case under `examples/` first. Copy a file from `assets/` when you want your own setup. To change the solver itself, continue from the developer tour \"04 EN: Walk the packages\".",
+      "file": "README.md",
+      "pattern": "Differentiable fluid simulation on hierarchical grids"
+    },
+    {
+      "title": "Starter cases to copy",
+      "description": "`assets/` holds starting points for laminar flow, heat transfer, and RANS, rather than finished simulations. From the repository root:\n\n```sh\ncp assets/laminar/piso.yaml my-case.yaml\n```\n\nSet `simulator.device` to `cpu` or `cuda`, and set `output_dir` to the directory for your results. Heat transfer needs both a temperature field `T` and `simulator.properties.boussinesq`.",
+      "file": "assets/README.md",
+      "pattern": "Starter cases"
+    },
+    {
+      "title": "The mesh is the fluxel block",
+      "description": "A case has two blocks: `fluxel` for the mesh and `simulator` for the calculation. This cavity is a 0.1 × 0.1 × 0.01 box, with root resolution `[20, 20, 1]`, no refinement, an axis-projected immersed boundary, and a static mesh.\n\nThe thickness direction is one cell. Together with the `empty` boundary later in the file, that makes the flow two-dimensional. Paths inside the YAML are relative to the working directory, so run from the repository root.",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "root_resolution"
+    },
+    {
+      "title": "Time step and output",
+      "description": "`control` corresponds to OpenFOAM's controlDict. This case uses PISO, so `deltaT` is the time-step size and `endTime` is the end time. For SIMPLE, `deltaT: 1` and an integer `endTime` count iterations.\n\nA snapshot is written every `writeInterval` of 20 steps, then converted to VTK when the run finishes. `overwrite_file: true` replaces an existing series in the same `output_dir`.",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "output_dir"
+    },
+    {
+      "title": "Discretisation schemes",
+      "description": "The keys in `fvSchemes` use the same names as OpenFOAM. A term without its own entry uses `default`.\n\nConvection `div(phi,U)` is `Gauss linear`. `default: none` means an unnamed divergence term is an error; lookup does not fall through to another scheme. The Laplacian is `Gauss linear orthogonal`, with no non-orthogonal correction.",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "divSchemes"
+    },
+    {
+      "title": "Boundary conditions",
+      "description": "Each field has a dimension, an internal value, and boundaries. Velocity is the vector `[Ux, Uy, Uz]`; pressure is a scalar.\n\nThe top face `domain:yPlus` is a moving wall at speed 1. The other side walls are `noSlip`, and the thickness direction is `empty`. Patch names are Fluxel faces. Pressure on the walls is `zeroGradient`.",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "movingWall:"
+    },
+    {
+      "title": "Properties and device",
+      "description": "`properties` corresponds to constant/transportProperties. The fluid is Newtonian with kinematic viscosity `nu: 0.01`, and the turbulence setting is laminar Stokes.\n\nThe bundled case selects `device: cuda`. Change it to `cpu` before running a CPU installation.",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "device: cuda"
+    },
+    {
+      "title": "Run it from Python",
+      "description": "The example script loads the YAML and runs it to completion. From the repository root:\n\n```sh\nuv run python examples/cavity/gridfoam/run.py\n```\n\nThe script exits if the current directory is not the repository root, because paths inside the YAML would not resolve.",
+      "file": "examples/cavity/gridfoam/run.py",
+      "pattern": "Runner\\.from_config"
+    },
+    {
+      "title": "Command line",
+      "description": "The same run starts as a module:\n\n```sh\nuv run python -m gridfoam.runner examples/cavity/gridfoam/case.yaml\n```\n\nThe only argument is the path to the case YAML. Logging is INFO and reports the step index and time.",
+      "file": "src/gridfoam/runner/__main__.py",
+      "pattern": "Run a Gridfoam YAML case"
+    },
+    {
+      "title": "Validate before solving",
+      "description": "`from_config` reads the YAML and checks the time step, fields, solvers, schemes, and output destination, producing a `GridfoamConfig`. No numerical solve has run yet. Selecting both SIMPLE and PISO fails here, as does `overwrite_file: false` when the output directory already contains a series.",
+      "file": "src/gridfoam/runner/runner.py",
+      "pattern": "def from_config"
+    },
+    {
+      "title": "prepare builds everything before the first step",
+      "description": "The order inside `prepare` is fixed: mesh, cell fields, `Simulation`, then potential-flow initialisation when the case configures it. Velocity, pressure, and flux are ready at the end of this method.",
+      "file": "src/gridfoam/runner/runner.py",
+      "pattern": "CaseMesh\\.from_config"
+    },
+    {
+      "title": "Order of one step",
+      "description": "`iterate` repeats the following until the run is finished:\n\n1. Optional `before_step`. Moving boundaries call `case.remesh` here.\n2. Advance time.\n3. `Simulation.step`.\n4. Post-processing.\n5. A snapshot when the write schedule asks for one.\n\nSIMPLE can stop before `endTime` once it has converged. An exception is annotated with the step index and time. Stopping the iterator early keeps the arrays already written; VTK conversion happens only after a complete run.",
+      "file": "src/gridfoam/runner/runner.py",
+      "pattern": "case\\.step\\(clock\\.index"
+    },
+    {
+      "title": "VTK after a completed run",
+      "description": "The loop writes array snapshots. `finish` converts them to VTK (`.vtu` / `.pvd`) after a normal exit. The cavity writes to `examples/cavity/gridfoam/outputs`. Open velocity `U` and pressure `p` in ParaView.",
+      "file": "src/gridfoam/runner/output.py",
+      "pattern": "export_snapshots\\(case\\.config"
+    }
+  ],
+  "isPrimary": true,
+  "nextTour": "02 EN: Read a case file"
+}

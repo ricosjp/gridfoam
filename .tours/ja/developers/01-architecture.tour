@@ -1,0 +1,68 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
+  "title": "04 JA: パッケージの歩き方",
+  "description": "変更をどのパッケージに置くかを決める地図。スキーム、モデル、アルゴリズム、随伴の各ツアーへの入口です。",
+  "steps": [
+    {
+      "title": "変更を所有するパッケージ",
+      "description": "シミュレーションは、保持するデータと、それを更新する操作に分かれます。\n\n- `meta` — YAML の検証、列挙、場名、項名\n- `core` — 格子と、セル・面・境界の場\n- `boundary` — 境界条件の構築と評価\n- `fv` — 有限体積演算子、補間、`FvMatrix`\n- `linalg` — 線形ソルバと、線形求解の陰的随伴\n- `equation` — 項の合成、緩和、求解\n- `physics` — 粘性、乱流、熱\n- `algorithm` — SIMPLE、PISO、PIMPLE の更新順序\n- `adjoint` — 固定点随伴。線形求解の随伴とは別\n- `runner` / `post` / `io` — ケースの進行、観測、スナップショット、VTK",
+      "file": "docs/source/contributor_guide/architecture/packages.rst",
+      "pattern": "Use this map"
+    },
+    {
+      "title": "依存の向き",
+      "description": "下の数値層は `algorithm` も `runner` も import しません。`physics` は、自分を呼ぶ結合アルゴリズムに依存しません。計算に必要な場とインターフェースを引数で渡します。\n\n設定モデルは数値実装から独立しています。ユーザが選ぶ実装は、ファクトリか設定の境界で解決します。",
+      "file": "docs/source/contributor_guide/architecture/guidelines.rst",
+      "pattern": "Lower numerical layers"
+    },
+    {
+      "title": "実行が始まる場所",
+      "description": "`Runner.prepare` は、検証済みの設定から格子、場、`Simulation` を作ります。そのあとの時間ループは `iterate` が持ちます。",
+      "file": "src/gridfoam/runner/runner.py",
+      "pattern": "def prepare"
+    },
+    {
+      "title": "1 ステップの中身",
+      "description": "ユーザ定義スカラーを保存し、流れアルゴリズムを進め、乱流のあとに予定された方程式を解きます。残差制御から `converged` を立てるのは SIMPLE だけです。PISO と PIMPLE は `endTime` まで続きます。",
+      "file": "src/gridfoam/runner/simulation.py",
+      "pattern": "def step"
+    },
+    {
+      "title": "セル場の形",
+      "description": "`CellField.data` の形状は `(セル数, *成分形状)` です。スカラーは `(C,)`、速度は `(C, 3)`、2 階テンソルは `(C, 3, 3)` です。先頭軸は常に実体、つまりセルか面です。\n\n`with_data` は新しい場を返します。境界条件オブジェクトは残りますが、評価済みの値は落ちるので、演算子が使う前に再評価します。時間履歴は `store_old_time`、緩和に使う前反復は `prev_iter` です。",
+      "file": "src/gridfoam/core/fields/cell.py",
+      "pattern": "class CellField"
+    },
+    {
+      "title": "面は 4 ブロック",
+      "description": "通常の内部面は `single`、領域境界は `domain`、埋め込み面は owner 側と neighbour 側です。`pack` はこの順で連結します。埋め込み側は通常の内部面ではないので、その係数は境界ブロックに置きます。",
+      "file": "src/gridfoam/core/fields/face.py",
+      "pattern": "class FaceField"
+    },
+    {
+      "title": "項は FvMatrix",
+      "description": "陰的演算子は、LDU 係数、境界寄与、ソース、必要なときは明示的な面フラックス補正を返します。項は行列演算で合成します。固定セルの制約は、すべての項を合成して緩和したあとに、求解ヘルパが課します。物理フラックスは、その結合が残っている行列から再構成します。",
+      "file": "src/gridfoam/fv/matrix.py",
+      "pattern": "class FvMatrix"
+    },
+    {
+      "title": "物理は演算子を呼ぶ",
+      "description": "運動量は `ddt(U) + div(phi,U) - laplacian(nuEff,U) - div(応力)` を、項名から `FvMatrix` への辞書で返します。予測子が圧力勾配と浮力を右辺へ足します。このクラスは圧力速度アルゴリズムを import しません。",
+      "file": "src/gridfoam/physics/flow/momentum.py",
+      "pattern": "stress_divergence_name\\(VELOCITY\\)"
+    },
+    {
+      "title": "アルゴリズムは順序だけを選ぶ",
+      "description": "`fvSolution` の SIMPLE、PISO、PIMPLE のいずれか 1 つがドライバを選びます。方程式と乱流モデルは、どのドライバから呼ばれたかを知りません。",
+      "file": "src/gridfoam/algorithm/factory.py",
+      "pattern": "def make_flow_algorithm"
+    },
+    {
+      "title": "テンソルの置き場所",
+      "description": "テンソルは `grid.dtype` と `grid.device` で確保します。場の更新は `with_data` と `store_old_time` の戻り値を使います。格子から導いた量はその格子と一緒に保持します。モジュール大域のキャッシュは、別のシミュレーションのデータを混ぜることがあります。格子を差し替えたら、その格子のキャッシュも差し替えます。",
+      "file": "docs/source/contributor_guide/architecture/guidelines.rst",
+      "pattern": "Keep the entity axis"
+    }
+  ],
+  "nextTour": "05 JA: 有限体積スキームを追加する"
+}

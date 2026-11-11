@@ -1,0 +1,68 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
+  "title": "07 EN: Add a pressure–velocity algorithm",
+  "description": "The stages shared by SIMPLE, PISO, and PIMPLE, and the iteration counts that belong only to a driver. For a change to the update order.",
+  "steps": [
+    {
+      "title": "Separate order from the calculations",
+      "description": "A flow algorithm decides the order and the number of momentum, heat, pressure, and turbulence updates. Convection schemes and viscosity formulas stay in the existing `fv` and `physics` packages.\n\nA new driver needs:\n\n1. Configuration in `meta/config/fvsolution.py`.\n2. An `IFlowAlgorithm` implementation.\n3. A branch in `algorithm/factory.py`.\n4. The place where `Simulation` decides convergence.\n5. Tests for configuration, stage order, and a small complete case.",
+      "file": "docs/source/contributor_guide/extending/adding_algorithm.rst",
+      "pattern": "A flow algorithm defines the order"
+    },
+    {
+      "title": "Input and output of one step",
+      "description": "`step` receives a `CouplingState` and a `StepTime`. It returns the updated state, solve records, and convergence information in an `AlgorithmResult`. The state carries velocity, pressure, flux, viscosity, and an optional temperature.",
+      "file": "src/gridfoam/algorithm/interfaces.py",
+      "pattern": "class IFlowAlgorithm"
+    },
+    {
+      "title": "The driver the user selects",
+      "description": "Exactly one of `SIMPLE`, `PISO`, and `PIMPLE` is the coupling algorithm. Setting more than one fails validation. Iteration counts, non-orthogonal correctors, and the pressure reference cell live on the corresponding configuration class.",
+      "file": "src/gridfoam/meta/config/fvsolution.py",
+      "pattern": "class FvSolutionConfig"
+    },
+    {
+      "title": "The runner does not branch on the concrete class",
+      "description": "A filled SIMPLE setting returns `Simple`, PISO returns `Piso`, and PIMPLE returns `Pimple`. When the turbulence setting is empty, the driver uses the viscosity passed in the state.",
+      "file": "src/gridfoam/algorithm/factory.py",
+      "pattern": "if config\\.SIMPLE is not None"
+    },
+    {
+      "title": "The shared stage order",
+      "description": "All three drivers call the same stages in this order:\n\nviscosity → momentum predictor → energy → pressure correction → after-pressure hook → turbulence\n\nReplace one stage with `dataclasses.replace`. Repeat counts, the final-iteration decision, and the convergence policy stay on the driver. A transient driver archives old time levels once, before the corrector loops.",
+      "file": "src/gridfoam/algorithm/coupling/iteration.py",
+      "pattern": "class CouplingIteration"
+    },
+    {
+      "title": "Inside the pressure correction",
+      "description": "For a frozen momentum matrix, this stage repeats HbyA, the pressure Poisson equation, and the velocity and flux update `nCorrectors` times. Extra non-orthogonal iterations are part of this stage. Boundary constraints such as `constrainHbyA` live in `algorithm/support`.",
+      "file": "src/gridfoam/algorithm/coupling/corrector.py",
+      "pattern": "class PressureCorrector"
+    },
+    {
+      "title": "SIMPLE is one pass with no time term",
+      "description": "A steady iteration runs the shared order once. `StepTime` is ignored, so momentum, heat, and turbulence omit `ddt`. `grad_mode` is forwarded to the linear solvers and defaults to the implicit adjoint. This driver judges absolute residuals. The caller keeps the first-iteration baseline for relative residuals across steps.",
+      "file": "src/gridfoam/algorithm/simple.py",
+      "pattern": "def step"
+    },
+    {
+      "title": "PISO archives time once",
+      "description": "One time step archives old levels once, then runs pressure correction `nCorrectors` times after the predictor. Pressure is not relaxed. The flux uses the time correction `ddtCorr`. Turbulence correction follows the pressure loop.",
+      "file": "src/gridfoam/algorithm/piso.py",
+      "pattern": "One time step archives"
+    },
+    {
+      "title": "PIMPLE repeats the outer correctors",
+      "description": "Old levels are still archived once per time step. The shared order then repeats for the number of outer correctors. The after-pressure hook runs on the final outer iteration only. `TurbulencePolicy` chooses whether turbulence runs on every outer iteration or only the final one.",
+      "file": "src/gridfoam/algorithm/pimple.py",
+      "pattern": "Archive fields and run outer correctors"
+    },
+    {
+      "title": "The runner observes the stop",
+      "description": "The runner archives user scalars at the start of a step and leaves the flow's old time levels to the driver. SIMPLE's `converged` flag is set from the residual check here, and `Runner.iterate` stops when it sees that flag. A new driver's stopping condition needs an update in this check.",
+      "file": "src/gridfoam/runner/simulation.py",
+      "pattern": "archive_equations\\(self, dt0\\)"
+    }
+  ],
+  "nextTour": "08 EN: Implement derivatives and adjoints"
+}

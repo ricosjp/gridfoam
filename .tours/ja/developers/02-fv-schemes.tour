@@ -1,0 +1,74 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
+  "title": "05 JA: 有限体積スキームを追加する",
+  "description": "YAML のスキーム行が演算子の係数になるまでを追う。対流、勾配、拡散、時間スキーム向け。",
+  "steps": [
+    {
+      "title": "触る場所は 4 つ",
+      "description": "有限体積のコードは `gridfoam.fv` に置きます。明示演算子は値か場を返し、陰的演算子は `FvMatrix` を組み立てます。演算子は、それを使う物理方程式から独立させてください。\n\nスキームは次の順で足します。\n\n1. 直列化名を `meta/enums.py` に足す\n2. 引数を `meta/config/scheme_lines.py` で型付きの選択へパースする\n3. 数値を `fv/operators/` か `fv/interpolate/` に実装する\n4. `fv/factory.py` からその実装を返す\n\n時間スキームは `ddt` と `ddt_corr` を一致させ、アルゴリズムが保存する旧時刻の段数を明示します。",
+      "file": "docs/source/contributor_guide/extending/adding_fv_scheme.rst",
+      "pattern": "Finite-volume code belongs"
+    },
+    {
+      "title": "YAML に書く名前",
+      "description": "`DivScheme` の値が、`divSchemes` に書く文字列です。メソッドが、その名前のあとに何を書けるかを決めます。\n\n- `needs_flux` — 面フラックス `phi` を読む\n- `is_limited` — 制限関数が中心と風上を混ぜる\n- `needs_grad` — 名前のあとに勾配スキームが続く（`linearUpwind` と `LUST`）\n- `takes_coeff` — `limitedLinear` のあとに係数が続く\n\n`V` 接尾辞はベクトル形の TVD 比です。勾配、ラプラシアン、時間、面法線勾配のスキームも同じファイルの列挙です。",
+      "file": "src/gridfoam/meta/enums.py",
+      "pattern": "class DivScheme"
+    },
+    {
+      "title": "パース結果",
+      "description": "演算子が見るのは、この凍結データです。スキーム、係数、勾配スキーム、`bounded` が入ります。YAML の生文字列は演算子まで持ち込まないでください。",
+      "file": "src/gridfoam/meta/config/scheme_lines.py",
+      "pattern": "class DivSelection"
+    },
+    {
+      "title": "行を分解する",
+      "description": "このパーサは、先頭の `bounded`、係数、`linearUpwind` または `LUST` のあとの勾配名を分けます。未知の名前や範囲外の係数は `ValueError` です。設定の検証中は、勾配キーを未解決のまま受け付けられます。",
+      "file": "src/gridfoam/meta/config/scheme_lines.py",
+      "pattern": "def parse_div"
+    },
+    {
+      "title": "項のキーか default",
+      "description": "項の明示キーが優先されます。無ければ `default` を使います。エントリも `default` も無い場合、または選ばれた行が `none` の場合はエラーです。これ以上の暗黙スキームはありません。`none` は引数なしで単独です。",
+      "file": "src/gridfoam/meta/config/fvschemes.py",
+      "pattern": "def select_scheme"
+    },
+    {
+      "title": "場の名前がキーになる",
+      "description": "`div(<名前>)` の中の名前は、面場とセル場の `name` をカンマで結んだものです。名前の無い場はスキームを選べません。勾配、ラプラシアン、時間の検索も同じ規則です。",
+      "file": "src/gridfoam/fv/discretization.py",
+      "pattern": "def div_scheme"
+    },
+    {
+      "title": "陰的と明示で同じ表を使う",
+      "description": "`Fvm.div` は `div(<phi>, <psi>)` を引き、ファクトリの演算子で `FvMatrix` を組み立てます。明示側の `Fvc` は同じ `divSchemes` を読み、値を返します。新しい演算子ファミリには、このクラスへの入口が必要です。",
+      "file": "src/gridfoam/fv/discretization.py",
+      "pattern": "Assemble the implicit convection"
+    },
+    {
+      "title": "選択から実装へ",
+      "description": "このメソッドは選択を `GaussDiv` へ渡すだけです。そのファミリを差し替えるときは、このメソッドを上書きします。方程式とアルゴリズムは引き続き `IOperatorFactory` を使います。",
+      "file": "src/gridfoam/fv/factory.py",
+      "pattern": "def div\\(self, selection: DivSelection\\)"
+    },
+    {
+      "title": "対流行列の係数",
+      "description": "陰的対流は、スカラーの面フラックス `phi` と owner 重みから LDU 係数を作ります。`lower = -w phi`、`upper = (1 - w) phi` のあと、対角は行和の符号を反転したものです。\n\n補正スキームは、`phi` 倍した明示的な面補正をソースと `face_flux_correction` に残します。フラックス再構成がその補正を使うためです。格子の dtype と device を使い、内部面、領域境界、埋め込みの両側は既存の面インターフェースで扱います。",
+      "file": "src/gridfoam/fv/operators/div.py",
+      "pattern": "lower_s = -weight"
+    },
+    {
+      "title": "面の値は補間層にある",
+      "description": "線形、風上、TVD 制限、明示補正は、演算子本体の外のここです。勾配が必要なスキームは `grad_scheme` を受け取ります。制限関数は、メッシュ全体を組む前にこの層で試せます。",
+      "file": "src/gridfoam/fv/interpolate/surface.py",
+      "pattern": "def surface_interpolate"
+    },
+    {
+      "title": "定数場と線形場から始める",
+      "description": "最初の期待値は定数場と線形場です。そのあと、そのスキームが良くする性質、つまり保存、収束、有界性、対称性を確認します。スカラー、多成分、関係する境界種別を含めます。補正スキームには非直交かハンギング面の幾何が必要です。\n\nメッシュを使う確認は `tests/integration/fv/`、パーサと制限係数は `tests/unit/` です。微分可能な経路に載るスキームは、勾配の比較も必要です。",
+      "file": "tests/unit/fv/operators/test_div.py",
+      "pattern": "def _constant_divergence"
+    }
+  ],
+  "nextTour": "06 JA: 物理モデルを追加する"
+}

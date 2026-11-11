@@ -1,0 +1,61 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
+  "title": "02 EN: Read a case file",
+  "description": "See which configuration model validates each YAML block. For people copying a case and changing boundaries or schemes.",
+  "steps": [
+    {
+      "title": "What accepts a key",
+      "description": "The configuration guide assumes you start from a working case and change one part at a time. Whether an undocumented key is accepted is decided by the Pydantic models in `meta/config`.\n\nThe top-level `version` entry is not used by the current loader to select a schema. Paths are relative to the working directory.",
+      "file": "docs/source/user_guide/configuration.rst",
+      "pattern": "A case is a YAML file"
+    },
+    {
+      "title": "Two blocks at the top",
+      "description": "`GridfoamConfig` is the whole file. The required keys are `simulator` and `fluxel`. `load_config` parses YAML into this type.",
+      "file": "src/gridfoam/meta/config/top.py",
+      "pattern": "class GridfoamConfig"
+    },
+    {
+      "title": "Mesh and immersed boundary",
+      "description": "Resolution, refinement, motion, and periodicity are shared by every immersed-boundary method. `ibm_type` selects the implementation.\n\n- `axis_projected` adds no further keys\n- `ghost_cell` requires `fluid_seed_point` inside the fluid\n\nThe cavity's `root_resolution: [20, 20, 1]` is this `root_resolution` field.",
+      "file": "src/gridfoam/meta/config/mesh.py",
+      "pattern": "class FluxelConfigBase"
+    },
+    {
+      "title": "What time and output mean",
+      "description": "The meaning of `deltaT` and `endTime` depends on the algorithm. PISO and PIMPLE use physical time. SIMPLE uses `deltaT: 1` and an integer `endTime` as an iteration count.\n\n`adjustTimeStep: true` together with `maxCo` changes the step from the Courant number in a transient run. `export_field_names` defaults to `U` and `p`.",
+      "file": "src/gridfoam/meta/config/control.py",
+      "pattern": "class ControlConfig"
+    },
+    {
+      "title": "Scheme tables",
+      "description": "Dictionary names are OpenFOAM aliases such as `divSchemes`. Each line is accepted as text first; `scheme_lines.py` interprets it. `none` disables that term. Lookup does not substitute another default scheme.",
+      "file": "src/gridfoam/meta/config/fvschemes.py",
+      "pattern": "class FvSchemesConfig"
+    },
+    {
+      "title": "One algorithm only",
+      "description": "`solvers` is the linear solver for each field. At most one of `SIMPLE`, `PISO`, and `PIMPLE` may be set. Leaving all three empty means the caller owns the loop. Relaxation factors sit beside them in `relaxationFactors`.",
+      "file": "src/gridfoam/meta/config/fvsolution.py",
+      "pattern": "def _at_most_one_algorithm"
+    },
+    {
+      "title": "Fields, dimensions, and boundaries",
+      "description": "Each field has an internal value, boundaries, and a dimension. A dimension is seven exponents, such as `[0 1 -1 0 0 0 0]`.\n\nWrite a scalar as a number and a vector as a list of length 3. A one-element list is not a vector. `type` selects the boundary-condition class, and `patches` lists the faces that receive it.",
+      "file": "src/gridfoam/meta/config/condition.py",
+      "pattern": "class ConditionConfig"
+    },
+    {
+      "title": "Properties, turbulence, and heat",
+      "description": "Transport, turbulence, optional Boussinesq, and radiation live in one object. Incompressible flow requires `properties`. Enabling heat requires both `boussinesq` and a field named `T`. `beta: 0` disables buoyancy alone.",
+      "file": "src/gridfoam/meta/config/property.py",
+      "pattern": "class PropertiesConfig"
+    },
+    {
+      "title": "Which file to copy",
+      "description": "Pick the starting point for the simulation you want:\n\n- `assets/laminar/` — steady SIMPLE, or transient PISO / PIMPLE\n- `assets/heat/` — conduction, a heated cavity, and a heat-transfer wall\n- `assets/ras/` — k-epsilon and Spalart–Allmaras\n- `examples/` — complete geometries, some with an OpenFOAM companion\n- `validations/` — comparisons with analytical solutions and reference profiles",
+      "directory": "assets"
+    }
+  ],
+  "nextTour": "03 EN: Use sensitivity and optimization"
+}

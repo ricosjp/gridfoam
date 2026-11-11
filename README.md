@@ -16,6 +16,8 @@ case, or choose another simulation from [the examples guide](docs/source/user_gu
 - [`experiments/`](experiments/) — numerical experiments and OpenFOAM comparisons.
 - [`tests/profile/`](tests/profile/README.md) — CPU and CUDA benchmarks and profiling tools.
 
+Code tours in [`.tours/`](.tours/README.md) walk through a case, its YAML, gradients, and the extension points for schemes, models, algorithms, and adjoints. English and Japanese copies are listed side by side (`01 EN`, `01 JA`, …). Open them with the [CodeTour](https://marketplace.visualstudio.com/items?itemName=vsls-contrib.codetour) extension.
+
 To work on gridfoam itself, follow the
 [development setup](docs/source/contributor_guide/development_setup.rst) and
 read the [architecture overview](docs/source/contributor_guide/architecture/index.rst).

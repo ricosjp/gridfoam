@@ -1,0 +1,61 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
+  "title": "02 JA: ケース設定を読む",
+  "description": "YAML の各ブロックを、どの設定モデルが検証するかを見る。ケースをコピーして境界やスキームを変える人向け。",
+  "steps": [
+    {
+      "title": "キーを受け付ける実体",
+      "description": "設定ガイドは、動くケースから 1 か所ずつ変える前提です。ドキュメントに無いキーを受け付けるかは、`meta/config` の Pydantic モデルが決めます。\n\n先頭の `version` は、現在のローダではスキーマ選択に使いません。パスは作業ディレクトリ相対です。",
+      "file": "docs/source/user_guide/configuration.rst",
+      "pattern": "A case is a YAML file"
+    },
+    {
+      "title": "トップレベルは 2 ブロック",
+      "description": "`GridfoamConfig` がファイル全体です。必須キーは `simulator` と `fluxel` です。`load_config` が YAML をこの型にします。",
+      "file": "src/gridfoam/meta/config/top.py",
+      "pattern": "class GridfoamConfig"
+    },
+    {
+      "title": "格子と埋め込み境界",
+      "description": "解像度、細分化、運動、周期は、すべての埋め込み境界法で共通です。`ibm_type` が実装を選びます。\n\n- `axis_projected` は追加キーなし\n- `ghost_cell` は流体内の `fluid_seed_point` が必要\n\nキャビティの `root_resolution: [20, 20, 1]` は、この `root_resolution` です。",
+      "file": "src/gridfoam/meta/config/mesh.py",
+      "pattern": "class FluxelConfigBase"
+    },
+    {
+      "title": "時間と出力の意味",
+      "description": "`deltaT` と `endTime` の意味はアルゴリズムで変わります。PISO と PIMPLE は物理時間です。SIMPLE は `deltaT: 1` と整数の `endTime` を反復回数にします。\n\n`adjustTimeStep: true` と `maxCo` を組にすると、過渡計算の刻みがクーラン数から決まります。`export_field_names` の既定は `U` と `p` です。",
+      "file": "src/gridfoam/meta/config/control.py",
+      "pattern": "class ControlConfig"
+    },
+    {
+      "title": "スキーム表",
+      "description": "辞書名は `divSchemes` のような OpenFOAM のエイリアスです。各行はまず文字列として受け、`scheme_lines.py` が解釈します。`none` はその項を無効にします。別の既定スキームへは置き換わりません。",
+      "file": "src/gridfoam/meta/config/fvschemes.py",
+      "pattern": "class FvSchemesConfig"
+    },
+    {
+      "title": "アルゴリズムは 1 つだけ",
+      "description": "`solvers` は場ごとの線形ソルバです。`SIMPLE`、`PISO`、`PIMPLE` は同時に 1 つまでです。3 つとも空なら、ループは呼び出し側が持ちます。緩和係数は隣の `relaxationFactors` です。",
+      "file": "src/gridfoam/meta/config/fvsolution.py",
+      "pattern": "def _at_most_one_algorithm"
+    },
+    {
+      "title": "場・次元・境界",
+      "description": "各場は内部値、境界、次元を持ちます。次元は `[0 1 -1 0 0 0 0]` のような 7 つの指数です。\n\nスカラーは数、ベクトルは長さ 3 のリストで書きます。1 要素のリストはベクトルになりません。`type` が境界条件クラスを選び、`patches` がその条件を受ける面です。",
+      "file": "src/gridfoam/meta/config/condition.py",
+      "pattern": "class ConditionConfig"
+    },
+    {
+      "title": "物性・乱流・熱",
+      "description": "輸送、乱流、任意の Boussinesq、放射が 1 つのオブジェクトに入ります。非圧縮流れでは `properties` が必須です。熱を有効にするには `boussinesq` と `T` という場の両方が必要です。`beta: 0` は浮力だけを切ります。",
+      "file": "src/gridfoam/meta/config/property.py",
+      "pattern": "class PropertiesConfig"
+    },
+    {
+      "title": "どのファイルをコピーするか",
+      "description": "目的に合う出発点を選びます。\n\n- `assets/laminar/` — 定常 SIMPLE、または過渡の PISO / PIMPLE\n- `assets/heat/` — 熱伝導、加熱キャビティ、熱伝達壁\n- `assets/ras/` — k-epsilon と Spalart–Allmaras\n- `examples/` — 形状付きの一式。一部は OpenFOAM の比較用がある\n- `validations/` — 解析解や参照プロファイルとの比較",
+      "directory": "assets"
+    }
+  ],
+  "nextTour": "03 JA: 感度解析と最適化を使う"
+}

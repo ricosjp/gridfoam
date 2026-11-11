@@ -1,0 +1,55 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
+  "title": "06 JA: 物理モデルを追加する",
+  "description": "粘性、乱流、熱が運動量方程式とエネルギー方程式へ届く経路。構成則と輸送方程式向け。離散化そのものは「05 JA: 有限体積スキームを追加する」です。",
+  "steps": [
+    {
+      "title": "ドメインがパッケージを決める",
+      "description": "物理モデルは数値層を使い、構成則を評価するか輸送方程式を解きます。離散化は `fv` に残します。\n\n- 層流粘性 — `physics/flow/viscosity.py`\n- 乱流クロージャ — `physics/turbulence/closure.py` と `models.py`\n- 輸送される乱流 — `physics/turbulence/transport/`\n- 温度、浮力、放射 — `physics/heat/`\n\n係数と直列化名は `meta/config/property.py` と `meta/enums.py` です。計算は PyTorch のままにし、物性を最適化の入力にできるようにします。",
+      "file": "docs/source/contributor_guide/extending/adding_model.rst",
+      "pattern": "Physical models live under"
+    },
+    {
+      "title": "ユーザが選ぶ名前と係数",
+      "description": "`properties` は輸送、乱流、任意の Boussinesq、放射を持ちます。新しいモデル名は、まずこの周辺の設定クラスと列挙として足します。数値式は設定モデルに書きません。",
+      "file": "src/gridfoam/meta/config/property.py",
+      "pattern": "class PropertiesConfig"
+    },
+    {
+      "title": "層流粘性",
+      "description": "これは OpenFOAM の viscosityModel に沿った、セル中心の動粘性係数です。ひずみ速度は速度勾配から来ます。戻り値はテンソルのままなので、`nu` と非ニュートン係数の勾配は運動量方程式まで届きます。",
+      "file": "src/gridfoam/physics/flow/viscosity.py",
+      "pattern": "def kinematic_viscosity"
+    },
+    {
+      "title": "運動量は nuEff しか見ない",
+      "description": "運動量方程式は、どの乱流モデルが粘性を作ったかを知りません。`nuEff` をラプラシアンと応力発散へ渡すだけです。項の符号はここで付きます。圧力と浮力はこの辞書に入らず、予測子が右辺へ足します。",
+      "file": "src/gridfoam/physics/flow/momentum.py",
+      "pattern": "laplacian_name\\(VELOCITY, NU_EFF\\)"
+    },
+    {
+      "title": "輸送乱流の契約",
+      "description": "輸送モデルが実装するのは 2 つのメソッドです。\n\n- `momentum_viscosity` — 運動量用の有効粘性。すでに `nu_eff` を持つ状態はそのまま返し、直前の補正を保持する\n- `correct` — 圧力方程式のあとに乱流場を更新する\n\nモデルは離散化、線形ソルバ、項の重み、Crank–Nicolson の履歴を保持します。メソッドが受け取るのは、変化していく速度、フラックス、時間刻みです。",
+      "file": "src/gridfoam/physics/turbulence/transport/interfaces.py",
+      "pattern": "def momentum_viscosity"
+    },
+    {
+      "title": "設定から実装を選ぶ",
+      "description": "この関数は k-epsilon、realizable k-epsilon、Spalart–Allmaras、代数モデルへ分岐します。新しい輸送モデルには、設定クラス、ここでの分岐、`physics/turbulence/models.py` の必要場メタデータが必要です。`AlgebraicTransport` が代数モデルの例です。",
+      "file": "src/gridfoam/physics/turbulence/transport/factory.py",
+      "pattern": "def make_turbulence"
+    },
+    {
+      "title": "温度と浮力",
+      "description": "エネルギー方程式は `TemperatureEquation` です。密度比、浮力ソース、静水圧フラックスは同じモジュールの関数で、結合段が呼びます。YAML で熱を有効にするには `boussinesq` と `T` という場の両方が必要です。伝導の雛形は `beta: 0` で浮力を切っています。",
+      "file": "src/gridfoam/physics/heat/boussinesq.py",
+      "pattern": "class TemperatureEquation"
+    },
+    {
+      "title": "係数が方程式まで届くことを確認する",
+      "description": "粘性、応力、乱流輸送、Boussinesq の単体テストがこのディレクトリにあります。モデルを足したあとは、設定がパースされることに加え、係数が運動量かエネルギーの項に入ることを確認します。",
+      "directory": "tests/unit/physics"
+    }
+  ],
+  "nextTour": "07 JA: 圧力速度アルゴリズムを追加する"
+}

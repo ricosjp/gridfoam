@@ -1,0 +1,68 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
+  "title": "04 EN: Walk the packages",
+  "description": "A map for deciding which package owns a change. This is the entry point for the scheme, model, algorithm, and adjoint tours.",
+  "steps": [
+    {
+      "title": "Which package owns the change",
+      "description": "A simulation separates the data it stores from the operations that update that data.\n\n- `meta` — YAML validation, enums, field names, and term names\n- `core` — grids and cell, face, and boundary fields\n- `boundary` — construction and evaluation of boundary conditions\n- `fv` — finite-volume operators, interpolation, and `FvMatrix`\n- `linalg` — linear solvers and the implicit adjoint of a linear solve\n- `equation` — combining terms, relaxation, and solving\n- `physics` — viscosity, turbulence, and heat\n- `algorithm` — the update order of SIMPLE, PISO, and PIMPLE\n- `adjoint` — fixed-point adjoints, separate from the linear-solve adjoint\n- `runner` / `post` / `io` — advancing a case, observations, snapshots, and VTK",
+      "file": "docs/source/contributor_guide/architecture/packages.rst",
+      "pattern": "Use this map"
+    },
+    {
+      "title": "Dependency direction",
+      "description": "Lower numerical layers do not import `algorithm` or `runner`. `physics` does not depend on the coupling algorithm that calls it. Pass the fields and interfaces a calculation needs.\n\nConfiguration models stay independent of numerical implementations. A user-selected implementation is resolved at a factory or at the configuration boundary.",
+      "file": "docs/source/contributor_guide/architecture/guidelines.rst",
+      "pattern": "Lower numerical layers"
+    },
+    {
+      "title": "Where a run starts",
+      "description": "`Runner.prepare` builds the mesh, fields, and `Simulation` from a validated configuration. `iterate` owns the time loop after that.",
+      "file": "src/gridfoam/runner/runner.py",
+      "pattern": "def prepare"
+    },
+    {
+      "title": "Inside one step",
+      "description": "User-defined scalars are archived, the flow algorithm advances, and equations scheduled after turbulence are solved. Only SIMPLE sets `converged` from residual control. PISO and PIMPLE continue until `endTime`.",
+      "file": "src/gridfoam/runner/simulation.py",
+      "pattern": "def step"
+    },
+    {
+      "title": "Shape of a cell field",
+      "description": "`CellField.data` has shape `(number of cells, *component_shape)`. A scalar is `(C,)`, velocity is `(C, 3)`, and a rank-two tensor is `(C, 3, 3)`. The leading axis is always the entity: a cell or a face.\n\n`with_data` returns a new field. The boundary-condition objects remain, but their evaluated values are dropped and must be refreshed before an operator uses them. Time history uses `store_old_time`. The previous iteration used for relaxation is `prev_iter`.",
+      "file": "src/gridfoam/core/fields/cell.py",
+      "pattern": "class CellField"
+    },
+    {
+      "title": "Faces are four blocks",
+      "description": "Ordinary internal faces are `single`, domain-boundary faces are `domain`, and an immersed face has an owner side and a neighbour side. `pack` concatenates them in that order. An immersed side is not an ordinary internal face, so its coefficients stay on the boundary blocks.",
+      "file": "src/gridfoam/core/fields/face.py",
+      "pattern": "class FaceField"
+    },
+    {
+      "title": "A term is an FvMatrix",
+      "description": "An implicit operator returns LDU coefficients, boundary contributions, a source, and an explicit face-flux correction when one is required. Terms combine by matrix arithmetic. Fixed-cell constraints are applied by the solve helper after every term has been combined and relaxed. Reconstruct physical fluxes from the matrix that still has those couplings.",
+      "file": "src/gridfoam/fv/matrix.py",
+      "pattern": "class FvMatrix"
+    },
+    {
+      "title": "Physics calls operators",
+      "description": "Momentum returns `ddt(U) + div(phi,U) - laplacian(nuEff,U) - div(stress)` as a dictionary from term name to `FvMatrix`. The predictor adds the pressure gradient and buoyancy to the right-hand side. This class does not import the pressure–velocity algorithm.",
+      "file": "src/gridfoam/physics/flow/momentum.py",
+      "pattern": "stress_divergence_name\\(VELOCITY\\)"
+    },
+    {
+      "title": "The algorithm only chooses the order",
+      "description": "One of SIMPLE, PISO, or PIMPLE in `fvSolution` selects the driver. Equations and turbulence models do not know which driver called them.",
+      "file": "src/gridfoam/algorithm/factory.py",
+      "pattern": "def make_flow_algorithm"
+    },
+    {
+      "title": "Where tensors live",
+      "description": "Allocate tensors with `grid.dtype` and `grid.device`. Take field updates from the return values of `with_data` and `store_old_time`. Keep mesh-derived quantities with their grid; a module-level cache can mix data from different simulations. Replacing a grid also replaces that grid's cache.",
+      "file": "docs/source/contributor_guide/architecture/guidelines.rst",
+      "pattern": "Keep the entity axis"
+    }
+  ],
+  "nextTour": "05 EN: Add a finite-volume scheme"
+}
