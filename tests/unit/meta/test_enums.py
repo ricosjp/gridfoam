@@ -16,11 +16,9 @@ from gridfoam.meta.enums import (
     DivScheme,
     DomainBoundaryPatch,
     LaplacianScheme,
-    NormType,
     PrecisionType,
     SnGradScheme,
     SolverType,
-    TransportModelType,
 )
 
 
@@ -99,13 +97,6 @@ class TestNumerics:
         self, patch: DomainBoundaryPatch, direction: Direction
     ) -> None:
         assert patch.direction_id == direction.value
-
-    @pytest.mark.parametrize(
-        ("token", "order"),
-        [("l_1", 1.0), ("l_2", 2.0), ("l_inf", float("inf"))],
-    )
-    def test_norm_order(self, token: str, order: float) -> None:
-        assert NormType(token).to_order() == order
 
     @pytest.mark.parametrize(
         ("scheme", "vector_form"),
@@ -226,17 +217,3 @@ class TestNumerics:
         assert scheme.sn_grad is normal
         assert scheme.is_harmonic() is harmonic
         assert scheme.is_corrected() is corrected
-
-    @pytest.mark.parametrize(
-        ("model", "arrhenius"),
-        [
-            (TransportModelType.NEWTONIAN, False),
-            (TransportModelType.BIRD_CARREAU, False),
-            (TransportModelType.ARRHENIUS_NEWTONIAN, True),
-            (TransportModelType.ARRHENIUS_CASSON, True),
-        ],
-    )
-    def test_arrhenius_prefix(
-        self, model: TransportModelType, arrhenius: bool
-    ) -> None:
-        assert model.is_arrhenius() is arrhenius

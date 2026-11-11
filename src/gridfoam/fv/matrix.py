@@ -264,22 +264,6 @@ class FvMatrix:
         """Scale the operator from the left."""
         return self.__mul__(factor)
 
-    def with_source(self, source: Float[Tensor, " C *s"]) -> FvMatrix:
-        """Return this operator with a new volume-integrated right-hand side.
-
-        Parameters
-        ----------
-        source : Tensor
-            Volume-integrated right-hand side, shape
-            ``(n_cells, *component_shape)``.
-
-        Returns
-        -------
-        FvMatrix
-            A new matrix whose right-hand side is ``source``.
-        """
-        return replace(self, source=source)
-
     def add_source(self, source: Float[Tensor, " C *s"]) -> FvMatrix:
         """Return this operator with ``source`` added to the right-hand side.
 

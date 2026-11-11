@@ -401,16 +401,6 @@ class NormType(StrEnum):
     L_2 = auto()
     L_inf = auto()
 
-    def to_order(self) -> float:
-        """Order passed to a p-norm.  ``L_inf`` returns infinity."""
-        match self:
-            case NormType.L_1:
-                return 1.0
-            case NormType.L_2:
-                return 2.0
-            case NormType.L_inf:
-                return float("inf")
-
 
 # ---------------------------------------------------------------------------
 # Boundary conditions
@@ -502,10 +492,6 @@ class TransportModelType(StrEnum):
     ARRHENIUS_CASSON = "ArrheniusCasson"
     ARRHENIUS_CROSS_POWER_LAW = "ArrheniusCrossPowerLaw"
     ARRHENIUS_HERSCHEL_BULKLEY = "ArrheniusHerschelBulkley"
-
-    def is_arrhenius(self) -> bool:
-        """Whether the viscosity law multiplies an Arrhenius factor."""
-        return self.value.startswith("Arrhenius")
 
 
 # ---------------------------------------------------------------------------

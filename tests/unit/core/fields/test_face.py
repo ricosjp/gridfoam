@@ -11,7 +11,7 @@ from torch import Tensor
 from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.meta.enums import BoundaryKind, FaceSide
-from gridfoam.utils.dimensions import DimensionMismatchError, dimLength, dimless
+from gridfoam.utils.dimensions import dimLength, dimless
 
 
 def _unit_x(grid: AxisProjectedGrid) -> FaceField:
@@ -52,14 +52,6 @@ class TestErrorHandling:
         field = FaceField.zeros(cartesian_grid, dimless)
         with pytest.raises(ValueError, match="same internal faces"):
             field.on_grid(make_grid((5, 4, 1)))
-
-    def test_boundary_copy_rejects_a_dimension_mismatch(
-        self, cartesian_grid: AxisProjectedGrid
-    ) -> None:
-        left = FaceField.filled(cartesian_grid, dimless, 1.0)
-        right = FaceField.filled(cartesian_grid, dimLength, 1.0)
-        with pytest.raises(DimensionMismatchError):
-            left.with_boundary_from(right)
 
 
 class TestNumerics:

@@ -30,7 +30,6 @@ from gridfoam.meta.term_names import (
     ddt_name,
     div_name,
     laplacian_name,
-    momentum_term_names,
     stress_divergence_name,
 )
 from gridfoam.physics.flow.momentum import MomentumEquation
@@ -41,6 +40,13 @@ from gridfoam.utils.dimensions import (
     dimViscosity,
     dimVolumetricFlux,
 )
+
+_MOMENTUM_TERMS = {
+    ddt_name(FieldName("U")),
+    div_name(FieldName("U")),
+    laplacian_name(FieldName("U"), FieldName("nuEff")),
+    stress_divergence_name(FieldName("U")),
+}
 
 DTYPE = torch.float64
 INLET = (5.0, 0.0, 0.0)
@@ -162,13 +168,7 @@ class TestNumerics:
         grid = make_grid()
         velocity = _step_ready(_velocity(grid), 0.1)
         terms = _equation(schemes, grid).assemble(velocity, dt=0.1)
-        assert set(terms) == set(momentum_term_names(FieldName("U")))
-        assert set(terms) == {
-            ddt_name(FieldName("U")),
-            div_name(FieldName("U")),
-            laplacian_name(FieldName("U"), FieldName("nuEff")),
-            stress_divergence_name(FieldName("U")),
-        }
+        assert set(terms) == _MOMENTUM_TERMS
 
     def test_equation_identity_selects_the_momentum_weights(
         self, schemes: FvDiscretization
@@ -329,7 +329,7 @@ class TestNumerics:
         torch.testing.assert_close(result.field.data, expected)
         assert result.field.boundary is not None
         assert result.field.boundary.values is not None
-        assert set(result.terms) == set(momentum_term_names(FieldName("U")))
+        assert set(result.terms) == _MOMENTUM_TERMS
 
     def test_final_flag_selects_the_final_solver_entry(
         self, schemes: FvDiscretization

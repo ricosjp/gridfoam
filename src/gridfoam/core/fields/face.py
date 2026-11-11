@@ -18,7 +18,6 @@ from gridfoam.meta.field_names import UNNAMED, FieldName
 from gridfoam.utils.broadcast import broadcast_to
 from gridfoam.utils.dimensions import (
     PhlowerDimensionTensor,
-    assert_compatible,
     dimArea,
 )
 
@@ -427,33 +426,6 @@ class FaceField:
             else self.old_time.with_dimension(dimension)
         )
         return replace(self, dimension=dimension, old_time=old)
-
-    def with_boundary_from(self, other: FaceField) -> FaceField:
-        """Copy boundary sides from ``other``.
-
-        Dimensions must agree. The single-sided internal faces are kept.
-
-        Parameters
-        ----------
-        other : FaceField
-            Field whose boundary sides replace the sides stored here.
-
-        Returns
-        -------
-        FaceField
-            Copy that keeps internal faces and takes boundaries from ``other``.
-        """
-        assert_compatible(
-            self.dimension,
-            other.dimension,
-            f"{self.name} <- {other.name} boundary",
-        )
-        return replace(
-            self,
-            domain=other.domain,
-            immersed_owner=other.immersed_owner,
-            immersed_neighbour=other.immersed_neighbour,
-        )
 
     def scatter_boundary_side(
         self,

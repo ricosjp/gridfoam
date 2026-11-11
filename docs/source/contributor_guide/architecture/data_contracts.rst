@@ -219,7 +219,7 @@ must not be interpreted as an imposed Neumann condition. The original
 paper's second-order result concerns the solution of its Dirichlet Poisson
 problem, not a general guarantee for gradients or Navier--Stokes solutions.
 
-Momentum assembly retains the pressure-free equation. ``with_source`` creates
+Momentum assembly retains the pressure-free equation. ``add_source`` creates
 an independent predictor matrix with the integrated pressure force added to
 its right-hand side, preserving autograd connections and face corrections.
 Cell constraints are applied to the predictor after adding pressure, and

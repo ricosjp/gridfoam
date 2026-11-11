@@ -211,23 +211,3 @@ def solves_transport(model: TurbulenceConfig) -> bool:
         ``True`` when the model is active and transports a field.
     """
     return turbulence_enabled(model) and bool(model_info(model).transported)
-
-
-def transported_terms(
-    model: TurbulenceConfig,
-) -> dict[EquationName, frozenset[TermName]]:
-    """Operator names of the active transport equations, if any.
-
-    Parameters
-    ----------
-    model : TurbulenceConfig
-        Closure whose transport equations are listed.
-
-    Returns
-    -------
-    dict of EquationName to frozenset of TermName
-        Term names of each active equation, empty when there are none.
-    """
-    if not turbulence_enabled(model):
-        return {}
-    return dict(model_info(model).terms)

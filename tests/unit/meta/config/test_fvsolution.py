@@ -152,7 +152,6 @@ class TestNumerics:
         assert parsed.rel_tol == pytest.approx(0.25)
         assert parsed.min_iter == 1
         assert parsed.max_iter == 4
-        assert parsed.norm_type.to_order() == pytest.approx(2.0)
 
     def test_residual_number_and_mapping(self) -> None:
         config = FvSolutionConfig.model_validate(

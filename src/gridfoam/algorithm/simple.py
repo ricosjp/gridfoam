@@ -11,7 +11,6 @@ without time derivatives::
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import replace
 from typing import override
 
 from torch import Tensor
@@ -140,7 +139,6 @@ class Simple(IFlowAlgorithm):
         *,
         after_pressure: IAfterPressureCorrection | None = None,
         grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-        initial_residuals: Mapping[str, float] | None = None,
     ) -> AlgorithmResult:
         """One SIMPLE iteration without time derivatives.
 
@@ -155,15 +153,13 @@ class Simple(IFlowAlgorithm):
         grad_mode : SolverGradMode, optional
             ``adjoint`` uses one transposed solve; ``unrolled`` records
             the Krylov iteration.
-        initial_residuals : mapping of str to float, optional
-            First-iteration residuals for relative convergence when an
-            external loop drives this step.
 
         Returns
         -------
         AlgorithmResult
-            Corrected state and whether this iteration met residual
-            control.
+            Corrected state and whether this iteration met absolute
+            residual control. Relative control belongs to the caller,
+            which keeps the first-iteration baseline across steps.
         """
         # Steady iteration: viscosity, predictor, energy, pressure, turbulence.
         result = self.iteration.run(
@@ -172,65 +168,7 @@ class Simple(IFlowAlgorithm):
             after_pressure=after_pressure,
             grad_mode=grad_mode,
         )
-        converged = residuals_met(
-            result.records,
-            self.config.residual_control,
-            initial_residuals=initial_residuals,
-        )
+        converged = residuals_met(result.records, self.config.residual_control)
         return AlgorithmResult(
             result.state, tuple(result.records), converged, 1
         )
-
-    def run(
-        self,
-        state: CouplingState,
-        n_steps: int,
-        *,
-        after_pressure: IAfterPressureCorrection | None = None,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> AlgorithmResult:
-        """Run SIMPLE with a fixed baseline for relative convergence.
-
-        Parameters
-        ----------
-        state : CouplingState
-            Initial fields of the iteration loop.
-        n_steps : int
-            Maximum number of iterations to run.
-        after_pressure : IAfterPressureCorrection, optional
-            Called after each pressure correction.
-        grad_mode : SolverGradMode, optional
-            ``adjoint`` uses one transposed solve; ``unrolled`` records
-            the Krylov iteration.
-
-        Returns
-        -------
-        AlgorithmResult
-            Last iteration, with ``n_iterations`` set to the number run.
-
-        Raises
-        ------
-        ValueError
-            ``n_steps`` is less than one.
-        """
-        if n_steps < 1:
-            raise ValueError("SIMPLE needs at least one iteration")
-        current = AlgorithmResult(state, (), False, 0)
-        # Iteration 1 supplies the relative-residual baseline.
-        initial_residuals: dict[str, float] | None = None
-        for step in range(n_steps):
-            current = self.step(
-                current.state,
-                StepTime.steady(),
-                after_pressure=after_pressure,
-                initial_residuals=initial_residuals,
-                grad_mode=grad_mode,
-            )
-            if initial_residuals is None:
-                initial_residuals = {
-                    record.name: record.performance.initial_residual
-                    for record in current.performances
-                }
-            if current.converged:
-                return replace(current, n_iterations=step + 1)
-        return replace(current, n_iterations=n_steps)

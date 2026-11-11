@@ -42,7 +42,6 @@ from gridfoam.physics.heat.boussinesq import (
     hydrostatic_flux,
     pressure_flux,
     refresh_alphat,
-    solve_temperature,
 )
 from gridfoam.physics.heat.radiation import create_radiation_state
 from gridfoam.utils.dimensions import (
@@ -553,33 +552,6 @@ class TestNumerics:
         torch.testing.assert_close(
             result.field.data, _ramp(grid).data, rtol=1e-9, atol=1e-9
         )
-
-    def test_solve_temperature_matches_the_equation(
-        self, schemes: FvDiscretization, solution: SolverProvider
-    ) -> None:
-        grid = make_grid()
-        guess = correct_boundary(
-            _ramp(grid).with_data(
-                torch.full((grid.num_cells,), T_COLD, dtype=DTYPE)
-            )
-        )
-        solved, performance = solve_temperature(
-            guess,
-            _phi(grid),
-            0.7,
-            _viscosity(grid, 0.0),
-            _heat(),
-            schemes,
-            solution,
-            dt=None,
-            r_delta_t=None,
-            memory=None,
-            final=False,
-        )
-        torch.testing.assert_close(
-            solved.data, _ramp(grid).data, rtol=1e-9, atol=1e-9
-        )
-        assert performance.converged
 
     def test_transient_uniform_temperature_is_stationary(
         self, schemes: FvDiscretization, solution: SolverProvider

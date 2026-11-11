@@ -3,17 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import replace
 
 import pytest
 import torch
 
-from gridfoam.algorithm import CouplingState, Simple
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.fv.operators.div import gauss_div
 from gridfoam.fv.operators.flux import flux
 from gridfoam.meta.config import GridfoamConfig
-from gridfoam.meta.field_names import PHI, PRESSURE, VELOCITY
+from gridfoam.meta.field_names import PHI, VELOCITY
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
 from gridfoam.runner.state import RunState
@@ -44,20 +42,6 @@ def _perturbed_run(config: GridfoamConfig) -> list[RunState]:
     return list(Runner.from_config(config).iterate(case))
 
 
-def _coupling_state(case: Simulation) -> CouplingState:
-    turbulence_state = case.turbulence_state
-    assert turbulence_state is not None
-    nu = case.molecular_viscosity(turbulence_state.nu)
-    turbulence = replace(turbulence_state, nu=nu, nu_eff=None)
-    return CouplingState(
-        case.fields[VELOCITY],
-        case.fields[PRESSURE],
-        case.fluxes[PHI],
-        nu,
-        turbulence_state=turbulence,
-    )
-
-
 class TestNumerics:
     """``residualControl`` decides when the iteration loop ends."""
 
@@ -86,27 +70,6 @@ class TestNumerics:
         assert steps[-1].converged is converged
         assert [step.index for step in steps] == list(range(1, n_steps + 1))
 
-    @pytest.mark.parametrize(
-        ("residual", "n_iterations", "converged"),
-        [
-            pytest.param(LOOSE, 1, True, id="loose"),
-            pytest.param(UNSATISFIABLE, 3, False, id="unsatisfiable"),
-        ],
-    )
-    def test_run_counts_iterations(
-        self,
-        flow_case: CaseFactory,
-        residual: dict[str, float],
-        n_iterations: int,
-        converged: bool,
-    ) -> None:
-        """``Simple.run`` reports the iterations that it actually ran."""
-        case = Runner.from_config(flow_case(residual=residual)).prepare()
-        assert isinstance(case.algorithm, Simple)
-        result = case.algorithm.run(_coupling_state(case), 3)
-        assert result.n_iterations == n_iterations
-        assert result.converged is converged
-
     def test_corrected_flux_is_divergence_free(
         self, flow_case: CaseFactory
     ) -> None:
@@ -121,16 +84,6 @@ class TestNumerics:
         divergence = gauss_div(state.phi.grid, state.phi)
         assert torch.isfinite(divergence).all()
         assert divergence.abs().max() < 1e-4
-
-
-class TestErrorHandling:
-    """Invalid use of the SIMPLE driver on a prepared case."""
-
-    def test_run_needs_one_iteration(self, flow_case: CaseFactory) -> None:
-        case = Runner.from_config(flow_case()).prepare()
-        assert isinstance(case.algorithm, Simple)
-        with pytest.raises(ValueError, match="at least one iteration"):
-            case.algorithm.run(_coupling_state(case), 0)
 
 
 @pytest.mark.gpu

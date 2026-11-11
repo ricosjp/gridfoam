@@ -108,7 +108,6 @@ Buoyancy and heat transfer
 
    density_ratio
    buoyancy_source
-   solve_temperature
 
 Radiation
 ---------

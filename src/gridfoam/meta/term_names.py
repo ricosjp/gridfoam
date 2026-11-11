@@ -13,12 +13,9 @@ from __future__ import annotations
 from typing import NewType
 
 from gridfoam.meta.field_names import (
-    ALPHA_EFF,
     GAMMA_RAD,
     INCIDENT_RADIATION,
-    NU_EFF,
     PHI,
-    TEMPERATURE,
     VELOCITY,
     FieldName,
 )
@@ -197,11 +194,6 @@ def stress_divergence_name(field: FieldName = VELOCITY) -> TermName:
     return TermName(f"div((nuEff*dev2(T(grad({field})))))")
 
 
-def reynolds_divergence_name() -> TermName:
-    """Additional Reynolds-stress divergence in momentum."""
-    return TermName("div(R)")
-
-
 def buoyancy_name() -> TermName:
     """Reconstructed buoyancy source in momentum."""
     return TermName("reconstruct((-ghf*snGrad(rhok))*magSf)")
@@ -238,39 +230,6 @@ def convection_diffusion_terms(
             laplacian_name(field, diffusivity),
         }
     )
-
-
-def momentum_term_names(
-    field: FieldName = VELOCITY, *, reynolds: bool = False
-) -> frozenset[TermName]:
-    """Momentum terms, optionally including a bound Reynolds stress.
-
-    Parameters
-    ----------
-    field : FieldName, optional
-        Momentum unknown, ``U`` when omitted.
-    reynolds : bool, optional
-        Include the Reynolds-stress divergence ``div(R)``.
-
-    Returns
-    -------
-    frozenset of TermName
-        Convection, diffusion, stress divergence, and ``div(R)`` when
-        ``reynolds`` is true.
-    """
-    names = convection_diffusion_terms(field, NU_EFF) | {
-        stress_divergence_name(field)
-    }
-    if reynolds:
-        names |= {reynolds_divergence_name()}
-    return names
-
-
-def temperature_term_names() -> frozenset[TermName]:
-    """Temperature terms; the source is zero when radiation is inactive."""
-    return convection_diffusion_terms(TEMPERATURE, ALPHA_EFF) | {
-        source_name(TEMPERATURE)
-    }
 
 
 def radiation_term_names() -> frozenset[TermName]:

@@ -20,7 +20,6 @@ from gridfoam.physics.turbulence.models import (
     TURBULENCE_MODEL_INFO,
     model_info,
     solves_transport,
-    transported_terms,
     turbulence_enabled,
 )
 
@@ -185,16 +184,3 @@ class TestNumerics:
     ) -> None:
         model = _model(config, turbulence=False)
         assert solves_transport(model) is False
-        assert transported_terms(model) == {}
-
-    @pytest.mark.parametrize("config", [K_EPSILON, REALIZABLE, SPALART])
-    def test_active_transport_terms_match_the_registry(
-        self, config: dict[str, object]
-    ) -> None:
-        model = _model(config)
-        assert transported_terms(model) == dict(model_info(model).terms)
-
-    def test_transported_terms_are_a_copy(self) -> None:
-        model = _model(K_EPSILON)
-        transported_terms(model).clear()
-        assert transported_terms(model)

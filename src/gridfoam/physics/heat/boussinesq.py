@@ -42,7 +42,6 @@ from gridfoam.fv.matrix import FvMatrix
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.fv.operators.reconstruct import reconstruct
 from gridfoam.linalg.interfaces import ISolverProvider
-from gridfoam.linalg.performance import SolverPerformance
 from gridfoam.meta.config.property import BoussinesqConfig
 from gridfoam.meta.enums import (
     BoundaryKind,
@@ -481,92 +480,6 @@ class TemperatureEquation(IEquation):
             memory=memory,
             grad_mode=grad_mode,
         )
-
-
-def solve_temperature(
-    temperature: CellField,
-    phi: FaceField,
-    molecular: CellField | float,
-    eddy: CellField | None,
-    heat: BoussinesqConfig,
-    scheme: IDiscretization,
-    solution: ISolverProvider,
-    operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
-    *,
-    dt: float | None,
-    r_delta_t: Float[Tensor, " C"] | CellField | None,
-    memory: CrankNicolsonMemory | None,
-    final: bool,
-    grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    alphat: CellField | None = None,
-    radiation: RadiationState | None = None,
-) -> tuple[CellField, SolverPerformance]:
-    """Solve ``ddt(T) + div(phi, T) - laplacian(alphaEff, T) == ST``.
-
-    ``alphaEff = nu/Pr + alphat`` with ``alphat = nut/Prt`` when no
-    ``alphat`` field is supplied. Optional P1 radiation contributes
-    ``ST``. Steady SIMPLE passes ``dt=None``.
-
-    Parameters
-    ----------
-    temperature : CellField
-        Temperature at the start of the equation.  Its name is ``T``.
-    phi : FaceField
-        Volumetric flux.
-    molecular : CellField or float
-        Laminar kinematic viscosity ``nu``.
-    eddy : CellField or None
-        Turbulent viscosity ``nut``.  ``None`` is laminar flow.
-    heat : BoussinesqConfig
-        ``Pr``, ``Prt`` and ``rhoCpRef``.
-    scheme : IDiscretization
-        Case ``fvSchemes``.
-    solution : ISolverProvider
-        Solver and relaxation for ``T``.
-    operators : mapping, optional
-        Weights for named temperature terms.
-    dt : float or None
-        Time step.  ``None`` keeps ``ddt(T)`` as a zero matrix.
-    r_delta_t : Tensor or CellField or None
-        Local reciprocal time step for ``localEuler``.
-    memory : CrankNicolsonMemory or None
-        Crank-Nicolson derivative store for ``T``.
-    final : bool
-        Use the ``Final`` solver and relaxation entries.
-    grad_mode : SolverGradMode, optional
-        ``adjoint`` differentiates with one transposed solve.
-        ``unrolled`` records a Krylov iteration.
-    alphat : CellField or None
-        Turbulent thermal diffusivity.  ``None`` uses ``nut/Prt``.
-    radiation : RadiationState or None
-        Optional P1 state for the ``ST`` source.
-
-    Returns
-    -------
-    temperature : CellField
-        Solved temperature with a corrected boundary.
-    performance : SolverPerformance
-        The linear solve.
-    """
-    result = TemperatureEquation(
-        scheme,
-        phi,
-        molecular,
-        eddy,
-        heat,
-        operators=operators,
-        alphat=alphat,
-        radiation=radiation,
-    ).solve(
-        temperature,
-        solution,
-        dt=dt,
-        final=final,
-        r_delta_t=r_delta_t,
-        memory=memory,
-        grad_mode=grad_mode,
-    )
-    return result.field, result.performance
 
 
 def _alpha_eff(

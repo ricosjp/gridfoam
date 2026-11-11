@@ -58,7 +58,7 @@ def _solved(grid: AxisProjectedGrid) -> Tensor:
     )
     ones = torch.ones(grid.num_cells, dtype=grid.dtype, device=grid.device)
     matrix = FvMatrix.zeros(grid, ()).sp(ones)
-    matrix = matrix.with_source(grid.cell_volumes * old)
+    matrix = matrix.add_source(grid.cell_volumes * old)
     field = CellField.zeros(grid, dimless, name=field_name("T"))
     solved, _performance = solve_relaxed(
         matrix, field, _provider(), final=False
