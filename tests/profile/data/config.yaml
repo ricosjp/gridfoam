@@ -43,6 +43,7 @@ simulator:
       default: Gauss linear
     divSchemes:
       default: Gauss upwind
+      div((nuEff*dev2(T(grad(U))))): Gauss linear
     laplacianSchemes:
       default: Gauss linear corrected
     interpolationSchemes:
