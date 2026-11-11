@@ -183,18 +183,18 @@ class CellField:
             OpenFOAM leaves each ``fvPatchField`` in place.  ``old_time`` and
             ``prev_iter`` are kept.  ``calculated`` is cleared.
 
-            Parameters
-            ----------
+        Parameters
+        ----------
         data : torch.Tensor
             Replacement cell values, with shape ``[C, *s]``.
 
-            Returns
-            -------
+        Returns
+        -------
             CellField
                 Copy with the new cell values and no evaluated boundary.
 
-            Raises
-            ------
+        Raises
+        ------
             ValueError
                 ``data`` does not have one row for every cell.
         """
@@ -249,13 +249,13 @@ class CellField:
     def with_dimension(self, dimension: PhlowerDimensionTensor) -> CellField:
         """Relabel cells, boundaries and history without unit conversion.
 
-            Parameters
-            ----------
+        Parameters
+        ----------
         dimension : PhlowerDimensionTensor
             Dimension set of the cells, boundaries, history, and ``prev_iter``.
 
-            Returns
-            -------
+        Returns
+        -------
             CellField
                 Copy relabelled with ``dimension`` and unchanged numeric values.
         """
@@ -289,18 +289,18 @@ class CellField:
             is dropped because equation relaxation is restarted on the new
             geometry.
 
-            Parameters
-            ----------
+        Parameters
+        ----------
             grid : IGrid
                 Grid with the same number of cells as this field.
 
-            Returns
-            -------
+        Returns
+        -------
             CellField
                 Copy on ``grid`` with history moved and ``prev_iter`` dropped.
 
-            Raises
-            ------
+        Raises
+        ------
         ValueError
             Cell count or stored patch names differ from ``grid``.
         """

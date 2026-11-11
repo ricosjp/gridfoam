@@ -1,0 +1,118 @@
+"""Cell gradients of a linear field and of a constant."""
+
+from __future__ import annotations
+
+from typing import cast
+
+import pytest
+import torch
+from tests.helpers.devices import assert_matches_cuda
+from tests.helpers.fields import interior_mask, linear_scalar_field
+from tests.helpers.grids import make_grid
+from torch import Tensor
+
+from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.fv.operators.grad import grad, make_gradient
+from gridfoam.meta.enums import GradScheme
+
+_EXACT = (
+    (GradScheme.LEAST_SQUARES, 1.0, GradScheme.GAUSS_LINEAR),
+    (GradScheme.CELL_LIMITED, 1.0, GradScheme.LEAST_SQUARES),
+)
+
+
+def _gradient(
+    grid: AxisProjectedGrid,
+    scheme: GradScheme,
+    coeff: float,
+    base: GradScheme,
+    *,
+    slope: float,
+) -> Tensor:
+    return grad(
+        linear_scalar_field(grid, slope=slope),
+        scheme,
+        coeff=coeff,
+        base=base,
+    )
+
+
+def _interior(
+    grid: AxisProjectedGrid,
+    scheme: GradScheme,
+    coeff: float,
+    base: GradScheme,
+) -> Tensor:
+    return _gradient(grid, scheme, coeff, base, slope=1.0)[interior_mask(grid)]
+
+
+class TestErrorHandling:
+    """Limiter coefficients and schemes the factory does not build."""
+
+    @pytest.mark.parametrize("coeff", [-0.1, 1.1])
+    def test_cell_limited_coefficient(self, coeff: float) -> None:
+        with pytest.raises(ValueError, match="cellLimited coefficient"):
+            make_gradient(GradScheme.CELL_LIMITED, coeff=coeff)
+
+    def test_cell_limited_cannot_wrap_itself(self) -> None:
+        with pytest.raises(ValueError, match="wraps"):
+            make_gradient(GradScheme.CELL_LIMITED, base=GradScheme.CELL_LIMITED)
+
+    def test_unknown_scheme(self) -> None:
+        with pytest.raises(ValueError, match="unknown gradient scheme"):
+            make_gradient(cast(GradScheme, "missing"))
+
+
+class TestNumerics:
+    """``grad(x) = (1, 0, 0)`` inside the mesh and ``grad(constant) = 0``."""
+
+    @pytest.mark.parametrize(("scheme", "coeff", "base"), _EXACT)
+    def test_linear_field_on_interior_cells(
+        self,
+        cartesian_grid: AxisProjectedGrid,
+        scheme: GradScheme,
+        coeff: float,
+        base: GradScheme,
+    ) -> None:
+        gradient = _interior(cartesian_grid, scheme, coeff, base)
+        expected = torch.zeros_like(gradient)
+        expected[:, 0] = 1.0
+        torch.testing.assert_close(gradient, expected)
+
+    @pytest.mark.parametrize(("scheme", "coeff", "base"), _EXACT)
+    def test_constant_field_has_zero_gradient(
+        self,
+        cartesian_grid: AxisProjectedGrid,
+        scheme: GradScheme,
+        coeff: float,
+        base: GradScheme,
+    ) -> None:
+        gradient = _gradient(cartesian_grid, scheme, coeff, base, slope=0.0)
+        torch.testing.assert_close(gradient, torch.zeros_like(gradient))
+
+    def test_gauss_linear_on_an_orthogonal_mesh(self) -> None:
+        grid = make_grid()
+        gradient = grad(linear_scalar_field(grid))[interior_mask(grid)]
+        expected = torch.zeros_like(gradient)
+        expected[:, 0] = 1.0
+        torch.testing.assert_close(gradient, expected)
+        constant = grad(linear_scalar_field(grid, slope=0.0))
+        torch.testing.assert_close(constant, torch.zeros_like(constant))
+
+    @pytest.mark.gpu
+    @pytest.mark.parametrize(("scheme", "coeff", "base"), _EXACT)
+    def test_linear_field_matches_cuda(
+        self,
+        cartesian_grid: AxisProjectedGrid,
+        scheme: GradScheme,
+        coeff: float,
+        base: GradScheme,
+    ) -> None:
+        assert_matches_cuda(_interior, cartesian_grid, scheme, coeff, base)
+
+    @pytest.mark.gpu
+    def test_gauss_linear_matches_cuda(self) -> None:
+        def _gauss(grid: AxisProjectedGrid) -> Tensor:
+            return grad(linear_scalar_field(grid))[interior_mask(grid)]
+
+        assert_matches_cuda(_gauss, make_grid())

@@ -3,7 +3,7 @@ CUDA_TAG ?= cu124
 
 # Performance tools run CPU and CUDA sequentially by default.
 PERF_DEVICES ?= cpu cuda
-PERF_ARGS ?= --resolution 40,16,16
+PERF_ARGS ?=
 BENCHMARK_ARGS ?=
 PROFILE_ARGS ?=
 
@@ -11,12 +11,13 @@ PROFILE_ARGS ?=
 help:
 	@echo "install / dev-install   uv sync (CUDA_TAG=$(CUDA_TAG))"
 	@echo "lint                    pyrefly check, ruff check, ruff format"
-	@echo "cpu-test                default pytest (excludes slow/profile/benchmark)"
+	@echo "cpu-test                default pytest (excludes slow/profile/benchmark/gpu)"
+	@echo "gpu-test                pytest -m gpu (CUDA agreement)"
 	@echo "coverage                pytest with branch coverage and HTML/JSON reports"
 	@echo "slow-test               pytest -m slow"
 	@echo "validation              every validations/**/run.py"
 	@echo "document                Sphinx HTML (runs validation plots)"
-	@echo "benchmark               CPU/CUDA sweep + plot; reuse cached OpenFOAM"
+	@echo "benchmark               pytest-benchmark OpenFOAM/CPU/CUDA sweep, CSV + plot"
 	@echo "benchmark-openfoam      force OpenFOAM resolution sweep"
 	@echo "profile-time / profile-memory  CPU/CUDA reports in outputs/{time,memory}"
 	@echo "  PERF_DEVICES=cpu|cuda  PERF_ARGS='--steps 2 --cpu-threads 4'"
@@ -52,15 +53,19 @@ lint:
 
 .PHONY: cpu-test
 cpu-test:
-	GRIDFOAM_RUNTIME_TYPE_CHECKS=1 uv run pytest tests --cov=src --cov-report term-missing --durations 5
+	GRIDFOAM_RUNTIME_TYPE_CHECKS=1 uv run pytest tests --cov=src --cov-report term-missing --cov-fail-under=90 --durations 5
+
+.PHONY: gpu-test
+gpu-test:
+	GRIDFOAM_RUNTIME_TYPE_CHECKS=1 uv run pytest tests -o addopts= --import-mode=importlib -m gpu --no-cov --durations 5
 
 .PHONY: coverage
 coverage:
-	OMP_NUM_THREADS=1 MPLBACKEND=Agg uv run pytest tests --cov=gridfoam --cov-branch --cov-report=term-missing --cov-report=html --cov-report=json:htmlcov/coverage.json --durations=5
+	OMP_NUM_THREADS=1 MPLBACKEND=Agg uv run pytest tests --cov=gridfoam --cov-branch --cov-report=term-missing --cov-report=html --cov-report=json:htmlcov/coverage.json --cov-fail-under=90 --durations=5
 
 .PHONY: slow-test
 slow-test:
-	MPLBACKEND=Agg uv run pytest tests -m slow --no-cov --durations 5
+	MPLBACKEND=Agg uv run pytest tests -o addopts= --import-mode=importlib -m slow --no-cov --durations 5
 
 .PHONY: document
 document:

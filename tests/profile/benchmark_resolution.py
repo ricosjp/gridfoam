@@ -1,199 +1,309 @@
-"""Run CPU/CUDA resolution sweeps in isolated processes and plot the results."""
+"""Sweep motorBike resolutions for gridfoam CPU/CUDA and OpenFOAM.
+
+Each gridfoam point runs in a fresh pytest-benchmark process. OpenFOAM
+runs in this process on a temporary copy of its example case. Results go
+to ``cells_vs_time.csv``, ``cells_vs_time.png`` and ``summary.json``.
+"""
 
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import subprocess
 import sys
-import tempfile
-from dataclasses import replace
 from pathlib import Path
 
-import torch
-from tests.profile.benchmark_openfoam import run_openfoam_benchmark
+from tests.profile.benchmark_openfoam import OPENFOAM_DEVICE_NAME, OpenFoamCase
 from tests.profile.benchmark_results import (
-    CSV_FIELDS,
-    RESULTS_CSV,
-    BenchmarkRow,
-    CsvRow,
-    load_rows,
-    row_key,
-    upsert_rows,
+    Row,
+    benchmark_row,
+    timing_row,
+    write_rows,
 )
 from tests.profile.case import (
+    PROFILE_DIR,
     REPO_DIR,
     Resolution,
     add_case_arguments,
     available_devices,
     case_arguments,
     config_id,
-    configure_device,
     load_case,
-    parse_resolution,
-    run_case,
+    positive_int,
+    resolution_label,
 )
 from tests.profile.plot_cells_vs_time import plot_cells_vs_time
 
-RESOLUTIONS: list[Resolution] = [
+DEFAULT_RESOLUTIONS: list[Resolution] = [
     (5, 2, 2),
     (10, 4, 4),
     (20, 8, 8),
     (40, 16, 16),
 ]
+DEFAULT_OUTPUT = PROFILE_DIR / "outputs" / "benchmark"
+TARGET = "tests/profile/test_motorBike.py::test_benchmark_motorbike"
+MARKERS = {"cpu": "benchmark and not gpu", "cuda": "benchmark and gpu"}
 
 
-def measure_case(args: argparse.Namespace) -> CsvRow:
-    """Worker: measure exactly one resolution/device, then persist it."""
-    configure_device(args.device, args.cpu_threads)
-    resolution = args.resolution[0]
+def pytest_command(
+    args: argparse.Namespace,
+    device: str,
+    resolution: Resolution,
+    json_path: Path,
+) -> list[str]:
+    """Command that benchmarks one gridfoam point in a fresh process.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed command-line options.
+    device : str
+        ``"cpu"`` or ``"cuda"``.
+    resolution : tuple of int
+        Root resolution.
+    json_path : Path
+        Destination of ``--benchmark-json``.
+
+    Returns
+    -------
+    list of str
+        ``python -m pytest`` command.
+    """
+    return [
+        sys.executable,
+        "-m",
+        "pytest",
+        TARGET,
+        "-o",
+        "addopts=",
+        "--import-mode=importlib",
+        "-m",
+        MARKERS[device],
+        "-q",
+        "--backend",
+        "gridfoam",
+        "--device",
+        device,
+        "--resolution",
+        ",".join(map(str, resolution)),
+        "--rounds",
+        str(args.rounds),
+        f"--benchmark-json={json_path}",
+        *case_arguments(args),
+    ]
+
+
+def run_gridfoam(
+    args: argparse.Namespace,
+    device: str,
+    resolution: Resolution,
+    output: Path,
+) -> Row:
+    """Benchmark one gridfoam point and read its CSV row.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed command-line options.
+    device : str
+        ``"cpu"`` or ``"cuda"``.
+    resolution : tuple of int
+        Root resolution.
+    output : Path
+        Directory for the pytest-benchmark JSON.
+
+    Returns
+    -------
+    dict
+        CSV row of the benchmark.
+
+    Raises
+    ------
+    subprocess.CalledProcessError
+        The pytest process failed.
+    """
+    json_path = (
+        output / f"gridfoam-{device}-{resolution_label(resolution)}.json"
+    )
+    json_path.unlink(missing_ok=True)
+    command = pytest_command(args, device, resolution, json_path)
+    subprocess.run(command, cwd=REPO_DIR, check=True)
+    return benchmark_row(json_path)
+
+
+def run_openfoam(
+    args: argparse.Namespace, resolution: Resolution, output: Path
+) -> Row:
+    """Run OpenFOAM ``--rounds`` times on a temporary copy.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed command-line options.
+    resolution : tuple of int
+        Root resolution used for ``blockMeshDict``.
+    output : Path
+        Directory for the per-resolution JSON.
+
+    Returns
+    -------
+    dict
+        CSV row of the runs.
+    """
     config = load_case(
-        args.config,
-        args.device,
-        resolution=resolution,
-        steps=args.steps,
-        end_time=args.end_time,
+        args.case_config, "cpu", resolution, args.steps, args.end_time
     )
     control = config.simulator.control
-    identity = BenchmarkRow(
-        solver="gridfoam",
-        device=args.device,
+    case = OpenFoamCase(resolution, end_time=control.end_time)
+    results = [case.run() for _ in range(args.rounds)]
+    row = timing_row(
+        [result.elapsed_s for result in results],
+        solver="openfoam",
+        device="cpu",
         resolution=resolution,
-        n_cells=0,
-        elapsed_s=0,
-        end_time=control.end_time,
-        delta_t=control.delta_t,
+        n_cells=results[-1].n_cells,
+        n_steps=control.n_steps,
+        cpu_threads=1,
+        device_name=OPENFOAM_DEVICE_NAME,
         config_id=config_id(config),
-        cpu_threads=torch.get_num_threads(),
     )
-    key = row_key(identity.to_csv_row())
-    if args.skip_existing:
-        for row in load_rows(args.csv):
-            if row_key(row) == key:
-                print(f"[{args.device}] skip existing {resolution}", flush=True)
-                return row
-    print(f"[{args.device}] running {resolution}", flush=True)
-    result = run_case(config)
-    row = replace(
-        identity,
-        n_cells=result.n_cells,
-        elapsed_s=result.elapsed_s,
-        setup_s=result.setup_s,
-        solve_s=result.solve_s,
-        device_name=result.device_name,
-        torch_version=result.torch_version,
+    path = output / f"openfoam-cpu-{resolution_label(resolution)}.json"
+    path.write_text(
+        json.dumps(
+            {
+                "row": row,
+                "times_s": [result.elapsed_s for result in results],
+            },
+            indent=2,
+        )
     )
-    upsert_rows(args.csv, [row])
-    print(
-        f"[{args.device}] cells={result.n_cells}, setup={result.setup_s:.3f}s, "
-        f"solve={result.solve_s:.3f}s, total={result.elapsed_s:.3f}s",
-        flush=True,
-    )
-    return row.to_csv_row()
+    return row
 
 
-def gridfoam_sweep(args: argparse.Namespace) -> list[CsvRow]:
-    requested = [args.device] if args.device else args.devices
-    rows = []
-    with tempfile.TemporaryDirectory(prefix="gridfoam-benchmark-") as directory:
-        result_path = Path(directory) / "result.json"
-        for device in available_devices(requested):
-            for resolution in args.resolution:
-                command = [
-                    sys.executable,
-                    "-m",
-                    "tests.profile.benchmark_resolution",
-                    "gridfoam",
-                    "--worker-result",
-                    str(result_path),
-                    "--device",
-                    device,
-                    "--csv",
-                    str(args.csv.resolve()),
-                    "--resolution",
-                    " ".join(map(str, resolution)),
-                    *case_arguments(args),
-                ]
-                if args.skip_existing:
-                    command.append("--skip-existing")
-                subprocess.run(command, cwd=REPO_DIR, check=True)
-                rows.append(json.loads(result_path.read_text()))
-    return rows
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse the sweep options.
 
+    Parameters
+    ----------
+    argv : list of str, optional
+        Arguments, or ``sys.argv[1:]`` when omitted.
 
-def main() -> None:
+    Returns
+    -------
+    argparse.Namespace
+        Parsed options with default resolutions filled in.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "command",
+        "target",
         nargs="?",
-        choices=["all", "gridfoam", "openfoam"],
+        choices=["all", "openfoam"],
         default="all",
-    )
-    add_case_arguments(parser)
-    parser.add_argument(
-        "--resolution",
-        action="append",
-        type=parse_resolution,
-        metavar='"NX NY NZ"',
+        help="'openfoam' runs only the OpenFOAM sweep and requires it",
     )
     parser.add_argument(
-        "--devices", nargs="+", choices=["cpu", "cuda"], default=["cpu", "cuda"]
+        "--devices",
+        nargs="+",
+        choices=["cpu", "cuda"],
+        default=["cpu", "cuda"],
     )
     parser.add_argument(
-        "--device", choices=["cpu", "cuda"], help="Run just one device"
-    )
-    parser.add_argument("--csv", type=Path, default=RESULTS_CSV)
-    parser.add_argument(
-        "--skip-existing",
+        "--without-openfoam",
         action="store_true",
-        help="Reuse matching gridfoam configuration/device/duration results",
+        help="skip the OpenFOAM sweep",
     )
-    parser.add_argument("--without-openfoam", action="store_true")
-    parser.add_argument("--worker-result", type=Path, help=argparse.SUPPRESS)
-    args = parser.parse_args()
-    args.resolution = args.resolution or RESOLUTIONS
-    if args.worker_result is not None:
-        args.worker_result.write_text(json.dumps(measure_case(args)))
-        return
+    parser.add_argument(
+        "--openfoam-only",
+        action="store_true",
+        help="same as the 'openfoam' target",
+    )
+    parser.add_argument("--rounds", type=positive_int, default=1)
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    add_case_arguments(parser, multiple_resolutions=True)
+    args = parser.parse_args(argv)
+    if args.openfoam_only:
+        args.target = "openfoam"
+    if args.target == "openfoam" and args.without_openfoam:
+        parser.error("the openfoam target conflicts with --without-openfoam")
+    args.resolution = args.resolution or list(DEFAULT_RESOLUTIONS)
+    return args
 
-    if args.command != "gridfoam" and not args.without_openfoam:
-        # Preserve the make benchmark behavior: reuse OpenFOAM unless forced
-        # via the explicit `openfoam` command / make benchmark-openfoam.
-        run_openfoam_benchmark(
-            args.resolution,
-            end_time=args.end_time,
-            steps=args.steps,
-            skip_existing=args.command == "all" or args.skip_existing,
-            csv_path=args.csv,
-            allow_unavailable=args.command == "all",
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the sweep and write the CSV, plot and summary.
+
+    Parameters
+    ----------
+    argv : list of str, optional
+        Arguments, or ``sys.argv[1:]`` when omitted.
+
+    Returns
+    -------
+    int
+        Zero when every requested point succeeded.
+    """
+    args = parse_args(argv)
+    output = Path(args.output).resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    openfoam_only = args.target == "openfoam"
+    devices = [] if openfoam_only else available_devices(args.devices)
+
+    run_of = not args.without_openfoam
+    skipped: list[str] = []
+    if run_of and not OpenFoamCase.available():
+        if openfoam_only:
+            raise RuntimeError(
+                "OpenFOAM is unavailable: blockMesh is not on PATH or the "
+                "example case has no Allrun"
+            )
+        print("OpenFOAM is unavailable; continuing with gridfoam.", flush=True)
+        skipped.append("openfoam")
+        run_of = False
+
+    rows: list[Row] = []
+    failed: list[dict[str, str]] = []
+    for resolution in args.resolution:
+        label = resolution_label(resolution)
+        if run_of:
+            print(f"[openfoam] cpu {label}", flush=True)
+            try:
+                rows.append(run_openfoam(args, resolution, output))
+            except (subprocess.CalledProcessError, RuntimeError) as exc:
+                failed.append({"solver": "openfoam", "resolution": label})
+                print(f"[openfoam] {label} failed: {exc}", flush=True)
+        for device in devices:
+            print(f"[gridfoam] {device} {label}", flush=True)
+            try:
+                rows.append(run_gridfoam(args, device, resolution, output))
+            except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+                failed.append(
+                    {
+                        "solver": "gridfoam",
+                        "device": device,
+                        "resolution": label,
+                    }
+                )
+                print(f"[gridfoam] {device} {label} failed: {exc}", flush=True)
+
+    csv_path = output / "cells_vs_time.csv"
+    write_rows(csv_path, rows)
+    plot_cells_vs_time(csv_path, output / "cells_vs_time.png")
+    (output / "summary.json").write_text(
+        json.dumps(
+            {
+                "requested_devices": args.devices,
+                "completed_devices": devices,
+                "resolutions": [resolution_label(r) for r in args.resolution],
+                "skipped": skipped,
+                "failed": failed,
+                "results": rows,
+            },
+            indent=2,
         )
-    if args.command == "openfoam":
-        return
-    rows = gridfoam_sweep(args)
-    # Only plot this invocation's gridfoam data, plus comparable OpenFOAM rows.
-    durations = {(float(r["end_time"]), float(r["delta_t"])) for r in rows}
-    labels = {r["resolution"] for r in rows}
-    rows.extend(
-        row
-        for row in load_rows(args.csv)
-        if row["solver"] == "openfoam"
-        and not args.without_openfoam
-        and row["resolution"] in labels
-        and (float(row["end_time"]), float(row["delta_t"])) in durations
     )
-    latest_csv = args.csv.with_name(args.csv.stem + "-latest.csv")
-    with latest_csv.open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=CSV_FIELDS)
-        writer.writeheader()
-        writer.writerows(rows)
-    plot_cells_vs_time(
-        latest_csv,
-        args.csv.with_name("cells_vs_time.png"),
-        use_time_per_step=False,
-    )
-    print(f"Results: {args.csv}")
+    print(f"Results: {csv_path}", flush=True)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

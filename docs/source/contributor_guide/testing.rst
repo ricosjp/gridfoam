@@ -4,8 +4,8 @@ Testing
 ========
 
 Choose the smallest test that can show whether the behavior is correct.
-Use unit tests for isolated logic, integration tests for cooperating
-components, and end-to-end tests for complete user workflows.
+Use unit tests for one module and integration tests when several packages
+must run together.
 
 Run the checks
 --------------
@@ -14,7 +14,7 @@ Run a focused test while developing:
 
 .. code-block:: console
 
-   $ uv run pytest tests/unit/meta/test_config_yaml.py
+   $ uv run pytest tests/unit/meta/config/test_top.py
 
 Run the default suite with coverage, or the static checks used by CI:
 
@@ -23,10 +23,11 @@ Run the default suite with coverage, or the static checks used by CI:
    $ make cpu-test
    $ make lint
 
-The default suite excludes ``slow``, ``profile``, and ``benchmark`` tests.
-``make cpu-test`` reports missing coverage lines and the five slowest tests.
-The CPU CI job installs the ``test`` dependency group with the ``cpu`` extra
-before running this target.
+The default suite excludes ``slow``, ``profile``, ``benchmark``, and ``gpu``
+tests. ``make cpu-test`` reports missing coverage lines and fails below 90
+percent. ``make gpu-test`` runs the CUDA agreement tests. The CPU CI job
+installs the ``test`` dependency group with the ``cpu`` extra before running
+``make cpu-test``.
 
 Choose where the test belongs
 -----------------------------
@@ -37,22 +38,23 @@ Choose where the test belongs
 
    * - Location
      - Use it for
-   * - ``tests/unit/``
-     - Parsers, configuration models, factories, and numerical helpers that
-       can be checked without building a real mesh.
-   * - ``tests/integration/``
-     - Mesh-based operators, field and solver interactions, and configuration
-       that connects several components.
-   * - ``tests/e2e/``
-     - Complete simulations and their user-visible outputs.
+   * - ``tests/unit/<package>/test_<module>.py``
+     - One source module, called directly. A synthetic grid fixture is fine.
+       The path mirrors ``src/gridfoam``.
+   * - ``tests/integration/<package>/test_<module>.py``
+     - Behavior that appears only when several packages run together, such
+       as ``Runner`` or a coupling step. One source module has one test file,
+       in ``unit`` or ``integration``.
    * - ``tests/profile/``
      - Runtime and memory measurements, separate from correctness checks.
 
-Keep unit tests small and failures easy to locate. Integration tests should
-exercise the connection between components with a small representative mesh.
-Share fixtures where this saves setup cost without coupling tests through
-mutable state. Reserve full example runs for behavior that needs the complete
-workflow.
+Keep unit tests small and failures easy to locate. In a file that checks both
+rejected inputs and numerical values, put them in ``TestErrorHandling`` and
+``TestNumerics``. Compare numerical results with an analytical reference on
+CPU. Mark the CUDA agreement test with ``gpu`` and use
+``tests.helpers.devices.assert_matches_cuda``. Share ``cartesian_grid`` and
+the slip-channel ``flow_case`` fixture. Use ``pytest.mark.parametrize`` for
+independent examples of one rule.
 
 Make the behavior clear
 -----------------------
@@ -105,4 +107,5 @@ reports to ``tests/profile/outputs/memory/{cpu,cuda}/``. Memory reports include
 host allocations and, for CUDA, PyTorch allocator counters and snapshots.
 See ``tests/profile/README.md`` for workload options and how to interpret the
 measurements. Mark expensive pytest cases with ``benchmark``, ``profile``,
-or ``slow`` as appropriate.
+``gpu``, or ``slow`` as appropriate. A test that places tensors on CUDA
+uses ``gpu``.

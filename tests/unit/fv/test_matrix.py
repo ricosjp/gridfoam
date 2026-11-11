@@ -1,0 +1,166 @@
+"""Finite-volume matrix algebra against a dense tensor."""
+
+from __future__ import annotations
+
+import pytest
+import torch
+from tests.helpers.devices import assert_matches_cuda
+from torch import Tensor
+
+from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.fv.matrix import FvMatrix
+
+
+def _sample(grid: AxisProjectedGrid) -> tuple[FvMatrix, Tensor]:
+    cells = grid.num_cells
+    faces = grid.num_internal_faces
+    diag = grid.cell_volumes
+    upper = torch.linspace(
+        0.1, 0.2, faces, dtype=grid.dtype, device=grid.device
+    )
+    lower = torch.linspace(
+        0.3, 0.4, faces, dtype=grid.dtype, device=grid.device
+    )
+    source = torch.zeros(cells, dtype=grid.dtype, device=grid.device)
+    matrix = FvMatrix(grid, diag, upper, lower, source)
+    chosen = torch.arange(min(3, cells), device=grid.device)
+    matrix = matrix.with_internal_coeffs(
+        chosen,
+        torch.ones(chosen.shape[0], dtype=grid.dtype, device=grid.device),
+    )
+    unknown = grid.cell_centers[:, 0]
+    return matrix, unknown
+
+
+def _dense_product(matrix: FvMatrix, unknown: Tensor) -> Tensor:
+    count = unknown.shape[0]
+    dense = torch.zeros(
+        count, count, dtype=unknown.dtype, device=unknown.device
+    )
+    index = torch.arange(count, device=unknown.device)
+    dense[index, index] = matrix.diag
+    owner = matrix.grid.owner
+    neighbour = matrix.grid.neighbour
+    dense[owner, neighbour] += matrix.upper
+    dense[neighbour, owner] += matrix.lower
+    for entry in matrix.internal_coeffs:
+        dense[entry.cells, entry.cells] += entry.coeffs
+    return dense @ unknown
+
+
+def _product(grid: AxisProjectedGrid) -> Tensor:
+    matrix, unknown = _sample(grid)
+    return matrix.multiply(unknown)
+
+
+class TestErrorHandling:
+    """Coefficient shapes and boundary diagonals that cannot be added."""
+
+    def test_sp_rejects_a_short_coefficient(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        matrix = FvMatrix.zeros(cartesian_grid, ())
+        coeff = torch.ones(cartesian_grid.num_cells - 1)
+        with pytest.raises(ValueError, match="one value per cell"):
+            matrix.sp(coeff)
+
+    def test_susp_rejects_a_mismatched_unknown(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        matrix = FvMatrix.zeros(cartesian_grid, ())
+        coeff = torch.ones(cartesian_grid.num_cells, dtype=cartesian_grid.dtype)
+        unknown = torch.ones(
+            cartesian_grid.num_cells, 2, dtype=cartesian_grid.dtype
+        )
+        with pytest.raises(ValueError, match="SuSp unknown shape"):
+            matrix.susp(coeff, unknown)
+
+    def test_internal_coefficients_must_share_cells(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        grid = cartesian_grid
+        left = FvMatrix.zeros(grid, ()).with_internal_coeffs(
+            torch.tensor([0], device=grid.device),
+            torch.ones(1, dtype=grid.dtype, device=grid.device),
+        )
+        right = FvMatrix.zeros(grid, ()).with_internal_coeffs(
+            torch.tensor([1], device=grid.device),
+            torch.ones(1, dtype=grid.dtype, device=grid.device),
+        )
+        with pytest.raises(ValueError, match="internal_coeffs cells"):
+            _ = left + right
+
+
+class TestNumerics:
+    """``A x``, sources and reference cells against dense algebra."""
+
+    def test_product_matches_a_dense_matrix(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        matrix, unknown = _sample(cartesian_grid)
+        dense = _dense_product(matrix, unknown)
+        torch.testing.assert_close(matrix.multiply(unknown), dense)
+        torch.testing.assert_close(
+            matrix.residual(unknown), matrix.source - dense
+        )
+        transposed = matrix.transpose().multiply(unknown)
+        count = unknown.shape[0]
+        full = torch.zeros(
+            count, count, dtype=unknown.dtype, device=unknown.device
+        )
+        index = torch.arange(count, device=unknown.device)
+        full[index, index] = matrix.diag
+        full[matrix.grid.owner, matrix.grid.neighbour] += matrix.upper
+        full[matrix.grid.neighbour, matrix.grid.owner] += matrix.lower
+        for entry in matrix.internal_coeffs:
+            full[entry.cells, entry.cells] += entry.coeffs
+        torch.testing.assert_close(transposed, full.T @ unknown)
+
+    def test_sp_and_susp_split_the_sign(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        grid = cartesian_grid
+        ones = torch.ones(grid.num_cells, dtype=grid.dtype, device=grid.device)
+        implicit = FvMatrix.zeros(grid, ()).sp(ones)
+        torch.testing.assert_close(implicit.A(), ones)
+        coeff = torch.zeros(
+            grid.num_cells, dtype=grid.dtype, device=grid.device
+        )
+        coeff[0] = 1.0
+        coeff[1] = -2.0
+        unknown = torch.arange(
+            grid.num_cells, dtype=grid.dtype, device=grid.device
+        )
+        mixed = FvMatrix.zeros(grid, ()).susp(coeff, unknown)
+        volume = grid.cell_volumes
+        torch.testing.assert_close(mixed.diag[0], volume[0])
+        torch.testing.assert_close(
+            mixed.diag[1], torch.zeros((), dtype=grid.dtype)
+        )
+        torch.testing.assert_close(
+            mixed.source[1], 2.0 * volume[1] * unknown[1]
+        )
+
+    def test_reference_doubles_the_chosen_diagonal(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        grid = cartesian_grid
+        ones = torch.ones(grid.num_cells, dtype=grid.dtype, device=grid.device)
+        pinned = FvMatrix.zeros(grid, ()).sp(ones).with_reference(1, 3.0)
+        torch.testing.assert_close(pinned.diag[1], 2.0 * grid.cell_volumes[1])
+        torch.testing.assert_close(pinned.source[1], 3.0 * grid.cell_volumes[1])
+
+    def test_nonpositive_relaxation_leaves_the_diagonal(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        grid = cartesian_grid
+        ones = torch.ones(grid.num_cells, dtype=grid.dtype, device=grid.device)
+        matrix = FvMatrix.zeros(grid, ()).sp(ones)
+        relaxed = matrix.relaxed(0.0, ones)
+        torch.testing.assert_close(relaxed.diag, matrix.diag)
+
+    @pytest.mark.gpu
+    def test_product_matches_cuda(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        assert_matches_cuda(_product, cartesian_grid)

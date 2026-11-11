@@ -1,0 +1,110 @@
+"""Scheme tables, ``none`` entries and gradient-key lookup."""
+
+from __future__ import annotations
+
+import pytest
+
+from gridfoam.meta.config.fvschemes import (
+    FvSchemesConfig,
+    SchemeLine,
+    select_scheme,
+)
+from gridfoam.meta.config.scheme_lines import GradSelection, parse_grad
+from gridfoam.meta.enums import DdtScheme, DivScheme, GradScheme
+
+
+def _grad(name: str = "Gauss linear") -> GradSelection:
+    return parse_grad(tuple(name.split()), "grad")
+
+
+class TestErrorHandling:
+    """Empty lines, ``none`` with arguments, and missing lookups."""
+
+    @pytest.mark.parametrize("value", ["", {"tokens": []}])
+    def test_empty_scheme_line(self, value: object) -> None:
+        with pytest.raises(ValueError, match="scheme entry is empty"):
+            SchemeLine.model_validate(value)
+
+    def test_none_does_not_take_arguments(self) -> None:
+        with pytest.raises(ValueError, match="none stands alone"):
+            FvSchemesConfig.model_validate(
+                {"ddtSchemes": {"default": "none extra"}}
+            )
+
+    def test_interpolation_other_than_linear(self) -> None:
+        with pytest.raises(ValueError, match="only linear is implemented"):
+            FvSchemesConfig.model_validate(
+                {"interpolationSchemes": {"default": "harmonic"}}
+            )
+
+    def test_div_gradient_key_must_exist(self) -> None:
+        with pytest.raises(ValueError, match="no scheme for grad\\(U\\)"):
+            FvSchemesConfig.model_validate(
+                {"divSchemes": {"div(phi,U)": "Gauss linearUpwind grad(U)"}}
+            )
+
+    def test_select_missing_entry(self) -> None:
+        with pytest.raises(ValueError, match="no scheme for U"):
+            select_scheme({}, "U", "gradSchemes")
+
+    def test_select_explicit_none(self) -> None:
+        """An explicit ``none`` wins over a usable default."""
+        table: dict[str, GradSelection | None] = {
+            "U": None,
+            "default": _grad(),
+        }
+        with pytest.raises(ValueError, match="selects none for U"):
+            select_scheme(table, "U", "gradSchemes")
+
+
+class TestNumerics:
+    """Parsed tables and comma-normalised keys."""
+
+    def test_scheme_line_tokens(self) -> None:
+        line = SchemeLine.model_validate("Gauss linear")
+        assert line.name == "Gauss"
+        assert line.arguments == ("linear",)
+        assert str(line) == "Gauss linear"
+
+    def test_select_explicit_entry_before_default(self) -> None:
+        explicit = _grad("leastSquares")
+        default = _grad("Gauss linear")
+        table = {"U": explicit, "default": default}
+        assert select_scheme(table, "U", "gradSchemes") is explicit
+        assert select_scheme(table, "p", "gradSchemes") is default
+
+    @pytest.mark.parametrize(
+        "key",
+        ["div(phi,U)", "div(phi , U)", "div(phi,  U)"],
+    )
+    def test_comma_keys_share_one_entry(self, key: str) -> None:
+        schemes = FvSchemesConfig.model_validate(
+            {
+                "gradSchemes": {"grad(U)": "leastSquares"},
+                "divSchemes": {key: "bounded Gauss linearUpwind grad(U)"},
+            }
+        )
+        parsed = schemes.parsed_div["div(phi, U)"]
+        assert parsed is not None
+        assert parsed.scheme is DivScheme.GAUSS_LINEAR_UPWIND
+        assert parsed.bounded is True
+        assert parsed.grad_scheme is GradScheme.LEAST_SQUARES
+
+    def test_none_and_named_ddt(self) -> None:
+        schemes = FvSchemesConfig.model_validate(
+            {
+                "ddtSchemes": {"default": "none", "T": "Euler"},
+                "interpolationSchemes": {"default": "linear"},
+                "fluxRequired": {"p": True},
+            }
+        )
+        assert schemes.parsed_ddt["default"] is None
+        named = schemes.parsed_ddt["T"]
+        assert named is not None
+        assert named.scheme is DdtScheme.EULER
+        assert schemes.parsed_interpolation["default"] == "linear"
+        assert schemes.flux_required["p"] is True
+        selected = select_scheme(schemes.parsed_ddt, "T", "ddtSchemes")
+        assert selected.scheme is DdtScheme.EULER
+        with pytest.raises(ValueError, match="selects none"):
+            select_scheme(schemes.parsed_ddt, "U", "ddtSchemes")

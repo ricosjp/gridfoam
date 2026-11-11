@@ -1,0 +1,113 @@
+"""Viscous sublayer edge and near-wall layer integrals."""
+
+from __future__ import annotations
+
+import math
+
+import pytest
+import torch
+from tests.helpers.devices import assert_matches_cuda
+from torch import Tensor
+
+from gridfoam.boundary.conditions.wall_law import (
+    layer_integrals,
+    sublayer_thickness,
+    y_plus_lam,
+    y_plus_laminar,
+)
+
+_F64 = torch.float64
+
+
+class TestSublayerEdge:
+    @pytest.mark.parametrize(("kappa", "e"), [(0.41, 9.8), (0.4, 9.0)])
+    def test_y_plus_lam_is_log_law_fixed_point(
+        self, kappa: float, e: float
+    ) -> None:
+        value = y_plus_lam(kappa=kappa, E=e)
+        assert value == pytest.approx(math.log(e * value) / kappa, rel=1e-3)
+
+    def test_default_constants(self) -> None:
+        assert y_plus_lam(kappa=0.41, E=9.8) == pytest.approx(11.53, abs=0.01)
+
+    def test_restart_keeps_threshold_above_intersection(self) -> None:
+        value = y_plus_lam(kappa=0.2, E=9.8)
+        assert value > 12.0
+        assert value == pytest.approx(math.log(9.8 * value) / 0.2, rel=1e-3)
+
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+    def test_tensor_edge_follows_like(self, dtype: torch.dtype) -> None:
+        like = torch.zeros(3, dtype=dtype)
+        value = y_plus_laminar(kappa=0.41, E=9.8, like=like)
+        assert value.dtype == dtype
+        assert value.shape == ()
+        assert float(value) == pytest.approx(
+            y_plus_lam(kappa=0.41, E=9.8), rel=1e-4
+        )
+
+
+class TestSublayerThickness:
+    def test_thickness_scales_inversely_with_velocity(self) -> None:
+        nu = torch.tensor([1e-5, 1e-5, 2e-5], dtype=_F64)
+        u_k = torch.tensor([0.1, 0.2, 0.1], dtype=_F64)
+        y_v = sublayer_thickness(nu, u_k, kappa=0.41, E=9.8)
+        y_lam = float(y_plus_laminar(kappa=0.41, E=9.8, like=nu))
+        torch.testing.assert_close(y_v, nu * y_lam / u_k)
+        assert y_v[0] == pytest.approx(2.0 * y_v[1])
+
+    def test_zero_velocity_is_infinite(self) -> None:
+        nu = torch.tensor([1e-5, 1e-5], dtype=_F64)
+        u_k = torch.tensor([0.0, 0.1], dtype=_F64)
+        y_v = sublayer_thickness(nu, u_k, kappa=0.41, E=9.8)
+        assert math.isinf(float(y_v[0]))
+        assert math.isfinite(float(y_v[1]))
+
+
+class TestLayerIntegrals:
+    @pytest.mark.parametrize(
+        ("y1", "y2", "y_v", "log_weight", "sublayer"),
+        [
+            (0.2, 0.8, 0.1, math.log(4.0), 0.0),
+            (0.0, 0.5, 1.0, 0.0, 0.5),
+            (0.1, 0.9, 0.3, math.log(3.0), 0.2),
+            (0.0, 0.4, 0.1, math.log(4.0), 0.1),
+            (0.3, 0.3, 0.1, 0.0, 0.0),
+            (0.0, 0.5, math.inf, 0.0, 0.5),
+        ],
+    )
+    def test_interval_split(
+        self,
+        y1: float,
+        y2: float,
+        y_v: float,
+        log_weight: float,
+        sublayer: float,
+    ) -> None:
+        log_part, inside = layer_integrals(
+            torch.tensor([y1], dtype=_F64),
+            torch.tensor([y2], dtype=_F64),
+            torch.tensor([y_v], dtype=_F64),
+        )
+        assert float(log_part) == pytest.approx(log_weight)
+        assert float(inside) == pytest.approx(sublayer)
+
+    def test_log_weight_integrates_reciprocal(self) -> None:
+        y1 = torch.tensor([0.05], dtype=_F64)
+        y2 = torch.tensor([0.6], dtype=_F64)
+        y_v = torch.tensor([0.2], dtype=_F64)
+        log_part, _ = layer_integrals(y1, y2, y_v)
+        samples = torch.linspace(0.2, 0.6, 20001, dtype=_F64)
+        numeric = torch.trapezoid(1.0 / samples, samples)
+        torch.testing.assert_close(log_part[0], numeric, rtol=1e-7, atol=0.0)
+
+
+def _integrals(y1: Tensor, y2: Tensor, y_v: Tensor) -> tuple[Tensor, Tensor]:
+    return layer_integrals(y1, y2, y_v)
+
+
+@pytest.mark.gpu
+def test_layer_integrals_match_cuda() -> None:
+    y1 = torch.tensor([0.0, 0.1, 0.3], dtype=_F64)
+    y2 = torch.tensor([0.4, 0.9, 0.3], dtype=_F64)
+    y_v = torch.tensor([0.1, 0.3, math.inf], dtype=_F64)
+    assert_matches_cuda(_integrals, y1, y2, y_v)

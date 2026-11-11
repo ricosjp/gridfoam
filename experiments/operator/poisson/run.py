@@ -191,9 +191,9 @@ def solve_poisson_case(
     centers = mesh.cell_centers
     x, y, z = centers.unbind(dim=-1)
     source = source_term(x, y, z) * mesh.cell_volumes
-    matrix = FvDiscretization(
-        config.simulator.fv_schemes
-    ).fvm.laplacian(1.0, pressure)
+    matrix = FvDiscretization(config.simulator.fv_schemes).fvm.laplacian(
+        1.0, pressure
+    )
     solved, _performance = solve(
         matrix.add_source(source),
         config.simulator.fv_solution.solver("p"),

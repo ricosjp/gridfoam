@@ -22,8 +22,16 @@ def make_grid(
         DomainBoundaryPatch.Z_PLUS,
     ),
     target_level: int = 0,
-    refinement_regions: list[tuple[tuple[float, float, float], tuple[float, float, float], int]]
-    | None = None,
+    refinement_regions: (
+        list[
+            tuple[
+                tuple[float, float, float],
+                tuple[float, float, float],
+                int,
+            ]
+        ]
+        | None
+    ) = None,
     mesh_path: Path | None = None,
     dtype: torch.dtype = torch.float64,
     device: torch.device | None = None,
@@ -73,7 +81,13 @@ def make_grid(
 
 
 def refined_grid() -> AxisProjectedGrid:
-    """Square mesh with one refined box in the lower-left corner."""
+    """Square mesh with one refined box in the lower-left corner.
+
+    Returns
+    -------
+    AxisProjectedGrid
+        Root resolution ``(4, 4, 1)`` with one level of refinement.
+    """
     return make_grid(
         resolution=(4, 4, 1),
         upper=(1.0, 1.0, 0.1),
@@ -82,20 +96,7 @@ def refined_grid() -> AxisProjectedGrid:
     )
 
 
-def refined_3d_grid() -> AxisProjectedGrid:
-    """Cube with one refined octant and no empty patches."""
-    return make_grid(
-        resolution=(4, 4, 4),
-        upper=(1.0, 1.0, 1.0),
-        empty=(),
-        target_level=1,
-        refinement_regions=[((0.0, 0.0, 0.0), (0.5, 0.5, 0.5), 1)],
-    )
-
-
-def immersed_plane_grid(
-    path: Path, n: int, theta: float, scale: float = 1.0
-) -> AxisProjectedGrid:
+def immersed_plane_grid(path: Path, n: int, theta: float) -> AxisProjectedGrid:
     """Uniform channel cut by a plane at a fractional cell distance.
 
     Parameters
@@ -106,8 +107,6 @@ def immersed_plane_grid(
         Cells along x.
     theta : float
         Offset of the plane inside the cut cell, in cell widths.
-    scale : float
-        Length of the channel.
 
     Returns
     -------
@@ -115,17 +114,17 @@ def immersed_plane_grid(
         Grid whose immersed faces come from the saved plane.
     """
     path.mkdir(parents=True, exist_ok=True)
-    interface = (0.5 - 0.5 / n + theta / n) * scale
+    interface = 0.5 - 0.5 / n + theta / n
     mesh_path = path / "plane.stl"
     pv.Plane(
-        center=(interface, 0.05 * scale, 0.05 * scale),
+        center=(interface, 0.05, 0.05),
         direction=(1, 0, 0),
-        i_size=scale,
-        j_size=scale,
+        i_size=1.0,
+        j_size=1.0,
     ).triangulate().save(mesh_path)
     return make_grid(
         resolution=(n, 1, 1),
-        upper=(scale, 0.1 * scale, 0.1 * scale),
+        upper=(1.0, 0.1, 0.1),
         empty=(),
         mesh_path=mesh_path,
     )

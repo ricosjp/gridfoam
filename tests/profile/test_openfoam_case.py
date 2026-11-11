@@ -1,0 +1,132 @@
+"""OpenFOAM staging patches a temporary copy and never the example."""
+
+from __future__ import annotations
+
+import subprocess
+from collections.abc import Sequence
+from pathlib import Path
+
+import pytest
+
+from tests.profile import benchmark_openfoam
+from tests.profile.benchmark_openfoam import (
+    OpenFoamCase,
+    parse_cells,
+    patch_block_mesh,
+    patch_end_time,
+    read_delta_t,
+)
+
+BLOCK_MESH = """\
+blocks
+(
+    hex (0 1 2 3 4 5 6 7) (20 8 8) simpleGrading (1 1 1)
+);
+"""
+CONTROL = """\
+application     simpleFoam;
+endTime         500;
+deltaT          1;
+writeInterval   100;
+"""
+
+
+def _example(root: Path) -> Path:
+    """Fake ``examples/motorBike_laminar`` with an ``openfoam`` case."""
+    case = root / "motorBike_laminar" / "openfoam"
+    (case / "system").mkdir(parents=True)
+    (case / "constant" / "polyMesh").mkdir(parents=True)
+    (case / "0.orig").mkdir()
+    (case / "system" / "blockMeshDict").write_text(BLOCK_MESH)
+    (case / "system" / "controlDict").write_text(CONTROL)
+    (case / "constant" / "transportProperties").write_text("nu 0.1;\n")
+    (case / "constant" / "polyMesh" / "points").write_text("()\n")
+    (case / "0.orig" / "U").write_text("internalField uniform (20 0 0);\n")
+    for script in ("Allrun", "Allclean"):
+        (case / script).write_text("#!/bin/sh\n")
+        (case / script).chmod(0o755)
+    (root / "motorBike_laminar" / "data").mkdir()
+    return case
+
+
+def _snapshot(directory: Path) -> dict[str, bytes]:
+    return {
+        str(path.relative_to(directory)): path.read_bytes()
+        for path in sorted(directory.rglob("*"))
+        if path.is_file()
+    }
+
+
+def test_patch_block_mesh_and_end_time() -> None:
+    """Only the hex resolution and endTime change."""
+    patched = patch_block_mesh(BLOCK_MESH, (5, 2, 3))
+    assert "hex (0 1 2 3 4 5 6 7) (5 2 3) simpleGrading (1 1 1)" in patched
+    assert "endTime         2;" in patch_end_time(CONTROL, 2.0)
+    assert read_delta_t(CONTROL) == 1.0
+    with pytest.raises(ValueError):
+        patch_block_mesh("blocks ();", (1, 1, 1))
+    with pytest.raises(ValueError):
+        patch_end_time("deltaT 1;", 1.0)
+
+
+def test_parse_cells_takes_last_count() -> None:
+    """The final ``cells:`` line of checkMesh wins."""
+    text = "Mesh stats\n    cells:            20\n...\n    cells:  160\n"
+    assert parse_cells(text) == 160
+    assert parse_cells("no mesh") is None
+
+
+def test_available_requires_block_mesh_and_allrun(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Missing ``blockMesh`` or ``Allrun`` makes OpenFOAM unavailable."""
+    case = _example(tmp_path)
+    monkeypatch.setattr(benchmark_openfoam.shutil, "which", lambda _: None)
+    assert not OpenFoamCase.available(case)
+    monkeypatch.setattr(
+        benchmark_openfoam.shutil, "which", lambda _: "/bin/blockMesh"
+    )
+    assert OpenFoamCase.available(case)
+    assert not OpenFoamCase.available(tmp_path / "missing")
+
+
+def test_failed_run_leaves_source_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failing Allrun sees patched staged files; the source is untouched."""
+    case = _example(tmp_path / "examples")
+    before = _snapshot(case.parent)
+    commands: list[list[str]] = []
+    staged_dirs: list[Path] = []
+    seen: dict[str, str] = {}
+
+    def fake_run(
+        command: Sequence[str], *, cwd: Path, check: bool
+    ) -> subprocess.CompletedProcess[str]:
+        commands.append(list(command))
+        if list(command) == ["./Allrun"]:
+            staged_dirs.append(Path(cwd))
+            seen.update(
+                block_mesh=(Path(cwd) / "system/blockMeshDict").read_text(),
+                control=(Path(cwd) / "system/controlDict").read_text(),
+                data=str((Path(cwd).parent / "data").resolve()),
+                polyMesh=str((Path(cwd) / "constant/polyMesh").exists()),
+            )
+            raise subprocess.CalledProcessError(1, command)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(benchmark_openfoam.subprocess, "run", fake_run)
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    staged = OpenFoamCase((5, 2, 2), end_time=3, source=case, work_dir=work_dir)
+    with pytest.raises(subprocess.CalledProcessError):
+        staged.run()
+
+    assert commands == [["./Allclean"], ["./Allrun"]]
+    assert staged_dirs[0].is_relative_to(work_dir)
+    assert "(5 2 2) simpleGrading" in seen["block_mesh"]
+    assert "endTime         3;" in seen["control"]
+    assert seen["data"] == str((case.parent / "data").resolve())
+    assert seen["polyMesh"] == "False"
+    assert _snapshot(case.parent) == before
+    assert list(work_dir.iterdir()) == []

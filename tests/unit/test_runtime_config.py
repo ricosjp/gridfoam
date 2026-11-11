@@ -1,81 +1,62 @@
-"""
-Runtime type checks default to enabled; environment overrides control the
-import hook.
-"""
+"""``GRIDFOAM_RUNTIME_TYPE_CHECKS`` tokens and the import hook."""
 
 from __future__ import annotations
 
-import os
-import subprocess
 import sys
 
 import pytest
 
 from gridfoam.runtime_config import (
     RUNTIME_TYPE_CHECKS_ENV,
+    install_runtime_type_checks,
     runtime_type_checks_enabled,
 )
 
 
-def test_runtime_type_checks_enabled_defaults_to_false(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Type checks stay off when the env var is unset."""
-    monkeypatch.delenv(RUNTIME_TYPE_CHECKS_ENV, raising=False)
-    assert not runtime_type_checks_enabled()
+class TestErrorHandling:
+    """Environment values that are neither true nor false."""
+
+    @pytest.mark.parametrize("token", ["maybe", "2", "enabled"])
+    def test_rejects_unknown_token(
+        self, monkeypatch: pytest.MonkeyPatch, token: str
+    ) -> None:
+        monkeypatch.setenv(RUNTIME_TYPE_CHECKS_ENV, token)
+        with pytest.raises(ValueError, match=RUNTIME_TYPE_CHECKS_ENV):
+            runtime_type_checks_enabled()
 
 
-@pytest.mark.parametrize("value", ["1", "true", "yes", "on"])
-def test_runtime_type_checks_enabled_accepts_true_values(
-    monkeypatch: pytest.MonkeyPatch,
-    value: str,
-) -> None:
-    """Common truthy strings enable runtime type checking."""
-    monkeypatch.setenv(RUNTIME_TYPE_CHECKS_ENV, value)
-    assert runtime_type_checks_enabled()
+class TestNumerics:
+    """Parsed flag values and hook installation."""
 
+    def test_unset_uses_the_default(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv(RUNTIME_TYPE_CHECKS_ENV, raising=False)
+        assert runtime_type_checks_enabled() is False
+        assert runtime_type_checks_enabled(default=True) is True
 
-@pytest.mark.parametrize("value", ["0", "false", "no", "off", ""])
-def test_runtime_type_checks_enabled_accepts_false_values(
-    monkeypatch: pytest.MonkeyPatch,
-    value: str,
-) -> None:
-    """Common falsy strings disable runtime type checking."""
-    monkeypatch.setenv(RUNTIME_TYPE_CHECKS_ENV, value)
-    assert not runtime_type_checks_enabled()
+    @pytest.mark.parametrize("token", ["1", "true", "yes", "on", " YES "])
+    def test_true_tokens(
+        self, monkeypatch: pytest.MonkeyPatch, token: str
+    ) -> None:
+        monkeypatch.setenv(RUNTIME_TYPE_CHECKS_ENV, token)
+        assert runtime_type_checks_enabled(default=False) is True
 
+    @pytest.mark.parametrize("token", ["0", "false", "no", "off", "", " Off "])
+    def test_false_tokens(
+        self, monkeypatch: pytest.MonkeyPatch, token: str
+    ) -> None:
+        monkeypatch.setenv(RUNTIME_TYPE_CHECKS_ENV, token)
+        assert runtime_type_checks_enabled(default=True) is False
 
-def test_runtime_type_checks_enabled_rejects_invalid_value(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Unrecognized env values must raise ``ValueError``."""
-    monkeypatch.setenv(RUNTIME_TYPE_CHECKS_ENV, "maybe")
-    with pytest.raises(ValueError, match=RUNTIME_TYPE_CHECKS_ENV):
-        runtime_type_checks_enabled()
-
-
-def test_runtime_type_checks_env_disables_beartype_import_hook() -> None:
-    """
-    With checks disabled, an invalid solver config is rejected by the
-    solver match, not by a Beartype import-hook violation.
-    """
-    code = """
-from gridfoam.linalg.solve import make_solver
-
-try:
-    make_solver(object())
-except (TypeError, ValueError, AssertionError):
-    pass
-else:
-    raise SystemExit("expected the solver constructor to reject object()")
-"""
-    env = os.environ.copy()
-    env[RUNTIME_TYPE_CHECKS_ENV] = "0"
-    result = subprocess.run(
-        [sys.executable, "-c", code],
-        check=False,
-        env=env,
-        text=True,
-        capture_output=True,
-    )
-    assert result.returncode == 0, result.stderr
+    def test_installs_import_hook_for_gridfoam(self) -> None:
+        before = {id(hook) for hook in sys.meta_path}
+        install_runtime_type_checks()
+        added = [hook for hook in sys.meta_path if id(hook) not in before]
+        try:
+            assert any(
+                getattr(hook, "modules", None) == ["gridfoam"] for hook in added
+            )
+        finally:
+            for hook in added:
+                sys.meta_path.remove(hook)

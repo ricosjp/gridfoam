@@ -1,0 +1,115 @@
+"""initialise_models on a slip channel."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import torch
+
+from gridfoam.algorithm import Simple
+from gridfoam.boundary.correct import correct_boundary
+from gridfoam.fv.operators.div import gauss_div
+from gridfoam.meta.config import GridfoamConfig, PotentialFlowConfig
+from gridfoam.meta.field_names import (
+    PHI,
+    PRESSURE,
+    VELOCITY,
+    VELOCITY_POTENTIAL,
+)
+from gridfoam.runner.fields import create_fields
+from gridfoam.runner.initialise import initialise_models
+from gridfoam.runner.mesh import CaseMesh
+from gridfoam.runner.simulation import Simulation
+
+type CaseFactory = Callable[..., GridfoamConfig]
+
+
+def _with_potential(config: GridfoamConfig) -> GridfoamConfig:
+    """Copy of ``config`` that seeds the flow with a potential solve."""
+    solution = config.simulator.fv_solution
+    solvers = {**solution.solvers, VELOCITY_POTENTIAL: solution.solvers["p"]}
+    solution = solution.model_copy(
+        update={
+            "solvers": solvers,
+            "potential_flow": PotentialFlowConfig(),
+        }
+    )
+    simulator = config.simulator.model_copy(update={"fv_solution": solution})
+    return config.model_copy(update={"simulator": simulator})
+
+
+def _fresh_case(config: GridfoamConfig) -> Simulation:
+    """Case whose models have not been assembled yet."""
+    mesh = CaseMesh.from_config(config)
+    fields = create_fields(mesh.grid, config.simulator.conditions)
+    return Simulation.create(config, mesh, fields)
+
+
+def _perturb_velocity(case: Simulation) -> None:
+    velocity = case.fields[VELOCITY]
+    x = velocity.grid.cell_centers
+    bump = 0.3 * torch.sin(3.0 * x[:, 0]) * torch.cos(2.0 * x[:, 1])
+    data = velocity.data.clone()
+    data[:, 0] += bump
+    data[:, 1] += 0.5 * bump
+    case.fields[VELOCITY] = correct_boundary(velocity.with_data(data))
+
+
+class TestNumerics:
+    """Flux, algorithm and turbulence state are built from the fields."""
+
+    def test_flow_state_is_finite(self, flow_case: CaseFactory) -> None:
+        """U and phi are finite and the uniform flux is divergence free."""
+        case = _fresh_case(flow_case())
+        initialise_models(case)
+        assert torch.isfinite(case.fields[VELOCITY].data).all()
+        phi = case.fluxes[PHI]
+        assert torch.isfinite(phi.single).all()
+        divergence = gauss_div(phi.grid, phi)
+        assert divergence.abs().max() < 1e-12
+        assert case.pressure_name == PRESSURE
+        assert isinstance(case.algorithm, Simple)
+        assert case.turbulence_state is not None
+
+    def test_flux_follows_velocity(self, flow_case: CaseFactory) -> None:
+        """A start that is not solenoidal gives a flux with divergence."""
+        case = _fresh_case(flow_case())
+        _perturb_velocity(case)
+        initialise_models(case)
+        phi = case.fluxes[PHI]
+        assert gauss_div(phi.grid, phi).abs().max() > 1e-2
+
+    def test_potential_flow_solenoidalises_start(
+        self, flow_case: CaseFactory
+    ) -> None:
+        """``potential=True`` replaces a perturbed U by an irrotational one.
+
+        The internal velocity is zeroed and rebuilt from ``grad(Phi)``, so
+        the flux becomes solenoidal. The evaluated boundary values of the
+        perturbed start are kept, so the result is close to, but not
+        exactly, the uniform inflow.
+        """
+        case = _fresh_case(_with_potential(flow_case()))
+        _perturb_velocity(case)
+        start = case.fields[VELOCITY].data.clone()
+        initialise_models(case, potential=True)
+        velocity = case.fields[VELOCITY].data
+        phi = case.fluxes[PHI]
+        assert gauss_div(phi.grid, phi).abs().max() < 1e-8
+        assert VELOCITY_POTENTIAL in case.fields
+        assert not torch.allclose(velocity, start, atol=1e-3)
+        assert (velocity[:, 0] - 1.0).abs().max() < 0.1
+
+    def test_potential_flow_is_skipped_by_default(
+        self, flow_case: CaseFactory
+    ) -> None:
+        """Without ``potential=True`` a configured solve does not run.
+
+        A remesh relies on this: it keeps the transferred solution.
+        """
+        case = _fresh_case(_with_potential(flow_case()))
+        _perturb_velocity(case)
+        start = case.fields[VELOCITY].data.clone()
+        initialise_models(case)
+        torch.testing.assert_close(case.fields[VELOCITY].data, start)
+        assert VELOCITY_POTENTIAL not in case.fields

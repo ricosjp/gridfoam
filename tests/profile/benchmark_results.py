@@ -1,140 +1,186 @@
-"""Device-aware benchmark CSV storage, including legacy OpenFOAM results."""
+"""Rows of the cells-versus-time CSV built from benchmark results."""
 
 from __future__ import annotations
 
 import csv
-from dataclasses import asdict, dataclass
+import json
+import statistics
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
-from tests.profile.case import PROFILE_DIR, Resolution
+from tests.profile.case import TIMING_SCOPE, Resolution, resolution_label
 
-RESULTS_DIR = PROFILE_DIR / "benchmark_results"
-RESULTS_CSV = RESULTS_DIR / "resolution_scaling.csv"
-CsvRow = dict[str, str]
-CSV_FIELDS = [
+FIELDS = [
     "solver",
     "device",
     "resolution",
-    "nx",
-    "ny",
-    "nz",
     "n_cells",
-    "elapsed_s",
-    "setup_s",
-    "solve_s",
-    "end_time",
-    "delta_t",
     "n_steps",
+    "mean_s",
+    "median_s",
+    "stddev_s",
+    "min_s",
+    "max_s",
+    "rounds",
     "time_per_step_s",
-    "config_id",
     "cpu_threads",
     "device_name",
     "torch_version",
+    "config_id",
+    "timing_scope",
 ]
 
-
-@dataclass(frozen=True)
-class BenchmarkRow:
-    solver: str
-    device: str
-    resolution: Resolution
-    n_cells: int
-    elapsed_s: float
-    end_time: float
-    delta_t: float
-    setup_s: float | None = None
-    solve_s: float | None = None
-    config_id: str = ""
-    cpu_threads: int | None = None
-    device_name: str = ""
-    torch_version: str = ""
-
-    def to_csv_row(self) -> CsvRow:
-        nx, ny, nz = self.resolution
-        n_steps = int(self.end_time / self.delta_t)
-        values = {
-            **asdict(self),
-            "resolution": f"{nx}x{ny}x{nz}",
-            "nx": nx,
-            "ny": ny,
-            "nz": nz,
-            "n_steps": n_steps,
-            "time_per_step_s": self.elapsed_s / max(n_steps, 1),
-        }
-        return {
-            key: "" if values[key] is None else str(values[key])
-            for key in CSV_FIELDS
-        }
+type Row = dict[str, object]
 
 
-def load_rows(path: Path) -> list[CsvRow]:
-    if not path.exists():
-        return []
-    with path.open(newline="") as stream:
-        rows = list(csv.DictReader(stream))
-    for row in rows:
-        # Never guess the device of the old combined gridfoam CSV.
-        if not row.get("device"):
-            row["device"] = "cpu" if row["solver"] == "openfoam" else "unknown"
-            if row["solver"] == "gridfoam":
-                for device in ("cpu", "cuda"):
-                    if path.name.startswith(device + "-"):
-                        row["device"] = device
-    return rows
+def benchmark_row(path: Path) -> Row:
+    """Summarise a pytest-benchmark JSON file as one CSV row.
+
+    Parameters
+    ----------
+    path : Path
+        Output of ``--benchmark-json`` holding one motorBike benchmark.
+
+    Returns
+    -------
+    dict
+        Values keyed by :data:`FIELDS`.
+
+    Raises
+    ------
+    ValueError
+        The file does not contain exactly one benchmark.
+    """
+    benchmarks = json.loads(Path(path).read_text())["benchmarks"]
+    if len(benchmarks) != 1:
+        raise ValueError(f"expected one benchmark in {path}")
+    stats = benchmarks[0]["stats"]
+    info = benchmarks[0]["extra_info"]
+    n_steps = int(info["n_steps"])
+    return {
+        "solver": info.get("backend", "gridfoam"),
+        "device": info["device"],
+        "resolution": resolution_label(tuple(info["resolution"])),
+        "n_cells": int(info["n_cells"]),
+        "n_steps": n_steps,
+        "mean_s": stats["mean"],
+        "median_s": stats["median"],
+        "stddev_s": stats["stddev"],
+        "min_s": stats["min"],
+        "max_s": stats["max"],
+        "rounds": stats["rounds"],
+        "time_per_step_s": stats["mean"] / max(n_steps, 1),
+        "cpu_threads": info.get("cpu_threads", ""),
+        "device_name": info.get("device_name", ""),
+        "torch_version": info.get("torch_version", ""),
+        "config_id": info.get("config_id", ""),
+        "timing_scope": info.get("timing_scope", TIMING_SCOPE),
+    }
 
 
-def row_key(row: CsvRow) -> tuple[str, str, str, float, float, str, str]:
-    return (
-        row["solver"],
-        row["device"],
-        row["resolution"],
-        float(row["end_time"]),
-        float(row["delta_t"]),
-        row.get("config_id", ""),
-        row.get("cpu_threads", ""),
-    )
+def timing_row(
+    times: Sequence[float],
+    *,
+    solver: str,
+    device: str,
+    resolution: Resolution,
+    n_cells: int,
+    n_steps: int,
+    cpu_threads: int | str = "",
+    device_name: str = "",
+    torch_version: str = "",
+    config_id: str = "",
+) -> Row:
+    """Summarise raw wall times as one CSV row.
+
+    Parameters
+    ----------
+    times : sequence of float
+        Wall time of each round in seconds.
+    solver : str
+        ``"gridfoam"`` or ``"openfoam"``.
+    device : str
+        Device that ran the case.
+    resolution : tuple of int
+        Root resolution.
+    n_cells : int
+        Cells of the mesh.
+    n_steps : int
+        Steps of each round.
+    cpu_threads : int or str, optional
+        CPU threads, or empty when unknown.
+    device_name : str, optional
+        Device description.
+    torch_version : str, optional
+        Torch version, empty for OpenFOAM.
+    config_id : str, optional
+        Identifier of the gridfoam case.
+
+    Returns
+    -------
+    dict
+        Values keyed by :data:`FIELDS`.
+
+    Raises
+    ------
+    ValueError
+        ``times`` is empty.
+    """
+    if not times:
+        raise ValueError("at least one round is required")
+    mean = statistics.fmean(times)
+    return {
+        "solver": solver,
+        "device": device,
+        "resolution": resolution_label(resolution),
+        "n_cells": n_cells,
+        "n_steps": n_steps,
+        "mean_s": mean,
+        "median_s": statistics.median(times),
+        "stddev_s": statistics.stdev(times) if len(times) > 1 else 0.0,
+        "min_s": min(times),
+        "max_s": max(times),
+        "rounds": len(times),
+        "time_per_step_s": mean / max(n_steps, 1),
+        "cpu_threads": cpu_threads,
+        "device_name": device_name,
+        "torch_version": torch_version,
+        "config_id": config_id,
+        "timing_scope": TIMING_SCOPE,
+    }
 
 
-def upsert_rows(path: Path, rows: list[BenchmarkRow]) -> None:
-    if not rows:
-        return
-    merged = {row_key(row): row for row in load_rows(path)}
-    for result in rows:
-        row = result.to_csv_row()
-        merged[row_key(row)] = row
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    with temporary.open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=CSV_FIELDS)
+def write_rows(csv_path: Path, rows: Iterable[Mapping[str, object]]) -> None:
+    """Write rows with the :data:`FIELDS` header, replacing the file.
+
+    Parameters
+    ----------
+    csv_path : Path
+        Destination CSV; parent directories are created.
+    rows : iterable of mapping
+        Values keyed by :data:`FIELDS`; missing keys are left empty.
+    """
+    csv_path = Path(csv_path)
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    with csv_path.open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=FIELDS, restval="")
         writer.writeheader()
-        writer.writerows(merged.values())
-    temporary.replace(path)
+        for row in rows:
+            writer.writerow({key: row.get(key, "") for key in FIELDS})
 
 
-def import_cached_openfoam(path: Path) -> None:
-    """Migrate only OpenFOAM rows; gridfoam device provenance may be unknown."""
-    known = {row_key(row) for row in load_rows(path)}
-    for source in (
-        RESULTS_CSV,
-        RESULTS_DIR / "cpu-resolution_scaling.csv",
-        RESULTS_DIR / "cuda-resolution_scaling.csv",
-    ):
-        if source.resolve() == path.resolve():
-            continue
-        imported = []
-        for row in load_rows(source):
-            if row["solver"] != "openfoam" or row_key(row) in known:
-                continue
-            imported.append(
-                BenchmarkRow(
-                    solver="openfoam",
-                    device="cpu",
-                    resolution=(int(row["nx"]), int(row["ny"]), int(row["nz"])),
-                    n_cells=int(row["n_cells"]),
-                    elapsed_s=float(row["elapsed_s"]),
-                    end_time=float(row["end_time"]),
-                    delta_t=float(row["delta_t"]),
-                )
-            )
-            known.add(row_key(row))
-        upsert_rows(path, imported)
+def read_rows(csv_path: Path) -> list[dict[str, str]]:
+    """Read rows written by :func:`write_rows`.
+
+    Parameters
+    ----------
+    csv_path : Path
+        CSV with the :data:`FIELDS` header.
+
+    Returns
+    -------
+    list of dict
+        Rows as strings keyed by column name.
+    """
+    with Path(csv_path).open(newline="") as stream:
+        return list(csv.DictReader(stream))

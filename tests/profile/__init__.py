@@ -1,1 +1,1 @@
-"""CPU/CUDA performance tools, invoked with ``python -m``."""
+"""MotorBike benchmark and profiling tools."""

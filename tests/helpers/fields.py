@@ -7,12 +7,12 @@ from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import DirichletBC, EmptyBC
 from gridfoam.boundary.correct import correct_boundary
-from gridfoam.core.fields import CellField
+from gridfoam.core.fields.cell import CellField
 from gridfoam.core.grid.interface import IGrid
-from gridfoam.meta.config import PatchName
+from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import BoundaryKind
 from gridfoam.meta.field_names import field_name
-from gridfoam.utils.dimensions import PhlowerDimensionTensor, dimless
+from gridfoam.utils.dimensions import dimless
 
 
 def linear_scalar_field(grid: IGrid, *, slope: float = 1.0) -> CellField:
@@ -30,8 +30,7 @@ def linear_scalar_field(grid: IGrid, *, slope: float = 1.0) -> CellField:
     CellField
         Corrected scalar field.
     """
-    centres = grid.cell_centers
-    data = slope * centres[:, 0]
+    data = slope * grid.cell_centers[:, 0]
     return _dirichlet_scalar(grid, data, name="linear")
 
 
@@ -69,8 +68,3 @@ def _dirichlet_scalar(grid: IGrid, data: Tensor, *, name: str) -> CellField:
         face_value = data[blocks[0].adj_cells]
         patches[name_key] = DirichletBC(face_value)
     return correct_boundary(field.with_boundary_conditions(patches))
-
-
-def scalar_dimension() -> PhlowerDimensionTensor:
-    """Dimensionless ``dimensionSet`` used by manufactured scalars."""
-    return dimless

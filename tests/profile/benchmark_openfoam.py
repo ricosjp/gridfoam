@@ -1,172 +1,269 @@
-"""OpenFOAM case execution and parsing, separate from gridfoam measurements."""
+"""Run the OpenFOAM motorBike example on a temporary copy."""
 
 from __future__ import annotations
 
 import re
 import shutil
 import subprocess
+import tempfile
+import time
+from dataclasses import dataclass
 from pathlib import Path
 
-from tests.profile.benchmark_results import (
-    BenchmarkRow,
-    import_cached_openfoam,
-    load_rows,
-    upsert_rows,
-)
-from tests.profile.case import PROFILE_DIR, Resolution
+from tests.profile.case import REPO_DIR, Resolution
 
-OF_CASE_DIR = PROFILE_DIR / "openfoam"
-BLOCK_MESH_RE = re.compile(
-    r"hex \(0 1 2 3 4 5 6 7\) \(\d+ \d+ \d+\) simpleGrading"
-)
-CHECKMESH_CELLS_RE = re.compile(r"^\s*cells:\s+(\d+)\s*$", re.MULTILINE)
+OPENFOAM_CASE_DIR = REPO_DIR / "examples" / "motorBike_laminar" / "openfoam"
+OPENFOAM_DEVICE_NAME = "OpenFOAM 6 ranks"
+STAGED_ITEMS = ("Allrun", "Allclean", "system", "constant", "0.orig")
+GENERATED_CONSTANT = ("polyMesh", "triSurface", "extendedFeatureEdgeMesh")
+BLOCK_MESH_RE = re.compile(r"(hex\s*\(0 1 2 3 4 5 6 7\)\s*)\(\d+ \d+ \d+\)")
+END_TIME_RE = re.compile(r"(?m)^(endTime\s+)[^;]+;")
+DELTA_T_RE = re.compile(r"(?m)^deltaT\s+([^;]+);")
+CELLS_RE = re.compile(r"^\s*cells:\s+(\d+)\s*$", re.MULTILINE)
 
 
-def _patch_block_mesh_dict(path: Path, resolution: tuple[int, int, int]) -> str:
-    text = path.read_text()
+@dataclass(frozen=True)
+class OpenFoamResult:
+    """Wall time and size of one OpenFOAM run.
+
+    Attributes
+    ----------
+    elapsed_s : float
+        Wall time of ``Allrun``.
+    n_cells : int
+        Cells of the final mesh.
+    """
+
+    elapsed_s: float
+    n_cells: int
+
+
+def patch_block_mesh(text: str, resolution: Resolution) -> str:
+    """Replace the hex block resolution of a ``blockMeshDict``.
+
+    Parameters
+    ----------
+    text : str
+        Dictionary contents.
+    resolution : tuple of int
+        Cells along x, y and z.
+
+    Returns
+    -------
+    str
+        Patched contents.
+
+    Raises
+    ------
+    ValueError
+        The dictionary has no single-block hex entry.
+    """
     nx, ny, nz = resolution
-    replacement = f"hex (0 1 2 3 4 5 6 7) ({nx} {ny} {nz}) simpleGrading"
-    new_text, count = BLOCK_MESH_RE.subn(replacement, text, count=1)
-    if count != 1:
-        raise RuntimeError(f"Failed to patch blockMeshDict at {path}")
-    path.write_text(new_text)
-    return text
-
-
-def _patch_control_dict_end_time(path: Path, end_time: float) -> str:
-    text = path.read_text()
-    new_text, count = re.subn(
-        r"(?m)^endTime\s+\d+(?:\.\d+)?;\s*$",
-        f"endTime         {end_time:g};",
-        text,
-        count=1,
+    patched, count = BLOCK_MESH_RE.subn(
+        rf"\g<1>({nx} {ny} {nz})", text, count=1
     )
     if count != 1:
-        raise RuntimeError(f"Failed to patch endTime in {path}")
-    path.write_text(new_text)
-    return text
+        raise ValueError("blockMeshDict has no hex block to patch")
+    return patched
 
 
-def _count_openfoam_cells(case_dir: Path) -> int:
-    result = subprocess.run(
-        ["checkMesh", "-constant"],
-        cwd=case_dir,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    match = CHECKMESH_CELLS_RE.search(result.stdout)
+def patch_end_time(text: str, end_time: float) -> str:
+    """Replace ``endTime`` in a ``controlDict``.
+
+    Parameters
+    ----------
+    text : str
+        Dictionary contents.
+    end_time : float
+        New end time.
+
+    Returns
+    -------
+    str
+        Patched contents.
+
+    Raises
+    ------
+    ValueError
+        The dictionary has no ``endTime`` entry.
+    """
+    patched, count = END_TIME_RE.subn(rf"\g<1>{end_time:g};", text, count=1)
+    if count != 1:
+        raise ValueError("controlDict has no endTime to patch")
+    return patched
+
+
+def read_delta_t(text: str) -> float:
+    """Read ``deltaT`` from a ``controlDict``.
+
+    Parameters
+    ----------
+    text : str
+        Dictionary contents.
+
+    Returns
+    -------
+    float
+        Time step.
+
+    Raises
+    ------
+    ValueError
+        The dictionary has no ``deltaT`` entry.
+    """
+    match = DELTA_T_RE.search(text)
     if match is None:
-        raise RuntimeError("checkMesh output did not contain cell count")
-    return int(match.group(1))
+        raise ValueError("controlDict has no deltaT")
+    return float(match.group(1))
 
 
-def _read_openfoam_timing(case_dir: Path) -> float:
-    elapsed_path = case_dir / "elapsed_time.txt"
-    if not elapsed_path.exists():
-        raise FileNotFoundError(
-            f"Missing {elapsed_path}. Run Allrun before collecting results."
+def parse_cells(text: str) -> int | None:
+    """Read the last ``cells:`` count from ``checkMesh`` output.
+
+    Parameters
+    ----------
+    text : str
+        ``checkMesh`` stdout or ``log.checkMesh``.
+
+    Returns
+    -------
+    int or None
+        Cell count, or ``None`` when absent.
+    """
+    matches = CELLS_RE.findall(text)
+    return int(matches[-1]) if matches else None
+
+
+class OpenFoamCase:
+    """OpenFOAM motorBike run on a staged copy of the example case.
+
+    ``Allrun``, ``Allclean``, ``system``, ``constant`` and ``0.orig`` are
+    copied to a temporary directory beside a ``data`` symlink, so the
+    example directory is never modified.
+
+    Parameters
+    ----------
+    resolution : tuple of int
+        ``blockMeshDict`` hex resolution.
+    end_time : float, optional
+        ``controlDict`` endTime, or the example value when omitted.
+    source : Path, optional
+        Example case directory.
+    work_dir : Path, optional
+        Parent of the temporary staging directory.
+    """
+
+    def __init__(
+        self,
+        resolution: Resolution,
+        *,
+        end_time: float | None = None,
+        source: Path = OPENFOAM_CASE_DIR,
+        work_dir: Path | None = None,
+    ) -> None:
+        self.resolution = resolution
+        self.end_time = end_time
+        self.source = Path(source)
+        self.work_dir = work_dir
+
+    @staticmethod
+    def available(source: Path = OPENFOAM_CASE_DIR) -> bool:
+        """Whether ``blockMesh`` is on PATH and the example has ``Allrun``.
+
+        Parameters
+        ----------
+        source : Path, optional
+            Example case directory.
+
+        Returns
+        -------
+        bool
+            ``True`` when the case can run.
+        """
+        return (
+            shutil.which("blockMesh") is not None
+            and (Path(source) / "Allrun").is_file()
         )
-    return float(elapsed_path.read_text().strip())
 
+    def stage(self, root: Path) -> Path:
+        """Copy and patch the example case under ``root``.
 
-def _read_openfoam_control(case_dir: Path) -> tuple[float, float]:
-    control = case_dir / "system" / "controlDict"
-    text = control.read_text()
-    end_match = re.search(r"(?m)^endTime\s+(\d+(?:\.\d+)?);\s*$", text)
-    dt_match = re.search(r"(?m)^deltaT\s+(\d+(?:\.\d+)?);\s*$", text)
-    if end_match is None or dt_match is None:
-        raise RuntimeError(f"Failed to parse controlDict at {control}")
-    return float(end_match.group(1)), float(dt_match.group(1))
+        Parameters
+        ----------
+        root : Path
+            Empty directory that receives ``openfoam`` and ``data``.
 
+        Returns
+        -------
+        Path
+            Staged case directory.
+        """
+        case_dir = root / "openfoam"
+        case_dir.mkdir(parents=True)
+        for name in STAGED_ITEMS:
+            src = self.source / name
+            dst = case_dir / name
+            if src.is_dir():
+                ignore = (
+                    shutil.ignore_patterns(*GENERATED_CONSTANT)
+                    if name == "constant"
+                    else None
+                )
+                shutil.copytree(src, dst, ignore=ignore)
+            elif src.exists():
+                shutil.copy2(src, dst)
+        data = (self.source.parent / "data").resolve()
+        (root / "data").symlink_to(data, target_is_directory=True)
 
-def run_openfoam_benchmark(
-    resolutions: list[Resolution],
-    *,
-    end_time: float | None,
-    steps: int | None,
-    skip_existing: bool,
-    csv_path: Path,
-    allow_unavailable: bool = False,
-) -> None:
-    if skip_existing:
-        import_cached_openfoam(csv_path)
-    existing = load_rows(csv_path)
-    cached_rows = [row for row in existing if row["solver"] == "openfoam"]
-    # Cached measurements carry their own duration when OpenFOAM is absent.
-    control = OF_CASE_DIR / "system" / "controlDict"
-    if control.exists():
-        case_end_time, delta_t = _read_openfoam_control(OF_CASE_DIR)
-    elif cached_rows:
-        cached = cached_rows[0]
-        case_end_time, delta_t = (
-            float(cached["end_time"]),
-            float(cached["delta_t"]),
+        block_mesh = case_dir / "system" / "blockMeshDict"
+        block_mesh.write_text(
+            patch_block_mesh(block_mesh.read_text(), self.resolution)
         )
-    else:
-        if allow_unavailable:
-            print(f"OpenFOAM case unavailable; skipping: {OF_CASE_DIR}")
-            return
-        raise RuntimeError(f"OpenFOAM case not found: {OF_CASE_DIR}")
-    requested_end = steps * delta_t if steps is not None else end_time
-    if requested_end is not None:
-        case_end_time = requested_end
-    if case_end_time <= 0 or delta_t <= 0:
-        raise ValueError("OpenFOAM endTime and deltaT must be positive")
-    pending = []
-    for resolution in resolutions:
-        label = "x".join(map(str, resolution))
-        found = any(
-            row["solver"] == "openfoam"
-            and row["resolution"] == label
-            and float(row["end_time"]) == case_end_time
-            and float(row["delta_t"]) == delta_t
-            for row in existing
-        )
-        if skip_existing and found:
-            print(f"[openfoam] skip existing {label}", flush=True)
-        else:
-            pending.append(resolution)
-    if not pending:
-        return
-    block_mesh = OF_CASE_DIR / "system" / "blockMeshDict"
-    if not control.exists() or not block_mesh.exists():
-        if allow_unavailable:
-            print(f"OpenFOAM case unavailable; skipping: {OF_CASE_DIR}")
-            return
-        raise RuntimeError(f"OpenFOAM case incomplete: {OF_CASE_DIR}")
-    if shutil.which("blockMesh") is None:
-        if allow_unavailable:
-            print("OpenFOAM unavailable; skipping uncached resolutions.")
-            return
-        raise RuntimeError(
-            "OpenFOAM not found in PATH; "
-            "use --without-openfoam for gridfoam only"
-        )
-    original_block_mesh = block_mesh.read_text()
-    original_control = control.read_text()
-    try:
-        _patch_control_dict_end_time(control, case_end_time)
-        for resolution in pending:
-            print(f"[openfoam] running resolution={resolution}", flush=True)
-            block_mesh.write_text(original_block_mesh)
-            _patch_block_mesh_dict(block_mesh, resolution)
-            subprocess.run(["./Allclean"], cwd=OF_CASE_DIR, check=True)
-            subprocess.run(["./Allrun"], cwd=OF_CASE_DIR, check=True)
-            row = BenchmarkRow(
-                solver="openfoam",
-                device="cpu",
-                resolution=resolution,
-                n_cells=_count_openfoam_cells(OF_CASE_DIR),
-                elapsed_s=_read_openfoam_timing(OF_CASE_DIR),
-                end_time=case_end_time,
-                delta_t=delta_t,
+        if self.end_time is not None:
+            control = case_dir / "system" / "controlDict"
+            control.write_text(
+                patch_end_time(control.read_text(), self.end_time)
             )
-            upsert_rows(csv_path, [row])
-            print(
-                f"[openfoam] cells={row.n_cells}, elapsed={row.elapsed_s:.3f}s",
-                flush=True,
-            )
-    finally:
-        block_mesh.write_text(original_block_mesh)
-        control.write_text(original_control)
+        return case_dir
+
+    def run(self) -> OpenFoamResult:
+        """Stage, clean and run the case, timing ``Allrun``.
+
+        Returns
+        -------
+        OpenFoamResult
+            Wall time and cell count.
+
+        Raises
+        ------
+        subprocess.CalledProcessError
+            ``Allclean``, ``Allrun`` or ``checkMesh`` failed.
+        RuntimeError
+            No cell count was found.
+        """
+        with tempfile.TemporaryDirectory(
+            prefix="gridfoam-openfoam-", dir=self.work_dir
+        ) as tmp:
+            case_dir = self.stage(Path(tmp))
+            subprocess.run(["./Allclean"], cwd=case_dir, check=True)
+            start = time.perf_counter()
+            subprocess.run(["./Allrun"], cwd=case_dir, check=True)
+            elapsed_s = time.perf_counter() - start
+            return OpenFoamResult(elapsed_s, _count_cells(case_dir))
+
+
+def _count_cells(case_dir: Path) -> int:
+    log = case_dir / "log.checkMesh"
+    n_cells = parse_cells(log.read_text()) if log.exists() else None
+    if n_cells is None:
+        result = subprocess.run(
+            ["checkMesh", "-constant"],
+            cwd=case_dir,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        n_cells = parse_cells(result.stdout)
+    if n_cells is None:
+        raise RuntimeError(f"no cell count found for {case_dir}")
+    return n_cells
