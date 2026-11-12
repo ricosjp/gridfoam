@@ -1,0 +1,87 @@
+# Steady Poisson problem solved by examples/custom_equation/run.py.
+# The script reads this file, builds the grid, then assembles the equation
+# and the linear solver itself. It does not call Runner. The manufactured
+# source varies in space, so it is not the uniform `source` below.
+# gridfoam config file version
+version: 0.0.1
+
+# system/blockMeshDict. Unit square, one cell thick.
+fluxel:
+  domain:
+    coordinate_system: cartesian
+    lower: [0.0, 0.0, 0.0]
+    upper: [1.0, 1.0, 0.1]
+  root_resolution: [33, 33, 1]
+  target_level: 0
+  n_leaf_refinement: 0
+  ibm_type: axis_projected
+  motion: static
+
+simulator:
+  application: equations
+
+  # system/controlDict. One linear solve, written once for visualization.
+  control:
+    deltaT: 1.0
+    endTime: 1
+    writeInterval: 1
+    precision: float64
+    output:
+      output_dir: examples/custom_equation/outputs
+      base_name: poisson
+      overwrite_file: true
+      export_field_names: [psi, psi_exact, error]
+
+  # system/fvSchemes
+  fvSchemes:
+    ddtSchemes:
+      default: steadyState
+    gradSchemes:
+      default: Gauss linear
+    divSchemes:
+      default: none
+    laplacianSchemes:
+      default: Gauss linear orthogonal
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: orthogonal
+
+  # system/fvSolution. run.py builds this entry with make_solver.
+  fvSolution:
+    solvers:
+      psi:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-12
+        relTol: 0.0
+        maxIter: 500
+
+  # 0/psi. Homogeneous Dirichlet walls; the thin direction is empty.
+  conditions:
+    psi:
+      dimension: "[0 0 0 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        walls:
+          type: fixedValue
+          patches: [domain:xMinus, domain:xPlus, domain:yMinus, domain:yPlus]
+          value: 0.0
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+
+  # Declares the unknown and the constant diffusivity. run.py assembles
+  # -laplacian(gamma, psi) = gamma * 2*pi^2*sin(pi*x)*sin(pi*y).
+  equations:
+    - name: poisson
+      field: psi
+      type: scalarTransport
+      is_transient: false
+      flux: null
+      diffusivity:
+        type: constant
+        value: 1.0
+      source: 0.0
+
+  device: cpu

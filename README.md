@@ -10,7 +10,7 @@ gridfoam and run a lid-driven cavity on CPU. Then use the
 [configuration guide](docs/source/user_guide/configuration.rst) to adjust the
 case, or choose another simulation from [the examples guide](docs/source/user_guide/running_cases.rst).
 
-- [`examples/`](examples/) — flow, heat transfer, moving boundaries, sensitivity analysis, and optimization.
+- [`examples/`](examples/) — flow, heat transfer, moving boundaries, a hand-assembled equation and solver, sensitivity analysis, and optimization.
 - [`assets/`](assets/README.md) — YAML cases to copy and adapt.
 - [`validations/`](validations/) — comparisons with analytical solutions and reference results.
 - [`experiments/`](experiments/) — numerical experiments and OpenFOAM comparisons.
