@@ -35,10 +35,10 @@ from gridfoam.meta.term_names import (
     laplacian_name,
     production_name,
 )
+from gridfoam.physics.turbulence._tensor import dev_symm, mag_sqr
 from gridfoam.physics.turbulence.closure import like_scalar
 from gridfoam.physics.turbulence.state import TurbulenceState
-from gridfoam.physics.turbulence.tensor import dev_symm, mag_sqr
-from gridfoam.physics.turbulence.transport.assembly import (
+from gridfoam.physics.turbulence.transport._assembly import (
     clamp_and_correct,
     correct_dissipation,
     extrapolated,

@@ -43,7 +43,7 @@ from gridfoam.meta.enums import (
 from gridfoam.meta.field_names import PRESSURE, VELOCITY
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
 from gridfoam.post.forces import ForceEvaluator, ForceResult
-from gridfoam.runner.config import CaseSource, read_config, validate_case
+from gridfoam.runner._config import CaseSource, read_config, validate_case
 from gridfoam.runner.fields import create_fields, initialise_flow
 from gridfoam.runner.mesh import CaseMesh
 

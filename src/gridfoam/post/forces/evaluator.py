@@ -12,8 +12,8 @@ from gridfoam.core.grid.interface import IGrid
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.meta.config.patch_name import expand_patch_names
 from gridfoam.meta.config.post_process import ForceCoeffConfig
+from gridfoam.post.forces._coord import OrthonormalCoord
 from gridfoam.post.forces.coeffs import ForceCoeffs
-from gridfoam.post.forces.coord import OrthonormalCoord
 from gridfoam.post.forces.integration import SurfaceForces, integrate_forces
 from gridfoam.utils.dimensions import (
     assert_compatible,

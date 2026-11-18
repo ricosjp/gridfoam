@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from gridfoam.post.csv import CsvSeries
+from gridfoam.post._csv import CsvSeries
 
 
 def _read(path: Path) -> list[list[str]]:

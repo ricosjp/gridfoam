@@ -16,8 +16,8 @@ from gridfoam.meta.field_names import (
     VELOCITY,
     VELOCITY_POTENTIAL,
 )
+from gridfoam.runner._initialise import initialise_models
 from gridfoam.runner.fields import create_fields
-from gridfoam.runner.initialise import initialise_models
 from gridfoam.runner.mesh import CaseMesh
 from gridfoam.runner.simulation import Simulation
 

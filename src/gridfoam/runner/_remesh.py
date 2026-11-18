@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 from gridfoam.core.fields import transfer_cell_fields
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.meta.field_names import NU
+from gridfoam.runner._initialise import initialise_models
 from gridfoam.runner.fields import create_fields
-from gridfoam.runner.initialise import initialise_models
 
 if TYPE_CHECKING:
     from gridfoam.runner.simulation import Simulation

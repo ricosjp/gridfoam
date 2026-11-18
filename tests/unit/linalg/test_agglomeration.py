@@ -10,7 +10,7 @@ from torch import Tensor
 
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.linalg.agglomeration import CachedAgglomeration, build_levels
+from gridfoam.linalg._agglomeration import CachedAgglomeration, build_levels
 from gridfoam.linalg.ldu import LduSystem
 from gridfoam.meta.config.fvsolution import GamgControls
 from gridfoam.meta.enums import AgglomeratorType

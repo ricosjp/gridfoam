@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import torch
 from jaxtyping import Float
 
-from gridfoam.post.forces.coord import OrthonormalCoord
+from gridfoam.post.forces._coord import OrthonormalCoord
 
 
 @dataclass(frozen=True)

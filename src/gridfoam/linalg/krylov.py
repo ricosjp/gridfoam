@@ -26,7 +26,7 @@ from jaxtyping import Float
 from torch import Tensor
 
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.linalg.components import solve_components
+from gridfoam.linalg._components import solve_components
 from gridfoam.linalg.interfaces import (
     ILinearSolver,
     IPreconditioner,

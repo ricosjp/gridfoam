@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 import torch
 
+from gridfoam.post.forces._coord import OrthonormalCoord
 from gridfoam.post.forces.coeffs import ForceCoeffs
-from gridfoam.post.forces.coord import OrthonormalCoord
 
 
 def _tensor(*values: float) -> torch.Tensor:

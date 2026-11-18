@@ -21,6 +21,12 @@ from typing import ClassVar
 import torch
 from torch import Tensor
 
+from gridfoam.boundary.conditions._wall_law import (
+    layer_integrals,
+    sublayer_thickness,
+    y_plus_lam,
+    y_plus_laminar,
+)
 from gridfoam.boundary.conditions.helpers import (
     patch_fraction,
     patch_zero,
@@ -29,12 +35,6 @@ from gridfoam.boundary.conditions.types import (
     BoundaryCondition,
     Evaluation,
     LocalBoundaryCondition,
-)
-from gridfoam.boundary.conditions.wall_law import (
-    layer_integrals,
-    sublayer_thickness,
-    y_plus_lam,
-    y_plus_laminar,
 )
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.grid._patch_faces import PatchFaces

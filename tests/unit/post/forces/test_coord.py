@@ -9,7 +9,7 @@ import torch
 
 from gridfoam.meta.config import DragLiftCoord, DragPitchCoord
 from gridfoam.meta.enums import ForceCoordMode
-from gridfoam.post.forces.coord import OrthonormalCoord, normalize_vector
+from gridfoam.post.forces._coord import OrthonormalCoord, normalize_vector
 
 ORIGIN = (0.0, 0.0, 0.0)
 

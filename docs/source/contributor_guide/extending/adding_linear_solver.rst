@@ -12,8 +12,8 @@ Implement the solver interface
 
 Implement ``ILinearSolver.solve`` and ``solve_system`` from
 ``linalg/interfaces.py``. The first handles a field matrix; the second handles
-one scalar component. Use ``solve_components`` to share the component loop
-and differentiation behavior where appropriate.
+one scalar component. Use ``solve_components`` in ``linalg/_components.py``
+to share the component loop and differentiation behavior where appropriate.
 
 Return a ``SolverPerformance`` with per-component ``ScalarPerformance``
 records. Report initial and final normalized residuals, iteration counts,

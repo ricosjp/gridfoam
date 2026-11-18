@@ -14,7 +14,7 @@ import torch
 import yaml
 
 from gridfoam.meta.config import GridfoamConfig
-from gridfoam.runner.loader import load_case as validate_case
+from gridfoam.runner._loader import load_case as validate_case
 
 PROFILE_DIR = Path(__file__).resolve().parent
 REPO_DIR = PROFILE_DIR.parents[1]
@@ -420,8 +420,8 @@ def run_case(config: GridfoamConfig) -> CaseResult:
 
     synchronize(device)
     start = time.perf_counter()
+    from gridfoam.runner._initialise import initialise_models  # noqa: PLC0415
     from gridfoam.runner.fields import create_fields  # noqa: PLC0415
-    from gridfoam.runner.initialise import initialise_models  # noqa: PLC0415
     from gridfoam.runner.mesh import CaseMesh  # noqa: PLC0415
     from gridfoam.runner.simulation import Simulation  # noqa: PLC0415
 

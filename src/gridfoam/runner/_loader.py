@@ -9,7 +9,7 @@ from gridfoam.io.paths import (
     snapshot_series_path,
 )
 from gridfoam.meta.config import GridfoamConfig
-from gridfoam.runner.config import CaseSource, read_config, validate_case
+from gridfoam.runner._config import CaseSource, read_config, validate_case
 from gridfoam.runner.postprocess import output_paths
 from gridfoam.runner.time_control import validate_time_control
 

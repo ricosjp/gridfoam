@@ -30,15 +30,15 @@ from gridfoam.meta.config.property import (
 )
 from gridfoam.meta.field_names import EPSILON, NU_TILDA, NUT, FieldName, K
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
-from gridfoam.physics.turbulence.models import (
-    turbulence_enabled,
-)
-from gridfoam.physics.turbulence.tensor import (
+from gridfoam.physics.turbulence._tensor import (
     dev_symm,
     double_dot,
     mag_sqr,
     skew,
     symm,
+)
+from gridfoam.physics.turbulence.models import (
+    turbulence_enabled,
 )
 from gridfoam.utils.dimensions import (
     assert_compatible,

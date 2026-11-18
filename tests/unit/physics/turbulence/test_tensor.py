@@ -7,7 +7,7 @@ import torch
 from tests.helpers.devices import assert_matches_cuda
 from torch import Tensor
 
-from gridfoam.physics.turbulence.tensor import (
+from gridfoam.physics.turbulence._tensor import (
     dev_symm,
     dev_two_symm,
     double_dot,

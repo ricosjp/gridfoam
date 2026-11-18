@@ -22,7 +22,7 @@ from gridfoam.meta.field_names import (
 )
 from gridfoam.physics.heat.boussinesq import absolute_pressure
 from gridfoam.physics.turbulence.models import model_info, solves_transport
-from gridfoam.post.csv import CsvSeries
+from gridfoam.post._csv import CsvSeries
 from gridfoam.post.diagnostics import DiagnosticsCollector
 from gridfoam.post.forces import ForceEvaluator
 from gridfoam.post.forces.evaluator import COEFFICIENT_COLUMNS

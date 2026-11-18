@@ -10,7 +10,7 @@ from tests.helpers.cases import build_flow_case
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.top import load_config
-from gridfoam.runner.config import read_config, validate_case
+from gridfoam.runner._config import read_config, validate_case
 from gridfoam.utils.dimensions import DimensionMismatchError, dimless
 
 ASSETS = Path(__file__).parents[3] / "assets"

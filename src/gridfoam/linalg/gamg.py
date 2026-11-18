@@ -1,7 +1,7 @@
 """OpenFOAM GAMG solver, preconditioner and V-cycle.
 
 Pair agglomeration, Galerkin construction and cached restriction maps live
-in :mod:`gridfoam.linalg.agglomeration`. The coarsest level is solved by
+in :mod:`gridfoam.linalg._agglomeration`. The coarsest level is solved by
 PCG/DIC when the fine matrix is symmetric and PBiCGStab/DILU otherwise.
 ``scaleCorrection`` follows ``matrix.symmetric()`` unless configured.
 
@@ -20,11 +20,10 @@ from jaxtyping import Float, Int
 from torch import Tensor
 
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.linalg.agglomeration import (
-    CachedAgglomeration as CachedAgglomeration,
+from gridfoam.linalg._agglomeration import (
+    build_levels,
 )
-from gridfoam.linalg.agglomeration import build_levels
-from gridfoam.linalg.components import solve_components
+from gridfoam.linalg._components import solve_components
 from gridfoam.linalg.interfaces import (
     ILinearSolver,
     IPreconditioner,

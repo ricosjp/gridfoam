@@ -35,7 +35,7 @@ from gridfoam.meta.term_names import (
     TermName,
 )
 from gridfoam.physics.turbulence.state import TurbulenceState
-from gridfoam.physics.turbulence.transport.assembly import (
+from gridfoam.physics.turbulence.transport._assembly import (
     clamp_and_correct,
     correct_dissipation,
     extrapolated,

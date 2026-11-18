@@ -46,13 +46,13 @@ from gridfoam.meta.field_names import (
     FieldName,
 )
 from gridfoam.meta.term_names import TermName
+from gridfoam.physics.turbulence._tensor import dev_two_symm, double_dot
 from gridfoam.physics.turbulence.closure import (
     molecular_viscosity,
     turbulent_viscosity,
 )
 from gridfoam.physics.turbulence.models import model_info
 from gridfoam.physics.turbulence.state import TurbulenceState
-from gridfoam.physics.turbulence.tensor import dev_two_symm, double_dot
 from gridfoam.utils.dimensions import dimViscosity
 from gridfoam.utils.safe import small_like
 

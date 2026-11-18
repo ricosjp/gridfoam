@@ -14,7 +14,7 @@ from gridfoam.linalg.performance import (
 )
 from gridfoam.meta.config import OutputConfig, PostProcessingConfig
 from gridfoam.meta.field_names import FieldName, field_name
-from gridfoam.post.csv import CsvSeries
+from gridfoam.post._csv import CsvSeries
 from gridfoam.post.diagnostics.continuity import compute_continuity_error
 
 

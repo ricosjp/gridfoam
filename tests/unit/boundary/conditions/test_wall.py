@@ -11,6 +11,7 @@ from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
+from gridfoam.boundary.conditions._wall_law import y_plus_lam, y_plus_laminar
 from gridfoam.boundary.conditions.basic import EmptyBC, ZeroGradientBC
 from gridfoam.boundary.conditions.types import BoundaryCondition
 from gridfoam.boundary.conditions.wall import (
@@ -22,7 +23,6 @@ from gridfoam.boundary.conditions.wall import (
     wall_cell_dissipation,
     weighted_cell_mean,
 )
-from gridfoam.boundary.conditions.wall_law import y_plus_lam, y_plus_laminar
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.grid._patch_faces import PatchFaces
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid

@@ -14,7 +14,7 @@ from gridfoam.io.paths import (
     snapshot_series_path,
 )
 from gridfoam.meta.config import GridfoamConfig
-from gridfoam.runner.loader import load_case
+from gridfoam.runner._loader import load_case
 
 
 def _protect(config: GridfoamConfig) -> GridfoamConfig:

@@ -50,13 +50,13 @@ from gridfoam.physics.flow.viscosity import kinematic_viscosity
 from gridfoam.physics.heat.radiation import RadiationState
 from gridfoam.physics.turbulence.models import TURBULENCE_FIELDS
 from gridfoam.physics.turbulence.state import TurbulenceState
-from gridfoam.runner.equations import (
+from gridfoam.runner._equations import (
     R_DELTA_T,
     archive_equations,
     solve_equations,
 )
+from gridfoam.runner._remesh import transfer_simulation
 from gridfoam.runner.interfaces import ICase, IMeshBuilder
-from gridfoam.runner.remesh import transfer_simulation
 from gridfoam.runner.state import RunState
 
 _MEMORY_EQUATIONS = (
