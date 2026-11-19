@@ -90,28 +90,28 @@ simulator:
       boundary:
         inlet:
           type: fixedValue
-          patches: [x_minus]
+          patches: [domain:xMinus]
           value: [1.0, 0.0, 0.0]
         outlet:
           type: zeroGradient
-          patches: [x_plus]
+          patches: [domain:xPlus]
         walls:
           type: slip
-          patches: [y_minus, y_plus, z_minus, z_plus]
+          patches: [domain:yMinus, domain:yPlus, domain:zMinus, domain:zPlus]
     p:
       dimension: "[0 2 -2 0 0 0 0]"
       internal: 0.0
       boundary:
         inlet:
           type: zeroGradient
-          patches: [x_minus]
+          patches: [domain:xMinus]
         outlet:
           type: fixedValue
-          patches: [x_plus]
+          patches: [domain:xPlus]
           value: 0.0
         walls:
           type: zeroGradient
-          patches: [y_minus, y_plus, z_minus, z_plus]
+          patches: [domain:yMinus, domain:yPlus, domain:zMinus, domain:zPlus]
 
   # constant/transportProperties and constant/turbulenceProperties
   properties:
