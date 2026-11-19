@@ -16,11 +16,11 @@ from gridfoam.meta.term_names import (
     dissipation_name,
     production_name,
 )
-from gridfoam.physics.turbulence.models import (
-    TURBULENCE_MODEL_INFO,
+from gridfoam.physics.turbulence.models import turbulence_enabled
+from gridfoam.physics.turbulence.transport.registry import (
+    TURBULENCE_MODELS,
     model_info,
     solves_transport,
-    turbulence_enabled,
 )
 
 ADAPTER: TypeAdapter[TurbulenceConfig] = TypeAdapter(TurbulenceConfig)
@@ -71,7 +71,7 @@ class TestNumerics:
             WALE,
             SIGMA,
         ]
-        assert {type(_model(c)) for c in configs} == set(TURBULENCE_MODEL_INFO)
+        assert {type(_model(c)) for c in configs} == set(TURBULENCE_MODELS)
 
     @pytest.mark.parametrize(
         ("config", "transported", "distance", "gradient"),

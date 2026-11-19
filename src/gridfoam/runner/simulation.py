@@ -48,7 +48,6 @@ from gridfoam.meta.field_names import (
 )
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
 from gridfoam.physics.heat.radiation import RadiationState
-from gridfoam.physics.turbulence.models import TURBULENCE_FIELDS
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.runner._equations import (
     R_DELTA_T,
@@ -286,9 +285,8 @@ class Simulation(ICase):
         if self.turbulence_state is not None:
             state = self.turbulence_state
             self.fields[NU] = state.nu
-            exposed = {**TURBULENCE_FIELDS, NUT: "nut", NU_EFF: "nu_eff"}
-            for name, attr in exposed.items():
-                value = getattr(state, attr)
+            self.fields.update(state.transported)
+            for name, value in ((NUT, state.nut), (NU_EFF, state.nu_eff)):
                 if value is not None:
                     self.fields[name] = value
         if self.radiation is not None:

@@ -15,23 +15,33 @@ model's parameters to ``meta/config/property.py`` and its serialized choice
 to the appropriate enum. Keep the calculation in PyTorch so parameters can
 remain differentiable.
 
-For a turbulence closure, see ``physics/turbulence/closure.py`` and the model
-metadata in ``physics/turbulence/models.py``. The metadata describes required
-fields and transport terms; update it when the model introduces either.
+Turbulence closures
+-------------------
 
-Transported turbulence models
------------------------------
+A turbulence closure is one ``TurbulenceTransport`` subclass
+(``physics/turbulence/transport/base.py``) that declares three things in its
+own module:
 
-Implement ``ITurbulenceModel`` under ``physics/turbulence/transport/``.
-``momentum_viscosity`` supplies the state used by the momentum equation;
-``correct`` returns the updated turbulence state after pressure correction.
-The caller passes the evolving velocity, flux, and time-step information.
+``info``
+   A ``TurbulenceModelInfo``: the transported field names, whether the
+   closure reads the wall distance or ``grad(U)``, and the term names its
+   equations assemble.
+``eddy_viscosity``
+   The ``nut`` formula. It reads its inputs through ``NutInputs``, which
+   checks the presence and dimension of each transported field.
+``correct``
+   The transport equations, for a transported model. An algebraic closure
+   subclasses ``AlgebraicTransport`` and only refreshes ``nut``.
 
-Register the configuration in ``meta/config/property.py`` and construction
-in ``physics/turbulence/transport/factory.py``. Use ``TurbulenceState`` to carry
-model fields and solve records. The k–epsilon and Spalart–Allmaras
-implementations provide examples of transported models; ``AlgebraicTransport``
-provides the algebraic path.
+The base class supplies the momentum viscosity, the ``nut`` refresh with its
+wall functions, and ``ddt`` with the equation's Crank–Nicolson history.
+Transported fields live in ``TurbulenceState.transported`` under their
+OpenFOAM names, so a new model needs no change to the state.
+
+Register the configuration in ``meta/config/property.py`` and add one line
+to ``TURBULENCE_MODELS`` in ``physics/turbulence/transport/registry.py``.
+``KEpsilonTransport`` and ``SpalartAllmarasTransport`` are transported
+examples; ``SmagorinskyTransport`` is an algebraic one.
 
 Heat and other domains
 ----------------------

@@ -35,9 +35,9 @@
     },
     {
       "title": "設定から実装を選ぶ",
-      "description": "この関数は k-epsilon、realizable k-epsilon、Spalart–Allmaras、代数モデルへ分岐します。新しい輸送モデルには、設定クラス、ここでの分岐、`physics/turbulence/models.py` の必要場メタデータが必要です。`AlgebraicTransport` が代数モデルの例です。",
-      "file": "src/gridfoam/physics/turbulence/transport/factory.py",
-      "pattern": "def make_turbulence"
+      "description": "この表は設定クラスをクロージャに対応づけます。クロージャは `TurbulenceTransport` のサブクラスで、メタデータ (`info`)、`nut` の式 (`eddy_viscosity`)、輸送モデルなら `correct` を宣言します。新しいモデルに必要なのは、設定クラス、クロージャのモジュール、ここへの 1 行です。輸送モデルの例は `KEpsilonTransport`、代数モデルの例は `SmagorinskyTransport` です。",
+      "file": "src/gridfoam/physics/turbulence/transport/registry.py",
+      "pattern": "TURBULENCE_MODELS: Mapping"
     },
     {
       "title": "温度と浮力",

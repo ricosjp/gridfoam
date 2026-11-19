@@ -1,136 +1,172 @@
-"""Incompressible turbulent viscosity.
+"""Inputs and algebraic formulas of the turbulent viscosity.
 
-``nut`` follows OpenFOAM 2412 ``correctNut``. The transport equations live
-in :mod:`gridfoam.physics.turbulence.transport`. Laminar models and
-``turbulence off`` leave ``nut`` at zero.
-
-``turbulent_viscosity`` selects the model and calls its formula directly.
-Inputs stay as fields and tensors throughout the calculation.
+``nut`` follows OpenFOAM 2412 ``correctNut``. Each closure class under
+:mod:`gridfoam.physics.turbulence.transport` owns its ``nut`` formula and
+reads its inputs through :class:`NutInputs`. The algebraic LES formulas
+live here; transported RAS formulas sit next to their equations.
+Laminar models and ``turbulence off`` leave ``nut`` at zero.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
+from dataclasses import dataclass
 
 import torch
 from jaxtyping import Float
+from phlower_tensor import PhlowerDimensionTensor
 from torch import Tensor
 
 from gridfoam.core.fields import CellField
 from gridfoam.meta.config.property import (
     ArrheniusNewtonianTransportConfig,
     GeneralizedNewtonianTurbulence,
-    KEpsilonTurbulence,
-    RealizableKETurbulence,
     SigmaTurbulence,
     SmagorinskyTurbulence,
-    SpalartAllmarasTurbulence,
     TurbulenceConfig,
     WALETurbulence,
 )
-from gridfoam.meta.field_names import EPSILON, NU_TILDA, NUT, FieldName, K
+from gridfoam.meta.field_names import NUT, FieldName
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
 from gridfoam.physics.turbulence._tensor import (
     dev_symm,
     double_dot,
     mag_sqr,
-    skew,
     symm,
 )
-from gridfoam.physics.turbulence.models import (
-    turbulence_enabled,
-)
-from gridfoam.utils.dimensions import (
-    assert_compatible,
-    dimTurbulentDissipationRate,
-    dimTurbulentKineticEnergy,
-    dimViscosity,
-)
+from gridfoam.utils.dimensions import assert_compatible, dimViscosity
 from gridfoam.utils.safe import great_like, small_like
 
 
-# ---------------------------------------------------------------------------
-# Eddy viscosity
-# ---------------------------------------------------------------------------
-def turbulent_viscosity(
-    model: TurbulenceConfig,
-    nu: CellField,
-    *,
-    k: CellField | None = None,
-    epsilon: CellField | None = None,
-    nu_tilda: CellField | None = None,
-    delta: Float[Tensor, " C"] | None = None,
-    wall_distance: Float[Tensor, " C"] | None = None,
-    gradient: Float[Tensor, " C 3 3"] | None = None,
-) -> CellField:
-    """Cell-centred turbulent kinematic viscosity ``nut``.
+@dataclass(frozen=True)
+class NutInputs:
+    """Fields a ``nut`` formula may read.
+
+    Attributes
+    ----------
+    nu : CellField
+        Molecular kinematic viscosity.
+    transported : mapping of FieldName to CellField
+        Transported turbulence fields by OpenFOAM name.
+    gradient : Tensor or None
+        ``fvc::grad(U)`` with shape ``(cells, 3, 3)``.
+    wall_distance : Tensor or None
+        Distance to the nearest wall.
+    delta : Tensor or None
+        LES filter width; ``None`` uses ``cubeRootVol``.
+    """
+
+    nu: CellField
+    transported: Mapping[FieldName, CellField]
+    gradient: Float[Tensor, " C 3 3"] | None = None
+    wall_distance: Float[Tensor, " C"] | None = None
+    delta: Float[Tensor, " C"] | None = None
+
+    def field(
+        self, name: FieldName, dimension: PhlowerDimensionTensor
+    ) -> CellField:
+        """Transported field ``name``, checked against ``dimension``.
+
+        Parameters
+        ----------
+        name : FieldName
+            OpenFOAM name of the field.
+        dimension : PhlowerDimensionTensor
+            Dimension the field must carry.
+
+        Returns
+        -------
+        CellField
+            The stored field.
+
+        Raises
+        ------
+        ValueError
+            The field is missing.
+        DimensionMismatchError
+            The field has another dimension.
+        """
+        value = self.transported.get(name)
+        if value is None:
+            raise ValueError(f"this turbulence model requires {name}")
+        assert_compatible(value.dimension, dimension, name)
+        return value
+
+    def require_gradient(self) -> Float[Tensor, " C 3 3"]:
+        """Velocity gradient, which the formula cannot do without.
+
+        Returns
+        -------
+        Tensor
+            ``grad(U)`` with shape ``(cells, 3, 3)``.
+
+        Raises
+        ------
+        ValueError
+            No gradient was supplied.
+        """
+        if self.gradient is None:
+            raise ValueError(
+                "this turbulence model requires grad(U) (cells, 3, 3)"
+            )
+        return self.gradient
+
+    def filter_width(self) -> Float[Tensor, " C"]:
+        """LES filter width, ``cubeRootVol`` when none was supplied.
+
+        Returns
+        -------
+        Tensor
+            One width per cell on the dtype and device of ``nu``.
+
+        Raises
+        ------
+        ValueError
+            ``delta`` is not one value per cell.
+        """
+        nu = self.nu
+        if self.delta is None:
+            return cube_root_vol_delta(nu.grid.cell_volumes)
+        if self.delta.shape != (nu.grid.num_cells,):
+            raise ValueError("delta must have one value per cell")
+        return self.delta.to(dtype=nu.data.dtype, device=nu.data.device)
+
+
+def zero_nut(model: TurbulenceConfig, inputs: NutInputs) -> Float[Tensor, " C"]:
+    """Laminar ``nut = 0``.
 
     Parameters
     ----------
     model : TurbulenceConfig
-        Incompressible turbulence model.
+        Unused closure settings.
+    inputs : NutInputs
+        Supplies the mesh size, dtype and device.
+
+    Returns
+    -------
+    Tensor
+        Zero per cell.
+    """
+    return inputs.nu.data.new_zeros(inputs.nu.grid.num_cells)
+
+
+def eddy_viscosity_field(nu: CellField, data: Float[Tensor, " C"]) -> CellField:
+    """Wrap cell values of ``nut`` as a field on the mesh of ``nu``.
+
+    Parameters
+    ----------
     nu : CellField
-        Molecular kinematic viscosity.
-    k : CellField, optional
-        Turbulent kinetic energy used by the selected closure.
-    epsilon : CellField, optional
-        Dissipation rate used by the selected closure.
-    nu_tilda : CellField, optional
-        Modified viscosity used by the selected closure.
-    delta : Tensor, optional
-        LES filter width. Omitted values use ``cubeRootVol`` of the
-        cell volume.
-    wall_distance : Tensor, optional
-        Distance to the nearest wall, required by closures that damp
-        with ``y``.
-    gradient : Tensor, optional
-        ``fvc::grad(U)`` with shape ``(cells, 3, 3)``.
+        Supplies the mesh.
+    data : Tensor
+        ``nut`` per cell.
 
     Returns
     -------
     CellField
-        ``nut``, dimension ``dimViscosity``.
+        ``nut`` with dimension ``dimViscosity``.
     """
-    for field, dimension, name in (
-        (nu, dimViscosity, "nu"),
-        (k, dimTurbulentKineticEnergy, "k"),
-        (epsilon, dimTurbulentDissipationRate, "epsilon"),
-        (nu_tilda, dimViscosity, "nuTilda"),
-    ):
-        if field is not None:
-            assert_compatible(field.dimension, dimension, name)
-    if not turbulence_enabled(model):
-        values = nu.data.new_zeros(nu.grid.num_cells)
-    else:
-        match model:
-            case KEpsilonTurbulence():
-                cmu = nu.data.new_full((), model.Cmu)
-                kinetic_energy = _require_field(k, K).data
-                dissipation = _require_field(epsilon, EPSILON).data
-                values = cmu * kinetic_energy * kinetic_energy / dissipation
-            case RealizableKETurbulence():
-                values = _realizable(
-                    model,
-                    _require_field(k, K),
-                    _require_field(epsilon, EPSILON),
-                    gradient,
-                )
-            case SpalartAllmarasTurbulence():
-                cv1 = nu.data.new_full((), model.Cv1)
-                values = _spalart(cv1, nu, nu_tilda)
-            case SmagorinskyTurbulence():
-                values = _smagorinsky(model, _delta(delta, nu), gradient)
-            case WALETurbulence():
-                values = _wale(model, _delta(delta, nu), gradient)
-            case SigmaTurbulence():
-                width = _delta(delta, nu)
-                coeff = width.new_full((), model.Csigma)
-                values = (
-                    width * width * _ssigma(_require_gradient(gradient), coeff)
-                )
-            case _:
-                values = nu.data.new_zeros(nu.grid.num_cells)
-    return _viscosity_cell_field(nu, values)
+    return CellField(nu.grid, data, name=NUT, dimension=dimViscosity)
 
 
 def cube_root_vol_delta(
@@ -155,50 +191,28 @@ def cube_root_vol_delta(
     return coeff * torch.pow(volumes, 1.0 / 3.0)
 
 
-def _realizable(
-    model: RealizableKETurbulence,
-    k: CellField,
-    epsilon: CellField,
-    gradient: Float[Tensor, " C 3 3"] | None,
-) -> Float[Tensor, " C"]:
-    grad = _require_gradient(gradient)
-    strain = dev_symm(grad)
-    s2 = 2.0 * mag_sqr(strain)
-    mag_s = torch.sqrt(s2)
-    product = torch.matmul(strain, strain)
-    triple = double_dot(product, strain)
-    floor = small_like(s2)
-    w = (2.0 * math.sqrt(2.0)) * triple / (mag_s * s2 + floor)
-    phis = torch.acos(torch.clamp(math.sqrt(6.0) * w, -1.0, 1.0)) / 3.0
-    as_ = math.sqrt(6.0) * torch.cos(phis)
-    us = torch.sqrt(s2 / 2.0 + mag_sqr(skew(grad)))
-    a0 = k.data.new_full((), model.A0)
-    cmu = 1.0 / (a0 + as_ * us * k.data / epsilon.data)
-    return cmu * k.data * k.data / epsilon.data
-
-
-def _spalart(
-    cv1: Tensor, nu: CellField, nu_tilda: CellField | None
-) -> Float[Tensor, " C"]:
-    tilde = _require_field(nu_tilda, NU_TILDA).data
-    # Same guard as the transport equation, so nu -> 0 cannot give NaN.
-    chi = tilde / torch.maximum(nu.data, small_like(nu.data))
-    chi3 = chi * chi * chi
-    fv1 = chi3 / (chi3 + cv1**3)
-    return tilde * fv1
-
-
-def _smagorinsky(
-    model: SmagorinskyTurbulence,
-    delta: Float[Tensor, " C"],
-    gradient: Float[Tensor, " C 3 3"] | None,
+def smagorinsky_nut(
+    model: SmagorinskyTurbulence, inputs: NutInputs
 ) -> Float[Tensor, " C"]:
     """Smagorinsky eddy viscosity from local equilibrium ``k``.
 
     Solves the algebraic equilibrium for subgrid kinetic energy, then
     returns ``Ck * delta * sqrt(k)`` (OpenFOAM ``Smagorinsky``).
+
+    Parameters
+    ----------
+    model : SmagorinskyTurbulence
+        ``Ce`` and ``Ck``.
+    inputs : NutInputs
+        Velocity gradient and filter width.
+
+    Returns
+    -------
+    Tensor
+        ``nut`` per cell.
     """
-    grad = _require_gradient(gradient)
+    grad = inputs.require_gradient()
+    delta = inputs.filter_width()
     strain = symm(grad)
     trace = torch.diagonal(strain, dim1=-2, dim2=-1).sum(dim=-1)
     eye = torch.eye(3, dtype=grad.dtype, device=grad.device)
@@ -212,12 +226,23 @@ def _smagorinsky(
     return ck * delta * torch.sqrt(torch.square(root))
 
 
-def _wale(
-    model: WALETurbulence,
-    delta: Float[Tensor, " C"],
-    gradient: Float[Tensor, " C 3 3"] | None,
-) -> Float[Tensor, " C"]:
-    grad = _require_gradient(gradient)
+def wale_nut(model: WALETurbulence, inputs: NutInputs) -> Float[Tensor, " C"]:
+    """WALE eddy viscosity from the traceless square of ``grad(U)``.
+
+    Parameters
+    ----------
+    model : WALETurbulence
+        ``Ck`` and ``Cw``.
+    inputs : NutInputs
+        Velocity gradient and filter width.
+
+    Returns
+    -------
+    Tensor
+        ``nut`` per cell (OpenFOAM ``WALE``).
+    """
+    grad = inputs.require_gradient()
+    delta = inputs.filter_width()
     sd = dev_symm(torch.matmul(grad, grad))
     mag_sd = mag_sqr(sd)
     mag_s = mag_sqr(symm(grad))
@@ -228,6 +253,26 @@ def _wale(
     cw = delta.new_full((), model.Cw)
     k = torch.square(cw * cw * delta / ck) * (torch.pow(mag_sd, 3) / denom)
     return ck * delta * torch.sqrt(torch.clamp(k, min=0.0))
+
+
+def sigma_nut(model: SigmaTurbulence, inputs: NutInputs) -> Float[Tensor, " C"]:
+    """Sigma-model eddy viscosity ``Csigma delta^2 Ssigma``.
+
+    Parameters
+    ----------
+    model : SigmaTurbulence
+        ``Csigma``.
+    inputs : NutInputs
+        Velocity gradient and filter width.
+
+    Returns
+    -------
+    Tensor
+        ``nut`` per cell (OpenFOAM ``sigma``).
+    """
+    width = inputs.filter_width()
+    coeff = width.new_full((), model.Csigma)
+    return width * width * _ssigma(inputs.require_gradient(), coeff)
 
 
 def _ssigma(
@@ -280,20 +325,6 @@ def _ssigma(
     )
 
 
-def _require_field(field: CellField | None, name: FieldName) -> CellField:
-    if field is None:
-        raise ValueError(f"this turbulence model requires {name}")
-    return field
-
-
-def _require_gradient(
-    gradient: Float[Tensor, " C 3 3"] | None,
-) -> Float[Tensor, " C 3 3"]:
-    if gradient is None:
-        raise ValueError("this turbulence model requires grad(U) (cells, 3, 3)")
-    return gradient
-
-
 def require_distance(
     wall_distance: Float[Tensor, " C"] | None, nu: CellField
 ) -> Float[Tensor, " C"]:
@@ -326,16 +357,6 @@ def require_distance(
     return wall_distance.to(dtype=nu.data.dtype, device=nu.data.device)
 
 
-def _delta(
-    delta: Float[Tensor, " C"] | None, nu: CellField
-) -> Float[Tensor, " C"]:
-    if delta is None:
-        return cube_root_vol_delta(nu.grid.cell_volumes)
-    if delta.shape != (nu.grid.num_cells,):
-        raise ValueError("delta must have one value per cell")
-    return delta.to(dtype=nu.data.dtype, device=nu.data.device)
-
-
 def like_scalar(value: float, like: Tensor) -> Tensor:
     """Broadcast a coefficient onto ``like``.
 
@@ -352,14 +373,6 @@ def like_scalar(value: float, like: Tensor) -> Tensor:
         ``value`` expanded to the shape of ``like``.
     """
     return like.new_full(like.shape, value)
-
-
-def _viscosity_cell_field(
-    nu: CellField,
-    data: Float[Tensor, " C"],
-    name: FieldName = NUT,
-) -> CellField:
-    return CellField(nu.grid, data, name=name, dimension=dimViscosity)
 
 
 def molecular_viscosity(

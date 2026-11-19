@@ -9,26 +9,13 @@ from torch import Tensor
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.linalg.interfaces import ISolverProvider
-from gridfoam.meta.config.property import (
-    KEpsilonTurbulence,
-    RealizableKETurbulence,
-    SpalartAllmarasTurbulence,
-    TurbulenceConfig,
-)
+from gridfoam.meta.config.property import TurbulenceConfig
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.term_names import TermName
-from gridfoam.physics.turbulence.models import solves_transport
-from gridfoam.physics.turbulence.transport.algebraic import (
-    AlgebraicTransport,
-)
+from gridfoam.physics.turbulence.models import turbulence_enabled
+from gridfoam.physics.turbulence.transport.algebraic import LaminarTransport
 from gridfoam.physics.turbulence.transport.interfaces import ITurbulenceModel
-from gridfoam.physics.turbulence.transport.ras.k_epsilon import (
-    KEpsilonTransport,
-    RealizableTransport,
-)
-from gridfoam.physics.turbulence.transport.ras.spalart_allmaras import (
-    SpalartAllmarasTransport,
-)
+from gridfoam.physics.turbulence.transport.registry import closure_class
 
 
 def make_turbulence(
@@ -43,7 +30,8 @@ def make_turbulence(
 
     Callers keep the returned model and call ``momentum_viscosity`` and
     ``correct`` on it. Each call reads the supplied state and returns a
-    new one.
+    new one. A closure with ``turbulence off`` becomes
+    :class:`LaminarTransport`.
 
     Parameters
     ----------
@@ -63,24 +51,16 @@ def make_turbulence(
     Returns
     -------
     ITurbulenceModel
-        Algebraic closure, or the transported model named by ``model``.
+        The closure registered for ``model``.
+
+    Raises
+    ------
+    ValueError
+        ``model`` is not a registered closure.
     """
-    if not solves_transport(model):
-        return AlgebraicTransport(
-            model, scheme, solution, operators=operators, memories=memories
-        )
-    match model:
-        case KEpsilonTurbulence():
-            return KEpsilonTransport(
-                model, scheme, solution, operators=operators, memories=memories
-            )
-        case RealizableKETurbulence():
-            return RealizableTransport(
-                model, scheme, solution, operators=operators, memories=memories
-            )
-        case SpalartAllmarasTurbulence():
-            return SpalartAllmarasTransport(
-                model, scheme, solution, operators=operators, memories=memories
-            )
-        case _:
-            raise ValueError(f"{model.model} transport is not implemented")
+    closure = closure_class(model)
+    if not turbulence_enabled(model):
+        closure = LaminarTransport
+    return closure(
+        model, scheme, solution, operators=operators, memories=memories
+    )

@@ -22,12 +22,13 @@ from gridfoam.meta.config.property import (
     RealizableKETurbulence,
     TurbulenceConfig,
 )
-from gridfoam.physics.turbulence.closure import turbulent_viscosity
+from gridfoam.meta.field_names import EPSILON, K
 from gridfoam.physics.turbulence.state import store_old_time
 from gridfoam.physics.turbulence.transport.ras.k_epsilon import (
     KEpsilonTransport,
     RealizableTransport,
 )
+from gridfoam.physics.turbulence.transport.registry import turbulent_viscosity
 from gridfoam.utils.dimensions import dimViscosity
 
 if TYPE_CHECKING:
@@ -94,7 +95,9 @@ class TestErrorHandling:
         solution: SolverProvider,
     ) -> None:
         state = flow.state(k=K0, epsilon=EPS0)
-        wrong = replace(state, k=state.epsilon)
+        epsilon = state.get(EPSILON)
+        assert epsilon is not None
+        wrong = state.with_transported({K: epsilon})
         with pytest.raises(ValueError, match="k requires the field name k"):
             _standard(schemes, solution).correct(
                 flow.velocity(), flow.phi(), wrong
@@ -120,11 +123,13 @@ class TestNumerics:
         out = _standard(schemes, solution).correct(
             flow.velocity(RATE), flow.phi(), flow.state(k=K0, epsilon=EPS0)
         )
-        assert out.k is not None
-        assert out.epsilon is not None
         grid = flow.grid
-        torch.testing.assert_close(out.epsilon.data, _uniform(grid, eps_new))
-        torch.testing.assert_close(out.k.data, _uniform(grid, k_new))
+        torch.testing.assert_close(
+            out.transported[EPSILON].data, _uniform(grid, eps_new)
+        )
+        torch.testing.assert_close(
+            out.transported[K].data, _uniform(grid, k_new)
+        )
 
     def test_standard_model_rebuilds_the_eddy_viscosity(
         self,
@@ -135,12 +140,11 @@ class TestNumerics:
         out = _standard(schemes, solution).correct(
             flow.velocity(RATE), flow.phi(), flow.state(k=K0, epsilon=NU)
         )
-        assert out.k is not None
-        assert out.epsilon is not None
         assert out.nut is not None
         assert out.nu_eff is not None
         torch.testing.assert_close(
-            out.nut.data, 0.09 * out.k.data**2 / out.epsilon.data
+            out.nut.data,
+            0.09 * out.transported[K].data ** 2 / out.transported[EPSILON].data,
         )
         torch.testing.assert_close(
             out.nu_eff.data, out.nut.data + flow.nu().data
@@ -187,12 +191,12 @@ class TestNumerics:
         generation = 0.5 * RATE**2
         eps_new = STANDARD.C1 * generation / STANDARD.C2
         k_new = generation * K0 / eps_new
-        assert out.epsilon is not None
-        assert out.k is not None
         torch.testing.assert_close(
-            out.epsilon.data, _uniform(flow.grid, eps_new)
+            out.transported[EPSILON].data, _uniform(flow.grid, eps_new)
         )
-        torch.testing.assert_close(out.k.data, _uniform(flow.grid, k_new))
+        torch.testing.assert_close(
+            out.transported[K].data, _uniform(flow.grid, k_new)
+        )
 
     def test_nonpositive_values_are_bounded_before_the_solve(
         self,
@@ -203,11 +207,9 @@ class TestNumerics:
         out = _standard(schemes, solution).correct(
             flow.velocity(RATE), flow.phi(), flow.state(k=0.0, epsilon=0.0)
         )
-        assert out.k is not None
-        assert out.epsilon is not None
-        assert torch.all(out.k.data > 0.0)
-        assert torch.all(out.epsilon.data > 0.0)
-        assert torch.isfinite(out.k.data).all()
+        assert torch.all(out.transported[K].data > 0.0)
+        assert torch.all(out.transported[EPSILON].data > 0.0)
+        assert torch.isfinite(out.transported[K].data).all()
 
     def test_transient_step_mixes_in_the_old_fields(
         self,
@@ -229,12 +231,12 @@ class TestNumerics:
         out = _standard(schemes, solution).correct(
             flow.velocity(RATE), flow.phi(), state, dt=dt
         )
-        assert out.epsilon is not None
-        assert out.k is not None
         torch.testing.assert_close(
-            out.epsilon.data, _uniform(flow.grid, eps_new)
+            out.transported[EPSILON].data, _uniform(flow.grid, eps_new)
         )
-        torch.testing.assert_close(out.k.data, _uniform(flow.grid, k_new))
+        torch.testing.assert_close(
+            out.transported[K].data, _uniform(flow.grid, k_new)
+        )
 
     def test_realizable_model_in_homogeneous_shear(
         self,
@@ -254,19 +256,16 @@ class TestNumerics:
         nut = turbulent_viscosity(
             model,
             state.nu,
-            k=state.k,
-            epsilon=state.epsilon,
+            transported=state.transported,
             gradient=_shear_gradient(flow.grid.num_cells, RATE),
         )
         k_new = nut.data[0] * RATE**2 * K0 / eps_new
         out = _realizable(schemes, solution).correct(velocity, phi, state)
-        assert out.epsilon is not None
-        assert out.k is not None
         torch.testing.assert_close(
-            out.epsilon.data, _uniform(flow.grid, eps_new)
+            out.transported[EPSILON].data, _uniform(flow.grid, eps_new)
         )
         torch.testing.assert_close(
-            out.k.data, _uniform(flow.grid, float(k_new))
+            out.transported[K].data, _uniform(flow.grid, float(k_new))
         )
 
     @pytest.mark.parametrize(
@@ -286,9 +285,8 @@ class TestNumerics:
         )
         assert isinstance(REALIZABLE, RealizableKETurbulence)
         expected = c1 * rate * (K0 + math.sqrt(NU * EPS0)) / REALIZABLE.C2
-        assert out.epsilon is not None
         torch.testing.assert_close(
-            out.epsilon.data, _uniform(flow.grid, expected)
+            out.transported[EPSILON].data, _uniform(flow.grid, expected)
         )
 
     def test_momentum_viscosity_is_built_once(
@@ -323,8 +321,8 @@ class TestNumerics:
             out = _standard(schemes, solution).correct(
                 flow.velocity(RATE), flow.phi(), flow.state(k=K0, epsilon=EPS0)
             )
-            assert out.k is not None
-            assert out.epsilon is not None
-            return torch.stack([out.k.data, out.epsilon.data])
+            return torch.stack(
+                [out.transported[K].data, out.transported[EPSILON].data]
+            )
 
         assert_matches_cuda(run, make_grid())

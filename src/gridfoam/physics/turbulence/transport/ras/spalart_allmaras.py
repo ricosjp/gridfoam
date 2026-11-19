@@ -1,9 +1,9 @@
-"""Spalart-Allmaras modified-viscosity transport and wall destruction."""
+"""Spalart-Allmaras closure: modified-viscosity transport and ``nut``."""
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from typing import ClassVar, override
 
 import torch
 from jaxtyping import Float
@@ -11,12 +11,10 @@ from torch import Tensor
 
 from gridfoam.algorithm.result import SolveRecord
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
-from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.meta.config.property import (
     SpalartAllmarasTurbulence,
+    TurbulenceConfig,
 )
 from gridfoam.meta.enums import EquationName, SolverGradMode
 from gridfoam.meta.field_names import (
@@ -24,7 +22,7 @@ from gridfoam.meta.field_names import (
     NU_TILDA,
 )
 from gridfoam.meta.term_names import (
-    TermName,
+    convection_diffusion_terms,
     cross_diffusion_name,
     ddt_name,
     destruction_name,
@@ -33,47 +31,72 @@ from gridfoam.meta.term_names import (
     production_name,
 )
 from gridfoam.physics.turbulence._tensor import mag_sqr, skew
-from gridfoam.physics.turbulence.closure import like_scalar, require_distance
+from gridfoam.physics.turbulence.closure import (
+    NutInputs,
+    like_scalar,
+    require_distance,
+)
+from gridfoam.physics.turbulence.models import TurbulenceModelInfo
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.physics.turbulence.transport._assembly import (
     clamp_and_correct,
     extrapolated,
-    rebuild_nut_state,
     require_scalar,
-    reuse_viscosity,
     solve_transport,
     velocity_gradient,
 )
-from gridfoam.physics.turbulence.transport.interfaces import ITurbulenceModel
+from gridfoam.physics.turbulence.transport.base import TurbulenceTransport
+from gridfoam.utils.dimensions import dimViscosity
 from gridfoam.utils.safe import small_like
 
 
-class SpalartAllmarasTransport(ITurbulenceModel):
+class SpalartAllmarasTransport(TurbulenceTransport[SpalartAllmarasTurbulence]):
     """Transport modified viscosity with the Spalart-Allmaras model."""
 
-    def __init__(
-        self,
-        config: SpalartAllmarasTurbulence,
-        scheme: IDiscretization,
-        solution: ISolverProvider,
-        *,
-        operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
-        memories: Mapping[EquationName, CrankNicolsonMemory] | None = None,
-    ) -> None:
-        self.config = config
-        self.scheme = scheme
-        self.solution = solution
-        self.operators = {} if operators is None else operators
-        self.memories = memories
+    info: ClassVar[TurbulenceModelInfo] = TurbulenceModelInfo(
+        transported=(NU_TILDA,),
+        needs_wall_distance=True,
+        terms={
+            EquationName.MODIFIED_VISCOSITY: convection_diffusion_terms(
+                NU_TILDA, DNU_TILDA_EFF
+            )
+            | {
+                production_name(NU_TILDA),
+                cross_diffusion_name(NU_TILDA),
+                destruction_name(NU_TILDA),
+            }
+        },
+    )
 
-    def momentum_viscosity(
-        self,
-        state: TurbulenceState,
-        velocity: CellField,
-        phi: FaceField,
-    ) -> TurbulenceState:
-        return reuse_viscosity(self.config, state, velocity, phi, self.scheme)
+    @override
+    @classmethod
+    def eddy_viscosity(
+        cls, config: TurbulenceConfig, inputs: NutInputs
+    ) -> Float[Tensor, " C"]:
+        """``nut = nuTilda fv1``.
 
+        Parameters
+        ----------
+        config : TurbulenceConfig
+            ``SpalartAllmarasTurbulence`` supplying ``Cv1``.
+        inputs : NutInputs
+            ``nuTilda`` and the molecular viscosity.
+
+        Returns
+        -------
+        Tensor
+            ``nut`` per cell.
+        """
+        assert isinstance(config, SpalartAllmarasTurbulence)
+        tilde = inputs.field(NU_TILDA, dimViscosity).data
+        nu = inputs.nu.data
+        # Same guard as the transport equation, so nu -> 0 cannot give NaN.
+        chi = tilde / torch.maximum(nu, small_like(nu))
+        chi3 = chi * chi * chi
+        cv1 = nu.new_full((), config.Cv1)
+        return tilde * chi3 / (chi3 + cv1**3)
+
+    @override
     def correct(
         self,
         velocity: CellField,
@@ -118,12 +141,9 @@ class SpalartAllmarasTransport(ITurbulenceModel):
             linear-solve record.
         """
         scheme = self.scheme
-        solution = self.solution
-        operators = self.operators
-        memories = self.memories
         model = self.config
         nu_tilda = clamp_and_correct(
-            require_scalar(state.nu_tilda, NU_TILDA), 0.0, phi
+            require_scalar(state.get(NU_TILDA), NU_TILDA), 0.0, phi
         )
         distance = require_distance(state.wall_distance, state.nu)
         grad_u = velocity_gradient(velocity, phi, scheme)
@@ -165,13 +185,8 @@ class SpalartAllmarasTransport(ITurbulenceModel):
         nu_tilda, performance = solve_transport(
             nu_tilda,
             {
-                ddt_name(nu_tilda.name): fvm.ddt(
-                    nu_tilda,
-                    dt,
-                    r_delta_t=r_delta_t,
-                    memory=None
-                    if memories is None
-                    else memories.get(EquationName.MODIFIED_VISCOSITY),
+                ddt_name(nu_tilda.name): self.ddt(
+                    nu_tilda, EquationName.MODIFIED_VISCOSITY, dt, r_delta_t
                 ),
                 div_name(nu_tilda.name): fvm.div(phi, nu_tilda),
                 laplacian_name(nu_tilda.name, gamma.name): -fvm.laplacian(
@@ -186,19 +201,18 @@ class SpalartAllmarasTransport(ITurbulenceModel):
                 destruction_name(NU_TILDA): zero.sp(destruction),
             },
             phi,
-            solution,
-            operators,
+            self.solution,
+            self.operators,
             equation_name=EquationName.MODIFIED_VISCOSITY,
             final=final,
             grad_mode=grad_mode,
             floor=0.0,
         )
-        return rebuild_nut_state(
-            model,
+        return self.rebuild(
             state,
             velocity,
             phi,
-            nu_tilda=nu_tilda,
+            transported={NU_TILDA: nu_tilda},
             performances=(SolveRecord(nu_tilda.name, performance),),
         )
 

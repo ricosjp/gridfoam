@@ -13,14 +13,19 @@ Package contents:
 
 ``interfaces``
     ``ITurbulenceModel``.
+``base``
+    ``TurbulenceTransport``: case settings, ``nut`` refresh, momentum
+    viscosity and ``ddt`` shared by every closure.
 ``algebraic``
     Laminar flow, disabled turbulence and algebraic LES.
+``ras``
+    Transported RAS / RANS closures, grouped into ``k_epsilon`` and
+    ``spalart_allmaras`` by their transported variables.
+``registry``
+    The one table from configuration class to closure, and the queries
+    on it (``model_info``, ``solves_transport``, ``turbulent_viscosity``).
 ``factory``
     ``make_turbulence``. Callers keep the model and use its methods.
-``assembly``
-    Matrix assembly, wall pinning, nut refresh and the viscosity kept
-    until correction.
-``ras``
-    Transported RAS / RANS equations, grouped into ``k_epsilon`` and
-    ``spalart_allmaras`` by their transported variables.
+``_assembly``
+    Matrix assembly, wall pinning and boundary corrections.
 """

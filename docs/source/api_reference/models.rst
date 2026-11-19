@@ -56,13 +56,23 @@ Turbulence state
 Turbulent viscosity
 -------------------
 
-.. currentmodule:: gridfoam.physics.turbulence.closure
+.. currentmodule:: gridfoam.physics.turbulence.transport.registry
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/function.rst
 
    turbulent_viscosity
+   model_info
+   solves_transport
+
+.. currentmodule:: gridfoam.physics.turbulence.closure
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   NutInputs
 
 Turbulence model construction
 -----------------------------
@@ -85,6 +95,14 @@ Turbulence interface
    :template: autosummary/class.rst
 
    ITurbulenceModel
+
+.. currentmodule:: gridfoam.physics.turbulence.transport.base
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   TurbulenceTransport
 
 Temperature equation
 --------------------

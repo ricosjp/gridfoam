@@ -13,7 +13,11 @@ from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import FieldName
 from gridfoam.meta.term_names import production_name
 from gridfoam.physics.turbulence.transport.algebraic import (
-    AlgebraicTransport,
+    GeneralizedNewtonianTransport,
+    LaminarTransport,
+    SigmaTransport,
+    SmagorinskyTransport,
+    WALETransport,
 )
 from gridfoam.physics.turbulence.transport.factory import make_turbulence
 from gridfoam.physics.turbulence.transport.interfaces import ITurbulenceModel
@@ -42,13 +46,27 @@ class TestNumerics:
     @pytest.mark.parametrize(
         ("config", "expected"),
         [
-            (LAMINAR, AlgebraicTransport),
+            (LAMINAR, LaminarTransport),
+            (
+                _model(
+                    simulationType="laminar",
+                    model="generalizedNewtonian",
+                    viscosity={
+                        "type": "CrossPowerLaw",
+                        "nu0": 0.4,
+                        "nuInf": 0.02,
+                        "m": 3.0,
+                        "n": 1.5,
+                    },
+                ),
+                GeneralizedNewtonianTransport,
+            ),
             (
                 _model(simulationType="LES", model="Smagorinsky"),
-                AlgebraicTransport,
+                SmagorinskyTransport,
             ),
-            (_model(simulationType="LES", model="WALE"), AlgebraicTransport),
-            (_model(simulationType="LES", model="sigma"), AlgebraicTransport),
+            (_model(simulationType="LES", model="WALE"), WALETransport),
+            (_model(simulationType="LES", model="sigma"), SigmaTransport),
             (K_EPSILON, KEpsilonTransport),
             (REALIZABLE, RealizableTransport),
             (SPALART, SpalartAllmarasTransport),
@@ -65,7 +83,7 @@ class TestNumerics:
         assert type(model) is expected
 
     @pytest.mark.parametrize("simulation", [K_EPSILON, REALIZABLE, SPALART])
-    def test_switched_off_ras_is_algebraic(
+    def test_switched_off_ras_is_laminar(
         self,
         schemes: FvDiscretization,
         solution: SolverProvider,
@@ -73,7 +91,7 @@ class TestNumerics:
     ) -> None:
         off = simulation.model_copy(update={"turbulence": False})
         assert type(make_turbulence(off, schemes, solution)) is (
-            AlgebraicTransport
+            LaminarTransport
         )
 
     @pytest.mark.parametrize(
@@ -114,3 +132,11 @@ class TestNumerics:
             assert isinstance(
                 make_turbulence(config, schemes, solution), ITurbulenceModel
             )
+
+
+class TestErrorHandling:
+    def test_unregistered_closure_is_rejected(
+        self, schemes: FvDiscretization, solution: SolverProvider
+    ) -> None:
+        with pytest.raises(ValueError, match="not a registered turbulence"):
+            make_turbulence(object(), schemes, solution)  # type: ignore[arg-type]

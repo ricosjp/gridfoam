@@ -10,7 +10,7 @@ import torch
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
-from gridfoam.meta.field_names import FieldName
+from gridfoam.meta.field_names import EPSILON, NU_TILDA, FieldName, K
 
 # ``gridfoam.algorithm`` must load first: the transport modules and the
 # algorithm package import each other, so entering through a transport
@@ -128,17 +128,18 @@ class ShearFlow:
         nu: float = NU,
     ) -> TurbulenceState:
         """Turbulence state with the requested uniform fields."""
+        values = {
+            K: (k, dimTurbulentKineticEnergy),
+            EPSILON: (epsilon, dimTurbulentDissipationRate),
+            NU_TILDA: (nu_tilda, dimViscosity),
+        }
         return TurbulenceState(
             nu=self.nu(nu),
-            k=None
-            if k is None
-            else self.scalar("k", k, dimTurbulentKineticEnergy),
-            epsilon=None
-            if epsilon is None
-            else self.scalar("epsilon", epsilon, dimTurbulentDissipationRate),
-            nu_tilda=None
-            if nu_tilda is None
-            else self.scalar("nuTilda", nu_tilda, dimViscosity),
+            transported={
+                name: self.scalar(name, value, dimension)
+                for name, (value, dimension) in values.items()
+                if value is not None
+            },
             wall_distance=None
             if distance is None
             else torch.full(

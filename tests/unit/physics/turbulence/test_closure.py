@@ -17,12 +17,14 @@ from gridfoam.meta.config.property import (
     SmagorinskyTurbulence,
     TurbulenceConfig,
 )
-from gridfoam.meta.field_names import FieldName
+from gridfoam.meta.field_names import EPSILON, NU_TILDA, FieldName, K
 from gridfoam.physics.turbulence.closure import (
     cube_root_vol_delta,
     like_scalar,
     molecular_viscosity,
     require_distance,
+)
+from gridfoam.physics.turbulence.transport.registry import (
     turbulent_viscosity,
 )
 from gridfoam.utils.dimensions import (
@@ -42,6 +44,31 @@ NU = 1e-3
 def _model(model: str, kind: str = "RAS", **extra: object) -> TurbulenceConfig:
     return ADAPTER.validate_python(
         {"simulationType": kind, "model": model, **extra}
+    )
+
+
+def _viscosity(
+    model: TurbulenceConfig,
+    nu: CellField,
+    *,
+    k: CellField | None = None,
+    epsilon: CellField | None = None,
+    nu_tilda: CellField | None = None,
+    delta: Tensor | None = None,
+    wall_distance: Tensor | None = None,
+    gradient: Tensor | None = None,
+) -> CellField:
+    """``turbulent_viscosity`` with the transported fields as keywords."""
+    fields = {K: k, EPSILON: epsilon, NU_TILDA: nu_tilda}
+    return turbulent_viscosity(
+        model,
+        nu,
+        transported={
+            name: value for name, value in fields.items() if value is not None
+        },
+        delta=delta,
+        wall_distance=wall_distance,
+        gradient=gradient,
     )
 
 
@@ -98,7 +125,7 @@ class TestErrorHandling:
     ) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match=needs):
-            turbulent_viscosity(
+            _viscosity(
                 _model(model, kind),
                 _nu(grid),
                 epsilon=_epsilon(grid, 1.0),
@@ -109,7 +136,7 @@ class TestErrorHandling:
     def test_missing_dissipation_rate(self, model: str) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match="requires epsilon"):
-            turbulent_viscosity(
+            _viscosity(
                 _model(model),
                 _nu(grid),
                 k=_k(grid, 1.0),
@@ -119,7 +146,7 @@ class TestErrorHandling:
     def test_missing_modified_viscosity(self) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match="requires nuTilda"):
-            turbulent_viscosity(_model("SpalartAllmaras"), _nu(grid))
+            _viscosity(_model("SpalartAllmaras"), _nu(grid))
 
     @pytest.mark.parametrize(
         ("model", "kind"),
@@ -133,7 +160,7 @@ class TestErrorHandling:
     def test_missing_velocity_gradient(self, model: str, kind: str) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match="requires grad"):
-            turbulent_viscosity(
+            _viscosity(
                 _model(model, kind),
                 _nu(grid),
                 k=_k(grid, 1.0),
@@ -141,16 +168,16 @@ class TestErrorHandling:
             )
 
     @pytest.mark.parametrize(
-        ("kwargs", "name"),
+        ("kwargs", "name", "model"),
         [
-            ({"nu": "dimless"}, "nu"),
-            ({"k": "dimless"}, "k"),
-            ({"epsilon": "dimless"}, "epsilon"),
-            ({"nu_tilda": "dimless"}, "nuTilda"),
+            ({"nu": "dimless"}, "nu", "kEpsilon"),
+            ({"k": "dimless"}, "k", "kEpsilon"),
+            ({"epsilon": "dimless"}, "epsilon", "kEpsilon"),
+            ({"nu_tilda": "dimless"}, "nuTilda", "SpalartAllmaras"),
         ],
     )
     def test_dimensions_are_checked(
-        self, kwargs: dict[str, str], name: str
+        self, kwargs: dict[str, str], name: str, model: str
     ) -> None:
         grid = make_grid()
         fields = {
@@ -163,8 +190,8 @@ class TestErrorHandling:
         fields[wrong] = fields[wrong].with_dimension(dimless)
         nu = fields.pop("nu")
         with pytest.raises(DimensionMismatchError, match=name):
-            turbulent_viscosity(
-                _model("kEpsilon"),
+            _viscosity(
+                _model(model),
                 nu,
                 k=fields["k"],
                 epsilon=fields["epsilon"],
@@ -175,7 +202,7 @@ class TestErrorHandling:
     def test_les_delta_needs_one_value_per_cell(self, size: int) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match="delta must have one value"):
-            turbulent_viscosity(
+            _viscosity(
                 _model("Smagorinsky", "LES"),
                 _nu(grid),
                 gradient=_shear(grid, 1.0),
@@ -201,7 +228,7 @@ class TestNumerics:
         self, k: float, epsilon: float, cmu: float
     ) -> None:
         grid = make_grid()
-        nut = turbulent_viscosity(
+        nut = _viscosity(
             _model("kEpsilon", Cmu=cmu),
             _nu(grid),
             k=_k(grid, k),
@@ -215,7 +242,7 @@ class TestNumerics:
         grid = make_grid()
         k = torch.linspace(0.1, 2.0, grid.num_cells, dtype=DTYPE)
         epsilon = torch.linspace(3.0, 0.5, grid.num_cells, dtype=DTYPE)
-        nut = turbulent_viscosity(
+        nut = _viscosity(
             _model("kEpsilon"),
             _nu(grid),
             k=_k(grid, 1.0).with_data(k),
@@ -234,9 +261,7 @@ class TestNumerics:
     )
     def test_switched_off_models_give_zero(self, model: str, kind: str) -> None:
         grid = make_grid()
-        nut = turbulent_viscosity(
-            _model(model, kind, turbulence=False), _nu(grid)
-        )
+        nut = _viscosity(_model(model, kind, turbulence=False), _nu(grid))
         torch.testing.assert_close(nut.data, _full(grid, 0.0))
 
     @pytest.mark.parametrize(
@@ -264,7 +289,7 @@ class TestNumerics:
     def test_realizable_without_strain_uses_the_constant_a0(self) -> None:
         # Zero gradient: Cmu = 1 / A0, so nut = k^2 / (A0 epsilon).
         grid = make_grid()
-        nut = turbulent_viscosity(
+        nut = _viscosity(
             _model("realizableKE", A0=4.0),
             _nu(grid),
             k=_k(grid, 2.0),
@@ -278,7 +303,7 @@ class TestNumerics:
         # |S| = |W| = rate, As = 3 / sqrt(2): Cmu = 1 / (A0 + As rate k/eps).
         grid = make_grid()
         k, epsilon, a0 = 1.5, 0.8, 4.0
-        nut = turbulent_viscosity(
+        nut = _viscosity(
             _model("realizableKE", A0=a0),
             _nu(grid),
             k=_k(grid, k),
@@ -295,7 +320,7 @@ class TestNumerics:
 
         def value(rate: float) -> float:
             return float(
-                turbulent_viscosity(
+                _viscosity(
                     _model("realizableKE"),
                     _nu(grid),
                     k=_k(grid, 1.0),
@@ -314,7 +339,7 @@ class TestNumerics:
     ) -> None:
         # nut = nuTilda fv1 with fv1 = 1/2 at chi = Cv1 and 1 for large chi.
         grid = make_grid()
-        nut = turbulent_viscosity(
+        nut = _viscosity(
             _model("SpalartAllmaras", Cv1=7.1),
             _nu(grid),
             nu_tilda=_nu_tilda(grid, ratio * NU),
@@ -329,7 +354,7 @@ class TestNumerics:
     ) -> None:
         # chi = nuTilda / max(nu, SMALL), as in the transport equation.
         grid = make_grid()
-        nut = turbulent_viscosity(
+        nut = _viscosity(
             _model("SpalartAllmaras"),
             _nu(grid, 0.0),
             nu_tilda=_nu_tilda(grid, tilde),
@@ -346,7 +371,7 @@ class TestNumerics:
         self, model: str, kind: str
     ) -> None:
         grid = make_grid()
-        nut = turbulent_viscosity(
+        nut = _viscosity(
             _model(model, kind),
             _nu(grid),
             gradient=torch.zeros(grid.num_cells, 3, 3, dtype=DTYPE),
@@ -369,13 +394,13 @@ class TestNumerics:
     def test_smagorinsky_scales_with_the_square_of_the_filter(self) -> None:
         grid = make_grid()
         gradient = _shear(grid, 2.0)
-        one = turbulent_viscosity(
+        one = _viscosity(
             _model("Smagorinsky", "LES"),
             _nu(grid),
             gradient=gradient,
             delta=_full(grid, 1.0),
         )
-        three = turbulent_viscosity(
+        three = _viscosity(
             _model("Smagorinsky", "LES"),
             _nu(grid),
             gradient=gradient,
@@ -386,7 +411,7 @@ class TestNumerics:
     def test_wale_vanishes_in_pure_shear(self) -> None:
         # The wall-adapting operator sd is zero for simple shear.
         grid = make_grid()
-        nut = turbulent_viscosity(
+        nut = _viscosity(
             _model("WALE", "LES"), _nu(grid), gradient=_shear(grid, 3.0)
         )
         torch.testing.assert_close(
@@ -395,7 +420,7 @@ class TestNumerics:
 
     def test_wale_is_positive_for_a_three_dimensional_strain(self) -> None:
         grid = make_grid()
-        nut = turbulent_viscosity(
+        nut = _viscosity(
             _model("WALE", "LES"),
             _nu(grid),
             gradient=_diagonal(grid, (3.0, -1.0, -2.0)),
@@ -407,19 +432,19 @@ class TestNumerics:
     ) -> None:
         grid = make_grid()
         gradient = _diagonal(grid, (30.0, -10.0, -20.0))
-        base = turbulent_viscosity(
+        base = _viscosity(
             _model("WALE", "LES"),
             _nu(grid),
             gradient=gradient,
             delta=_full(grid, 0.1),
         )
-        doubled = turbulent_viscosity(
+        doubled = _viscosity(
             _model("WALE", "LES"),
             _nu(grid),
             gradient=2.0 * gradient,
             delta=_full(grid, 0.1),
         )
-        wider = turbulent_viscosity(
+        wider = _viscosity(
             _model("WALE", "LES"),
             _nu(grid),
             gradient=gradient,
@@ -434,7 +459,7 @@ class TestNumerics:
 
     def test_sigma_vanishes_for_two_dimensional_flow(self) -> None:
         grid = make_grid()
-        nut = turbulent_viscosity(
+        nut = _viscosity(
             _model("sigma", "LES"), _nu(grid), gradient=_shear(grid, 3.0)
         )
         torch.testing.assert_close(
@@ -445,7 +470,7 @@ class TestNumerics:
         # Singular values (3, 2, 1): sigma3 (s1 - s2)(s2 - s3) / s1^2 = 1 / 9.
         grid = make_grid()
         model = _model("sigma", "LES", Csigma=1.5)
-        nut = turbulent_viscosity(
+        nut = _viscosity(
             model,
             _nu(grid),
             gradient=_diagonal(grid, (3.0, 2.0, 1.0)),
@@ -468,7 +493,7 @@ class TestNumerics:
         gradient = _shear(grid, 2.0)
         model = _model("Smagorinsky", "LES")
         default = turbulent_viscosity(model, _nu(grid), gradient=gradient)
-        explicit = turbulent_viscosity(
+        explicit = _viscosity(
             model,
             _nu(grid),
             gradient=gradient,
@@ -521,7 +546,7 @@ class TestNumerics:
         def run(grid: IGrid) -> Tensor:
             gradient = _diagonal(grid, (3.0, 2.0, 1.0)).to(grid.device)
             parts = [
-                turbulent_viscosity(
+                _viscosity(
                     _model(name, kind),
                     _nu(grid),
                     k=_k(grid, 1.0),

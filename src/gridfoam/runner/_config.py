@@ -25,7 +25,10 @@ from gridfoam.meta.field_names import (
     VELOCITY_POTENTIAL,
     K,
 )
-from gridfoam.physics.turbulence.models import model_info, solves_transport
+from gridfoam.physics.turbulence.transport.registry import (
+    model_info,
+    solves_transport,
+)
 from gridfoam.utils.dimensions import (
     PhlowerDimensionTensor,
     assert_compatible,

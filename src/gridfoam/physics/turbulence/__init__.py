@@ -9,10 +9,13 @@ Package contents:
 ``tensor``
     Batched 3 by 3 tensor algebra shared by the closures.
 ``closure``
-    ``nut`` closures and the molecular viscosity they read.
+    ``NutInputs``, the algebraic LES ``nut`` formulas and the molecular
+    viscosity.
 ``models``
-    Setup metadata for each closure: transported fields and term names.
+    ``TurbulenceModelInfo``: transported fields and term names a closure
+    declares.
 ``transport``
-    OpenFOAM ``turbulence->correct``: transported RAS equations and the
-    algebraic LES ``nut`` refresh.
+    The closures themselves and their registry: OpenFOAM
+    ``turbulence->correct`` for transported RAS equations and the
+    algebraic ``nut`` refresh.
 """

@@ -1,4 +1,4 @@
-"""Shared assembly, wall treatment and nut refresh for turbulence transport."""
+"""Shared assembly and wall treatment for turbulence transport."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from jaxtyping import Float, Int
 from phlower_tensor import PhlowerDimensionTensor
 from torch import Tensor
 
-from gridfoam.algorithm.result import SolveRecord
 from gridfoam.boundary.conditions.basic import ZeroGradientBC
 from gridfoam.boundary.conditions.flow import InletOutletBC
 from gridfoam.boundary.conditions.wall import (
@@ -34,25 +33,14 @@ from gridfoam.fv.operators.div import gauss_div
 from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.linalg.performance import SolverPerformance
 from gridfoam.linalg.solve import solve
-from gridfoam.meta.config.property import (
-    TurbulenceConfig,
-)
 from gridfoam.meta.enums import EquationName, SolverGradMode
 from gridfoam.meta.field_names import (
-    NU_EFF,
-    NU_MOLECULAR,
     NUT,
     VELOCITY,
     FieldName,
 )
 from gridfoam.meta.term_names import TermName
 from gridfoam.physics.turbulence._tensor import dev_two_symm, double_dot
-from gridfoam.physics.turbulence.closure import (
-    molecular_viscosity,
-    turbulent_viscosity,
-)
-from gridfoam.physics.turbulence.models import model_info
-from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.utils.dimensions import dimViscosity
 from gridfoam.utils.safe import small_like
 
@@ -131,79 +119,6 @@ def velocity_gradient(
     """
     corrected = correct_inlet_outlet(velocity, phi)
     return scheme.fvc.grad(corrected)
-
-
-def gradient_or_none(
-    model: TurbulenceConfig,
-    velocity: CellField,
-    phi: FaceField,
-    scheme: IDiscretization,
-) -> Float[Tensor, " C 3 3"] | None:
-    """Velocity gradient when the model lists ``needs_gradient``.
-
-    Parameters
-    ----------
-    model : TurbulenceConfig
-        Looked up in ``TURBULENCE_MODEL_INFO``.
-    velocity : CellField
-        Velocity passed to :func:`velocity_gradient` when required.
-    phi : FaceField
-        Scalar volume flux used to correct inlet/outlet boundaries.
-    scheme : IDiscretization
-        ``grad(U)`` scheme.
-
-    Returns
-    -------
-    Tensor or None
-        ``grad(U)``, or ``None`` for models that do not read it.
-    """
-    if model_info(model).needs_gradient:
-        return velocity_gradient(velocity, phi, scheme)
-    return None
-
-
-def reuse_viscosity(
-    model: TurbulenceConfig,
-    state: TurbulenceState,
-    velocity: CellField,
-    phi: FaceField,
-    scheme: IDiscretization,
-) -> TurbulenceState:
-    """Return stored ``nu_eff``, or build ``nut`` and ``nu_eff`` once.
-
-    A state that already carries ``nu_eff`` is returned unchanged, so a
-    later iteration keeps the viscosity written by the previous
-    correction. The first call builds it from the closure.
-
-    Parameters
-    ----------
-    model : TurbulenceConfig
-        Incompressible turbulence model.
-    state : TurbulenceState
-        Molecular viscosity and any transported fields.
-    velocity : CellField
-        Velocity used by the closure; inlet/outlet boundaries are
-        corrected before evaluating a required gradient.
-    phi : FaceField
-        Scalar volume flux used to correct inlet/outlet boundaries.
-    scheme : IDiscretization
-        ``fvSchemes`` for that gradient.
-
-    Returns
-    -------
-    TurbulenceState
-        ``state`` with ``nut`` and ``nu_eff`` filled in.
-    """
-    if state.nu_eff is not None:
-        return state
-    return rebuild_nut_state(
-        model,
-        state,
-        velocity,
-        phi,
-        gradient=gradient_or_none(model, velocity, phi, scheme),
-        performances=state.performances,
-    )
 
 
 def velocity_divergence(phi: FaceField) -> Float[Tensor, " C"]:
@@ -607,129 +522,7 @@ def solve_transport(
     ), performance
 
 
-def rebuild_nut_state(
-    model: TurbulenceConfig,
-    state: TurbulenceState,
-    velocity: CellField,
-    phi: FaceField,
-    *,
-    k: CellField | None = None,
-    epsilon: CellField | None = None,
-    nu_tilda: CellField | None = None,
-    gradient: Float[Tensor, " C 3 3"] | None = None,
-    performances: tuple[SolveRecord, ...] = (),
-) -> TurbulenceState:
-    """Rebuild ``nut`` and a boundary-corrected ``nuEff``.
-
-    Parameters
-    ----------
-    model : TurbulenceConfig
-        Closure used to compute ``nut``.
-    state : TurbulenceState
-        Previous state supplying ``nu`` and the wall distance.
-    velocity : CellField
-        Velocity passed to the ``nut`` boundary correction.
-    phi : FaceField
-        Scalar volume flux used by inlet and outlet patches.
-    k : CellField, optional
-        Turbulent kinetic energy, or ``state.k`` when omitted.
-    epsilon : CellField, optional
-        Dissipation, or ``state.epsilon`` when omitted.
-    nu_tilda : CellField, optional
-        Modified viscosity, or ``state.nu_tilda`` when omitted.
-    gradient : Tensor, optional
-        Velocity gradient of shape ``(cells, 3, 3)`` for the closure.
-    performances : tuple of SolveRecord, optional
-        Linear-solve records stored on the returned state.
-
-    Returns
-    -------
-    TurbulenceState
-        State carrying the chosen fields, rebuilt ``nut`` and ``nuEff``.
-    """
-    k = state.k if k is None else k
-    epsilon = state.epsilon if epsilon is None else epsilon
-    nu_tilda = state.nu_tilda if nu_tilda is None else nu_tilda
-    nut = turbulent_viscosity(
-        model,
-        state.nu,
-        k=k,
-        epsilon=epsilon,
-        nu_tilda=nu_tilda,
-        wall_distance=state.wall_distance,
-        gradient=gradient,
-    )
-    nut = _correct_nut_boundary(
-        nut, state.nut, velocity=velocity, phi=phi, nu=state.nu, k=k
-    )
-    molecular = molecular_viscosity(model, state.nu, velocity, gradient)
-    molecular = extrapolated(molecular, molecular.data, NU_MOLECULAR)
-    nu_eff = (molecular + nut).with_name(NU_EFF)
-    return TurbulenceState(
-        state.nu,
-        k,
-        epsilon,
-        nu_tilda,
-        state.wall_distance,
-        nut,
-        nu_eff,
-        performances,
-    )
-
-
-def lagged_nut(
-    model: TurbulenceConfig,
-    state: TurbulenceState,
-    velocity: CellField,
-    phi: FaceField,
-    gradient: Float[Tensor, " C 3 3"],
-    k: CellField | None,
-    epsilon: CellField | None,
-) -> CellField:
-    """Eddy viscosity lagged from the previous corrector, else recomputed.
-
-    Parameters
-    ----------
-    model : TurbulenceConfig
-        Closure used when ``state.nut`` has not been stored yet.
-    state : TurbulenceState
-        Previous turbulence state.
-    velocity : CellField
-        Velocity used by the closure; inlet/outlet boundaries are
-        corrected before evaluating a required gradient.
-    phi : FaceField
-        Scalar volume flux used to correct inlet/outlet boundaries.
-    gradient : Tensor
-        Velocity gradient already computed by the transport equation.
-    k : CellField or None
-        Turbulent kinetic energy already updated in this corrector.
-    epsilon : CellField or None
-        Dissipation already updated in this corrector.
-
-    Returns
-    -------
-    CellField
-        Boundary-corrected ``nut``.
-    """
-    if state.nut is not None:
-        return _correct_nut_boundary(
-            state.nut, state.nut, velocity=velocity, phi=phi, nu=state.nu, k=k
-        )
-    nut = turbulent_viscosity(
-        model,
-        state.nu,
-        k=k,
-        epsilon=epsilon,
-        nu_tilda=state.nu_tilda,
-        wall_distance=state.wall_distance,
-        gradient=gradient,
-    )
-    return _correct_nut_boundary(
-        nut, state.nut, velocity=velocity, phi=phi, nu=state.nu, k=k
-    )
-
-
-def _correct_nut_boundary(
+def correct_nut_boundary(
     nut: CellField,
     template: CellField | None,
     *,
@@ -738,7 +531,34 @@ def _correct_nut_boundary(
     nu: CellField,
     k: CellField | None,
 ) -> CellField:
-    """Evaluate the configured ``nut`` wall function or extrapolate."""
+    """Evaluate the configured ``nut`` wall function or extrapolate.
+
+    Parameters
+    ----------
+    nut : CellField
+        Turbulent viscosity whose patch values are evaluated.
+    template : CellField or None
+        Stored ``nut`` supplying the configured patch conditions;
+        without one every patch is zero-gradient.
+    velocity : CellField
+        Velocity read by ``nutUSpaldingWallFunction``.
+    phi : FaceField
+        Scalar volume flux used by ``inletOutlet`` patches.
+    nu : CellField
+        Molecular viscosity read by the wall functions.
+    k : CellField or None
+        Turbulent kinetic energy read by ``nutkWallFunction``.
+
+    Returns
+    -------
+    CellField
+        ``nut`` with corrected boundary values.
+
+    Raises
+    ------
+    ValueError
+        ``nutkWallFunction`` is configured without ``k``.
+    """
     if template is None or template.boundary is None:
         return extrapolated(nut, nut.data, NUT)
     configured = nut.with_boundary_conditions(template.boundary.patches)

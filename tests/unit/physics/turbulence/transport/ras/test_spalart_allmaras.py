@@ -21,7 +21,7 @@ from gridfoam.meta.config.property import (
     SpalartAllmarasTurbulence,
     TurbulenceConfig,
 )
-from gridfoam.meta.field_names import FieldName
+from gridfoam.meta.field_names import NU_TILDA, FieldName
 from gridfoam.physics.turbulence.state import store_old_time
 from gridfoam.physics.turbulence.transport.ras.spalart_allmaras import (
     SpalartAllmarasTransport,
@@ -104,9 +104,10 @@ class TestErrorHandling:
         solution: SolverProvider,
     ) -> None:
         state = flow.state(nu_tilda=1e-3, distance=DISTANCE)
-        assert state.nu_tilda is not None
-        wrong = replace(
-            state, nu_tilda=state.nu_tilda.with_name(FieldName("nut"))
+        tilda = state.get(NU_TILDA)
+        assert tilda is not None
+        wrong = state.with_transported(
+            {NU_TILDA: tilda.with_name(FieldName("nut"))}
         )
         with pytest.raises(ValueError, match="requires the field name nuTilda"):
             _transport(_config(), schemes, solution).correct(
@@ -157,9 +158,8 @@ class TestNumerics:
             flow.phi(),
             flow.state(nu_tilda=tilda, distance=DISTANCE, nu=NU),
         )
-        assert out.nu_tilda is not None
         torch.testing.assert_close(
-            out.nu_tilda.data,
+            out.transported[NU_TILDA].data,
             _uniform(
                 flow.grid.num_cells, _equilibrium(model, tilda, ft2=False)
             ),
@@ -179,9 +179,8 @@ class TestNumerics:
             flow.phi(),
             flow.state(nu_tilda=tilda, distance=DISTANCE, nu=NU),
         )
-        assert out.nu_tilda is not None
         torch.testing.assert_close(
-            out.nu_tilda.data,
+            out.transported[NU_TILDA].data,
             _uniform(
                 flow.grid.num_cells, _equilibrium(tripped, tilda, ft2=True)
             ),
@@ -202,12 +201,12 @@ class TestNumerics:
             flow.phi(),
             flow.state(nu_tilda=1e-2, distance=DISTANCE, nu=NU),
         )
-        assert out.nu_tilda is not None
         assert out.nut is not None
         assert out.nu_eff is not None
-        chi3 = (out.nu_tilda.data / NU) ** 3
+        chi3 = (out.transported[NU_TILDA].data / NU) ** 3
         torch.testing.assert_close(
-            out.nut.data, out.nu_tilda.data * chi3 / (chi3 + model.Cv1**3)
+            out.nut.data,
+            out.transported[NU_TILDA].data * chi3 / (chi3 + model.Cv1**3),
         )
         torch.testing.assert_close(out.nu_eff.data, out.nut.data + NU)
 
@@ -239,9 +238,8 @@ class TestNumerics:
             flow.phi(),
             flow.state(nu_tilda=tilda, distance=DISTANCE),
         )
-        assert out.nu_tilda is not None
-        assert torch.all(out.nu_tilda.data < tilda)
-        assert torch.all(out.nu_tilda.data > 0.0)
+        assert torch.all(out.transported[NU_TILDA].data < tilda)
+        assert torch.all(out.transported[NU_TILDA].data > 0.0)
 
     def test_transient_step_mixes_in_the_old_field(
         self,
@@ -269,9 +267,9 @@ class TestNumerics:
         out = _transport(model, schemes, solution).correct(
             flow.velocity(RATE), flow.phi(), state, dt=dt
         )
-        assert out.nu_tilda is not None
         torch.testing.assert_close(
-            out.nu_tilda.data, _uniform(flow.grid.num_cells, expected)
+            out.transported[NU_TILDA].data,
+            _uniform(flow.grid.num_cells, expected),
         )
 
     def test_momentum_viscosity_is_built_once(
@@ -306,7 +304,6 @@ class TestNumerics:
                 flow.phi(),
                 flow.state(nu_tilda=1e-2, distance=DISTANCE),
             )
-            assert out.nu_tilda is not None
-            return out.nu_tilda.data
+            return out.transported[NU_TILDA].data
 
         assert_matches_cuda(run, make_grid())

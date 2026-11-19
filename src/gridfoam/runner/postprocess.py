@@ -21,7 +21,10 @@ from gridfoam.meta.field_names import (
     field_name,
 )
 from gridfoam.physics.heat.boussinesq import absolute_pressure
-from gridfoam.physics.turbulence.models import model_info, solves_transport
+from gridfoam.physics.turbulence.transport.registry import (
+    model_info,
+    solves_transport,
+)
 from gridfoam.post._csv import CsvSeries
 from gridfoam.post.diagnostics import DiagnosticsCollector
 from gridfoam.post.forces import ForceEvaluator

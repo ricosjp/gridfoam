@@ -105,7 +105,7 @@ def solve_heat(
     molecular = nu_eff if turbulence_state is None else turbulence_state.nu
     eddy = None if turbulence_state is None else turbulence_state.nut
     alphat = None if fields is None else fields.get(ALPHA_T)
-    k = turbulence_state.k if turbulence_state is not None else None
+    k = turbulence_state.get(K) if turbulence_state is not None else None
     if k is None and fields is not None:
         k = fields.get(K)
     # Wall alphat from nu, nut and k, using the flux of this stage.

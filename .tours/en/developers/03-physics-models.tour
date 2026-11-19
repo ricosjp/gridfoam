@@ -35,9 +35,9 @@
     },
     {
       "title": "Select an implementation from configuration",
-      "description": "This function branches to k-epsilon, realizable k-epsilon, Spalart–Allmaras, and the algebraic models. A new transported model needs a configuration class, a branch here, and the required-field metadata in `physics/turbulence/models.py`. `AlgebraicTransport` is the algebraic example.",
-      "file": "src/gridfoam/physics/turbulence/transport/factory.py",
-      "pattern": "def make_turbulence"
+      "description": "This table maps each configuration class to its closure. A closure is a `TurbulenceTransport` subclass that declares its metadata (`info`), its `nut` formula (`eddy_viscosity`) and, for a transported model, `correct`. A new model needs a configuration class, its closure module, and one line here. `KEpsilonTransport` is the transported example; `SmagorinskyTransport` is the algebraic one.",
+      "file": "src/gridfoam/physics/turbulence/transport/registry.py",
+      "pattern": "TURBULENCE_MODELS: Mapping"
     },
     {
       "title": "Temperature and buoyancy",

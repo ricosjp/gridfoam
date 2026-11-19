@@ -22,16 +22,16 @@ from gridfoam.meta.field_names import (
     TEMPERATURE,
     VELOCITY,
     VELOCITY_POTENTIAL,
+    K,
 )
 from gridfoam.physics.heat.boussinesq import TemperatureEquation, refresh_alphat
 from gridfoam.physics.heat.radiation import create_radiation_state
-from gridfoam.physics.turbulence.models import (
-    TURBULENCE_FIELDS,
+from gridfoam.physics.turbulence.state import TurbulenceState
+from gridfoam.physics.turbulence.transport.factory import make_turbulence
+from gridfoam.physics.turbulence.transport.registry import (
     model_info,
     solves_transport,
 )
-from gridfoam.physics.turbulence.state import TurbulenceState
-from gridfoam.physics.turbulence.transport.factory import make_turbulence
 from gridfoam.runner.fields import initial_pressure, initialise_flow
 
 if TYPE_CHECKING:
@@ -95,13 +95,11 @@ def initialise_models(
         else None
     )
     transported = {
-        attr: fields.get(name) for name, attr in TURBULENCE_FIELDS.items()
+        name: fields[name] for name in info.transported if name in fields
     }
     state = TurbulenceState(
         nu,
-        k=transported["k"],
-        epsilon=transported["epsilon"],
-        nu_tilda=transported["nu_tilda"],
+        transported,
         nut=fields.get(NUT),
         wall_distance=distance,
     )
@@ -119,7 +117,7 @@ def initialise_models(
         alphat = fields.get(ALPHA_T)
         if alphat is not None:
             alphat = refresh_alphat(
-                alphat, case.fluxes[PHI], nu, eddy, state.k, heat
+                alphat, case.fluxes[PHI], nu, eddy, fields.get(K), heat
             )
             fields[ALPHA_T] = alphat
         fields[TEMPERATURE] = TemperatureEquation(
