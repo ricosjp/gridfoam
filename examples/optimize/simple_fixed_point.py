@@ -30,6 +30,7 @@ from gridfoam.boundary.conditions.types import BoundaryCondition
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.operators.flux import flux
 from gridfoam.linalg.solver_provider import SolverProvider
@@ -133,7 +134,7 @@ def build_problem() -> SimpleProblem:
             )
         )
         return SimpleInputs(
-            Simple.from_config(schemes, solution, config),
+            Simple.from_config(SolverContext(schemes, solution), config),
             FlowState(velocity, pressure, flux(velocity).with_name("phi")),
             viscosity,
         )

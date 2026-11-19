@@ -9,18 +9,22 @@ import pytest
 import torch
 
 from gridfoam.algorithm import CouplingState, StepTime
-from gridfoam.algorithm.coupling.corrector import PressureCorrector
+from gridfoam.algorithm.coupling.corrector import (
+    PressureCorrector,
+    PressureOptions,
+)
 from gridfoam.algorithm.coupling.iteration import (
     CouplingIteration,
     coupling_iteration,
+    make_turbulence_model,
 )
 from gridfoam.boundary.conditions.basic import EmptyBC, ZeroGradientBC
 from gridfoam.boundary.correct import correct_boundary
+from gridfoam.equation.context import SolverContext
 from gridfoam.fv.operators.div import gauss_div
 from gridfoam.fv.operators.flux import flux
 from gridfoam.meta.config import GridfoamConfig, SIMPLEAlgorithm
 from gridfoam.meta.field_names import PHI, PRESSURE, VELOCITY
-from gridfoam.physics.turbulence.transport.factory import make_turbulence
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
 
@@ -37,23 +41,16 @@ def _iteration(
     case: Simulation, algorithm: SIMPLEAlgorithm
 ) -> CouplingIteration:
     corrector = PressureCorrector(
-        case.scheme,
-        case.solution,
+        SolverContext(case.scheme, case.solution),
         algorithm,
-        n_correctors=1,
-        relax_pressure=False,
-        ddt_corr=False,
-        consistent=False,
-        floor_consistent=False,
+        PressureOptions(relax_pressure=False),
     )
-    turbulence = make_turbulence(
-        case.config.simulator.flow_properties.turbulence,
-        case.scheme,
-        case.solution,
+    context = SolverContext(case.scheme, case.solution)
+    turbulence = make_turbulence_model(
+        context, case.config.simulator.flow_properties.turbulence
     )
     return coupling_iteration(
-        case.scheme,
-        case.solution,
+        context,
         corrector,
         predictor=True,
         turbulence=turbulence,

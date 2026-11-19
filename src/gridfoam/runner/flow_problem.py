@@ -27,6 +27,7 @@ from gridfoam.boundary.conditions.basic import ZeroGradientBC
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interface import IGrid
+from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import GridfoamConfig
@@ -267,7 +268,9 @@ class FlowProblem:
             )
         )
         fv = sim.fv_solution
-        algorithm = make_flow_algorithm(self.scheme, self.solution, fv)
+        algorithm = make_flow_algorithm(
+            SolverContext(self.scheme, self.solution), fv
+        )
         return algorithm, fields[VELOCITY], fields[PRESSURE], phi, viscosity
 
     def as_fixed_point(self) -> SimpleProblem:

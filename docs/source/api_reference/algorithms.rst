@@ -26,6 +26,18 @@ Drivers and state
    IFlowAlgorithm
    CouplingIteration
 
+Pressure correction
+-------------------
+
+.. currentmodule:: gridfoam.algorithm.coupling.corrector
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   PressureCorrector
+   PressureOptions
+
 Coupled stages
 --------------
 

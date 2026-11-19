@@ -72,6 +72,14 @@ Implicit operators and time history
 Equation assembly and solving
 -----------------------------
 
+.. currentmodule:: gridfoam.equation.context
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   SolverContext
+
 .. currentmodule:: gridfoam.equation.helper
 
 .. autosummary::

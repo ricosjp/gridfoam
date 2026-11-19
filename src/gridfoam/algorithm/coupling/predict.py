@@ -22,11 +22,10 @@ from gridfoam.algorithm.coupling.interfaces import (
 from gridfoam.algorithm.result import SolveRecord
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.core.fields import CellField, FaceField, require_boundary
+from gridfoam.equation.context import SolverContext
 from gridfoam.equation.helper import find_relaxation_factor
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
-from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.linalg.solve import solve
 from gridfoam.meta.config import BoussinesqConfig
 from gridfoam.meta.enums import EquationName, SolverGradMode
@@ -120,15 +119,11 @@ def solve_momentum_predictor(
     pressure: CellField,
     phi: FaceField,
     nu_eff: CellField | float,
-    scheme: IDiscretization,
-    solution: ISolverProvider,
+    context: SolverContext,
+    time: StepTime,
     *,
     final: bool,
     predictor: bool,
-    dt: float | None,
-    r_delta_t: Float[Tensor, " C"] | CellField | None = None,
-    memory: CrankNicolsonMemory | None = None,
-    operators: OperatorWeights | None = None,
     buoyancy: Float[Tensor, "C 3"] | None = None,
     grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
 ) -> tuple[CellField, FvMatrix, list[SolveRecord]]:
@@ -150,22 +145,15 @@ def solve_momentum_predictor(
         Convecting flux used to assemble momentum.
     nu_eff : CellField or float
         Effective kinematic viscosity of the momentum equation.
-    scheme : IDiscretization
-        ``fvSchemes`` lookup for the momentum equation.
-    solution : ISolverProvider
-        Solver and equation relaxation selected by the velocity name.
+    context : SolverContext
+        Discretisation, velocity solver and relaxation, term weights
+        under the fixed ``MOMENTUM`` name and the momentum history.
+    time : StepTime
+        Step widths; ``dt=None`` omits the time derivative.
     final : bool
         Select the ``Final`` solver and relaxation entries.
     predictor : bool
         Whether to solve the predictor, still returning the relaxed matrix.
-    dt : float or None
-        Time-step width, or ``None`` to omit the time derivative.
-    r_delta_t : Tensor or CellField, optional
-        Cell-wise inverse time steps for ``localEuler``.
-    memory : CrankNicolsonMemory, optional
-        Persistent derivative history for momentum.
-    operators : mapping of (equation name, term) to Tensor, optional
-        Weights applied under the fixed ``MOMENTUM`` equation name.
     buoyancy : Tensor, optional
         Cell body force added only on the matrix that is solved.
     grad_mode : SolverGradMode, optional
@@ -181,15 +169,18 @@ def solve_momentum_predictor(
     records : list of SolveRecord
         The predictor solve, or an empty list when it is skipped.
     """
-    equation = MomentumEquation(scheme, phi, nu_eff, operators=operators)
+    scheme, solution = context.scheme, context.solution
+    equation = MomentumEquation(
+        scheme, phi, nu_eff, operators=context.operators
+    )
     # Boundary values must match the matrix coefficients.
     velocity = equation.correct(velocity)
     # Convection, diffusion and ddt. Pressure and buoyancy are not in it.
     momentum_matrix = equation.matrix(
         velocity,
-        dt=dt,
-        r_delta_t=r_delta_t,
-        memory=memory,
+        dt=time.dt,
+        r_delta_t=time.r_delta_t,
+        memory=context.memory(EquationName.MOMENTUM),
     )
     # Keep -grad(p) + buoyancy outside A and H, including relaxation.
     factor = find_relaxation_factor(
@@ -258,36 +249,24 @@ class MomentumPredictor(IMomentumPredictor):
 
     Parameters
     ----------
-    scheme : IDiscretization
-        ``fvSchemes`` lookup.
-    solution : ISolverProvider
-        Linear solvers and relaxation factors.
+    context : SolverContext
+        Discretisation, solvers, term weights and the momentum history.
     predictor : bool
         Solve the predictor (``momentumPredictor``), or only assemble.
     heat : BoussinesqConfig, optional
         Buoyancy settings; ``None`` omits the body force.
-    operators : mapping, optional
-        Weights keyed by ``(equation name, term name)``.
-    memory : CrankNicolsonMemory, optional
-        Crank-Nicolson history of the momentum equation.
     """
 
     def __init__(
         self,
-        scheme: IDiscretization,
-        solution: ISolverProvider,
+        context: SolverContext,
         *,
         predictor: bool,
         heat: BoussinesqConfig | None = None,
-        operators: OperatorWeights | None = None,
-        memory: CrankNicolsonMemory | None = None,
     ) -> None:
-        self.scheme = scheme
-        self.solution = solution
+        self.context = context
         self.predictor = predictor
         self.heat = heat
-        self.operators = {} if operators is None else operators
-        self.memory = memory
 
     @override
     def predict(
@@ -298,25 +277,22 @@ class MomentumPredictor(IMomentumPredictor):
         final: bool,
         grad_mode: SolverGradMode,
     ) -> Prediction:
+        context = self.context
         buoyancy = momentum_buoyancy(
             state.fields.get(TEMPERATURE),
             self.heat,
-            self.scheme,
-            self.operators,
+            context.scheme,
+            context.operators,
         )
         velocity, matrix, records = solve_momentum_predictor(
             state.velocity,
             state.pressure,
             state.phi,
             state.nu_eff,
-            self.scheme,
-            self.solution,
+            context,
+            time,
             final=final,
             predictor=self.predictor,
-            dt=time.dt,
-            r_delta_t=time.r_delta_t,
-            memory=self.memory,
-            operators=self.operators,
             buoyancy=buoyancy,
             grad_mode=grad_mode,
         )

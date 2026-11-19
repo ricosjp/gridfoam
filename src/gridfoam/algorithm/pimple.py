@@ -11,11 +11,14 @@ outer correctors::
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import override
 
 from gridfoam.algorithm.coupling.archive import OldTimeArchive
-from gridfoam.algorithm.coupling.corrector import PressureCorrector
+from gridfoam.algorithm.coupling.corrector import (
+    PressureCorrector,
+    PressureOptions,
+)
 from gridfoam.algorithm.coupling.interfaces import (
     ICoupledStage,
     ITimeArchive,
@@ -24,6 +27,7 @@ from gridfoam.algorithm.coupling.interfaces import (
 from gridfoam.algorithm.coupling.iteration import (
     CouplingIteration,
     coupling_iteration,
+    make_turbulence_model,
 )
 from gridfoam.algorithm.interfaces import (
     IAfterPressureCorrection,
@@ -35,17 +39,13 @@ from gridfoam.algorithm.result import (
     residuals_met,
 )
 from gridfoam.algorithm.state import CouplingState, StepTime
-from gridfoam.fv.interfaces import IDiscretization
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
-from gridfoam.linalg.interfaces import ISolverProvider
+from gridfoam.equation.context import SolverContext
 from gridfoam.meta.config import (
     BoussinesqConfig,
     PIMPLEAlgorithm,
     TurbulenceConfig,
 )
-from gridfoam.meta.enums import EquationName, SolverGradMode
-from gridfoam.meta.term_names import OperatorWeights
-from gridfoam.physics.turbulence.transport.factory import make_turbulence
+from gridfoam.meta.enums import SolverGradMode
 
 logger = logging.getLogger(__name__)
 
@@ -76,78 +76,43 @@ class Pimple(IFlowAlgorithm):
     @classmethod
     def from_config(
         cls,
-        scheme: IDiscretization,
-        solution: ISolverProvider,
+        context: SolverContext,
         config: PIMPLEAlgorithm,
         *,
         turbulence_model: TurbulenceConfig | None = None,
         heat: BoussinesqConfig | None = None,
         coupled: Sequence[ICoupledStage] | None = None,
-        operators: OperatorWeights | None = None,
-        memories: Mapping[EquationName, CrankNicolsonMemory] | None = None,
     ) -> Pimple:
         """Build the default PIMPLE stages from case settings.
 
         Parameters
         ----------
-        scheme : IDiscretization
-            ``fvSchemes`` lookup.
-        solution : ISolverProvider
-            Linear solvers and relaxation factors selected by field name.
+        context : SolverContext
+            Discretisation, solvers, term weights and the Crank-Nicolson
+            histories the caller keeps across steps.
         config : PIMPLEAlgorithm
             Outer and pressure correctors, relaxation and residual control.
         turbulence_model : TurbulenceConfig, optional
-            Turbulence model corrected after a pressure loop.
+            Turbulence model corrected after the pressure solve.
         heat : BoussinesqConfig, optional
             Buoyancy settings of momentum and pressure.
         coupled : sequence of ICoupledStage, optional
             Stages solved before the pressure equation. Omitted, ``heat``
             selects the Boussinesq temperature stage.
-        operators : mapping, optional
-            Weights keyed by ``(equation name, term name)``.
-        memories : mapping, optional
-            Crank-Nicolson histories keyed by equation name. The caller
-            keeps this mapping across time steps and outer correctors.
 
         Returns
         -------
         Pimple
             Algorithm with the default stages.
         """
-        turbulence = (
-            None
-            if turbulence_model is None
-            else make_turbulence(
-                turbulence_model,
-                scheme,
-                solution,
-                operators=operators,
-                memories=memories,
-            )
-        )
         pressure = PressureCorrector(
-            scheme,
-            solution,
-            config,
-            n_correctors=config.n_correctors,
-            relax_pressure=True,
-            ddt_corr=config.ddt_corr,
-            consistent=config.consistent,
-            floor_consistent=True,
-            heat=heat,
-            operators=operators,
-            memory=(
-                None
-                if memories is None
-                else memories.get(EquationName.MOMENTUM)
-            ),
+            context, config, PressureOptions.for_pimple(config), heat=heat
         )
         iteration = coupling_iteration(
-            scheme,
-            solution,
+            context,
             pressure,
             predictor=config.momentum_predictor,
-            turbulence=turbulence,
+            turbulence=make_turbulence_model(context, turbulence_model),
             turbulence_policy=(
                 TurbulencePolicy.FINAL_ONLY
                 if config.turb_on_final_iter_only
@@ -155,10 +120,8 @@ class Pimple(IFlowAlgorithm):
             ),
             heat=heat,
             coupled=coupled,
-            operators=operators,
-            memories=memories,
         )
-        archive = OldTimeArchive(scheme, iteration.coupled)
+        archive = OldTimeArchive(context.scheme, iteration.coupled)
         return cls(archive, iteration, config)
 
     @override

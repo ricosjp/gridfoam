@@ -12,18 +12,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import override
 
-from torch import Tensor
-
 from gridfoam.algorithm.coupling.interfaces import ICoupledStage
 from gridfoam.algorithm.result import SolveRecord
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.fv.interfaces import IDiscretization
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory, old_time_levels
-from gridfoam.linalg.interfaces import ISolverProvider
+from gridfoam.equation.context import SolverContext
+from gridfoam.fv.operators.ddt import old_time_levels
 from gridfoam.meta.config import BoussinesqConfig
 from gridfoam.meta.config.property import RadiationConfig
-from gridfoam.meta.enums import SolverGradMode
+from gridfoam.meta.enums import EquationName, SolverGradMode
 from gridfoam.meta.field_names import (
     ALPHA_T,
     INCIDENT_RADIATION,
@@ -33,7 +30,6 @@ from gridfoam.meta.field_names import (
     FieldName,
     K,
 )
-from gridfoam.meta.term_names import OperatorWeights
 from gridfoam.physics.heat.boussinesq import (
     TemperatureEquation,
     density_ratio,
@@ -73,15 +69,11 @@ def solve_heat(
     turbulence_state: TurbulenceState | None,
     heat: BoussinesqConfig,
     radiation: RadiationState | None,
-    scheme: IDiscretization,
-    solution: ISolverProvider,
-    operators: OperatorWeights,
+    context: SolverContext,
+    time: StepTime,
     fields: Mapping[FieldName, CellField] | None,
     records: list[SolveRecord],
     *,
-    dt: float | None,
-    r_delta_t: Tensor | CellField | None,
-    memory: CrankNicolsonMemory | None,
     final: bool,
     grad_mode: SolverGradMode,
 ) -> HeatResult:
@@ -101,22 +93,14 @@ def solve_heat(
         Temperature-equation settings.
     radiation : RadiationState or None
         P1 state. Omitted radiation skips that solve.
-    scheme : IDiscretization
-        Discretisation of the heat and radiation equations.
-    solution : ISolverProvider
-        Linear solvers for those equations.
-    operators : mapping
-        Term weights.
+    context : SolverContext
+        Discretisation, solvers, term weights and the temperature history.
+    time : StepTime
+        Step widths; a steady driver passes ``dt=None``.
     fields : mapping of FieldName to CellField, or None
         Other fields; ``alphat`` and ``k`` are read from it when present.
     records : list of SolveRecord
         Linear solves are appended here.
-    dt : float or None
-        Time-step width. A steady driver passes ``None``.
-    r_delta_t : Tensor or CellField or None
-        Reciprocal local time step for ``localEuler``.
-    memory : CrankNicolsonMemory or None
-        Crank–Nicolson history of the temperature equation.
     final : bool
         Select ``Final`` solver and relaxation entries.
     grad_mode : SolverGradMode
@@ -136,6 +120,11 @@ def solve_heat(
     # Wall alphat from nu, nut and k, using the flux of this stage.
     if alphat is not None:
         alphat = refresh_alphat(alphat, phi, molecular, eddy, k, heat)
+    scheme, solution, operators = (
+        context.scheme,
+        context.solution,
+        context.operators,
+    )
     equation = TemperatureEquation(
         scheme,
         phi,
@@ -149,9 +138,9 @@ def solve_heat(
     solved = equation.solve(
         temperature,
         solution,
-        dt=dt,
-        r_delta_t=r_delta_t,
-        memory=memory,
+        dt=time.dt,
+        r_delta_t=time.r_delta_t,
+        memory=context.memory(EquationName.TEMPERATURE),
         final=final,
         grad_mode=grad_mode,
     )
@@ -179,36 +168,24 @@ class BoussinesqEnergy(ICoupledStage):
 
     Parameters
     ----------
-    scheme : IDiscretization
-        Discretisation of the heat and radiation equations.
-    solution : ISolverProvider
-        Linear solvers and relaxation factors.
+    context : SolverContext
+        Discretisation, solvers, term weights and the temperature history.
     heat : BoussinesqConfig
         Temperature-equation settings.
     radiation : RadiationConfig, optional
         P1 settings; ``None`` or model ``none`` leaves radiation off.
-    operators : mapping, optional
-        Weights keyed by ``(equation name, term name)``.
-    memory : CrankNicolsonMemory, optional
-        Crank-Nicolson history of the temperature equation.
     """
 
     def __init__(
         self,
-        scheme: IDiscretization,
-        solution: ISolverProvider,
+        context: SolverContext,
         heat: BoussinesqConfig,
         *,
         radiation: RadiationConfig | None = None,
-        operators: OperatorWeights | None = None,
-        memory: CrankNicolsonMemory | None = None,
     ) -> None:
-        self.scheme = scheme
-        self.solution = solution
+        self.context = context
         self.heat = heat
         self.radiation = radiation
-        self.operators = {} if operators is None else operators
-        self.memory = memory
 
     @override
     def archive(self, state: CouplingState, time: StepTime) -> CouplingState:
@@ -216,7 +193,8 @@ class BoussinesqEnergy(ICoupledStage):
         if temperature is None:
             return state
         _, dt0 = time.require_transient()
-        levels = old_time_levels(self.scheme.ddt_scheme(TEMPERATURE).scheme)
+        scheme = self.context.scheme
+        levels = old_time_levels(scheme.ddt_scheme(TEMPERATURE).scheme)
         return state.with_fields(
             {TEMPERATURE: temperature.store_old_time(dt0, levels=levels)}
         )
@@ -241,14 +219,10 @@ class BoussinesqEnergy(ICoupledStage):
             state.turbulence_state,
             self.heat,
             self._radiation_state(state, temperature),
-            self.scheme,
-            self.solution,
-            self.operators,
+            self.context,
+            time,
             state.fields,
             records,
-            dt=time.dt,
-            r_delta_t=time.r_delta_t,
-            memory=self.memory,
             final=final,
             grad_mode=grad_mode,
         )

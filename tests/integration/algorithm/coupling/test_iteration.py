@@ -11,19 +11,23 @@ import torch
 
 from gridfoam.algorithm import CouplingState, StepTime
 from gridfoam.algorithm.coupling.archive import OldTimeArchive
-from gridfoam.algorithm.coupling.corrector import PressureCorrector
+from gridfoam.algorithm.coupling.corrector import (
+    PressureCorrector,
+    PressureOptions,
+)
 from gridfoam.algorithm.coupling.interfaces import ICoupledStage
 from gridfoam.algorithm.coupling.iteration import (
     CouplingIteration,
     coupling_iteration,
+    make_turbulence_model,
 )
 from gridfoam.algorithm.interfaces import IAfterPressureCorrection
 from gridfoam.algorithm.result import SolveRecord
+from gridfoam.equation.context import SolverContext
 from gridfoam.fv.operators.div import gauss_div
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import SolverGradMode
 from gridfoam.meta.field_names import PHI, PRESSURE, VELOCITY, FieldName
-from gridfoam.physics.turbulence.transport.factory import make_turbulence
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
 
@@ -42,23 +46,16 @@ def iteration(case: Simulation) -> CouplingIteration:
     simple = case.config.simulator.fv_solution.SIMPLE
     assert simple is not None
     pressure = PressureCorrector(
-        case.scheme,
-        case.solution,
+        SolverContext(case.scheme, case.solution),
         simple,
-        n_correctors=1,
-        relax_pressure=True,
-        ddt_corr=False,
-        consistent=False,
-        floor_consistent=False,
+        PressureOptions(relax_pressure=True),
     )
-    turbulence = make_turbulence(
-        case.config.simulator.flow_properties.turbulence,
-        case.scheme,
-        case.solution,
+    context = SolverContext(case.scheme, case.solution)
+    turbulence = make_turbulence_model(
+        context, case.config.simulator.flow_properties.turbulence
     )
     return coupling_iteration(
-        case.scheme,
-        case.solution,
+        context,
         pressure,
         predictor=True,
         turbulence=turbulence,

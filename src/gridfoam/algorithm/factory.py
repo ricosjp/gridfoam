@@ -2,35 +2,28 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 
 from gridfoam.algorithm.coupling.interfaces import ICoupledStage
 from gridfoam.algorithm.interfaces import IFlowAlgorithm
 from gridfoam.algorithm.pimple import Pimple
 from gridfoam.algorithm.piso import Piso
 from gridfoam.algorithm.simple import Simple
-from gridfoam.fv.interfaces import IDiscretization
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
-from gridfoam.linalg.interfaces import ISolverProvider
+from gridfoam.equation.context import SolverContext
 from gridfoam.meta.config import (
     BoussinesqConfig,
     FvSolutionConfig,
     TurbulenceConfig,
 )
-from gridfoam.meta.enums import EquationName
-from gridfoam.meta.term_names import OperatorWeights
 
 
 def make_flow_algorithm(
-    scheme: IDiscretization,
-    solution: ISolverProvider,
+    context: SolverContext,
     config: FvSolutionConfig,
     *,
     turbulence_model: TurbulenceConfig | None = None,
     heat: BoussinesqConfig | None = None,
     coupled: Sequence[ICoupledStage] | None = None,
-    operators: OperatorWeights | None = None,
-    memories: Mapping[EquationName, CrankNicolsonMemory] | None = None,
 ) -> IFlowAlgorithm:
     """Build the one coupling algorithm selected in ``fvSolution``.
 
@@ -39,10 +32,8 @@ def make_flow_algorithm(
 
     Parameters
     ----------
-    scheme : IDiscretization
-        ``fvSchemes`` lookup.
-    solution : ISolverProvider
-        Linear solvers and relaxation factors.
+    context : SolverContext
+        Discretisation, solvers, term weights and Crank-Nicolson histories.
     config : FvSolutionConfig
         Exactly one of ``SIMPLE``, ``PISO`` or ``PIMPLE``.
     turbulence_model : TurbulenceConfig, optional
@@ -52,10 +43,6 @@ def make_flow_algorithm(
     coupled : sequence of ICoupledStage, optional
         Stages solved before the pressure equation; omitted, ``heat``
         selects the Boussinesq temperature stage.
-    operators : mapping, optional
-        Term weights.
-    memories : mapping, optional
-        Crank-Nicolson histories keyed by equation name.
 
     Returns
     -------
@@ -69,35 +56,26 @@ def make_flow_algorithm(
     """
     if config.SIMPLE is not None:
         return Simple.from_config(
-            scheme,
-            solution,
+            context,
             config.SIMPLE,
             turbulence_model=turbulence_model,
             heat=heat,
             coupled=coupled,
-            operators=operators,
-            memories=memories,
         )
     if config.PISO is not None:
         return Piso.from_config(
-            scheme,
-            solution,
+            context,
             config.PISO,
             turbulence_model=turbulence_model,
             heat=heat,
             coupled=coupled,
-            operators=operators,
-            memories=memories,
         )
     if config.PIMPLE is not None:
         return Pimple.from_config(
-            scheme,
-            solution,
+            context,
             config.PIMPLE,
             turbulence_model=turbulence_model,
             heat=heat,
             coupled=coupled,
-            operators=operators,
-            memories=memories,
         )
     raise ValueError("fvSolution requires one of SIMPLE, PISO or PIMPLE")

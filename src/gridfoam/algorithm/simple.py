@@ -10,14 +10,18 @@ without time derivatives::
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import override
 
-from gridfoam.algorithm.coupling.corrector import PressureCorrector
+from gridfoam.algorithm.coupling.corrector import (
+    PressureCorrector,
+    PressureOptions,
+)
 from gridfoam.algorithm.coupling.interfaces import ICoupledStage
 from gridfoam.algorithm.coupling.iteration import (
     CouplingIteration,
     coupling_iteration,
+    make_turbulence_model,
 )
 from gridfoam.algorithm.interfaces import (
     IAfterPressureCorrection,
@@ -25,17 +29,13 @@ from gridfoam.algorithm.interfaces import (
 )
 from gridfoam.algorithm.result import AlgorithmResult, residuals_met
 from gridfoam.algorithm.state import CouplingState, StepTime
-from gridfoam.fv.interfaces import IDiscretization
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
-from gridfoam.linalg.interfaces import ISolverProvider
+from gridfoam.equation.context import SolverContext
 from gridfoam.meta.config import (
     BoussinesqConfig,
     SIMPLEAlgorithm,
     TurbulenceConfig,
 )
-from gridfoam.meta.enums import EquationName, SolverGradMode
-from gridfoam.meta.term_names import OperatorWeights
-from gridfoam.physics.turbulence.transport.factory import make_turbulence
+from gridfoam.meta.enums import SolverGradMode
 
 
 class Simple(IFlowAlgorithm):
@@ -59,15 +59,12 @@ class Simple(IFlowAlgorithm):
     @classmethod
     def from_config(
         cls,
-        scheme: IDiscretization,
-        solution: ISolverProvider,
+        context: SolverContext,
         config: SIMPLEAlgorithm,
         *,
         turbulence_model: TurbulenceConfig | None = None,
         heat: BoussinesqConfig | None = None,
         coupled: Sequence[ICoupledStage] | None = None,
-        operators: OperatorWeights | None = None,
-        memories: Mapping[EquationName, CrankNicolsonMemory] | None = None,
     ) -> Simple:
         """Build the default SIMPLE stages from case settings.
 
@@ -76,10 +73,9 @@ class Simple(IFlowAlgorithm):
 
         Parameters
         ----------
-        scheme : IDiscretization
-            ``fvSchemes`` lookup.
-        solution : ISolverProvider
-            Linear solvers and relaxation factors selected by field name.
+        context : SolverContext
+            Discretisation, solvers, term weights and the Crank-Nicolson
+            histories the caller keeps across steps.
         config : SIMPLEAlgorithm
             Pressure correction, reference pressure and residual control.
         turbulence_model : TurbulenceConfig, optional
@@ -89,49 +85,24 @@ class Simple(IFlowAlgorithm):
         coupled : sequence of ICoupledStage, optional
             Stages solved before the pressure equation. Omitted, ``heat``
             selects the Boussinesq temperature stage.
-        operators : mapping, optional
-            Weights keyed by ``(equation name, term name)``.
-        memories : mapping, optional
-            Crank-Nicolson histories keyed by equation name, used only by
-            the turbulence model.
 
         Returns
         -------
         Simple
             Algorithm with the default stages.
         """
-        turbulence = (
-            None
-            if turbulence_model is None
-            else make_turbulence(
-                turbulence_model,
-                scheme,
-                solution,
-                operators=operators,
-                memories=memories,
-            )
-        )
+        # Steady: no time derivative reads a Crank-Nicolson history.
+        context = context.without_history()
         pressure = PressureCorrector(
-            scheme,
-            solution,
-            config,
-            n_correctors=1,
-            relax_pressure=True,
-            ddt_corr=False,
-            consistent=config.consistent,
-            floor_consistent=False,
-            heat=heat,
-            operators=operators,
+            context, config, PressureOptions.for_simple(config), heat=heat
         )
         iteration = coupling_iteration(
-            scheme,
-            solution,
+            context,
             pressure,
             predictor=config.momentum_predictor,
-            turbulence=turbulence,
+            turbulence=make_turbulence_model(context, turbulence_model),
             heat=heat,
             coupled=coupled,
-            operators=operators,
         )
         return cls(iteration, config)
 

@@ -35,7 +35,7 @@
     },
     {
       "title": "圧力補正の内側",
-      "description": "凍結した運動量行列に対し、この段は HbyA、圧力 Poisson 方程式、速度とフラックスの更新を `nCorrectors` 回繰り返します。非直交の追加反復もこの段です。`constrainHbyA` などの境界制約は `algorithm/support` にあります。",
+      "description": "凍結した運動量行列に対し、この段は OpenFOAM の `pEqn.H` に対応する 3 つの手順を `nCorrectors` 回繰り返します。`_predict_flux`（HbyA、ddtCorr、adjustPhi、SIMPLEC、浮力）、`_solve_pressure`（非直交補正を含む Poisson 方程式とフラックスの補正）、`_correct_velocity` です。SIMPLE・PISO・PIMPLE の違いは 1 つの `PressureOptions` の値だけで、`PressureOptions.for_simple` / `for_piso` / `for_pimple` が作ります。`constrainHbyA` などの境界制約は `algorithm/support` にあります。",
       "file": "src/gridfoam/algorithm/coupling/corrector.py",
       "pattern": "class PressureCorrector"
     },

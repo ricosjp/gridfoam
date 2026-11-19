@@ -36,6 +36,14 @@ the old time levels of those fields. Pass the stage in ``coupled`` to
 ``make_flow_algorithm``, or extend ``default_coupled_stages`` when a case
 setting should select it. Neither ``CouplingState`` nor the drivers change.
 
+Every stage and driver takes one ``SolverContext``: the discretisation, the
+linear solvers, the term weights and the Crank–Nicolson histories of the
+case. A steady driver passes ``context.without_history()``. The pressure
+settings that tell the drivers apart (number of correctors, pressure
+relaxation, ``ddtCorr``, SIMPLEC and its floor, final-solver policy) are one
+``PressureOptions`` value; a new driver adds a factory next to
+``for_simple``, ``for_piso`` and ``for_pimple``.
+
 Place shared stages in ``algorithm/coupling/`` and pressure or flux helpers
 in ``algorithm/support/``. Keep loop counts, final-iteration decisions, and
 convergence policy in the driver that owns them.

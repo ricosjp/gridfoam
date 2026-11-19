@@ -9,6 +9,7 @@ the pressure stage of :mod:`gridfoam.algorithm.coupling.interfaces`.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import override
 
 import torch
@@ -25,6 +26,7 @@ from gridfoam.boundary.conditions.basic import ZeroGradientBC
 from gridfoam.boundary.correct import apply_fixed_cells, correct_boundary
 from gridfoam.boundary.flow import correct_inlet_outlet
 from gridfoam.core.fields import CellField, FaceField, require_boundary
+from gridfoam.equation.context import SolverContext
 from gridfoam.equation.helper import find_relaxation_factor
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.interpolate import interpolate
@@ -34,7 +36,6 @@ from gridfoam.fv.operators.div import gauss_div
 from gridfoam.fv.operators.flux import flux
 from gridfoam.fv.operators.laplacian import boundary_flux
 from gridfoam.fv.operators.reconstruct import reconstruct
-from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.linalg.solve import solve
 from gridfoam.meta.config import (
     BoussinesqConfig,
@@ -65,182 +66,152 @@ from gridfoam.utils.dimensions import assert_compatible, dimTime
 logger = logging.getLogger(__name__)
 
 
-def pressure_loop(
-    velocity: CellField,
-    pressure: CellField,
-    phi: FaceField,
-    momentum_matrix: FvMatrix,
-    scheme: IDiscretization,
-    solution: ISolverProvider,
-    algorithm: SIMPLEAlgorithm | PISOAlgorithm | PIMPLEAlgorithm,
-    *,
-    n_correctors: int,
-    relax_pressure: bool,
-    ddt_corr: bool,
-    consistent: bool,
-    floor_consistent: bool,
-    dt: float | None,
-    r_delta_t: Float[Tensor, " C"] | CellField | None = None,
-    memory: CrankNicolsonMemory | None = None,
-    final: bool = False,
-    temperature: CellField | None = None,
-    heat: BoussinesqConfig | None = None,
-    operators: OperatorWeights | None = None,
-    grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-) -> FlowStep:
-    """``nCorrectors`` pressure equations on one frozen momentum matrix.
+@dataclass(frozen=True)
+class PressureOptions:
+    """How one pressure–velocity algorithm corrects pressure.
 
-    Parameters
+    The three drivers differ only in these settings; the factories spell
+    out each choice next to its OpenFOAM solver.
+
+    Attributes
     ----------
-    velocity : CellField
-        Velocity updated on each pressure corrector.
-    pressure : CellField
-        Pressure updated on each pressure corrector.
-    phi : FaceField
-        Volumetric flux updated on each pressure corrector.
-    momentum_matrix : FvMatrix
-        Frozen momentum operator shared by every corrector.
-    scheme : IDiscretization
-        ``fvSchemes`` lookup for gradients, fluxes and time schemes.
-    solution : ISolverProvider
-        Pressure solver and field relaxation selected by field name.
-    algorithm : SIMPLEAlgorithm or PISOAlgorithm or PIMPLEAlgorithm
-        Non-orthogonal correctors and the pressure reference.
     n_correctors : int
-        Number of pressure equations to run.
+        Pressure equations per outer iteration.
     relax_pressure : bool
-        Relax the pressure field after each non-orthogonal loop.
-    ddt_corr : bool
-        Add ``ddtCorr`` to the predicted flux before the pressure solve.
-    consistent : bool
-        Use the SIMPLEC ``rAtU`` adjustment.
-    floor_consistent : bool
-        Keep the SIMPLEC coefficient at least ``0.1 A``.
-    dt : float or None
-        Time-step width required when ``ddt_corr`` is true.
-    r_delta_t : Tensor or CellField, optional
-        Cell-wise inverse time steps passed to ``ddtCorr``.
-    memory : CrankNicolsonMemory, optional
-        Crank-Nicolson history used by ``ddtCorr``.
-    final : bool, optional
-        Select final relaxation and the final pressure solver.
-    temperature : CellField, optional
-        Temperature used for the Boussinesq flux correction.
-    heat : BoussinesqConfig, optional
-        Buoyancy settings, or no flux correction when omitted.
-    operators : mapping of (equation name, term) to Tensor, optional
-        Buoyancy weight for the momentum equation, left unscaled when
-        omitted.
-    grad_mode : SolverGradMode, optional
-        ``adjoint`` uses one transposed solve; ``unrolled`` records the
-        Krylov iteration.
-
-    Returns
-    -------
-    FlowStep
-        Velocity, pressure, flux and the pressure solves of every pass.
-
-    Raises
-    ------
-    ValueError
-        ``ddt_corr`` is set without ``dt``, or a required pressure
-        reference is missing, partial, or off the grid.
-    """
-    records: list[SolveRecord] = []
-    # U and phi change on each pass. The momentum matrix stays frozen.
-    for corrector in range(n_correctors):
-        corrected = correct_pressure_velocity(
-            velocity,
-            pressure,
-            phi,
-            momentum_matrix,
-            scheme,
-            solution,
-            algorithm,
-            relax_pressure=relax_pressure,
-            ddt_corr=ddt_corr,
-            consistent=consistent,
-            floor_consistent=floor_consistent,
-            dt=dt,
-            r_delta_t=r_delta_t,
-            memory=memory,
-            final=final,
-            final_inner=corrector + 1 == n_correctors,
-            temperature=temperature,
-            heat=heat,
-            operators=operators,
-            grad_mode=grad_mode,
-        )
-        velocity = corrected.velocity
-        pressure = corrected.pressure
-        phi = corrected.phi
-        records.extend(corrected.performances)
-    return FlowStep(velocity, pressure, phi, records)
-
-
-class PressureCorrector(IPressureCorrector):
-    """``nCorrectors`` pressure equations with fixed algorithm options.
-
-    With ``relax_pressure``, the incoming pressure is stored as the
-    previous iterate before the loop, so relaxation blends toward the
-    pressure of the previous outer iteration.
-
-    Parameters
-    ----------
-    scheme : IDiscretization
-        ``fvSchemes`` lookup.
-    solution : ISolverProvider
-        Pressure solver and field relaxation.
-    algorithm : SIMPLEAlgorithm or PISOAlgorithm or PIMPLEAlgorithm
-        Non-orthogonal correctors and the pressure reference.
-    n_correctors : int
-        Number of pressure equations per iteration.
-    relax_pressure : bool
-        Relax pressure after each non-orthogonal loop.
+        Relax pressure after the non-orthogonal loop.
     ddt_corr : bool
         Add ``ddtCorr`` to the predicted flux.
     consistent : bool
         Use the SIMPLEC ``rAtU``.
     floor_consistent : bool
         Keep the SIMPLEC coefficient at least ``0.1 A``.
-    always_final : bool, optional
-        Use ``Final`` solvers regardless of the iteration (PISO).
+    always_final : bool
+        Use ``Final`` solvers regardless of the outer iteration (PISO).
+    """
+
+    n_correctors: int = 1
+    relax_pressure: bool = True
+    ddt_corr: bool = False
+    consistent: bool = False
+    floor_consistent: bool = False
+    always_final: bool = False
+
+    @classmethod
+    def for_simple(cls, config: SIMPLEAlgorithm) -> PressureOptions:
+        """``simpleFoam``: one relaxed corrector, optional SIMPLEC.
+
+        Parameters
+        ----------
+        config : SIMPLEAlgorithm
+            ``consistent`` selects SIMPLEC.
+
+        Returns
+        -------
+        PressureOptions
+            The SIMPLE settings.
+        """
+        return cls(consistent=config.consistent)
+
+    @classmethod
+    def for_piso(cls, config: PISOAlgorithm) -> PressureOptions:
+        """``pisoFoam``: unrelaxed correctors with ``ddtCorr``.
+
+        Parameters
+        ----------
+        config : PISOAlgorithm
+            ``nCorrectors``.
+
+        Returns
+        -------
+        PressureOptions
+            The PISO settings.
+        """
+        return cls(
+            n_correctors=config.n_correctors,
+            relax_pressure=False,
+            ddt_corr=True,
+            always_final=True,
+        )
+
+    @classmethod
+    def for_pimple(cls, config: PIMPLEAlgorithm) -> PressureOptions:
+        """``pimpleFoam``: relaxed correctors, floored SIMPLEC.
+
+        Parameters
+        ----------
+        config : PIMPLEAlgorithm
+            ``nCorrectors``, ``ddtCorr`` and ``consistent``.
+
+        Returns
+        -------
+        PressureOptions
+            The PIMPLE settings.
+        """
+        return cls(
+            n_correctors=config.n_correctors,
+            ddt_corr=config.ddt_corr,
+            consistent=config.consistent,
+            floor_consistent=True,
+        )
+
+
+@dataclass(frozen=True)
+class _PredictedFlux:
+    """Momentum prediction without the pressure gradient.
+
+    Attributes
+    ----------
+    hby_a : Tensor
+        ``HbyA`` per cell, SIMPLEC-adjusted when enabled.
+    phi_hby_a : FaceField
+        Its flux with ``ddtCorr``, ``adjustPhi`` and buoyancy applied.
+    r_at_u : CellField
+        Pressure diffusivity, ``rAU`` or SIMPLEC ``rAtU``.
+    body_force : Tensor or None
+        Reconstructed buoyancy, added back to the corrected velocity.
+    """
+
+    hby_a: Float[Tensor, "C 3"]
+    phi_hby_a: FaceField
+    r_at_u: CellField
+    body_force: Float[Tensor, "C 3"] | None
+
+
+class PressureCorrector(IPressureCorrector):
+    """``nCorrectors`` pressure equations on one frozen momentum matrix.
+
+    Each corrector follows OpenFOAM ``pEqn.H``: predict ``phiHbyA``,
+    solve ``laplacian(rAtU, p) = div(phiHbyA)`` with its non-orthogonal
+    correctors, then correct ``phi`` and ``U``. With ``relax_pressure``
+    the incoming pressure is stored as the previous iterate, so
+    relaxation blends toward the pressure of the previous outer
+    iteration.
+
+    Parameters
+    ----------
+    context : SolverContext
+        Discretisation, pressure solver, relaxation, term weights and the
+        momentum history used by ``ddtCorr``.
+    algorithm : SIMPLEAlgorithm or PISOAlgorithm or PIMPLEAlgorithm
+        Non-orthogonal correctors and the pressure reference.
+    options : PressureOptions
+        Algorithm-specific pressure settings.
     heat : BoussinesqConfig, optional
         Buoyancy settings for the flux correction.
-    operators : mapping, optional
-        Weights keyed by ``(equation name, term name)``.
-    memory : CrankNicolsonMemory, optional
-        Crank-Nicolson history of momentum used by ``ddtCorr``.
     """
 
     def __init__(
         self,
-        scheme: IDiscretization,
-        solution: ISolverProvider,
+        context: SolverContext,
         algorithm: SIMPLEAlgorithm | PISOAlgorithm | PIMPLEAlgorithm,
+        options: PressureOptions,
         *,
-        n_correctors: int,
-        relax_pressure: bool,
-        ddt_corr: bool,
-        consistent: bool,
-        floor_consistent: bool,
-        always_final: bool = False,
         heat: BoussinesqConfig | None = None,
-        operators: OperatorWeights | None = None,
-        memory: CrankNicolsonMemory | None = None,
     ) -> None:
-        self.scheme = scheme
-        self.solution = solution
+        self.context = context
         self.algorithm = algorithm
-        self.n_correctors = n_correctors
-        self.relax_pressure = relax_pressure
-        self.ddt_corr = ddt_corr
-        self.consistent = consistent
-        self.floor_consistent = floor_consistent
-        self.always_final = always_final
+        self.options = options
         self.heat = heat
-        self.operators = {} if operators is None else operators
-        self.memory = memory
 
     @override
     def correct(
@@ -252,245 +223,211 @@ class PressureCorrector(IPressureCorrector):
         final: bool,
         grad_mode: SolverGradMode,
     ) -> FlowStep:
-        final = final or self.always_final
-        pressure = state.pressure
-        if self.relax_pressure:
+        options = self.options
+        final = final or options.always_final
+        velocity, pressure, phi = state.velocity, state.pressure, state.phi
+        if options.relax_pressure:
             factor = find_relaxation_factor(
-                self.solution.relaxation_factors.fields,
+                self.context.solution.relaxation_factors.fields,
                 pressure.name or PRESSURE,
                 final=final,
             )
             if factor is not None and factor != 1.0:
                 pressure = pressure.store_prev_iter()
-        return pressure_loop(
-            state.velocity,
-            pressure,
-            state.phi,
-            matrix,
-            self.scheme,
-            self.solution,
-            self.algorithm,
-            n_correctors=self.n_correctors,
-            relax_pressure=self.relax_pressure,
-            ddt_corr=self.ddt_corr,
-            consistent=self.consistent,
-            floor_consistent=self.floor_consistent,
-            dt=time.dt,
-            r_delta_t=time.r_delta_t,
-            memory=self.memory,
-            final=final,
-            temperature=state.fields.get(TEMPERATURE),
-            heat=self.heat,
-            operators=self.operators,
-            grad_mode=grad_mode,
-        )
+        temperature = state.fields.get(TEMPERATURE)
+        records: list[SolveRecord] = []
+        # U and phi change on each pass. The momentum matrix stays frozen.
+        for corrector in range(options.n_correctors):
+            predicted = self._predict_flux(
+                velocity, pressure, phi, matrix, temperature, time
+            )
+            pressure, phi, solves = self._solve_pressure(
+                velocity,
+                pressure,
+                phi,
+                matrix,
+                predicted,
+                final=final,
+                final_inner=corrector + 1 == options.n_correctors,
+                grad_mode=grad_mode,
+            )
+            velocity = self._correct_velocity(
+                velocity, pressure, phi, predicted
+            )
+            records.extend(solves)
+        return FlowStep(velocity, pressure, phi, records)
 
+    def _predict_flux(
+        self,
+        velocity: CellField,
+        pressure: CellField,
+        phi: FaceField,
+        matrix: FvMatrix,
+        temperature: CellField | None,
+        time: StepTime,
+    ) -> _PredictedFlux:
+        """``rAU``, ``HbyA`` and ``phiHbyA`` with every flux correction.
 
-def correct_pressure_velocity(
-    velocity: CellField,
-    pressure: CellField,
-    phi: FaceField,
-    momentum_matrix: FvMatrix,
-    scheme: IDiscretization,
-    solution: ISolverProvider,
-    algorithm: SIMPLEAlgorithm | PISOAlgorithm | PIMPLEAlgorithm,
-    *,
-    relax_pressure: bool,
-    ddt_corr: bool,
-    consistent: bool,
-    floor_consistent: bool,
-    dt: float | None,
-    r_delta_t: Float[Tensor, " C"] | CellField | None = None,
-    memory: CrankNicolsonMemory | None = None,
-    final: bool = False,
-    final_inner: bool = True,
-    temperature: CellField | None = None,
-    heat: BoussinesqConfig | None = None,
-    operators: OperatorWeights | None = None,
-    grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-) -> FlowStep:
-    """One pressure–velocity correction, in equation order.
-
-    ``rAU = 1/A``; ``HbyA = rAU H(U)``; ``phiHbyA = flux(HbyA)``;
-    ``laplacian(rAtU, p) = div(phiHbyA)``;
-    ``phi = phiHbyA - flux(p)``; ``U = HbyA - rAtU grad(p)``.
-
-    SIMPLE uses ``rAtU = rAU``; SIMPLEC adjusts it and ``HbyA`` before
-    the pressure equation. Time and buoyancy corrections enter the
-    predicted flux before pressure boundary constraints. Flux correction
-    precedes pressure relaxation; velocity correction follows it.
-    Buoyancy weights use the fixed ``MOMENTUM`` name, as in prediction.
-    ``final`` selects outer-iteration relaxation. The final pressure solver
-    is used only when it is also the last inner and non-orthogonal pass.
-
-    Parameters
-    ----------
-    velocity : CellField
-        Velocity corrected after the pressure equation.
-    pressure : CellField
-        Pressure solved and then optionally relaxed.
-    phi : FaceField
-        Incoming flux whose time history is kept on the corrected flux.
-    momentum_matrix : FvMatrix
-        Momentum operator supplying ``A`` and ``H(U)``.
-    scheme : IDiscretization
-        ``fvSchemes`` lookup for gradients, interpolation and ``ddt``.
-    solution : ISolverProvider
-        Pressure solver and field relaxation selected by field name.
-    algorithm : SIMPLEAlgorithm or PISOAlgorithm or PIMPLEAlgorithm
-        Non-orthogonal correctors and the pressure reference.
-    relax_pressure : bool
-        Relax pressure after the non-orthogonal loop.
-    ddt_corr : bool
-        Add ``ddtCorr`` to the predicted flux before the pressure solve.
-    consistent : bool
-        Replace ``rAU`` with the SIMPLEC ``rAtU`` before the pressure
-        equation.
-    floor_consistent : bool
-        Keep the SIMPLEC coefficient at least ``0.1 A``.
-    dt : float or None
-        Time-step width required when ``ddt_corr`` is true.
-    r_delta_t : Tensor or CellField, optional
-        Cell-wise inverse time steps passed to ``ddtCorr``.
-    memory : CrankNicolsonMemory, optional
-        Crank-Nicolson history used by ``ddtCorr``.
-    final : bool, optional
-        Select outer-iteration relaxation and the final pressure solver.
-    final_inner : bool, optional
-        Last pressure corrector, which the final solver also requires.
-    temperature : CellField, optional
-        Temperature used for the Boussinesq flux correction.
-    heat : BoussinesqConfig, optional
-        Buoyancy settings, or no flux correction when omitted.
-    operators : mapping of (equation name, term) to Tensor, optional
-        Buoyancy weight for the momentum equation, left unscaled when
-        omitted.
-    grad_mode : SolverGradMode, optional
-        ``adjoint`` uses one transposed solve; ``unrolled`` records the
-        Krylov iteration.
-
-    Returns
-    -------
-    FlowStep
-        Corrected velocity, pressure and flux, plus the pressure solves.
-
-    Raises
-    ------
-    ValueError
-        ``ddt_corr`` is set without ``dt``, or a required pressure
-        reference is missing, partial, or off the grid.
-    """
-    # Pressure equation assembly: rAU = 1/A, HbyA = rAU*H(U), phiHbyA.
-    r_au = _reciprocal_field(pressure, 1.0 / momentum_matrix.A(), RAU)
-    hby_a = constrain_hby_a(
-        broadcast_to(r_au.data, velocity.data)
-        * momentum_matrix.H(velocity.data),
-        velocity,
-    )
-    phi_hby_a = flux(hby_a).with_name(PHI_HBY_A)
-    if ddt_corr:
-        if dt is None:
-            raise ValueError("ddtCorr requires the time step")
-        phi_hby_a = _add_ddt_corr(
-            phi_hby_a,
+        Order follows OpenFOAM: ``constrainHbyA``, ``ddtCorr``,
+        ``adjustPhi``, SIMPLEC, then the buoyancy flux.
+        """
+        context, options = self.context, self.options
+        r_au = _reciprocal_field(pressure, 1.0 / matrix.A(), RAU)
+        hby_a = constrain_hby_a(
+            broadcast_to(r_au.data, velocity.data) * matrix.H(velocity.data),
             velocity,
-            phi,
-            r_au,
-            scheme,
-            dt,
-            r_delta_t=r_delta_t,
-            memory=memory,
         )
-    if solution.adjust_phi:
-        phi_hby_a, _closed = adjust_phi(phi_hby_a, velocity, pressure)
-    # SIMPLEC replaces rAU with rAtU and adjusts phiHbyA and HbyA.
-    hby_data = hby_a.data
-    r_at_u = r_au
-    if consistent:
-        r_at_u, phi_hby_a, hby_data = _simplec(
-            momentum_matrix,
-            r_au,
-            pressure,
-            phi_hby_a,
-            hby_data,
-            scheme,
-            floor=floor_consistent,
-        )
-    body = _buoyancy_flux(
-        phi_hby_a,
-        r_at_u,
-        temperature,
-        heat,
-        scheme,
-        operators,
-    )
-    if body is not None:
-        phi_hby_a, body_force = body
-    else:
+        phi_hby_a = flux(hby_a).with_name(PHI_HBY_A)
+        if options.ddt_corr:
+            if time.dt is None:
+                raise ValueError("ddtCorr requires the time step")
+            phi_hby_a = _add_ddt_corr(
+                phi_hby_a,
+                velocity,
+                phi,
+                r_au,
+                context.scheme,
+                time.dt,
+                r_delta_t=time.r_delta_t,
+                memory=context.memory(EquationName.MOMENTUM),
+            )
+        if context.solution.adjust_phi:
+            phi_hby_a, _closed = adjust_phi(phi_hby_a, velocity, pressure)
+        # SIMPLEC replaces rAU with rAtU and adjusts phiHbyA and HbyA.
+        hby_data, r_at_u = hby_a.data, r_au
+        if options.consistent:
+            r_at_u, phi_hby_a, hby_data = _simplec(
+                matrix,
+                r_au,
+                pressure,
+                phi_hby_a,
+                hby_data,
+                context.scheme,
+                floor=options.floor_consistent,
+            )
         body_force = None
-    # Pressure Poisson: laplacian(rAtU, p) = div(phiHbyA).
-    name = pressure.name or PRESSURE
-    fvm = scheme.fvm
-    # Right-hand side of the pressure Poisson, fixed across the loop.
-    predicted_divergence = gauss_div(pressure.grid, phi_hby_a)
-    reference = _reference(algorithm, pressure)
-    records: list[SolveRecord] = []
-    last = algorithm.n_non_orthogonal_correctors
-    for correction in range(last + 1):
-        pressure = constrain_pressure(pressure, velocity, phi_hby_a, r_at_u)
-        pressure_matrix = fvm.laplacian(r_at_u, pressure).add_source(
-            pressure.grid.cell_volumes * predicted_divergence
+        body = _buoyancy_flux(
+            phi_hby_a,
+            r_at_u,
+            temperature,
+            self.heat,
+            context.scheme,
+            context.operators,
         )
-        boundary = require_boundary(pressure)
-        solve_matrix = pressure_matrix.with_fixed_values(
-            boundary.fixed_cells, boundary.fixed_values
-        )
-        if reference is not None:
-            solve_matrix = solve_matrix.with_reference(*reference)
-        solver = solution.solver(
-            name, final=final and final_inner and correction == last
-        )
-        label = f"{name}, corrector {correction + 1}" if last else name
-        logger.info("Solving for %s", label)
-        pressure_values, performance = solve(
-            solve_matrix, solver, pressure.data, grad_mode=grad_mode
-        )
-        performance.log(label)
-        records.append(SolveRecord(name, performance))
+        if body is not None:
+            phi_hby_a, body_force = body
+        return _PredictedFlux(hby_data, phi_hby_a, r_at_u, body_force)
 
-        if correction == last:
-            # phi = phiHbyA - flux(p). Use the unrelaxed pressure and
-            # retain the incoming flux's time history for transient runs.
-            boundary_pressure_flux = boundary_flux(
-                pressure, r_at_u, pressure_values
+    def _solve_pressure(
+        self,
+        velocity: CellField,
+        pressure: CellField,
+        phi: FaceField,
+        matrix: FvMatrix,
+        predicted: _PredictedFlux,
+        *,
+        final: bool,
+        final_inner: bool,
+        grad_mode: SolverGradMode,
+    ) -> tuple[CellField, FaceField, list[SolveRecord]]:
+        """Solve ``laplacian(rAtU, p) = div(phiHbyA)`` and correct ``phi``.
+
+        The final pressure solver is used only on the last inner and
+        non-orthogonal pass of a final outer iteration. ``phi`` takes the
+        unrelaxed pressure; the returned pressure is relaxed afterwards.
+        """
+        context = self.context
+        phi_hby_a, r_at_u = predicted.phi_hby_a, predicted.r_at_u
+        name = pressure.name or PRESSURE
+        # Right-hand side of the pressure Poisson, fixed across the loop.
+        predicted_divergence = gauss_div(pressure.grid, phi_hby_a)
+        reference = _reference(self.algorithm, pressure)
+        records: list[SolveRecord] = []
+        last = self.algorithm.n_non_orthogonal_correctors
+        for correction in range(last + 1):
+            pressure = constrain_pressure(pressure, velocity, phi_hby_a, r_at_u)
+            pressure_matrix = context.scheme.fvm.laplacian(
+                r_at_u, pressure
+            ).add_source(pressure.grid.cell_volumes * predicted_divergence)
+            boundary = require_boundary(pressure)
+            solve_matrix = pressure_matrix.with_fixed_values(
+                boundary.fixed_cells, boundary.fixed_values
             )
-            assert_compatible(
-                phi_hby_a.dimension,
-                boundary_pressure_flux.dimension,
-                "pressure flux correction",
+            if reference is not None:
+                solve_matrix = solve_matrix.with_reference(*reference)
+            solver = context.solution.solver(
+                name, final=final and final_inner and correction == last
             )
-            pressure_flux = boundary_pressure_flux.with_single(
-                pressure_matrix.flux(pressure_values)
+            label = f"{name}, corrector {correction + 1}" if last else name
+            logger.info("Solving for %s", label)
+            pressure_values, performance = solve(
+                solve_matrix, solver, pressure.data, grad_mode=grad_mode
             )
-            phi = (
-                (phi_hby_a - pressure_flux)
-                .with_name(phi.name or PHI)
-                .with_time_history(phi)
+            performance.log(label)
+            records.append(SolveRecord(name, performance))
+            if correction == last:
+                phi = _corrected_flux(
+                    phi,
+                    phi_hby_a,
+                    pressure,
+                    r_at_u,
+                    pressure_matrix,
+                    pressure_values,
+                )
+            pressure = pressure.with_data(pressure_values)
+        pressure = constrain_pressure(pressure, velocity, phi_hby_a, r_at_u)
+        if self.options.relax_pressure:
+            pressure = _relax_pressure(
+                pressure, context.solution.relaxation_factors, final
             )
-        pressure = pressure.with_data(pressure_values)
-    pressure = constrain_pressure(pressure, velocity, phi_hby_a, r_at_u)
-    if relax_pressure:
-        pressure = _relax_pressure(pressure, solution.relaxation_factors, final)
-    pressure = apply_fixed_cells(pressure)
-    # Velocity correction: U = HbyA - rAtU grad(p) + rAtU*buoyancy.
-    gradient = scheme.fvc.grad(pressure)
-    updated = hby_data - broadcast_to(r_at_u.data, gradient) * gradient
-    if body_force is not None:
-        updated = updated + broadcast_to(r_at_u.data, body_force) * body_force
-    velocity = apply_fixed_cells(
-        correct_inlet_outlet(velocity.with_data(updated), phi)
+        return apply_fixed_cells(pressure), phi, records
+
+    def _correct_velocity(
+        self,
+        velocity: CellField,
+        pressure: CellField,
+        phi: FaceField,
+        predicted: _PredictedFlux,
+    ) -> CellField:
+        """``U = HbyA - rAtU grad(p) + rAtU buoyancy``, patches corrected."""
+        r_at_u = predicted.r_at_u.data
+        gradient = self.context.scheme.fvc.grad(pressure)
+        updated = predicted.hby_a - broadcast_to(r_at_u, gradient) * gradient
+        if predicted.body_force is not None:
+            body_force = predicted.body_force
+            updated = updated + broadcast_to(r_at_u, body_force) * body_force
+        return apply_fixed_cells(
+            correct_inlet_outlet(velocity.with_data(updated), phi)
+        )
+
+
+def _corrected_flux(
+    phi: FaceField,
+    phi_hby_a: FaceField,
+    pressure: CellField,
+    r_at_u: CellField,
+    pressure_matrix: FvMatrix,
+    pressure_values: Float[Tensor, " C"],
+) -> FaceField:
+    """``phi = phiHbyA - flux(p)``, keeping the time history of ``phi``.
+
+    ``pressure`` carries the boundary conditions; ``pressure_values`` is
+    the unrelaxed solution of ``pressure_matrix``.
+    """
+    boundary_pressure_flux = boundary_flux(pressure, r_at_u, pressure_values)
+    assert_compatible(
+        phi_hby_a.dimension,
+        boundary_pressure_flux.dimension,
+        "pressure flux correction",
     )
-    return FlowStep(velocity, pressure, phi, records)
+    pressure_flux = boundary_pressure_flux.with_single(
+        pressure_matrix.flux(pressure_values)
+    )
+    return (
+        (phi_hby_a - pressure_flux)
+        .with_name(phi.name or PHI)
+        .with_time_history(phi)
+    )
 
 
 def _simplec(

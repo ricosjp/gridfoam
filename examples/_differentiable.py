@@ -18,6 +18,7 @@ from gridfoam.boundary.conditions.basic import ZeroGradientBC
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
 from gridfoam.core.grid.interface import IGrid
+from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import GridfoamConfig, load_config
@@ -121,11 +122,9 @@ def solve(
         scale = heat.pr / pr
         weights[key] = weights[key] * scale if key in weights else scale
     algorithm = Simple.from_config(
-        scheme,
-        SolverProvider(sim.fv_solution),
+        SolverContext(scheme, SolverProvider(sim.fv_solution), weights),
         simple,
         heat=heat,
-        operators=weights,
     )
     for _ in range(iterations):
         viscosity = _viscosity(properties.transport, fields[VELOCITY], grid, nu)

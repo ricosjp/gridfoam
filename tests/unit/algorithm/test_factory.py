@@ -8,6 +8,7 @@ from gridfoam.algorithm.factory import make_flow_algorithm
 from gridfoam.algorithm.pimple import Pimple
 from gridfoam.algorithm.piso import Piso
 from gridfoam.algorithm.simple import Simple
+from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import FvSchemesConfig, FvSolutionConfig
@@ -16,6 +17,10 @@ _SOLVERS = {
     "p": {"solver": "PCG", "preconditioner": "DIC", "tolerance": 1e-8},
     "U": {"solver": "PBiCGStab", "preconditioner": "DILU", "tolerance": 1e-8},
 }
+
+
+def _context(config: FvSolutionConfig) -> SolverContext:
+    return SolverContext(_schemes(), SolverProvider(config))
 
 
 def _schemes() -> FvDiscretization:
@@ -46,18 +51,14 @@ class TestSelection:
         self, key: str, expected: type[object]
     ) -> None:
         config = _solution({key: {}})
-        algorithm = make_flow_algorithm(
-            _schemes(), SolverProvider(config), config
-        )
+        algorithm = make_flow_algorithm(_context(config), config)
         assert type(algorithm) is expected
 
     def test_simple_keeps_its_settings(self) -> None:
         config = _solution(
             {"SIMPLE": {"nNonOrthogonalCorrectors": 2, "consistent": True}}
         )
-        algorithm = make_flow_algorithm(
-            _schemes(), SolverProvider(config), config
-        )
+        algorithm = make_flow_algorithm(_context(config), config)
         assert isinstance(algorithm, Simple)
         assert algorithm.config is config.SIMPLE
         assert algorithm.config.n_non_orthogonal_correctors == 2
@@ -65,9 +66,7 @@ class TestSelection:
 
     def test_pimple_keeps_its_settings(self) -> None:
         config = _solution({"PIMPLE": {"nOuterCorrectors": 3}})
-        algorithm = make_flow_algorithm(
-            _schemes(), SolverProvider(config), config
-        )
+        algorithm = make_flow_algorithm(_context(config), config)
         assert isinstance(algorithm, Pimple)
         assert algorithm.config.n_outer_correctors == 3
 
@@ -76,7 +75,7 @@ class TestErrorHandling:
     def test_no_algorithm(self) -> None:
         config = _solution({})
         with pytest.raises(ValueError, match="requires one of"):
-            make_flow_algorithm(_schemes(), SolverProvider(config), config)
+            make_flow_algorithm(_context(config), config)
 
     def test_two_algorithms_rejected_by_config(self) -> None:
         with pytest.raises(ValueError, match="only one of"):

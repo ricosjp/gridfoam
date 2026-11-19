@@ -35,7 +35,7 @@
     },
     {
       "title": "Inside the pressure correction",
-      "description": "For a frozen momentum matrix, this stage repeats HbyA, the pressure Poisson equation, and the velocity and flux update `nCorrectors` times. Extra non-orthogonal iterations are part of this stage. Boundary constraints such as `constrainHbyA` live in `algorithm/support`.",
+      "description": "For a frozen momentum matrix, this stage repeats three steps `nCorrectors` times, mirroring OpenFOAM `pEqn.H`: `_predict_flux` (HbyA, ddtCorr, adjustPhi, SIMPLEC, buoyancy), `_solve_pressure` (the Poisson equation with its non-orthogonal correctors, then the flux) and `_correct_velocity`. What differs between SIMPLE, PISO and PIMPLE is one `PressureOptions` value, built by `PressureOptions.for_simple` / `for_piso` / `for_pimple`. Boundary constraints such as `constrainHbyA` live in `algorithm/support`.",
       "file": "src/gridfoam/algorithm/coupling/corrector.py",
       "pattern": "class PressureCorrector"
     },

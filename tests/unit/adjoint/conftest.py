@@ -25,6 +25,7 @@ from gridfoam.boundary.conditions.types import BoundaryCondition
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.operators.flux import flux
 from gridfoam.linalg.solver_provider import SolverProvider
@@ -108,7 +109,9 @@ class Cavity:
         """Bind ``(nu, lid_speed)`` to a SIMPLE algorithm and fields."""
         nu, lid_speed = parameters
         return SimpleInputs(
-            Simple.from_config(self.schemes, self.solution, self.config),
+            Simple.from_config(
+                SolverContext(self.schemes, self.solution), self.config
+            ),
             self.flow_state(lid_speed),
             self.viscosity(nu),
         )

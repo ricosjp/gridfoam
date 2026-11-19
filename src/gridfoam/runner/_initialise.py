@@ -12,6 +12,7 @@ from gridfoam.algorithm.support.wall_distance import (
 )
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
+from gridfoam.equation.context import SolverContext
 from gridfoam.meta.enums import ApplicationType
 from gridfoam.meta.field_names import (
     ALPHA_T,
@@ -131,18 +132,13 @@ def initialise_models(
             radiation=case.radiation,
         ).correct(fields[TEMPERATURE])
     fv = sim.fv_solution
+    context = SolverContext(scheme, solution, memories=memories)
     case.algorithm = make_flow_algorithm(
-        scheme,
-        solution,
+        context,
         fv,
         turbulence_model=model,
         heat=heat,
         coupled=default_coupled_stages(
-            scheme,
-            solution,
-            heat,
-            radiation=properties.radiation,
-            memories=memories,
+            context, heat, radiation=properties.radiation
         ),
-        memories=memories,
     )

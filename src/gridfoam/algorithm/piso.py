@@ -9,15 +9,19 @@ One time step archives old levels, then runs one
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import override
 
 from gridfoam.algorithm.coupling.archive import OldTimeArchive
-from gridfoam.algorithm.coupling.corrector import PressureCorrector
+from gridfoam.algorithm.coupling.corrector import (
+    PressureCorrector,
+    PressureOptions,
+)
 from gridfoam.algorithm.coupling.interfaces import ICoupledStage, ITimeArchive
 from gridfoam.algorithm.coupling.iteration import (
     CouplingIteration,
     coupling_iteration,
+    make_turbulence_model,
 )
 from gridfoam.algorithm.interfaces import (
     IAfterPressureCorrection,
@@ -25,17 +29,13 @@ from gridfoam.algorithm.interfaces import (
 )
 from gridfoam.algorithm.result import AlgorithmResult
 from gridfoam.algorithm.state import CouplingState, StepTime
-from gridfoam.fv.interfaces import IDiscretization
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
-from gridfoam.linalg.interfaces import ISolverProvider
+from gridfoam.equation.context import SolverContext
 from gridfoam.meta.config import (
     BoussinesqConfig,
     PISOAlgorithm,
     TurbulenceConfig,
 )
-from gridfoam.meta.enums import EquationName, SolverGradMode
-from gridfoam.meta.term_names import OperatorWeights
-from gridfoam.physics.turbulence.transport.factory import make_turbulence
+from gridfoam.meta.enums import SolverGradMode
 
 
 class Piso(IFlowAlgorithm):
@@ -59,85 +59,47 @@ class Piso(IFlowAlgorithm):
     @classmethod
     def from_config(
         cls,
-        scheme: IDiscretization,
-        solution: ISolverProvider,
+        context: SolverContext,
         config: PISOAlgorithm,
         *,
         turbulence_model: TurbulenceConfig | None = None,
         heat: BoussinesqConfig | None = None,
         coupled: Sequence[ICoupledStage] | None = None,
-        operators: OperatorWeights | None = None,
-        memories: Mapping[EquationName, CrankNicolsonMemory] | None = None,
     ) -> Piso:
         """Build the default PISO stages from case settings.
 
         Parameters
         ----------
-        scheme : IDiscretization
-            ``fvSchemes`` lookup.
-        solution : ISolverProvider
-            Linear solvers and relaxation factors selected by field name.
+        context : SolverContext
+            Discretisation, solvers, term weights and the Crank-Nicolson
+            histories the caller keeps across steps.
         config : PISOAlgorithm
-            Number of pressure correctors and the reference pressure.
+            Pressure correctors, momentum predictor and the reference pressure.
         turbulence_model : TurbulenceConfig, optional
-            Turbulence model corrected after the pressure loop.
+            Turbulence model corrected after the pressure solve.
         heat : BoussinesqConfig, optional
             Buoyancy settings of momentum and pressure.
         coupled : sequence of ICoupledStage, optional
             Stages solved before the pressure equation. Omitted, ``heat``
             selects the Boussinesq temperature stage.
-        operators : mapping, optional
-            Weights keyed by ``(equation name, term name)``.
-        memories : mapping, optional
-            Crank-Nicolson histories keyed by equation name. The caller
-            keeps this mapping across time steps.
 
         Returns
         -------
         Piso
             Algorithm with the default stages.
         """
-        turbulence = (
-            None
-            if turbulence_model is None
-            else make_turbulence(
-                turbulence_model,
-                scheme,
-                solution,
-                operators=operators,
-                memories=memories,
-            )
-        )
         pressure = PressureCorrector(
-            scheme,
-            solution,
-            config,
-            n_correctors=config.n_correctors,
-            relax_pressure=False,
-            ddt_corr=True,
-            consistent=False,
-            floor_consistent=False,
-            always_final=True,
-            heat=heat,
-            operators=operators,
-            memory=(
-                None
-                if memories is None
-                else memories.get(EquationName.MOMENTUM)
-            ),
+            context, config, PressureOptions.for_piso(config), heat=heat
         )
         iteration = coupling_iteration(
-            scheme,
-            solution,
+            context,
             pressure,
             predictor=config.momentum_predictor,
-            turbulence=turbulence,
+            turbulence=make_turbulence_model(context, turbulence_model),
             heat=heat,
             coupled=coupled,
-            operators=operators,
-            memories=memories,
         )
-        return cls(OldTimeArchive(scheme, iteration.coupled), iteration)
+        return cls(OldTimeArchive(context.scheme, iteration.coupled), iteration)
 
     @override
     def step(
