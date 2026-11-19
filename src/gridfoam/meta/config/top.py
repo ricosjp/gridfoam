@@ -81,11 +81,14 @@ class SimulatorConfig(OpenFoamModel, frozen=True):
                 "incompressibleFlow requires exactly one of "
                 "SIMPLE, PISO or PIMPLE"
             )
-        if solution.SIMPLE is not None and (
+        if solution.steady and (
             self.control.delta_t != 1.0
             or not self.control.end_time.is_integer()
         ):
-            raise ValueError("SIMPLE requires deltaT=1.0 and integer endTime")
+            raise ValueError(
+                "a steady algorithm (SIMPLE) requires deltaT=1.0 and "
+                "integer endTime"
+            )
         if self.properties.boussinesq is not None:
             if TEMPERATURE not in self.conditions:
                 raise ValueError("boussinesq requires a scalar cell field T")

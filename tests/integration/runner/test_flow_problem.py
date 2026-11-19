@@ -155,7 +155,7 @@ class TestErrorHandling:
     def test_convergence_requires_simple(self, flow_case: CaseFactory) -> None:
         config = flow_case(algorithm="PISO", end_time=0.1, delta_t=0.1)
         problem = prepare_flow_problem(config)
-        with pytest.raises(ValueError, match="requires SIMPLE"):
+        with pytest.raises(ValueError, match=r"requires a steady algorithm"):
             problem.solve(convergence=IterationControl())
 
     def test_initial_velocity_shape(self, problem: FlowProblem) -> None:

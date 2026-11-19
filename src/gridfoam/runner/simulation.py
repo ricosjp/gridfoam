@@ -182,7 +182,7 @@ class Simulation(ICase):
     @property
     def steady(self) -> bool:
         """Whether ``fvSolution`` selects steady SIMPLE iterations."""
-        return self.config.simulator.fv_solution.SIMPLE is not None
+        return self.config.simulator.fv_solution.steady
 
     @override
     def remesh(

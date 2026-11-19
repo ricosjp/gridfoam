@@ -75,7 +75,7 @@ def validate_case(config: GridfoamConfig, scheme: IDiscretization) -> None:
                 solution.solver(name)
             if requirement.transient:
                 transient_fields.add(name)
-    if solution.SIMPLE is None:
+    if not solution.steady:
         for name in transient_fields:
             if scheme.ddt_scheme(name).scheme is DdtScheme.LOCAL_EULER:
                 _require_shape(config, "rDeltaT", ())

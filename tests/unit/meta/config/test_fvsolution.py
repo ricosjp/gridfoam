@@ -90,6 +90,22 @@ class TestErrorHandling:
 class TestNumerics:
     """Parsed tolerances, nested GAMG controls and solver lookup."""
 
+    @pytest.mark.parametrize(
+        ("key", "steady"),
+        [("SIMPLE", True), ("PISO", False), ("PIMPLE", False)],
+    )
+    def test_selected_algorithm_decides_steadiness(
+        self, key: str, steady: bool
+    ) -> None:
+        config = FvSolutionConfig.model_validate({"solvers": {}, key: {}})
+        assert config.algorithm is getattr(config, key)
+        assert config.steady is steady
+
+    def test_no_algorithm_is_not_steady(self) -> None:
+        config = FvSolutionConfig.model_validate({"solvers": {}})
+        assert config.algorithm is None
+        assert not config.steady
+
     def test_krylov_defaults_and_round_trip(self) -> None:
         parsed = parse_solver_config(
             {"solver": "PBiCG", "tolerance": 1.0e-4, "preconditioner": "DILU"}

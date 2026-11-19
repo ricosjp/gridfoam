@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import (
     BaseModel,
@@ -311,6 +311,9 @@ type ResidualControlMap = dict[
 class SIMPLEAlgorithm(OpenFoamModel, frozen=True):
     """Steady pressure–velocity coupling (one outer iteration per step)."""
 
+    # Iterations carry no time derivative; see FvSolutionConfig.steady.
+    steady: ClassVar[bool] = True
+
     n_non_orthogonal_correctors: int = Field(
         default=0, ge=0, alias="nNonOrthogonalCorrectors"
     )
@@ -325,6 +328,8 @@ class SIMPLEAlgorithm(OpenFoamModel, frozen=True):
 
 class PISOAlgorithm(OpenFoamModel, frozen=True):
     """Transient pressure–velocity coupling with inner pressure correctors."""
+
+    steady: ClassVar[bool] = False
 
     n_non_orthogonal_correctors: int = Field(
         default=0, ge=0, alias="nNonOrthogonalCorrectors"
@@ -341,6 +346,8 @@ class PIMPLEAlgorithm(OpenFoamModel, frozen=True):
     ``transonic`` is accepted as ``false`` for OpenFOAM YAML; ``true``
     is rejected because this solver is incompressible.
     """
+
+    steady: ClassVar[bool] = False
 
     n_non_orthogonal_correctors: int = Field(
         default=0, ge=0, alias="nNonOrthogonalCorrectors"
@@ -390,6 +397,38 @@ class FvSolutionConfig(OpenFoamModel, frozen=True):
         default=None, alias="potentialFlow"
     )
     adjust_phi: bool = Field(default=True, alias="adjustPhi")
+
+    @property
+    def algorithm(
+        self,
+    ) -> SIMPLEAlgorithm | PISOAlgorithm | PIMPLEAlgorithm | None:
+        """The selected pressure–velocity algorithm, if any.
+
+        Returns
+        -------
+        SIMPLEAlgorithm or PISOAlgorithm or PIMPLEAlgorithm or None
+            ``None`` for a case that drives the loop itself.
+        """
+        for option in (self.SIMPLE, self.PISO, self.PIMPLE):
+            if option is not None:
+                return option
+        return None
+
+    @property
+    def steady(self) -> bool:
+        """Whether the selected algorithm iterates without time derivatives.
+
+        The one place the runner learns whether a case is steady. A new
+        algorithm declares its own ``steady`` class attribute.
+
+        Returns
+        -------
+        bool
+            ``True`` for SIMPLE; ``False`` for transient algorithms and
+            for a case without a pressure–velocity algorithm.
+        """
+        algorithm = self.algorithm
+        return algorithm is not None and algorithm.steady
 
     @model_validator(mode="after")
     def _at_most_one_algorithm(self) -> FvSolutionConfig:

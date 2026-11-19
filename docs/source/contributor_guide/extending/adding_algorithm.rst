@@ -52,7 +52,10 @@ Add a driver
 ------------
 
 #. Define its configuration in ``meta/config/fvsolution.py`` and update the
-   top-level validation if it introduces another coupling choice.
+   top-level validation if it introduces another coupling choice. Set the
+   ``steady`` class attribute: ``FvSolutionConfig.steady`` reads it, and the
+   runner uses that one property to decide time control, ``localEuler``
+   checks and whether a step carries ``dt``.
 #. Implement ``IFlowAlgorithm`` under ``algorithm/``, using the existing
    coupling stages where their behavior matches.
 #. Add construction to ``algorithm/factory.py``.

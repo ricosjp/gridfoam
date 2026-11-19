@@ -155,9 +155,11 @@ class FlowProblem:
             raise ValueError("steps must be a positive integer")
         if (
             convergence is not None
-            and self._config.simulator.fv_solution.SIMPLE is None
+            and not self._config.simulator.fv_solution.steady
         ):
-            raise ValueError("convergence stopping requires SIMPLE")
+            raise ValueError(
+                "convergence stopping requires a steady algorithm (SIMPLE)"
+            )
         if evaluate_forces and self._forces is None:
             raise ValueError("evaluate_forces requires forceCoeff")
         # Lazy geometry caches created by an evaluation must remain usable
@@ -181,7 +183,7 @@ class FlowProblem:
         limit = steps if convergence is None else convergence.max_iterations
         assert limit is not None
         sim = self._config.simulator
-        dt = None if sim.fv_solution.SIMPLE is not None else sim.control.delta_t
+        dt = None if sim.fv_solution.steady else sim.control.delta_t
         step_time = StepTime.steady() if dt is None else StepTime.transient(dt)
         report = None
         for iteration in range(1, limit + 1):
@@ -367,7 +369,7 @@ def _validate_flow_case(
         or properties.transport.nu <= 0
     ):
         raise ValueError("Newtonian nu must be finite and positive")
-    if sim.fv_solution.SIMPLE is None:
+    if not sim.fv_solution.steady:
         if scheme.ddt_scheme(VELOCITY).scheme is not DdtScheme.EULER:
             raise NotImplementedError(
                 "transient flow problems require Euler ddt"

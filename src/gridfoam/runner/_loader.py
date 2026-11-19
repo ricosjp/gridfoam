@@ -22,9 +22,7 @@ def load_case(source: CaseSource) -> GridfoamConfig:
     """
     config = read_config(source)
     sim = config.simulator
-    validate_time_control(
-        sim.control, steady=sim.fv_solution.SIMPLE is not None
-    )
+    validate_time_control(sim.control, steady=sim.fv_solution.steady)
     validate_case(config, FvDiscretization(sim.fv_schemes))
     output = sim.control.output
     if not output.overwrite_file:
