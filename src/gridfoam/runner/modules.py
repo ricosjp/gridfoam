@@ -94,7 +94,7 @@ class FieldRequirement:
     transient: bool = False
 
     def __or__(self, other: FieldRequirement) -> FieldRequirement:
-        """Requirement satisfying both ``self`` and ``other``.
+        """Return the requirement satisfying both ``self`` and ``other``.
 
         Parameters
         ----------

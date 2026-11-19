@@ -96,7 +96,7 @@ def closure_class(model: TurbulenceConfig) -> ClosureClass:
 
 
 def model_info(model: TurbulenceConfig) -> TurbulenceModelInfo:
-    """Setup metadata of a validated turbulence configuration.
+    """Return metadata for a validated turbulence configuration.
 
     Parameters
     ----------

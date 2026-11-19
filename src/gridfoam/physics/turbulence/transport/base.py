@@ -182,7 +182,7 @@ class TurbulenceTransport[C: TurbulenceConfig](ITurbulenceModel):
         state: TurbulenceState,
         gradient: Float[Tensor, " C 3 3"] | None,
     ) -> NutInputs:
-        """Inputs of :meth:`eddy_viscosity` taken from ``state``.
+        """Build the :meth:`eddy_viscosity` inputs from ``state``.
 
         Parameters
         ----------
@@ -263,7 +263,7 @@ class TurbulenceTransport[C: TurbulenceConfig](ITurbulenceModel):
         phi: FaceField,
         gradient: Float[Tensor, " C 3 3"] | None,
     ) -> CellField:
-        """Stored ``nut`` with corrected patches, else the closure value.
+        """Return lagged ``nut`` with corrected patches, else the closure.
 
         Parameters
         ----------
