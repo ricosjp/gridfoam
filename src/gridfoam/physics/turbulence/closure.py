@@ -181,7 +181,8 @@ def _spalart(
     cv1: Tensor, nu: CellField, nu_tilda: CellField | None
 ) -> Float[Tensor, " C"]:
     tilde = _require_field(nu_tilda, NU_TILDA).data
-    chi = tilde / nu.data
+    # Same guard as the transport equation, so nu -> 0 cannot give NaN.
+    chi = tilde / torch.maximum(nu.data, small_like(nu.data))
     chi3 = chi * chi * chi
     fv1 = chi3 / (chi3 + cv1**3)
     return tilde * fv1

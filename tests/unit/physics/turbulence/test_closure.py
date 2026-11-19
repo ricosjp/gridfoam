@@ -323,6 +323,21 @@ class TestNumerics:
             nut.data, _full(grid, fv1 * ratio * NU), rtol=1e-6, atol=0
         )
 
+    @pytest.mark.parametrize("tilde", [0.0, 1e-3])
+    def test_spalart_allmaras_stays_finite_without_molecular_viscosity(
+        self, tilde: float
+    ) -> None:
+        # chi = nuTilda / max(nu, SMALL), as in the transport equation.
+        grid = make_grid()
+        nut = turbulent_viscosity(
+            _model("SpalartAllmaras"),
+            _nu(grid, 0.0),
+            nu_tilda=_nu_tilda(grid, tilde),
+        )
+        torch.testing.assert_close(
+            nut.data, _full(grid, tilde), rtol=1e-12, atol=0
+        )
+
     @pytest.mark.parametrize(
         ("model", "kind"),
         [("Smagorinsky", "LES"), ("WALE", "LES"), ("sigma", "LES")],

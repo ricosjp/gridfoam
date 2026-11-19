@@ -142,7 +142,6 @@ class KEpsilonTransport(ITurbulenceModel):
         c1 = nu.new_full((), model.C1)
         c2 = nu.new_full((), model.C2)
         c3 = nu.new_full((), model.C3)
-        cmu = nu.new_full((), model.Cmu)
         sigmak = nu.new_full((), model.sigmak)
         sigma_eps = nu.new_full((), model.sigma_eps)
         epsilon_gamma = extrapolated(
@@ -168,8 +167,10 @@ class KEpsilonTransport(ITurbulenceModel):
                 laplacian_name(
                     epsilon.name, epsilon_gamma.name
                 ): -fvm.laplacian(epsilon_gamma, epsilon),
+                # C1 G epsilon / k with the G of the k equation, so the
+                # two productions agree whatever nut holds.
                 production_name(EPSILON): zero.add_source(
-                    volume * (c1 * g_by_nu * cmu * k.data)
+                    volume * (c1 * generation * epsilon.data / k.data)
                 ),
                 dilatation_name(EPSILON): zero.susp(
                     ((2.0 / 3.0) * c1 - c3) * div_u, epsilon.data
@@ -328,7 +329,7 @@ class RealizableTransport(ITurbulenceModel):
         epsilon_gamma = extrapolated(
             epsilon, nu + nut.data / sigma_eps, DEPSILON_EFF
         )
-        k_gamma = extrapolated(k, state.nu.data + nut.data / sigmak, DK_EFF)
+        k_gamma = extrapolated(k, nu + nut.data / sigmak, DK_EFF)
         epsilon, fixed = pin_wall_cells(epsilon, phi, nu=state.nu, k=k)
         denominator = k.data + torch.sqrt(
             torch.clamp(nu * epsilon.data, min=0.0)

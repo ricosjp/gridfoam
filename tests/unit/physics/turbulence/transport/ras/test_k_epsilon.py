@@ -167,13 +167,15 @@ class TestNumerics:
                 record.performance.converged for record in out.performances
             )
 
-    def test_the_stored_eddy_viscosity_drives_the_production_of_k(
+    def test_the_stored_eddy_viscosity_drives_both_productions(
         self,
         flow: ShearFlow,
         schemes: FvDiscretization,
         solution: SolverProvider,
     ) -> None:
-        # A stored nut replaces Cmu k^2 / eps in G = nut S^2.
+        # A stored nut replaces Cmu k^2 / eps in G = nut S^2, and the
+        # epsilon source is C1 G epsilon / k with that same G
+        # (OpenFOAM kEpsilon::correct).
         assert isinstance(STANDARD, KEpsilonTurbulence)
         state = replace(
             flow.state(k=K0, epsilon=EPS0),
@@ -182,11 +184,14 @@ class TestNumerics:
         out = _standard(schemes, solution).correct(
             flow.velocity(RATE), flow.phi(), state
         )
-        eps_new = (
-            STANDARD.C1 * STANDARD.Cmu * RATE**2 * K0**2 / (STANDARD.C2 * EPS0)
-        )
-        k_new = 0.5 * RATE**2 * K0 / eps_new
+        generation = 0.5 * RATE**2
+        eps_new = STANDARD.C1 * generation / STANDARD.C2
+        k_new = generation * K0 / eps_new
+        assert out.epsilon is not None
         assert out.k is not None
+        torch.testing.assert_close(
+            out.epsilon.data, _uniform(flow.grid, eps_new)
+        )
         torch.testing.assert_close(out.k.data, _uniform(flow.grid, k_new))
 
     def test_nonpositive_values_are_bounded_before_the_solve(
