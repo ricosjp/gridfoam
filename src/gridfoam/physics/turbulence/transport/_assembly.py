@@ -11,17 +11,15 @@ from phlower_tensor import PhlowerDimensionTensor
 from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import ZeroGradientBC
-from gridfoam.boundary.conditions.flow import InletOutletBC
+from gridfoam.boundary.conditions.types import BoundaryInputs
 from gridfoam.boundary.conditions.wall import (
     EpsilonWallFunctionBC,
-    NutKWallFunctionBC,
-    NutUSpaldingWallFunctionBC,
     wall_cell_dissipation,
     weighted_cell_mean,
 )
 from gridfoam.boundary.correct import (
     correct_boundary,
-    evaluate_local_boundaries,
+    correct_coupled_boundary,
 )
 from gridfoam.boundary.flow import correct_inlet_outlet
 from gridfoam.core.fields import CellField, FaceField, require_boundary
@@ -166,26 +164,14 @@ def correct_dissipation(
     CellField
         ``field`` after the wall function and inlet/outlet update.
     """
-    evaluations = evaluate_local_boundaries(field)
-    if field.boundary is not None and not field.calculated:
-        wall = wall_cell_dissipation(field, nu=nu, k=k)
-        cell_values = (
-            field.data
-            if wall is None
-            else torch.where(wall[1], wall[0], field.data)
-        )
-        for name, condition in field.boundary.patches.items():
-            for patch in field.grid.patches[name]:
-                if not patch.num_faces:
-                    continue
-                key = (name, patch.kind, patch.side)
-                if isinstance(condition, EpsilonWallFunctionBC):
-                    evaluations[key] = condition.evaluate(
-                        field, patch, cell_values=cell_values
-                    )
-                elif isinstance(condition, InletOutletBC):
-                    evaluations[key] = condition.evaluate(field, patch, phi=phi)
-    return correct_boundary(field, evaluations)
+    # Every epsilon wall face reads the same wall-cell values: compute once.
+    wall = wall_cell_dissipation(field, nu=nu, k=k)
+    cell_values = (
+        None if wall is None else torch.where(wall[1], wall[0], field.data)
+    )
+    return correct_coupled_boundary(
+        field, BoundaryInputs(phi=phi, nu=nu, k=k, wall_cell_values=cell_values)
+    )
 
 
 def wall_generation(
@@ -562,24 +548,6 @@ def correct_nut_boundary(
     if template is None or template.boundary is None:
         return extrapolated(nut, nut.data, NUT)
     configured = nut.with_boundary_conditions(template.boundary.patches)
-    evaluations = evaluate_local_boundaries(configured)
-    for name, condition in template.boundary.patches.items():
-        for patch in configured.grid.patches[name]:
-            if not patch.num_faces:
-                continue
-            key = (name, patch.kind, patch.side)
-            if isinstance(condition, NutKWallFunctionBC):
-                if k is None:
-                    raise ValueError("nutkWallFunction requires k")
-                evaluations[key] = condition.evaluate(
-                    configured, patch, nu=nu, k=k
-                )
-            elif isinstance(condition, NutUSpaldingWallFunctionBC):
-                evaluations[key] = condition.evaluate(
-                    configured, patch, U=velocity, nu=nu
-                )
-            elif isinstance(condition, InletOutletBC):
-                evaluations[key] = condition.evaluate(
-                    configured, patch, phi=phi
-                )
-    return correct_boundary(configured, evaluations)
+    return correct_coupled_boundary(
+        configured, BoundaryInputs(phi=phi, U=velocity, nu=nu, k=k)
+    )

@@ -7,10 +7,9 @@ from typing import cast
 
 from torch import Tensor
 
-from gridfoam.boundary.conditions.flow import InletOutletBC
+from gridfoam.boundary.conditions.types import BoundaryInputs
 from gridfoam.boundary.correct import (
-    correct_boundary,
-    evaluate_local_boundaries,
+    correct_coupled_boundary,
 )
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
@@ -72,42 +71,25 @@ class ScalarTransportEquation(IEquation):
         return cast(EquationName, self.config.name)
 
     def correct(self, field: CellField) -> CellField:
-        """Evaluate local boundaries, using the flux for inletOutlet.
+        """Evaluate the boundaries, supplying the convecting flux.
 
         Parameters
         ----------
         field : CellField
-            Unknown whose local boundary conditions are evaluated.
+            Unknown whose boundary conditions are evaluated.
 
         Returns
         -------
         CellField
-            Field with local boundaries evaluated, including inletOutlet.
+            Field with every boundary evaluated, including inletOutlet.
 
         Raises
         ------
         ValueError
-            An inletOutlet patch is set and this equation has no flux.
+            A condition such as inletOutlet needs a flux this equation
+            does not have, or another input no scalar equation supplies.
         """
-        evaluations = evaluate_local_boundaries(field)
-        boundary = field.boundary
-        if boundary is None or field.calculated:
-            return correct_boundary(field, evaluations)
-        flux = self.flux
-        for patch_name, condition in boundary.patches.items():
-            if not isinstance(condition, InletOutletBC):
-                continue
-            if flux is None:
-                raise ValueError(
-                    f"{field.name}: inletOutlet requires a convecting flux"
-                )
-            for patch in field.grid.patches[patch_name]:
-                if not patch.num_faces:
-                    continue
-                evaluations[patch_name, patch.kind, patch.side] = (
-                    condition.evaluate(field, patch, phi=flux)
-                )
-        return correct_boundary(field, evaluations)
+        return correct_coupled_boundary(field, BoundaryInputs(phi=self.flux))
 
     def assemble(
         self,

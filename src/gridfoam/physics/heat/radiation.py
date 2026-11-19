@@ -21,11 +21,9 @@ from jaxtyping import Float
 from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import ZeroGradientBC
-from gridfoam.boundary.conditions.flow import InletOutletBC
-from gridfoam.boundary.conditions.heat import MarshakRadiationBC
+from gridfoam.boundary.conditions.types import BoundaryInputs
 from gridfoam.boundary.correct import (
-    correct_boundary,
-    evaluate_local_boundaries,
+    correct_coupled_boundary,
 )
 from gridfoam.core.fields import CellField, FaceField, require_boundary
 from gridfoam.core.grid.interface import IGrid
@@ -174,26 +172,12 @@ class RadiationEquation(IEquation):
     def correct(self, field: CellField) -> CellField:
         temperature, phi = self.temperature, self.phi
         gamma, sigma = self.gamma, self.sigma
-        evaluations = evaluate_local_boundaries(field)
-        if field.boundary is not None and not field.calculated:
-            for name, condition in field.boundary.patches.items():
-                for patch in field.grid.patches[name]:
-                    if not patch.num_faces:
-                        continue
-                    key = (name, patch.kind, patch.side)
-                    if isinstance(condition, MarshakRadiationBC):
-                        evaluations[key] = condition.evaluate(
-                            field,
-                            patch,
-                            T=temperature,
-                            gamma_rad=gamma,
-                            sigma=sigma,
-                        )
-                    elif isinstance(condition, InletOutletBC):
-                        evaluations[key] = condition.evaluate(
-                            field, patch, phi=phi
-                        )
-        return correct_boundary(field, evaluations)
+        return correct_coupled_boundary(
+            field,
+            BoundaryInputs(
+                phi=phi, T=temperature, gamma_rad=gamma, sigma=sigma
+            ),
+        )
 
     def assemble(
         self,

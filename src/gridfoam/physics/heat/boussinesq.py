@@ -26,12 +26,10 @@ import torch
 from jaxtyping import Float
 from torch import Tensor
 
-from gridfoam.boundary.conditions.flow import InletOutletBC
-from gridfoam.boundary.conditions.heat import ExternalWallHeatFluxTemperatureBC
-from gridfoam.boundary.conditions.wall import AlphatWallFunctionBC
+from gridfoam.boundary.conditions.types import BoundaryInputs
 from gridfoam.boundary.correct import (
     correct_boundary,
-    evaluate_local_boundaries,
+    correct_coupled_boundary,
 )
 from gridfoam.core.fields import CellField, FaceField, require_boundary
 from gridfoam.core.grid.interface import IGrid
@@ -278,26 +276,16 @@ def refresh_alphat(
     prt = alphat.data.new_full((), heat.prt)
     data = torch.zeros_like(alphat.data) if eddy is None else eddy.data / prt
     alphat = alphat.with_data(data)
-    evaluations = evaluate_local_boundaries(alphat)
-    if alphat.boundary is None:
-        return correct_boundary(alphat, evaluations)
-    nu = as_cell_viscosity(molecular, alphat.grid)
-    for name, condition in alphat.boundary.patches.items():
-        if not isinstance(condition, (AlphatWallFunctionBC, InletOutletBC)):
-            continue
-        for patch in alphat.grid.patches[name]:
-            if not patch.num_faces:
-                continue
-            key = (name, patch.kind, patch.side)
-            if isinstance(condition, AlphatWallFunctionBC):
-                if k is None:
-                    raise ValueError("alphatWallFunction requires k")
-                evaluations[key] = condition.evaluate(
-                    alphat, patch, nu=nu, k=k, pr=pr, prt=prt
-                )
-            else:
-                evaluations[key] = condition.evaluate(alphat, patch, phi=phi)
-    return correct_boundary(alphat, evaluations)
+    return correct_coupled_boundary(
+        alphat,
+        BoundaryInputs(
+            phi=phi,
+            nu=as_cell_viscosity(molecular, alphat.grid),
+            k=k,
+            pr=pr,
+            prt=prt,
+        ),
+    )
 
 
 class TemperatureEquation(IEquation):
@@ -337,30 +325,19 @@ class TemperatureEquation(IEquation):
             self.radiation,
             self.phi,
         )
-        evaluations = evaluate_local_boundaries(field)
-        if field.boundary is not None and not field.calculated:
-            for name, condition in field.boundary.patches.items():
-                for patch in field.grid.patches[name]:
-                    if not patch.num_faces:
-                        continue
-                    key = (name, patch.kind, patch.side)
-                    if isinstance(condition, ExternalWallHeatFluxTemperatureBC):
-                        evaluations[key] = condition.evaluate(
-                            field,
-                            patch,
-                            nu=nu,
-                            pr=pr,
-                            nut=eddy,
-                            alphat=alphat,
-                            prt=prt,
-                            rho_cp_ref=rho_cp,
-                            qr=None if radiation is None else radiation.qr,
-                        )
-                    elif isinstance(condition, InletOutletBC):
-                        evaluations[key] = condition.evaluate(
-                            field, patch, phi=phi
-                        )
-        return correct_boundary(field, evaluations)
+        return correct_coupled_boundary(
+            field,
+            BoundaryInputs(
+                phi=phi,
+                nu=nu,
+                pr=pr,
+                nut=eddy,
+                alphat=alphat,
+                prt=prt,
+                rho_cp_ref=rho_cp,
+                qr=None if radiation is None else radiation.qr,
+            ),
+        )
 
     def assemble(
         self,

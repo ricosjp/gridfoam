@@ -18,6 +18,8 @@ Construction and evaluation
    :template: autosummary/function.rst
 
    create_boundary_condition
+   correct_coupled_boundary
+   evaluate_boundaries
    evaluate_local_boundaries
    correct_boundary
    apply_fixed_cells
@@ -33,6 +35,8 @@ Interfaces
 
    BoundaryCondition
    LocalBoundaryCondition
+   CoupledBoundaryCondition
+   BoundaryInputs
 
 Basic conditions
 ----------------

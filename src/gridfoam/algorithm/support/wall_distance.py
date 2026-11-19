@@ -12,13 +12,6 @@ import torch
 from jaxtyping import Float
 from torch import Tensor
 
-from gridfoam.boundary.conditions.basic import NoSlipBC
-from gridfoam.boundary.conditions.wall import (
-    EpsilonWallFunctionBC,
-    KqRWallFunctionBC,
-    NutKWallFunctionBC,
-    NutUSpaldingWallFunctionBC,
-)
 from gridfoam.core.fields import CellField
 from gridfoam.core.grid.interface import IGrid
 from gridfoam.meta.config.patch_name import PatchName
@@ -26,19 +19,11 @@ from gridfoam.meta.field_names import FieldName
 
 logger = logging.getLogger(__name__)
 
-_WALL_CONDITIONS = (
-    NoSlipBC,
-    NutKWallFunctionBC,
-    NutUSpaldingWallFunctionBC,
-    KqRWallFunctionBC,
-    EpsilonWallFunctionBC,
-)
-
 
 def wall_patch_names(
     fields: Mapping[FieldName, CellField],
 ) -> frozenset[PatchName]:
-    """Patch names carrying a no-slip or turbulence wall condition.
+    """Patch names whose condition sets ``marks_wall``.
 
     Parameters
     ----------
@@ -55,7 +40,7 @@ def wall_patch_names(
         if field.boundary is None:
             continue
         for name, condition in field.boundary.patches.items():
-            if isinstance(condition, _WALL_CONDITIONS):
+            if condition.marks_wall:
                 names.add(name)
     return frozenset(names)
 

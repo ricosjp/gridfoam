@@ -14,13 +14,24 @@ Use ``LocalBoundaryCondition`` when the condition needs only its field and
 patch geometry. Implement ``evaluate(field, patch)`` with a ``PatchFaces``
 argument. ``DirichletBC`` and ``NeumannBC`` are small examples.
 
-A condition that reads other fields subclasses ``BoundaryCondition`` and
-declares those inputs in its own evaluation method. ``InletOutletBC`` reads
-flux, for example. The owning flow or physical-model stage must supply these
-inputs and refresh the evaluation when they change.
+A condition that reads other fields, fluxes or model constants subclasses
+``CoupledBoundaryCondition`` and implements
+``evaluate_with(field, patch, inputs)``. ``inputs`` is a ``BoundaryInputs``
+holding everything the caller can supply; take each entry through
+``self.need(inputs.phi, "phi")`` so a missing one fails as
+``"<type> requires phi"``. ``InletOutletBC`` reads the flux, for example.
+If the condition reads an input no existing caller provides, add an
+attribute to ``BoundaryInputs`` and pass it where that field is corrected.
+
+Callers never dispatch on condition types: every stage corrects its field
+with ``correct_coupled_boundary(field, BoundaryInputs(...))``, so a new
+condition works wherever its inputs are supplied. A caller that cannot
+supply an input yet, such as potential-flow initialisation, maps the
+condition type to a local stand-in with ``substitutes``.
 
 Each condition declares its ``BoundaryConditionType``. Check the
-``fixes_value`` and ``assignable`` flags when the condition prescribes values.
+``fixes_value`` and ``assignable`` flags when the condition prescribes values,
+and set ``marks_wall`` when its patch is a wall for the wall distance.
 
 Return boundary coefficients
 ----------------------------
@@ -47,7 +58,8 @@ Make the condition selectable
 #. Add parameters and a configuration variant in ``meta/config/condition.py``.
 #. Implement it in the appropriate module under ``boundary/conditions/``.
 #. Add construction in ``boundary/conditions/factory.py``.
-#. Wire evaluation into the owning stage if it needs coupled fields.
+#. For a coupled condition, add any new input to ``BoundaryInputs`` and
+   supply it where the field is corrected.
 #. Export the class if it is part of the public boundary interface.
 
 Check output shapes, dtype, device, domain patches, and both immersed sides.

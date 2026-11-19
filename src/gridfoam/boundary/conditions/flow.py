@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import ClassVar, override
 
 import torch
 from torch import Tensor
@@ -16,7 +16,8 @@ from gridfoam.boundary.conditions.helpers import (
     validate_boundary_shape,
 )
 from gridfoam.boundary.conditions.types import (
-    BoundaryCondition,
+    BoundaryInputs,
+    CoupledBoundaryCondition,
     Evaluation,
 )
 from gridfoam.core.fields.cell import CellField
@@ -26,7 +27,7 @@ from gridfoam.meta.enums import BoundaryConditionType
 from gridfoam.utils.dimensions import dimKinematicPressure, dimPressure
 
 
-class InletOutletBC(BoundaryCondition):
+class InletOutletBC(CoupledBoundaryCondition):
     """Zero gradient on outflow, prescribed value on reverse inflow.
 
     Inflow is detected from the boundary side of ``phi`` (``phi < 0``
@@ -43,6 +44,13 @@ class InletOutletBC(BoundaryCondition):
 
     def __init__(self, inlet_value: Tensor):
         self.inlet_value = inlet_value
+
+    @override
+    def evaluate_with(
+        self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
+    ) -> Evaluation:
+        """Evaluate from the shared coupling inputs; see :meth:`evaluate`."""
+        return self.evaluate(field, patch, phi=self.need(inputs.phi, "phi"))
 
     def evaluate(
         self, field: CellField, patch: PatchFaces, *, phi: FaceField
@@ -83,7 +91,7 @@ class InletOutletBC(BoundaryCondition):
         )
 
 
-class PressureInletOutletVelocityBC(BoundaryCondition):
+class PressureInletOutletVelocityBC(CoupledBoundaryCondition):
     """Outflow zero gradient, inflow normal to the patch.
 
     OpenFOAM ``pressureInletOutletVelocity`` sets
@@ -104,6 +112,13 @@ class PressureInletOutletVelocityBC(BoundaryCondition):
 
     def __init__(self, tangential_velocity: Tensor | None = None) -> None:
         self.tangential_velocity = tangential_velocity
+
+    @override
+    def evaluate_with(
+        self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
+    ) -> Evaluation:
+        """Evaluate from the shared coupling inputs; see :meth:`evaluate`."""
+        return self.evaluate(field, patch, phi=self.need(inputs.phi, "phi"))
 
     def evaluate(
         self, field: CellField, patch: PatchFaces, *, phi: FaceField
@@ -151,7 +166,7 @@ class PressureInletOutletVelocityBC(BoundaryCondition):
         return fraction, ref_v, ref_g
 
 
-class TotalPressureBC(BoundaryCondition):
+class TotalPressureBC(CoupledBoundaryCondition):
     """Static pressure from a total pressure, OpenFOAM ``totalPressure``.
 
     ``p0`` is fixed.  The face value subtracts the inflow dynamic pressure
@@ -173,6 +188,20 @@ class TotalPressureBC(BoundaryCondition):
             raise ValueError("totalPressure gamma must be positive")
         self.p0 = p0
         self.gamma = gamma
+
+    @override
+    def evaluate_with(
+        self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
+    ) -> Evaluation:
+        """Evaluate from the shared coupling inputs; see :meth:`evaluate`."""
+        return self.evaluate(
+            field,
+            patch,
+            U=self.need(inputs.U, "U"),
+            phi=self.need(inputs.phi, "phi"),
+            rho=inputs.rho,
+            psi=inputs.psi,
+        )
 
     def evaluate(
         self,
@@ -235,7 +264,7 @@ class TotalPressureBC(BoundaryCondition):
         )
 
 
-class FixedFluxPressureBC(BoundaryCondition):
+class FixedFluxPressureBC(CoupledBoundaryCondition):
     """Pressure gradient from ``constrainPressure``.
 
     With the coupling fields present::
@@ -251,6 +280,20 @@ class FixedFluxPressureBC(BoundaryCondition):
     type: ClassVar[BoundaryConditionType] = (
         BoundaryConditionType.FIXED_FLUX_PRESSURE
     )
+
+    @override
+    def evaluate_with(
+        self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
+    ) -> Evaluation:
+        """Evaluate from the shared coupling inputs; see :meth:`evaluate`."""
+        return self.evaluate(
+            field,
+            patch,
+            phi_hbya=self.need(inputs.phi_hbya, "phiHbyA"),
+            rAtU=self.need(inputs.rAtU, "rAtU"),
+            U=self.need(inputs.U, "U"),
+            rho=inputs.rho,
+        )
 
     def evaluate(
         self,

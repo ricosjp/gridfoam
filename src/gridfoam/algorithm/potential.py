@@ -22,15 +22,15 @@ from gridfoam.boundary.conditions.flow import (
     FixedFluxPressureBC,
     InletOutletBC,
     PressureInletOutletVelocityBC,
-    TotalPressureBC,
 )
 from gridfoam.boundary.conditions.types import (
     BoundaryCondition,
+    BoundaryInputs,
 )
 from gridfoam.boundary.correct import (
     apply_fixed_cells,
     correct_boundary,
-    evaluate_local_boundaries,
+    correct_coupled_boundary,
 )
 from gridfoam.boundary.flow import correct_inlet_outlet
 from gridfoam.core.fields import CellField, FaceField
@@ -296,19 +296,15 @@ def _zero_internal(velocity: CellField, initialise_boundary: bool) -> CellField:
     boundary = flow.boundary
     evaluated = boundary is not None and boundary.values is not None
     if initialise_boundary or not evaluated:
-        evaluations = evaluate_local_boundaries(flow)
-        if boundary is not None:
-            for name, condition in boundary.patches.items():
-                if isinstance(
-                    condition, (InletOutletBC, PressureInletOutletVelocityBC)
-                ):
-                    for patch in flow.grid.patches[name]:
-                        if patch.num_faces:
-                            # No flux exists yet; initialise as zero gradient.
-                            evaluations[name, patch.kind, patch.side] = (
-                                ZeroGradientBC().evaluate(flow, patch)
-                            )
-        flow = correct_boundary(flow, evaluations)
+        # No flux exists yet; inlet/outlet patches start as zero gradient.
+        zero_gradient = ZeroGradientBC()
+        flow = correct_coupled_boundary(
+            flow,
+            substitutes={
+                InletOutletBC: zero_gradient,
+                PressureInletOutletVelocityBC: zero_gradient,
+            },
+        )
     return flow
 
 
@@ -416,26 +412,14 @@ def _euler_pressure(
     divergence = scheme.fvc.div(correct_boundary(carrier))
 
     def correct_pressure(current: CellField) -> CellField:
-        evaluations = evaluate_local_boundaries(current)
-        for name, condition in names.items():
-            for patch in grid.patches[name]:
-                if not patch.num_faces:
-                    continue
-                if isinstance(condition, FixedFluxPressureBC):
-                    # The momentum flux constraint is not available during
-                    # potential-flow initialisation; start with zero gradient.
-                    evaluations[name, patch.kind, patch.side] = (
-                        ZeroGradientBC().evaluate(current, patch)
-                    )
-                elif isinstance(condition, TotalPressureBC):
-                    evaluations[name, patch.kind, patch.side] = (
-                        condition.evaluate(current, patch, U=velocity, phi=phi)
-                    )
-                elif isinstance(condition, InletOutletBC):
-                    evaluations[name, patch.kind, patch.side] = (
-                        condition.evaluate(current, patch, phi=phi)
-                    )
-        return correct_boundary(current, evaluations)
+        # The momentum flux constraint is not available during
+        # potential-flow initialisation; fixedFluxPressure starts as
+        # zero gradient.
+        return correct_coupled_boundary(
+            current,
+            BoundaryInputs(phi=phi, U=velocity),
+            substitutes={FixedFluxPressureBC: ZeroGradientBC()},
+        )
 
     solved = solve_poisson(
         pressure,

@@ -18,6 +18,9 @@ from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import CalculatedBC, EmptyBC
 from gridfoam.boundary.conditions.types import (
+    BoundaryCondition,
+    BoundaryInputs,
+    CoupledBoundaryCondition,
     Evaluation,
     EvaluationKey,
     LocalBoundaryCondition,
@@ -31,6 +34,9 @@ from gridfoam.core.fields.face import FaceField
 from gridfoam.meta.enums import BoundaryKind
 from gridfoam.utils.broadcast import broadcast_to
 from gridfoam.utils.dimensions import PhlowerDimensionTensor, dimLength, dimless
+
+# Local stand-ins for coupled condition types whose inputs are unavailable.
+type Substitutes = Mapping[type[BoundaryCondition], LocalBoundaryCondition]
 
 
 def evaluate_local_boundaries(
@@ -70,6 +76,94 @@ def evaluate_local_boundaries(
     return evaluated
 
 
+def evaluate_boundaries(
+    field: CellField,
+    inputs: BoundaryInputs | None = None,
+    *,
+    substitutes: Substitutes | None = None,
+) -> dict[EvaluationKey, Evaluation]:
+    """Evaluate every patch condition, coupled ones from ``inputs``.
+
+    Parameters
+    ----------
+    field : CellField
+        Field whose patch conditions are evaluated.
+    inputs : BoundaryInputs, optional
+        Fields, fluxes and constants coupled conditions may read. Omitted
+        inputs are empty, so only local conditions succeed.
+    substitutes : Substitutes, optional
+        Local conditions evaluated in place of a coupled condition type,
+        for a caller that cannot supply its inputs yet.
+
+    Returns
+    -------
+    dict of EvaluationKey to Evaluation
+        Results for every nonempty patch side, or an empty dictionary for
+        a calculated field or missing boundary data.
+
+    Raises
+    ------
+    ValueError
+        A coupled condition needs an input that ``inputs`` lacks.
+    """
+    evaluated = evaluate_local_boundaries(field)
+    if field.calculated or field.boundary is None:
+        return evaluated
+    inputs = BoundaryInputs() if inputs is None else inputs
+    substitutes = {} if substitutes is None else substitutes
+    for name, condition in field.boundary.patches.items():
+        if not isinstance(condition, CoupledBoundaryCondition):
+            continue
+        substitute = substitutes.get(type(condition))
+        for patch_side in field.grid.patches[name]:
+            if not patch_side.num_faces:
+                continue
+            key = (name, patch_side.kind, patch_side.side)
+            if substitute is not None:
+                evaluated[key] = substitute.evaluate(field, patch_side)
+            else:
+                evaluated[key] = condition.evaluate_with(
+                    field, patch_side, inputs
+                )
+    return evaluated
+
+
+def correct_coupled_boundary(
+    field: CellField,
+    inputs: BoundaryInputs | None = None,
+    *,
+    substitutes: Substitutes | None = None,
+) -> CellField:
+    """Evaluate every patch condition from ``inputs`` and assemble them.
+
+    This is the single entry point for fields whose conditions read other
+    fields: the caller states what it can supply, and each condition
+    takes what it needs.
+
+    Parameters
+    ----------
+    field : CellField
+        Field whose boundary is corrected.
+    inputs : BoundaryInputs, optional
+        Fields, fluxes and constants coupled conditions may read.
+    substitutes : Substitutes, optional
+        Local conditions evaluated in place of a coupled condition type.
+
+    Returns
+    -------
+    CellField
+        ``field`` with ``BoundaryEvaluation`` stored on ``boundary``.
+
+    Raises
+    ------
+    ValueError
+        A coupled condition needs an input that ``inputs`` lacks.
+    """
+    return correct_boundary(
+        field, evaluate_boundaries(field, inputs, substitutes=substitutes)
+    )
+
+
 def correct_boundary(
     field: CellField,
     evaluations: Mapping[EvaluationKey, Evaluation] | None = None,
@@ -78,8 +172,8 @@ def correct_boundary(
 
     ``evaluations`` contains ``(fraction, ref_value, ref_gradient)`` for
     each nonempty, non-EmptyBC patch side. No coupled fields are read here.
-    If omitted, only conditions requiring no other fields are evaluated.
-    Coupled conditions must be evaluated explicitly by the caller.
+    If omitted, only conditions requiring no other fields are evaluated;
+    use :func:`correct_coupled_boundary` for fields with coupled ones.
 
     ``EmptyBC`` retains the adjacent cell value with zero coefficients.
     A calculated field keeps its existing boundary data unchanged.

@@ -11,14 +11,9 @@ frame, so the flux is not made relative to an MRF.
 
 from __future__ import annotations
 
-from gridfoam.boundary.conditions.flow import (
-    FixedFluxPressureBC,
-    InletOutletBC,
-    TotalPressureBC,
-)
+from gridfoam.boundary.conditions.types import BoundaryInputs
 from gridfoam.boundary.correct import (
-    correct_boundary,
-    evaluate_local_boundaries,
+    correct_coupled_boundary,
 )
 from gridfoam.core.fields import CellField, FaceField
 
@@ -53,41 +48,13 @@ def constrain_pressure(
     CellField
         Pressure with its boundary evaluated from the coupling fields.
     """
-    evaluations = evaluate_local_boundaries(pressure)
-    # Patches that read the predicted flux are rebuilt from this corrector.
-    # Every other type keeps the evaluation already stored above.
-    if pressure.boundary is not None and not pressure.calculated:
-        for name, condition in pressure.boundary.patches.items():
-            for patch in pressure.grid.patches[name]:
-                if not patch.num_faces:
-                    continue
-                if isinstance(condition, FixedFluxPressureBC):
-                    evaluations[name, patch.kind, patch.side] = (
-                        condition.evaluate(
-                            pressure,
-                            patch,
-                            phi_hbya=phi_hby_a,
-                            rAtU=r_at_u,
-                            U=velocity,
-                            rho=rho,
-                        )
-                    )
-                elif isinstance(condition, TotalPressureBC):
-                    evaluations[name, patch.kind, patch.side] = (
-                        condition.evaluate(
-                            pressure,
-                            patch,
-                            U=velocity,
-                            phi=phi_hby_a,
-                            rho=rho,
-                        )
-                    )
-                elif isinstance(condition, InletOutletBC):
-                    evaluations[name, patch.kind, patch.side] = (
-                        condition.evaluate(
-                            pressure,
-                            patch,
-                            phi=phi_hby_a,
-                        )
-                    )
-    return correct_boundary(pressure, evaluations)
+    return correct_coupled_boundary(
+        pressure,
+        BoundaryInputs(
+            phi=phi_hby_a,
+            phi_hbya=phi_hby_a,
+            U=velocity,
+            rAtU=r_at_u,
+            rho=rho,
+        ),
+    )

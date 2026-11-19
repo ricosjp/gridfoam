@@ -1,7 +1,7 @@
 """Temperature and radiative boundary conditions for heat transport."""
 
 from dataclasses import dataclass
-from typing import ClassVar
+from typing import ClassVar, override
 
 import torch
 from torch import Tensor
@@ -10,7 +10,8 @@ from gridfoam.boundary.conditions.helpers import (
     patch_fraction,
 )
 from gridfoam.boundary.conditions.types import (
-    BoundaryCondition,
+    BoundaryInputs,
+    CoupledBoundaryCondition,
     Evaluation,
 )
 from gridfoam.core.fields.cell import CellField
@@ -25,7 +26,7 @@ from gridfoam.utils.safe import small_like
 
 
 @dataclass(frozen=True)
-class ExternalWallHeatFluxTemperatureBC(BoundaryCondition):
+class ExternalWallHeatFluxTemperatureBC(CoupledBoundaryCondition):
     """Mixed / Neumann temperature wall for prescribed heat transfer.
 
     Modes ``power``, ``flux`` and ``coefficient`` follow OpenFOAM.
@@ -66,6 +67,23 @@ class ExternalWallHeatFluxTemperatureBC(BoundaryCondition):
             raise ValueError(
                 "thicknessLayers and kappaLayers must have the same length"
             )
+
+    @override
+    def evaluate_with(
+        self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
+    ) -> Evaluation:
+        """Evaluate from the shared coupling inputs; see :meth:`evaluate`."""
+        return self.evaluate(
+            field,
+            patch,
+            nu=self.need(inputs.nu, "nu"),
+            pr=self.need(inputs.pr, "Pr"),
+            alphat=inputs.alphat,
+            nut=inputs.nut,
+            prt=inputs.prt,
+            qr=inputs.qr,
+            rho_cp_ref=1.0 if inputs.rho_cp_ref is None else inputs.rho_cp_ref,
+        )
 
     def evaluate(
         self,
@@ -169,7 +187,7 @@ class ExternalWallHeatFluxTemperatureBC(BoundaryCondition):
 
 
 @dataclass(frozen=True)
-class MarshakRadiationBC(BoundaryCondition):
+class MarshakRadiationBC(CoupledBoundaryCondition):
     """Emissivity-aware Marshak condition for incident radiation ``G``.
 
     ``refValue = 4 sigma T^4`` and
@@ -183,6 +201,19 @@ class MarshakRadiationBC(BoundaryCondition):
     )
     fixes_value: ClassVar[bool] = False
     assignable: ClassVar[bool] = False
+
+    @override
+    def evaluate_with(
+        self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
+    ) -> Evaluation:
+        """Evaluate from the shared coupling inputs; see :meth:`evaluate`."""
+        return self.evaluate(
+            field,
+            patch,
+            T=self.need(inputs.T, "T"),
+            gamma_rad=self.need(inputs.gamma_rad, "gammaRad"),
+            sigma=STEFAN_BOLTZMANN if inputs.sigma is None else inputs.sigma,
+        )
 
     def evaluate(
         self,

@@ -18,19 +18,34 @@ from gridfoam.boundary.conditions.basic import (
     NeumannBC,
     ZeroGradientBC,
 )
-from gridfoam.boundary.conditions.types import BoundaryCondition
+from gridfoam.boundary.conditions.flow import InletOutletBC
+from gridfoam.boundary.conditions.types import (
+    BoundaryCondition,
+    BoundaryInputs,
+    CoupledBoundaryCondition,
+    Evaluation,
+)
+from gridfoam.boundary.conditions.wall import NutKWallFunctionBC
 from gridfoam.boundary.correct import (
     apply_fixed_cells,
     correct_boundary,
+    correct_coupled_boundary,
+    evaluate_boundaries,
     evaluate_local_boundaries,
 )
 from gridfoam.core.fields.boundary import require_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
+from gridfoam.core.grid._patch_faces import PatchFaces
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.meta.config.patch_name import PatchName
-from gridfoam.meta.enums import BoundaryKind, DomainBoundaryPatch, FaceSide
-from gridfoam.utils.dimensions import dimless
+from gridfoam.meta.enums import (
+    BoundaryConditionType,
+    BoundaryKind,
+    DomainBoundaryPatch,
+    FaceSide,
+)
+from gridfoam.utils.dimensions import dimless, dimVolumetricFlux
 
 _DOMAIN = BoundaryKind.DOMAIN
 _IMMERSED = BoundaryKind.IMMERSED
@@ -111,6 +126,90 @@ class TestEvaluateLocalBoundaries:
         grid = make_grid()
         field = CellField(grid, _ramp(grid), dimless)
         assert evaluate_local_boundaries(field) == {}
+
+
+class _RecordingBC(CoupledBoundaryCondition):
+    """Coupled condition that stores the inputs it was handed."""
+
+    type = BoundaryConditionType.FIXED_VALUE
+
+    def __init__(self) -> None:
+        self.seen: list[BoundaryInputs] = []
+
+    def evaluate_with(
+        self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
+    ) -> Evaluation:
+        self.seen.append(inputs)
+        return ZeroGradientBC().evaluate(field, patch)
+
+
+def _outflow(grid: AxisProjectedGrid) -> FaceField:
+    """Unit flux leaving through every face."""
+    return FaceField.filled(grid, dimVolumetricFlux, 1.0)
+
+
+class TestEvaluateBoundaries:
+    def test_coupled_condition_receives_the_inputs(self) -> None:
+        grid = make_grid()
+        recorder = _RecordingBC()
+        inputs = BoundaryInputs(sigma=2.0)
+        evaluated = evaluate_boundaries(
+            _field(grid, {_X_PLUS: recorder}), inputs
+        )
+        patch = grid.patches[_X_PLUS][0]
+        assert (_X_PLUS, patch.kind, patch.side) in evaluated
+        assert recorder.seen == [inputs]
+
+    def test_local_conditions_match_the_local_evaluation(self) -> None:
+        field = _field(make_grid())
+        evaluated = evaluate_boundaries(field)
+        local = evaluate_local_boundaries(field)
+        assert evaluated.keys() == local.keys()
+
+    def test_missing_input_names_the_condition(self) -> None:
+        field = _field(make_grid(), {_X_PLUS: InletOutletBC(_scalar(1.0))})
+        with pytest.raises(ValueError, match="inletOutlet requires phi"):
+            evaluate_boundaries(field, BoundaryInputs())
+
+    def test_missing_field_names_the_condition(self) -> None:
+        field = _field(make_grid(), {_X_PLUS: NutKWallFunctionBC()})
+        with pytest.raises(ValueError, match="nutkWallFunction requires nu"):
+            evaluate_boundaries(field)
+
+    def test_substitute_replaces_a_coupled_type(self) -> None:
+        field = _field(make_grid(), {_X_PLUS: InletOutletBC(_scalar(1.0))})
+        substituted = evaluate_boundaries(
+            field, substitutes={InletOutletBC: ZeroGradientBC()}
+        )
+        patch = field.grid.patches[_X_PLUS][0]
+        key = (_X_PLUS, patch.kind, patch.side)
+        expected = ZeroGradientBC().evaluate(field, patch)
+        for got, want in zip(substituted[key], expected, strict=True):
+            torch.testing.assert_close(got, want)
+
+    def test_outflow_inlet_outlet_is_zero_gradient(self) -> None:
+        grid = make_grid()
+        field = _field(grid, {_X_PLUS: InletOutletBC(_scalar(5.0))})
+        corrected = correct_coupled_boundary(
+            field, BoundaryInputs(phi=_outflow(grid))
+        )
+        zero_gradient = correct_boundary(_field(grid))
+        torch.testing.assert_close(
+            _x_plus(require_boundary(corrected).psi),
+            _x_plus(require_boundary(zero_gradient).psi),
+        )
+
+    def test_calculated_field_needs_no_inputs(self) -> None:
+        # A calculated field keeps its data, so a coupled condition on it
+        # is not evaluated and its missing flux is not an error.
+        grid = make_grid()
+        field = _field(grid, {_X_PLUS: InletOutletBC(_scalar(1.0))})
+        derived = (
+            correct_coupled_boundary(field, BoundaryInputs(phi=_outflow(grid)))
+            * 2.0
+        )
+        assert derived.calculated
+        assert evaluate_boundaries(derived) == {}
 
 
 class TestNumerics:

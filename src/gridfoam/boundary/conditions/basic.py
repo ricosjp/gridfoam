@@ -155,6 +155,7 @@ class NoSlipBC(LocalBoundaryCondition):
     """
 
     type: ClassVar[BoundaryConditionType] = BoundaryConditionType.NO_SLIP
+    marks_wall: ClassVar[bool] = True
     fixes_value: ClassVar[bool] = True
     assignable: ClassVar[bool] = False
 

@@ -31,7 +31,11 @@ from gridfoam.boundary.conditions.heat import (
     ExternalWallHeatFluxTemperatureBC,
     MarshakRadiationBC,
 )
-from gridfoam.boundary.conditions.types import BoundaryCondition
+from gridfoam.boundary.conditions.types import (
+    BoundaryCondition,
+    CoupledBoundaryCondition,
+    LocalBoundaryCondition,
+)
 from gridfoam.boundary.conditions.wall import (
     AlphatWallFunctionBC,
     EpsilonWallFunctionBC,
@@ -96,6 +100,19 @@ class TestRegistry:
     def test_cases_cover_every_type(self) -> None:
         seen = {entry["type"] for entry, _ in _EXPECTED}
         assert seen == {member.value for member in BoundaryConditionType}
+
+    @pytest.mark.parametrize(("entry", "expected"), _EXPECTED)
+    def test_every_condition_is_local_or_coupled(
+        self, entry: dict[str, object], expected: type[BoundaryCondition]
+    ) -> None:
+        # correct_coupled_boundary evaluates exactly these two contracts;
+        # a condition outside both would never be evaluated.
+        assert issubclass(
+            expected, (LocalBoundaryCondition, CoupledBoundaryCondition)
+        )
+        assert not issubclass(expected, LocalBoundaryCondition) or (
+            not issubclass(expected, CoupledBoundaryCondition)
+        )
 
 
 class TestCreate:

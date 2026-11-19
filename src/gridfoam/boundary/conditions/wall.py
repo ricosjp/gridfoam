@@ -16,7 +16,7 @@ function. ``kqRWallFunction`` is a named ``zeroGradient`` condition.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import ClassVar
+from typing import ClassVar, override
 
 import torch
 from torch import Tensor
@@ -32,7 +32,8 @@ from gridfoam.boundary.conditions.helpers import (
     patch_zero,
 )
 from gridfoam.boundary.conditions.types import (
-    BoundaryCondition,
+    BoundaryInputs,
+    CoupledBoundaryCondition,
     Evaluation,
     LocalBoundaryCondition,
 )
@@ -52,6 +53,7 @@ class KqRWallFunctionBC(LocalBoundaryCondition):
     type: ClassVar[BoundaryConditionType] = (
         BoundaryConditionType.KQR_WALL_FUNCTION
     )
+    marks_wall: ClassVar[bool] = True
 
     def evaluate(self, field: CellField, patch: PatchFaces) -> Evaluation:
         """Return zero-gradient coefficients.
@@ -82,7 +84,7 @@ class KqRWallFunctionBC(LocalBoundaryCondition):
 
 
 @dataclass(frozen=True)
-class NutKWallFunctionBC(BoundaryCondition):
+class NutKWallFunctionBC(CoupledBoundaryCondition):
     """Eddy viscosity on a wall from the log law and near-wall ``k``.
 
     With ``u_k = Cmu^(1/4) sqrt(k)`` and ``y+ = u_k y / nu``, OpenFOAM
@@ -99,8 +101,21 @@ class NutKWallFunctionBC(BoundaryCondition):
     type: ClassVar[BoundaryConditionType] = (
         BoundaryConditionType.NUT_K_WALL_FUNCTION
     )
+    marks_wall: ClassVar[bool] = True
     fixes_value: ClassVar[bool] = True
     assignable: ClassVar[bool] = False
+
+    @override
+    def evaluate_with(
+        self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
+    ) -> Evaluation:
+        """Evaluate from the shared coupling inputs; see :meth:`evaluate`."""
+        return self.evaluate(
+            field,
+            patch,
+            nu=self.need(inputs.nu, "nu"),
+            k=self.need(inputs.k, "k"),
+        )
 
     def evaluate(
         self,
@@ -146,7 +161,7 @@ class NutKWallFunctionBC(BoundaryCondition):
 
 
 @dataclass(frozen=True)
-class EpsilonWallFunctionBC(BoundaryCondition):
+class EpsilonWallFunctionBC(CoupledBoundaryCondition):
     """Dissipation in wall cells from the near-wall layer integrals.
 
     Each cut face spans the wall-normal range ``[y1, y2]`` of its cell,
@@ -168,8 +183,28 @@ class EpsilonWallFunctionBC(BoundaryCondition):
     type: ClassVar[BoundaryConditionType] = (
         BoundaryConditionType.EPSILON_WALL_FUNCTION
     )
+    marks_wall: ClassVar[bool] = True
     fixes_value: ClassVar[bool] = True
     assignable: ClassVar[bool] = False
+
+    @override
+    def evaluate_with(
+        self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
+    ) -> Evaluation:
+        """Evaluate from the shared coupling inputs; see :meth:`evaluate`."""
+        cell_values = inputs.wall_cell_values
+        if cell_values is None:
+            wall = wall_cell_dissipation(
+                field,
+                nu=self.need(inputs.nu, "nu"),
+                k=self.need(inputs.k, "k"),
+            )
+            cell_values = (
+                field.data
+                if wall is None
+                else torch.where(wall[1], wall[0], field.data)
+            )
+        return self.evaluate(field, patch, cell_values=cell_values)
 
     def evaluate(
         self,
@@ -364,7 +399,7 @@ def wall_cell_dissipation(
 
 
 @dataclass(frozen=True)
-class NutUSpaldingWallFunctionBC(BoundaryCondition):
+class NutUSpaldingWallFunctionBC(CoupledBoundaryCondition):
     """Eddy viscosity from Spalding's law fitted to the wall shear.
 
     Solves for friction velocity ``u_tau``, then sets
@@ -379,8 +414,21 @@ class NutUSpaldingWallFunctionBC(BoundaryCondition):
     type: ClassVar[BoundaryConditionType] = (
         BoundaryConditionType.NUT_U_SPALDING_WALL_FUNCTION
     )
+    marks_wall: ClassVar[bool] = True
     fixes_value: ClassVar[bool] = True
     assignable: ClassVar[bool] = False
+
+    @override
+    def evaluate_with(
+        self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
+    ) -> Evaluation:
+        """Evaluate from the shared coupling inputs; see :meth:`evaluate`."""
+        return self.evaluate(
+            field,
+            patch,
+            U=self.need(inputs.U, "U"),
+            nu=self.need(inputs.nu, "nu"),
+        )
 
     def evaluate(
         self,
@@ -442,7 +490,7 @@ class NutUSpaldingWallFunctionBC(BoundaryCondition):
 
 
 @dataclass(frozen=True)
-class AlphatWallFunctionBC(BoundaryCondition):
+class AlphatWallFunctionBC(CoupledBoundaryCondition):
     """OpenFOAM incompressible ``alphatJayatillekeWallFunction``.
 
     ``y+`` uses ``Cmu^{1/4} sqrt(k) y / nu``. Below the thermal sublayer
@@ -461,6 +509,20 @@ class AlphatWallFunctionBC(BoundaryCondition):
     )
     fixes_value: ClassVar[bool] = True
     assignable: ClassVar[bool] = False
+
+    @override
+    def evaluate_with(
+        self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
+    ) -> Evaluation:
+        """Evaluate from the shared coupling inputs; see :meth:`evaluate`."""
+        return self.evaluate(
+            field,
+            patch,
+            nu=self.need(inputs.nu, "nu"),
+            k=self.need(inputs.k, "k"),
+            pr=inputs.pr,
+            prt=inputs.prt,
+        )
 
     def evaluate(
         self,

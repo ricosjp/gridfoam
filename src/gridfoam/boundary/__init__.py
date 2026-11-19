@@ -24,6 +24,8 @@ from gridfoam.boundary.conditions.heat import (
 )
 from gridfoam.boundary.conditions.types import (
     BoundaryCondition,
+    BoundaryInputs,
+    CoupledBoundaryCondition,
     Evaluation,
     LocalBoundaryCondition,
 )
@@ -37,12 +39,16 @@ from gridfoam.boundary.conditions.wall import (
 from gridfoam.boundary.correct import (
     apply_fixed_cells,
     correct_boundary,
+    correct_coupled_boundary,
+    evaluate_boundaries,
     evaluate_local_boundaries,
 )
 
 __all__ = [
     "AlphatWallFunctionBC",
     "BoundaryCondition",
+    "BoundaryInputs",
+    "CoupledBoundaryCondition",
     "Evaluation",
     "LocalBoundaryCondition",
     "CalculatedBC",
@@ -64,6 +70,8 @@ __all__ = [
     "ZeroGradientBC",
     "apply_fixed_cells",
     "correct_boundary",
+    "correct_coupled_boundary",
+    "evaluate_boundaries",
     "evaluate_local_boundaries",
     "create_boundary_condition",
 ]
