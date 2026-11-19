@@ -10,10 +10,10 @@ case uses. Adding a physical model means a module here and one line in
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
-from types import MappingProxyType
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, final, override
 
 from phlower_tensor import PhlowerDimensionTensor
 
@@ -114,13 +114,15 @@ class FieldRequirement:
         )
 
 
-class PhysicsModule:
+class IPhysicsModule(ABC):
     """One physical model of a case and its demands on the runner.
 
-    Every method has an empty default, so a module overrides only what
-    it uses.
+    Every method is abstract: a module states each demand, returning an
+    empty value when it has none, so a forgotten one fails at
+    instantiation instead of silently doing nothing.
     """
 
+    @abstractmethod
     def fields(self) -> Mapping[FieldName, FieldRequirement]:
         """Fields the module reads or solves, with their requirements.
 
@@ -129,8 +131,8 @@ class PhysicsModule:
         mapping of FieldName to FieldRequirement
             Checked once when the case is validated.
         """
-        return MappingProxyType({})
 
+    @abstractmethod
     def memory_equations(self) -> tuple[EquationName, ...]:
         """Equations that keep a Crank-Nicolson history across steps.
 
@@ -139,8 +141,8 @@ class PhysicsModule:
         tuple of EquationName
             Histories the case allocates.
         """
-        return ()
 
+    @abstractmethod
     def reported_fields(self) -> tuple[FieldName, ...]:
         """Fields whose residuals ``solverInfo`` reports by default.
 
@@ -149,8 +151,8 @@ class PhysicsModule:
         tuple of FieldName
             Fields in report order.
         """
-        return ()
 
+    @abstractmethod
     def initialise(self, case: Simulation) -> None:
         """Prepare the module's fields once the flow is initialised.
 
@@ -160,8 +162,8 @@ class PhysicsModule:
             Case with velocity, pressure, ``phi`` and ``nu`` in place.
             Earlier modules have already run.
         """
-        return
 
+    @abstractmethod
     def coupled_stages(
         self, context: SolverContext
     ) -> tuple[ICoupledStage, ...]:
@@ -177,10 +179,10 @@ class PhysicsModule:
         tuple of ICoupledStage
             Stages in solve order.
         """
-        return ()
 
 
-class FlowModule(PhysicsModule):
+@final
+class FlowModule(IPhysicsModule):
     """Incompressible velocity and pressure.
 
     Parameters
@@ -220,8 +222,21 @@ class FlowModule(PhysicsModule):
     def reported_fields(self) -> tuple[FieldName, ...]:
         return (VELOCITY, self.pressure)
 
+    @override
+    def initialise(self, case: Simulation) -> None:
+        # The core initialises velocity, pressure and phi itself.
+        return
 
-class EquationsModule(PhysicsModule):
+    @override
+    def coupled_stages(
+        self, context: SolverContext
+    ) -> tuple[ICoupledStage, ...]:
+        # Momentum and pressure are the algorithm, not a coupled stage.
+        return ()
+
+
+@final
+class EquationsModule(IPhysicsModule):
     """User-defined scalar equations.
 
     Their histories are kept per equation name by the case itself.
@@ -263,8 +278,26 @@ class EquationsModule(PhysicsModule):
     def reported_fields(self) -> tuple[FieldName, ...]:
         return tuple(field_name(spec.field) for spec in self.specs)
 
+    @override
+    def memory_equations(self) -> tuple[EquationName, ...]:
+        # User equations keep their histories per equation name.
+        return ()
 
-class TurbulenceModule(PhysicsModule):
+    @override
+    def initialise(self, case: Simulation) -> None:
+        # User fields are initialised from their conditions.
+        return
+
+    @override
+    def coupled_stages(
+        self, context: SolverContext
+    ) -> tuple[ICoupledStage, ...]:
+        # User equations run in their configured stage, not here.
+        return ()
+
+
+@final
+class TurbulenceModule(IPhysicsModule):
     """The configured turbulence closure and its transported fields.
 
     Parameters
@@ -310,14 +343,24 @@ class TurbulenceModule(PhysicsModule):
             nut=fields.get(NUT),
             wall_distance=distance,
         )
-        model = make_turbulence(self.model, case.scheme, case.solution)
+        model = make_turbulence(
+            self.model, SolverContext(case.scheme, case.solution)
+        )
         case.turbulence_state = model.momentum_viscosity(
             state, fields[VELOCITY], case.fluxes[PHI]
         )
         case.sync_models()
 
+    @override
+    def coupled_stages(
+        self, context: SolverContext
+    ) -> tuple[ICoupledStage, ...]:
+        # Turbulence is corrected by the algorithm after pressure.
+        return ()
 
-class HeatModule(PhysicsModule):
+
+@final
+class HeatModule(IPhysicsModule):
     """Boussinesq temperature with optional P1 radiation.
 
     Parameters
@@ -398,7 +441,7 @@ class HeatModule(PhysicsModule):
         return (BoussinesqEnergy(context, self.heat, radiation=self.radiation),)
 
 
-def select_modules(config: GridfoamConfig) -> tuple[PhysicsModule, ...]:
+def select_modules(config: GridfoamConfig) -> tuple[IPhysicsModule, ...]:
     """Modules a case enables, in initialisation and report order.
 
     Parameters
@@ -416,7 +459,7 @@ def select_modules(config: GridfoamConfig) -> tuple[PhysicsModule, ...]:
     if sim.application is not ApplicationType.INCOMPRESSIBLE_FLOW:
         return (equations,)
     properties = sim.flow_properties
-    modules: list[PhysicsModule] = [
+    modules: list[IPhysicsModule] = [
         FlowModule(
             P_RGH if P_RGH in sim.conditions else PRESSURE,
             potential=sim.fv_solution.potential_flow is not None,

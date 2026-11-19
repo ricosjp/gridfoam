@@ -1,8 +1,10 @@
 """The one table from turbulence configuration to closure.
 
-Adding a closure means writing its :class:`TurbulenceTransport` subclass
-(metadata, ``nut`` formula and, if transported, ``correct``) and adding
-one line to :data:`TURBULENCE_MODELS`.
+Adding a closure means writing its ``nut`` formula (an
+:class:`~gridfoam.physics.turbulence.closure.IEddyViscosity`), its model
+(an ``ITurbulenceModel``, or the shared ``AlgebraicTurbulence``) and one
+:class:`~gridfoam.physics.turbulence.transport.spec.TurbulenceClosure`
+value, then listing that value in :data:`TURBULENCE_MODELS`.
 """
 
 from __future__ import annotations
@@ -16,59 +18,54 @@ from torch import Tensor
 
 from gridfoam.core.fields import CellField
 from gridfoam.meta.config.property import (
-    GeneralizedNewtonianTurbulence,
-    KEpsilonTurbulence,
-    RealizableKETurbulence,
-    SigmaTurbulence,
-    SmagorinskyTurbulence,
-    SpalartAllmarasTurbulence,
-    StokesTurbulence,
     TurbulenceConfig,
-    WALETurbulence,
 )
 from gridfoam.meta.field_names import FieldName
-from gridfoam.physics.turbulence.closure import NutInputs
+from gridfoam.physics.turbulence.closure import (
+    NutInputs,
+    turbulent_viscosity_field,
+)
 from gridfoam.physics.turbulence.models import (
     TurbulenceModelInfo,
     turbulence_enabled,
 )
 from gridfoam.physics.turbulence.transport.algebraic import (
-    GeneralizedNewtonianTransport,
-    LaminarTransport,
-    SigmaTransport,
-    SmagorinskyTransport,
-    WALETransport,
+    GENERALIZED_NEWTONIAN,
+    SIGMA,
+    SMAGORINSKY,
+    STOKES,
+    WALE,
 )
-from gridfoam.physics.turbulence.transport.base import TurbulenceTransport
 from gridfoam.physics.turbulence.transport.ras.k_epsilon import (
-    KEpsilonTransport,
-    RealizableTransport,
+    K_EPSILON,
+    REALIZABLE_KE,
 )
 from gridfoam.physics.turbulence.transport.ras.spalart_allmaras import (
-    SpalartAllmarasTransport,
+    SPALART_ALLMARAS,
 )
+from gridfoam.physics.turbulence.transport.spec import TurbulenceClosure
 
-# Each closure narrows its own configuration type.
-type ClosureClass = type[TurbulenceTransport[Any]]
-
-TURBULENCE_MODELS: Mapping[type, ClosureClass] = MappingProxyType(
+TURBULENCE_MODELS: Mapping[type, TurbulenceClosure[Any]] = MappingProxyType(
     {
-        # -- laminar: nut = 0 ----------------------------------------------
-        StokesTurbulence: LaminarTransport,
-        GeneralizedNewtonianTurbulence: GeneralizedNewtonianTransport,
-        # -- RAS: transported closures --------------------------------------
-        KEpsilonTurbulence: KEpsilonTransport,
-        RealizableKETurbulence: RealizableTransport,
-        SpalartAllmarasTurbulence: SpalartAllmarasTransport,
-        # -- LES: algebraic nut from grad(U) --------------------------------
-        SmagorinskyTurbulence: SmagorinskyTransport,
-        WALETurbulence: WALETransport,
-        SigmaTurbulence: SigmaTransport,
+        closure.config_type: closure
+        for closure in (
+            # -- laminar: nut = 0 ------------------------------------------
+            STOKES,
+            GENERALIZED_NEWTONIAN,
+            # -- RAS: transported closures ----------------------------------
+            K_EPSILON,
+            REALIZABLE_KE,
+            SPALART_ALLMARAS,
+            # -- LES: algebraic nut from grad(U) ----------------------------
+            SMAGORINSKY,
+            WALE,
+            SIGMA,
+        )
     }
 )
 
 
-def closure_class(model: TurbulenceConfig) -> ClosureClass:
+def closure_of(model: TurbulenceConfig) -> TurbulenceClosure[Any]:
     """Closure registered for a validated turbulence configuration.
 
     Parameters
@@ -78,8 +75,8 @@ def closure_class(model: TurbulenceConfig) -> ClosureClass:
 
     Returns
     -------
-    type of TurbulenceTransport
-        The closure implementing ``model``.
+    TurbulenceClosure
+        The factory of the closure implementing ``model``.
 
     Raises
     ------
@@ -113,7 +110,7 @@ def model_info(model: TurbulenceConfig) -> TurbulenceModelInfo:
     ValueError
         ``model`` is not a registered closure.
     """
-    return closure_class(model).info
+    return closure_of(model).info
 
 
 def solves_transport(model: TurbulenceConfig) -> bool:
@@ -172,4 +169,6 @@ def turbulent_viscosity(
         wall_distance=wall_distance,
         delta=delta,
     )
-    return closure_class(model).turbulent_viscosity(model, inputs)
+    closure = closure_of(model)
+    eddy = closure.eddy_viscosity(closure.narrow(model))
+    return turbulent_viscosity_field(model, eddy, inputs)

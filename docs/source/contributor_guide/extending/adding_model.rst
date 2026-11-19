@@ -18,31 +18,34 @@ remain differentiable.
 Turbulence closures
 -------------------
 
-A turbulence closure is one ``TurbulenceTransport`` subclass
-(``physics/turbulence/transport/base.py``) that declares three things in its
-own module:
+A turbulence closure is assembled from objects, not subclasses. Its module
+provides:
 
-``info``
-   A ``TurbulenceModelInfo``: the transported field names and their
+an ``IEddyViscosity``
+   The ``nut`` formula, with its coefficients bound from the
+   configuration. It reads its inputs through ``NutInputs``, which checks
+   the presence and dimension of each transported field.
+an ``ITurbulenceModel``
+   The model the algorithm calls. Algebraic closures reuse
+   ``AlgebraicTurbulence``. A transported model holds an
+   ``EddyViscosityUpdater`` (the ``nut`` refresh, its wall functions and the
+   momentum viscosity) and solves each field as a
+   ``TurbulenceTransportEquation``, an ``IEquation`` whose model-specific
+   sources are an ``ISourceTerms`` strategy.
+a ``TurbulenceClosure``
+   The factory value that wires the two together, with the
+   ``TurbulenceModelInfo``: the transported field names and their
    dimensions, whether the closure reads the wall distance or ``grad(U)``,
-   and the term names its equations assemble. The runner validates the
-   case and allocates time histories from this declaration alone.
-``eddy_viscosity``
-   The ``nut`` formula. It reads its inputs through ``NutInputs``, which
-   checks the presence and dimension of each transported field.
-``correct``
-   The transport equations, for a transported model. An algebraic closure
-   subclasses ``AlgebraicTransport`` and only refreshes ``nut``.
+   and the term names its equations assemble. Build the term names from
+   each source strategy's ``TERM_NAMES`` with ``transport_term_names`` so
+   they cannot drift from what ``assemble`` returns.
 
-The base class supplies the momentum viscosity, the ``nut`` refresh with its
-wall functions, and ``ddt`` with the equation's Crank–Nicolson history.
 Transported fields live in ``TurbulenceState.transported`` under their
-OpenFOAM names, so a new model needs no change to the state.
-
-Register the configuration in ``meta/config/property.py`` and add one line
-to ``TURBULENCE_MODELS`` in ``physics/turbulence/transport/registry.py``.
-``KEpsilonTransport`` and ``SpalartAllmarasTransport`` are transported
-examples; ``SmagorinskyTransport`` is an algebraic one.
+OpenFOAM names, so a new model needs no change to the state. Register the
+configuration in ``meta/config/property.py`` and list the closure in
+``TURBULENCE_MODELS`` in ``physics/turbulence/transport/registry.py``.
+``K_EPSILON`` and ``SPALART_ALLMARAS`` are transported examples;
+``SMAGORINSKY`` is an algebraic one.
 
 Heat and other domains
 ----------------------
@@ -55,9 +58,10 @@ of ``algorithm`` and ``runner``.
 Connect the model to the runner
 -------------------------------
 
-The runner knows no model by name. Each model it composes is a
-``PhysicsModule`` in ``runner/modules.py`` that declares, with empty
-defaults:
+The runner knows no model by name. Each model it composes implements
+``IPhysicsModule`` in ``runner/modules.py``. Every method is abstract, so a
+module states each demand explicitly and returns an empty value when it has
+none:
 
 ``fields``
    A ``FieldRequirement`` per field it reads or solves: the dimension to

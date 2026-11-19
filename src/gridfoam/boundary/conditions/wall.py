@@ -16,7 +16,7 @@ function. ``kqRWallFunction`` is a named ``zeroGradient`` condition.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import ClassVar, override
+from typing import ClassVar, final, override
 
 import torch
 from torch import Tensor
@@ -30,6 +30,7 @@ from gridfoam.boundary.conditions.types import (
     CoupledBoundaryCondition,
     Evaluation,
     LocalBoundaryCondition,
+    require_input,
 )
 from gridfoam.boundary.conditions.wall_law import (
     WallLayer,
@@ -49,6 +50,7 @@ from gridfoam.meta.enums import BoundaryConditionType
 from gridfoam.utils.safe import small_like
 
 
+@final
 @dataclass(frozen=True)
 class KqRWallFunctionBC(LocalBoundaryCondition):
     """Wall treatment for ``k`` / ``q`` / ``R``: zero normal gradient.
@@ -89,6 +91,7 @@ class KqRWallFunctionBC(LocalBoundaryCondition):
         )
 
 
+@final
 @dataclass(frozen=True)
 class NutKWallFunctionBC(CoupledBoundaryCondition):
     """Eddy viscosity on a wall from the log law and near-wall ``k``.
@@ -119,8 +122,8 @@ class NutKWallFunctionBC(CoupledBoundaryCondition):
         return self.evaluate(
             field,
             patch,
-            nu=self.need(inputs.nu, "nu"),
-            k=self.need(inputs.k, "k"),
+            nu=require_input(self, inputs.nu, "nu"),
+            k=require_input(self, inputs.k, "k"),
         )
 
     def evaluate(
@@ -168,6 +171,7 @@ class NutKWallFunctionBC(CoupledBoundaryCondition):
         )
 
 
+@final
 @dataclass(frozen=True)
 class EpsilonWallFunctionBC(CoupledBoundaryCondition):
     """Dissipation in wall cells from the near-wall layer integrals.
@@ -204,8 +208,8 @@ class EpsilonWallFunctionBC(CoupledBoundaryCondition):
         if cell_values is None:
             wall = wall_cell_dissipation(
                 field,
-                nu=self.need(inputs.nu, "nu"),
-                k=self.need(inputs.k, "k"),
+                nu=require_input(self, inputs.nu, "nu"),
+                k=require_input(self, inputs.k, "k"),
             )
             cell_values = (
                 field.data
@@ -357,6 +361,7 @@ def wall_cell_dissipation(
     return mean, has_wall
 
 
+@final
 @dataclass(frozen=True)
 class NutUSpaldingWallFunctionBC(CoupledBoundaryCondition):
     """Eddy viscosity from Spalding's law fitted to the wall shear.
@@ -385,8 +390,8 @@ class NutUSpaldingWallFunctionBC(CoupledBoundaryCondition):
         return self.evaluate(
             field,
             patch,
-            velocity=self.need(inputs.velocity, "U"),
-            nu=self.need(inputs.nu, "nu"),
+            velocity=require_input(self, inputs.velocity, "U"),
+            nu=require_input(self, inputs.nu, "nu"),
         )
 
     def evaluate(
@@ -449,6 +454,7 @@ class NutUSpaldingWallFunctionBC(CoupledBoundaryCondition):
         )
 
 
+@final
 @dataclass(frozen=True)
 class AlphatWallFunctionBC(CoupledBoundaryCondition):
     """OpenFOAM incompressible ``alphatJayatillekeWallFunction``.
@@ -478,8 +484,8 @@ class AlphatWallFunctionBC(CoupledBoundaryCondition):
         return self.evaluate(
             field,
             patch,
-            nu=self.need(inputs.nu, "nu"),
-            k=self.need(inputs.k, "k"),
+            nu=require_input(self, inputs.nu, "nu"),
+            k=require_input(self, inputs.k, "k"),
             pr=inputs.pr,
             prt=inputs.prt,
         )

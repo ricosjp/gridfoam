@@ -35,7 +35,7 @@
     },
     {
       "title": "設定から実装を選ぶ",
-      "description": "この表は設定クラスをクロージャに対応づけます。クロージャは `TurbulenceTransport` のサブクラスで、メタデータ (`info`)、`nut` の式 (`eddy_viscosity`)、輸送モデルなら `correct` を宣言します。新しいモデルに必要なのは、設定クラス、クロージャのモジュール、ここへの 1 行です。輸送モデルの例は `KEpsilonTransport`、代数モデルの例は `SmagorinskyTransport` です。",
+      "description": "この表は設定クラスをクロージャに対応づけます。クロージャは `TurbulenceClosure` という値で、部品のオブジェクトを組み合わせます。`nut` の式である `IEddyViscosity`、モデル本体の `ITurbulenceModel`（`AlgebraicTurbulence`、または `EddyViscosityUpdater` を保持して `TurbulenceTransportEquation` を解く輸送モデル）、そして `TurbulenceModelInfo` です。継承は使いません。新しいモデルに必要なのは、設定クラス、クロージャのモジュール、ここへの 1 項目です。輸送モデルの例は `K_EPSILON`、代数モデルの例は `SMAGORINSKY` です。",
       "file": "src/gridfoam/physics/turbulence/transport/registry.py",
       "pattern": "TURBULENCE_MODELS: Mapping"
     },

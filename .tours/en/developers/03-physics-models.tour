@@ -35,7 +35,7 @@
     },
     {
       "title": "Select an implementation from configuration",
-      "description": "This table maps each configuration class to its closure. A closure is a `TurbulenceTransport` subclass that declares its metadata (`info`), its `nut` formula (`eddy_viscosity`) and, for a transported model, `correct`. A new model needs a configuration class, its closure module, and one line here. `KEpsilonTransport` is the transported example; `SmagorinskyTransport` is the algebraic one.",
+      "description": "This table maps each configuration class to its closure. A closure is a `TurbulenceClosure` value that wires objects together: an `IEddyViscosity` (the `nut` formula), an `ITurbulenceModel` (`AlgebraicTurbulence`, or a transported model that holds an `EddyViscosityUpdater` and solves `TurbulenceTransportEquation`s), and the `TurbulenceModelInfo`. Nothing is subclassed. A new model needs a configuration class, its closure module, and one entry here. `K_EPSILON` is the transported example; `SMAGORINSKY` is the algebraic one.",
       "file": "src/gridfoam/physics/turbulence/transport/registry.py",
       "pattern": "TURBULENCE_MODELS: Mapping"
     },

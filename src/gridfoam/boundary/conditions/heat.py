@@ -1,7 +1,7 @@
 """Temperature and radiative boundary conditions for heat transport."""
 
 from dataclasses import dataclass
-from typing import ClassVar, override
+from typing import ClassVar, final, override
 
 import torch
 from torch import Tensor
@@ -13,6 +13,7 @@ from gridfoam.boundary.conditions.types import (
     BoundaryInputs,
     CoupledBoundaryCondition,
     Evaluation,
+    require_input,
 )
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
@@ -25,6 +26,7 @@ from gridfoam.utils.constants import STEFAN_BOLTZMANN
 from gridfoam.utils.safe import small_like
 
 
+@final
 @dataclass(frozen=True)
 class ExternalWallHeatFluxTemperatureBC(CoupledBoundaryCondition):
     """Mixed / Neumann temperature wall for prescribed heat transfer.
@@ -76,8 +78,8 @@ class ExternalWallHeatFluxTemperatureBC(CoupledBoundaryCondition):
         return self.evaluate(
             field,
             patch,
-            nu=self.need(inputs.nu, "nu"),
-            pr=self.need(inputs.pr, "Pr"),
+            nu=require_input(self, inputs.nu, "nu"),
+            pr=require_input(self, inputs.pr, "Pr"),
             alphat=inputs.alphat,
             nut=inputs.nut,
             prt=inputs.prt,
@@ -186,6 +188,7 @@ class ExternalWallHeatFluxTemperatureBC(CoupledBoundaryCondition):
         )
 
 
+@final
 @dataclass(frozen=True)
 class MarshakRadiationBC(CoupledBoundaryCondition):
     """Emissivity-aware Marshak condition for incident radiation ``G``.
@@ -210,8 +213,8 @@ class MarshakRadiationBC(CoupledBoundaryCondition):
         return self.evaluate(
             field,
             patch,
-            temperature=self.need(inputs.temperature, "T"),
-            gamma_rad=self.need(inputs.gamma_rad, "gammaRad"),
+            temperature=require_input(self, inputs.temperature, "T"),
+            gamma_rad=require_input(self, inputs.gamma_rad, "gammaRad"),
             sigma=STEFAN_BOLTZMANN if inputs.sigma is None else inputs.sigma,
         )
 

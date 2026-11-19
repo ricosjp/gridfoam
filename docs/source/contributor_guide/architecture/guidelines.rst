@@ -29,6 +29,29 @@ Use existing public exports where available. Otherwise import from the owning
 module. Avoid adding eager imports that introduce cycles or load unrelated
 physical domains. Preserve import-order checks when changing package exports.
 
+Compose objects behind interfaces
+---------------------------------
+
+Roles are interfaces: ``I``-prefixed abstract base classes whose methods are
+all abstract. They carry no default implementation, so a forgotten method
+fails when the class is instantiated instead of silently doing nothing; an
+implementation that has nothing to do returns an empty value explicitly.
+A base may also declare constant class attributes, as ``BoundaryCondition``
+does with ``fixes_value``.
+
+Concrete classes implement interfaces and are not subclassed. Mark an
+implementation of an extension point with ``typing.final``. Share behavior by
+holding a collaborator object passed to the constructor, and inject the part
+that varies as a small interface (a strategy) instead of overriding a method.
+Only registries and factories choose concrete classes; everything else
+depends on interfaces. Immutable state such as ``CouplingState``,
+``SolverContext`` and ``BoundaryInputs`` stays a value object passed between
+those objects.
+
+``tests/unit/test_architecture.py`` checks that no class inherits from a base
+with concrete methods. Pydantic models, enums and exceptions are exempt
+because their frameworks rely on inheritance.
+
 Preserve field and mesh contracts
 ---------------------------------
 

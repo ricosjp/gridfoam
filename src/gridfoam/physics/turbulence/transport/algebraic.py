@@ -1,47 +1,65 @@
 """Closures whose eddy viscosity needs no transport equation.
 
-Laminar flow, generalized-Newtonian flow and the algebraic LES models
-only refresh ``nut`` and ``nu_eff`` from the current flow. Each closure
-is a small :class:`AlgebraicTransport` subclass naming its metadata and
-``nut`` formula.
+Laminar flow, generalized-Newtonian flow and the algebraic LES models only
+refresh ``nut`` and ``nu_eff`` from the current flow. One model,
+:class:`AlgebraicTurbulence`, serves all of them; each closure differs
+only in its ``nut`` formula and setup metadata.
 """
 
 from __future__ import annotations
 
-from typing import ClassVar, override
+from typing import final, override
 
-from jaxtyping import Float
 from torch import Tensor
 
 from gridfoam.core.fields import CellField, FaceField
+from gridfoam.equation.context import SolverContext
 from gridfoam.meta.config.property import (
+    GeneralizedNewtonianTurbulence,
     SigmaTurbulence,
     SmagorinskyTurbulence,
+    StokesTurbulence,
     TurbulenceConfig,
     WALETurbulence,
 )
 from gridfoam.meta.enums import SolverGradMode
 from gridfoam.physics.turbulence.closure import (
-    NutInputs,
-    sigma_nut,
-    smagorinsky_nut,
-    wale_nut,
-    zero_nut,
+    SigmaEddyViscosity,
+    SmagorinskyEddyViscosity,
+    WaleEddyViscosity,
+    ZeroEddyViscosity,
 )
 from gridfoam.physics.turbulence.models import TurbulenceModelInfo
 from gridfoam.physics.turbulence.state import TurbulenceState
-from gridfoam.physics.turbulence.transport.base import TurbulenceTransport
+from gridfoam.physics.turbulence.transport.interfaces import ITurbulenceModel
+from gridfoam.physics.turbulence.transport.spec import TurbulenceClosure
+from gridfoam.physics.turbulence.transport.updater import EddyViscosityUpdater
 
-_ALGEBRAIC_LES = TurbulenceModelInfo(needs_gradient=True)
 
-
-class AlgebraicTransport[C: TurbulenceConfig](TurbulenceTransport[C]):
-    """Refresh eddy viscosity without solving turbulence transport equations.
+@final
+class AlgebraicTurbulence(ITurbulenceModel):
+    """Refresh eddy viscosity without solving a transport equation.
 
     Each correction rebuilds ``nut`` and ``nu_eff`` from the current flow
-    and returns no linear-solve records. Subclasses set ``info`` and
-    ``eddy_viscosity``.
+    and returns no linear-solve records.
+
+    Parameters
+    ----------
+    updater : EddyViscosityUpdater
+        Formula of the closure and the ``nut`` refresh.
     """
+
+    def __init__(self, updater: EddyViscosityUpdater) -> None:
+        self.updater = updater
+
+    @override
+    def momentum_viscosity(
+        self,
+        state: TurbulenceState,
+        velocity: CellField,
+        phi: FaceField,
+    ) -> TurbulenceState:
+        return self.updater.momentum_viscosity(state, velocity, phi)
 
     @override
     def correct(
@@ -83,72 +101,84 @@ class AlgebraicTransport[C: TurbulenceConfig](TurbulenceTransport[C]):
             ``state`` with rebuilt ``nut`` and ``nu_eff`` and no
             linear-solve records.
         """
-        return self.rebuild(
-            state,
-            velocity,
-            phi,
-            gradient=self.closure_gradient(velocity, phi),
+        updater = self.updater
+        return updater.rebuild(
+            state, velocity, phi, gradient=updater.gradient(velocity, phi)
         )
 
 
-class LaminarTransport(AlgebraicTransport[TurbulenceConfig]):
-    """``nut = 0``: Stokes flow and any closure with ``turbulence off``."""
+def algebraic_model(
+    config: TurbulenceConfig,
+    context: SolverContext,
+    updater: EddyViscosityUpdater,
+) -> ITurbulenceModel:
+    """Model of every algebraic closure.
 
-    info: ClassVar[TurbulenceModelInfo] = TurbulenceModelInfo()
+    Parameters
+    ----------
+    config : TurbulenceConfig
+        Unused; the updater carries what the model reads.
+    context : SolverContext
+        Unused; the updater carries the discretisation.
+    updater : EddyViscosityUpdater
+        Formula of the closure and the ``nut`` refresh.
 
-    @override
-    @classmethod
-    def eddy_viscosity(
-        cls, config: TurbulenceConfig, inputs: NutInputs
-    ) -> Float[Tensor, " C"]:
-        return zero_nut(config, inputs)
+    Returns
+    -------
+    ITurbulenceModel
+        :class:`AlgebraicTurbulence` around ``updater``.
+    """
+    return AlgebraicTurbulence(updater)
 
 
-class GeneralizedNewtonianTransport(LaminarTransport):
-    """``nut = 0`` with a strain-rate dependent molecular viscosity."""
+def laminar_model(
+    config: TurbulenceConfig, context: SolverContext
+) -> ITurbulenceModel:
+    """``nut = 0`` for any closure, as with ``turbulence off``.
 
-    info: ClassVar[TurbulenceModelInfo] = TurbulenceModelInfo(
-        needs_gradient=True
+    Parameters
+    ----------
+    config : TurbulenceConfig
+        Closure settings; only the molecular viscosity is read.
+    context : SolverContext
+        Discretisation, unused without a gradient.
+
+    Returns
+    -------
+    ITurbulenceModel
+        :class:`AlgebraicTurbulence` with zero eddy viscosity.
+    """
+    return AlgebraicTurbulence(
+        EddyViscosityUpdater(
+            config, context, ZeroEddyViscosity(), needs_gradient=False
+        )
     )
 
 
-class SmagorinskyTransport(AlgebraicTransport[SmagorinskyTurbulence]):
-    """Smagorinsky LES (OpenFOAM ``Smagorinsky``)."""
-
-    info: ClassVar[TurbulenceModelInfo] = _ALGEBRAIC_LES
-
-    @override
-    @classmethod
-    def eddy_viscosity(
-        cls, config: TurbulenceConfig, inputs: NutInputs
-    ) -> Float[Tensor, " C"]:
-        assert isinstance(config, SmagorinskyTurbulence)
-        return smagorinsky_nut(config, inputs)
+def _zero(config: TurbulenceConfig) -> ZeroEddyViscosity:
+    return ZeroEddyViscosity()
 
 
-class WALETransport(AlgebraicTransport[WALETurbulence]):
-    """Wall-adapting local eddy-viscosity LES (OpenFOAM ``WALE``)."""
+_ALGEBRAIC_LES = TurbulenceModelInfo(needs_gradient=True)
 
-    info: ClassVar[TurbulenceModelInfo] = _ALGEBRAIC_LES
-
-    @override
-    @classmethod
-    def eddy_viscosity(
-        cls, config: TurbulenceConfig, inputs: NutInputs
-    ) -> Float[Tensor, " C"]:
-        assert isinstance(config, WALETurbulence)
-        return wale_nut(config, inputs)
-
-
-class SigmaTransport(AlgebraicTransport[SigmaTurbulence]):
-    """Nicoud sigma LES (OpenFOAM ``sigma``)."""
-
-    info: ClassVar[TurbulenceModelInfo] = _ALGEBRAIC_LES
-
-    @override
-    @classmethod
-    def eddy_viscosity(
-        cls, config: TurbulenceConfig, inputs: NutInputs
-    ) -> Float[Tensor, " C"]:
-        assert isinstance(config, SigmaTurbulence)
-        return sigma_nut(config, inputs)
+STOKES = TurbulenceClosure(
+    StokesTurbulence, TurbulenceModelInfo(), _zero, algebraic_model
+)
+GENERALIZED_NEWTONIAN = TurbulenceClosure(
+    GeneralizedNewtonianTurbulence,
+    TurbulenceModelInfo(needs_gradient=True),
+    _zero,
+    algebraic_model,
+)
+SMAGORINSKY = TurbulenceClosure(
+    SmagorinskyTurbulence,
+    _ALGEBRAIC_LES,
+    SmagorinskyEddyViscosity,
+    algebraic_model,
+)
+WALE = TurbulenceClosure(
+    WALETurbulence, _ALGEBRAIC_LES, WaleEddyViscosity, algebraic_model
+)
+SIGMA = TurbulenceClosure(
+    SigmaTurbulence, _ALGEBRAIC_LES, SigmaEddyViscosity, algebraic_model
+)

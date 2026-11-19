@@ -52,7 +52,7 @@ from gridfoam.runner._equations import (
 )
 from gridfoam.runner._remesh import transfer_simulation
 from gridfoam.runner.interfaces import ICase, IMeshBuilder
-from gridfoam.runner.modules import PhysicsModule, select_modules
+from gridfoam.runner.modules import IPhysicsModule, select_modules
 from gridfoam.runner.state import RunState
 
 
@@ -107,7 +107,7 @@ class Simulation(ICase):
         Current face fluxes.
     turbulence_state : TurbulenceState or None
         Molecular viscosity and transported turbulence fields.
-    modules : tuple of PhysicsModule
+    modules : tuple of IPhysicsModule
         Physical models the case enables, in initialisation order.
     memories : dict of EquationName to CrankNicolsonMemory
         Crank-Nicolson histories of the flow equations.
@@ -127,7 +127,7 @@ class Simulation(ICase):
     algorithm: IFlowAlgorithm | None = None
     fluxes: dict[FieldName, FaceField] = field(default_factory=dict)
     turbulence_state: TurbulenceState | None = None
-    modules: tuple[PhysicsModule, ...] = ()
+    modules: tuple[IPhysicsModule, ...] = ()
     memories: dict[EquationName, CrankNicolsonMemory] = field(
         default_factory=dict
     )

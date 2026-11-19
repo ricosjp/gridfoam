@@ -13,11 +13,14 @@ Package contents:
 
 ``interfaces``
     ``ITurbulenceModel``.
-``base``
-    ``TurbulenceTransport``: case settings, ``nut`` refresh, momentum
-    viscosity and ``ddt`` shared by every closure.
+``updater``
+    ``EddyViscosityUpdater``: the ``nut`` refresh and momentum viscosity
+    every model holds and delegates to.
+``spec``
+    ``TurbulenceClosure``: the factory value that wires one closure.
 ``algebraic``
-    Laminar flow, disabled turbulence and algebraic LES.
+    ``AlgebraicTurbulence`` for laminar flow, disabled turbulence and
+    algebraic LES, with their closures.
 ``ras``
     Transported RAS / RANS closures, grouped into ``k_epsilon`` and
     ``spalart_allmaras`` by their transported variables.

@@ -262,10 +262,4 @@ def make_turbulence_model(
     """
     if model is None:
         return None
-    return make_turbulence(
-        model,
-        context.scheme,
-        context.solution,
-        operators=context.operators,
-        memories=context.memories,
-    )
+    return make_turbulence(model, context)

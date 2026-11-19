@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 
+from jaxtyping import Float, Int
 from torch import Tensor
 
 from gridfoam.core.fields.cell import CellField
@@ -93,6 +94,7 @@ def solve_relaxed(
     *,
     final: bool,
     grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
+    fixed: tuple[Int[Tensor, " K"], Float[Tensor, " K *s"]] | None = None,
 ) -> tuple[CellField, SolverPerformance]:
     """Relax, impose fixed cells and solve by the unknown's field name.
 
@@ -113,6 +115,9 @@ def solve_relaxed(
     grad_mode : SolverGradMode, optional
         ``adjoint`` differentiates with one transposed solve.
         ``unrolled`` records a Krylov iteration.
+    fixed : tuple of Tensor, optional
+        Further cell indices and values imposed after the boundary's own
+        fixed cells, such as wall-function cells.
 
     Returns
     -------
@@ -131,6 +136,8 @@ def solve_relaxed(
         matrix = matrix.with_fixed_values(
             boundary.values.fixed_cells, boundary.values.fixed_values
         )
+    if fixed is not None:
+        matrix = matrix.with_fixed_values(*fixed)
     name = field.name or "field"
     config = solution.solver(name, final=final)
     logger.info("Solving for %s", name)

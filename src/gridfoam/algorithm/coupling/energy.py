@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import override
+from typing import final, override
 
 from gridfoam.algorithm.coupling.interfaces import ICoupledStage
 from gridfoam.algorithm.result import SolveRecord
@@ -161,6 +161,7 @@ def solve_heat(
     return HeatResult(temperature, radiation, alphat)
 
 
+@final
 class BoussinesqEnergy(ICoupledStage):
     """Boussinesq temperature followed by optional P1 radiation.
 

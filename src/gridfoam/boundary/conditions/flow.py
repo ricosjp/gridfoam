@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import ClassVar, override
+from typing import ClassVar, final, override
 
 import torch
 from torch import Tensor
@@ -19,6 +19,7 @@ from gridfoam.boundary.conditions.types import (
     BoundaryInputs,
     CoupledBoundaryCondition,
     Evaluation,
+    require_input,
 )
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
@@ -27,6 +28,7 @@ from gridfoam.meta.enums import BoundaryConditionType
 from gridfoam.utils.dimensions import dimKinematicPressure, dimPressure
 
 
+@final
 class InletOutletBC(CoupledBoundaryCondition):
     """Zero gradient on outflow, prescribed value on reverse inflow.
 
@@ -50,7 +52,9 @@ class InletOutletBC(CoupledBoundaryCondition):
         self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
     ) -> Evaluation:
         """Evaluate from the shared coupling inputs; see :meth:`evaluate`."""
-        return self.evaluate(field, patch, phi=self.need(inputs.phi, "phi"))
+        return self.evaluate(
+            field, patch, phi=require_input(self, inputs.phi, "phi")
+        )
 
     def evaluate(
         self, field: CellField, patch: PatchFaces, *, phi: FaceField
@@ -91,6 +95,7 @@ class InletOutletBC(CoupledBoundaryCondition):
         )
 
 
+@final
 class PressureInletOutletVelocityBC(CoupledBoundaryCondition):
     """Outflow zero gradient, inflow normal to the patch.
 
@@ -118,7 +123,9 @@ class PressureInletOutletVelocityBC(CoupledBoundaryCondition):
         self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
     ) -> Evaluation:
         """Evaluate from the shared coupling inputs; see :meth:`evaluate`."""
-        return self.evaluate(field, patch, phi=self.need(inputs.phi, "phi"))
+        return self.evaluate(
+            field, patch, phi=require_input(self, inputs.phi, "phi")
+        )
 
     def evaluate(
         self, field: CellField, patch: PatchFaces, *, phi: FaceField
@@ -166,6 +173,7 @@ class PressureInletOutletVelocityBC(CoupledBoundaryCondition):
         return fraction, ref_v, ref_g
 
 
+@final
 class TotalPressureBC(CoupledBoundaryCondition):
     """Static pressure from a total pressure, OpenFOAM ``totalPressure``.
 
@@ -197,8 +205,8 @@ class TotalPressureBC(CoupledBoundaryCondition):
         return self.evaluate(
             field,
             patch,
-            velocity=self.need(inputs.velocity, "U"),
-            phi=self.need(inputs.phi, "phi"),
+            velocity=require_input(self, inputs.velocity, "U"),
+            phi=require_input(self, inputs.phi, "phi"),
             rho=inputs.rho,
             psi=inputs.psi,
         )
@@ -264,6 +272,7 @@ class TotalPressureBC(CoupledBoundaryCondition):
         )
 
 
+@final
 class FixedFluxPressureBC(CoupledBoundaryCondition):
     """Pressure gradient from ``constrainPressure``.
 
@@ -289,9 +298,9 @@ class FixedFluxPressureBC(CoupledBoundaryCondition):
         return self.evaluate(
             field,
             patch,
-            phi_hby_a=self.need(inputs.phi_hby_a, "phiHbyA"),
-            r_at_u=self.need(inputs.r_at_u, "rAtU"),
-            velocity=self.need(inputs.velocity, "U"),
+            phi_hby_a=require_input(self, inputs.phi_hby_a, "phiHbyA"),
+            r_at_u=require_input(self, inputs.r_at_u, "rAtU"),
+            velocity=require_input(self, inputs.velocity, "U"),
             rho=inputs.rho,
         )
 

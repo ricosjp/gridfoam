@@ -15,6 +15,7 @@ from tests.helpers.grids import make_grid
 from torch import Tensor
 
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.property import (
@@ -23,9 +24,8 @@ from gridfoam.meta.config.property import (
 )
 from gridfoam.meta.field_names import NU_TILDA, FieldName
 from gridfoam.physics.turbulence.state import store_old_time
-from gridfoam.physics.turbulence.transport.ras.spalart_allmaras import (
-    SpalartAllmarasTransport,
-)
+from gridfoam.physics.turbulence.transport.factory import make_turbulence
+from gridfoam.physics.turbulence.transport.interfaces import ITurbulenceModel
 
 if TYPE_CHECKING:
     from tests.unit.physics.turbulence.conftest import ShearFlow
@@ -47,8 +47,8 @@ def _transport(
     config: SpalartAllmarasTurbulence,
     schemes: FvDiscretization,
     solution: SolverProvider,
-) -> SpalartAllmarasTransport:
-    return SpalartAllmarasTransport(config, schemes, solution)
+) -> ITurbulenceModel:
+    return make_turbulence(config, SolverContext(schemes, solution))
 
 
 def _uniform(cells: int, value: float) -> Tensor:

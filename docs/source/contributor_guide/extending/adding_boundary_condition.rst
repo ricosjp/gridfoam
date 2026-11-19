@@ -18,7 +18,7 @@ A condition that reads other fields, fluxes or model constants subclasses
 ``CoupledBoundaryCondition`` and implements
 ``evaluate_with(field, patch, inputs)``. ``inputs`` is a ``BoundaryInputs``
 holding everything the caller can supply; take each entry through
-``self.need(inputs.phi, "phi")`` so a missing one fails as
+``require_input(self, inputs.phi, "phi")`` so a missing one fails as
 ``"<type> requires phi"``. ``InletOutletBC`` reads the flux, for example.
 If the condition reads an input no existing caller provides, add an
 attribute to ``BoundaryInputs`` and pass it where that field is corrected.

@@ -1,33 +1,44 @@
-"""Selection of a turbulence transport implementation."""
+"""Assembly of a turbulence model from its registered closure."""
 
 from __future__ import annotations
+
+from functools import partial
 
 import pytest
 import torch
 from pydantic import TypeAdapter
 
+from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.property import TurbulenceConfig
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import FieldName
 from gridfoam.meta.term_names import production_name
+from gridfoam.physics.turbulence.closure import (
+    IEddyViscosity,
+    SigmaEddyViscosity,
+    SmagorinskyEddyViscosity,
+    WaleEddyViscosity,
+    ZeroEddyViscosity,
+)
 from gridfoam.physics.turbulence.transport.algebraic import (
-    GeneralizedNewtonianTransport,
-    LaminarTransport,
-    SigmaTransport,
-    SmagorinskyTransport,
-    WALETransport,
+    AlgebraicTurbulence,
 )
 from gridfoam.physics.turbulence.transport.factory import make_turbulence
 from gridfoam.physics.turbulence.transport.interfaces import ITurbulenceModel
 from gridfoam.physics.turbulence.transport.ras.k_epsilon import (
+    KEpsilonEddyViscosity,
     KEpsilonTransport,
-    RealizableTransport,
+    RealizableEddyViscosity,
+    RealizableEpsilonSources,
+    StandardEpsilonSources,
 )
 from gridfoam.physics.turbulence.transport.ras.spalart_allmaras import (
+    SpalartAllmarasEddyViscosity,
     SpalartAllmarasTransport,
 )
+from gridfoam.physics.turbulence.transport.registry import closure_of
 
 ADAPTER: TypeAdapter[TurbulenceConfig] = TypeAdapter(TurbulenceConfig)
 
@@ -37,67 +48,86 @@ def _model(**data: object) -> TurbulenceConfig:
 
 
 LAMINAR = _model(simulationType="laminar")
+GENERALIZED = _model(
+    simulationType="laminar",
+    model="generalizedNewtonian",
+    viscosity={
+        "type": "CrossPowerLaw",
+        "nu0": 0.4,
+        "nuInf": 0.02,
+        "m": 3.0,
+        "n": 1.5,
+    },
+)
 K_EPSILON = _model(simulationType="RAS", model="kEpsilon")
 REALIZABLE = _model(simulationType="RAS", model="realizableKE")
 SPALART = _model(simulationType="RAS", model="SpalartAllmaras")
+SMAGORINSKY = _model(simulationType="LES", model="Smagorinsky")
+WALE = _model(simulationType="LES", model="WALE")
+SIGMA = _model(simulationType="LES", model="sigma")
+ALL = (LAMINAR, GENERALIZED, K_EPSILON, REALIZABLE, SPALART, SMAGORINSKY)
+
+
+@pytest.fixture
+def context(
+    schemes: FvDiscretization, solution: SolverProvider
+) -> SolverContext:
+    return SolverContext(schemes, solution)
 
 
 class TestNumerics:
     @pytest.mark.parametrize(
-        ("config", "expected"),
+        ("config", "model", "eddy"),
         [
-            (LAMINAR, LaminarTransport),
-            (
-                _model(
-                    simulationType="laminar",
-                    model="generalizedNewtonian",
-                    viscosity={
-                        "type": "CrossPowerLaw",
-                        "nu0": 0.4,
-                        "nuInf": 0.02,
-                        "m": 3.0,
-                        "n": 1.5,
-                    },
-                ),
-                GeneralizedNewtonianTransport,
-            ),
-            (
-                _model(simulationType="LES", model="Smagorinsky"),
-                SmagorinskyTransport,
-            ),
-            (_model(simulationType="LES", model="WALE"), WALETransport),
-            (_model(simulationType="LES", model="sigma"), SigmaTransport),
-            (K_EPSILON, KEpsilonTransport),
-            (REALIZABLE, RealizableTransport),
-            (SPALART, SpalartAllmarasTransport),
+            (LAMINAR, AlgebraicTurbulence, ZeroEddyViscosity),
+            (GENERALIZED, AlgebraicTurbulence, ZeroEddyViscosity),
+            (SMAGORINSKY, AlgebraicTurbulence, SmagorinskyEddyViscosity),
+            (WALE, AlgebraicTurbulence, WaleEddyViscosity),
+            (SIGMA, AlgebraicTurbulence, SigmaEddyViscosity),
+            (K_EPSILON, KEpsilonTransport, KEpsilonEddyViscosity),
+            (REALIZABLE, KEpsilonTransport, RealizableEddyViscosity),
+            (SPALART, SpalartAllmarasTransport, SpalartAllmarasEddyViscosity),
         ],
     )
-    def test_closure_selects_its_implementation(
+    def test_closure_wires_its_model_and_formula(
         self,
-        schemes: FvDiscretization,
-        solution: SolverProvider,
+        context: SolverContext,
         config: TurbulenceConfig,
-        expected: type[ITurbulenceModel],
+        model: type[ITurbulenceModel],
+        eddy: type[IEddyViscosity],
     ) -> None:
-        model = make_turbulence(config, schemes, solution)
-        assert type(model) is expected
-
-    @pytest.mark.parametrize("simulation", [K_EPSILON, REALIZABLE, SPALART])
-    def test_switched_off_ras_is_laminar(
-        self,
-        schemes: FvDiscretization,
-        solution: SolverProvider,
-        simulation: TurbulenceConfig,
-    ) -> None:
-        off = simulation.model_copy(update={"turbulence": False})
-        assert type(make_turbulence(off, schemes, solution)) is (
-            LaminarTransport
-        )
+        built = make_turbulence(config, context)
+        assert type(built) is model
+        assert type(built.updater.eddy) is eddy  # type: ignore[attr-defined]
 
     @pytest.mark.parametrize(
-        "config", [LAMINAR, K_EPSILON, REALIZABLE, SPALART]
+        ("config", "sources"),
+        [
+            (K_EPSILON, StandardEpsilonSources),
+            (REALIZABLE, RealizableEpsilonSources),
+        ],
     )
-    def test_settings_are_stored_on_the_model(
+    def test_k_epsilon_variants_differ_only_in_their_sources(
+        self, context: SolverContext, config: TurbulenceConfig, sources: type
+    ) -> None:
+        built = make_turbulence(config, context)
+        assert isinstance(built, KEpsilonTransport)
+        factory = built.epsilon_sources
+        assert isinstance(factory, partial)
+        assert factory.func is sources
+
+    @pytest.mark.parametrize("config", [K_EPSILON, REALIZABLE, SPALART])
+    def test_switched_off_ras_keeps_zero_eddy_viscosity(
+        self, context: SolverContext, config: TurbulenceConfig
+    ) -> None:
+        off = config.model_copy(update={"turbulence": False})
+        built = make_turbulence(off, context)
+        assert isinstance(built, AlgebraicTurbulence)
+        assert isinstance(built.updater.eddy, ZeroEddyViscosity)
+        assert not built.updater.needs_gradient
+
+    @pytest.mark.parametrize("config", [K_EPSILON, REALIZABLE, SPALART])
+    def test_transported_models_keep_the_context(
         self,
         schemes: FvDiscretization,
         solution: SolverProvider,
@@ -107,36 +137,30 @@ class TestNumerics:
             (
                 EquationName.TURBULENT_KINETIC_ENERGY,
                 production_name(FieldName("k")),
-            ): (torch.tensor(0.5))
+            ): torch.tensor(0.5)
         }
-        model = make_turbulence(
-            config, schemes, solution, operators=weights, memories={}
-        )
-        assert model.config is config  # type: ignore[attr-defined]
-        assert model.scheme is schemes  # type: ignore[attr-defined]
-        assert model.solution is solution  # type: ignore[attr-defined]
-        assert model.operators == weights  # type: ignore[attr-defined]
-        assert model.memories == {}  # type: ignore[attr-defined]
+        context = SolverContext(schemes, solution, weights)
+        built = make_turbulence(config, context)
+        assert built.context is context  # type: ignore[attr-defined]
+        assert built.updater.context is context  # type: ignore[attr-defined]
 
-    def test_missing_operators_become_an_empty_mapping(
-        self, schemes: FvDiscretization, solution: SolverProvider
+    def test_gradient_follows_the_closure_info(
+        self, context: SolverContext
     ) -> None:
-        model = make_turbulence(K_EPSILON, schemes, solution)
-        assert model.operators == {}  # type: ignore[attr-defined]
-        assert model.memories is None  # type: ignore[attr-defined]
-
-    def test_every_model_follows_the_contract(
-        self, schemes: FvDiscretization, solution: SolverProvider
-    ) -> None:
-        for config in (LAMINAR, K_EPSILON, REALIZABLE, SPALART):
-            assert isinstance(
-                make_turbulence(config, schemes, solution), ITurbulenceModel
+        for config in ALL:
+            built = make_turbulence(config, context)
+            assert built.updater.needs_gradient is (  # type: ignore[attr-defined]
+                closure_of(config).info.needs_gradient
             )
 
 
 class TestErrorHandling:
     def test_unregistered_closure_is_rejected(
-        self, schemes: FvDiscretization, solution: SolverProvider
+        self, context: SolverContext
     ) -> None:
         with pytest.raises(ValueError, match="not a registered turbulence"):
-            make_turbulence(object(), schemes, solution)  # type: ignore[arg-type]
+            make_turbulence(object(), context)  # type: ignore[arg-type]
+
+    def test_closure_rejects_another_configuration(self) -> None:
+        with pytest.raises(TypeError, match="is not KEpsilonTurbulence"):
+            closure_of(K_EPSILON).narrow(SPALART)

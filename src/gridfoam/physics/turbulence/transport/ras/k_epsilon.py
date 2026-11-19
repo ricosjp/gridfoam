@@ -1,18 +1,17 @@
 """Standard and realizable k-epsilon closures.
 
 Both models solve epsilon then k with the same convection, diffusion,
-wall treatment and k equation. :class:`KEpsilonFamily` runs that shared
-sequence; a subclass supplies only its epsilon sources and ``nut``
-formula.
+wall treatment and k equation. :class:`KEpsilonTransport` runs that
+sequence; each closure injects its epsilon sources and ``nut`` formula.
 """
 
 from __future__ import annotations
 
 import math
-from abc import abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
-from typing import ClassVar, override
+from typing import ClassVar, final, override
 
 import torch
 from jaxtyping import Float
@@ -20,11 +19,11 @@ from torch import Tensor
 
 from gridfoam.algorithm.result import SolveRecord
 from gridfoam.core.fields import CellField, FaceField
+from gridfoam.equation.context import SolverContext
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.meta.config.property import (
     KEpsilonTurbulence,
     RealizableKETurbulence,
-    TurbulenceConfig,
 )
 from gridfoam.meta.enums import EquationName, SolverGradMode
 from gridfoam.meta.field_names import (
@@ -35,12 +34,8 @@ from gridfoam.meta.field_names import (
 )
 from gridfoam.meta.term_names import (
     TermName,
-    convection_diffusion_terms,
-    ddt_name,
     dilatation_name,
     dissipation_name,
-    div_name,
-    laplacian_name,
     production_name,
 )
 from gridfoam.physics.turbulence._tensor import (
@@ -49,7 +44,11 @@ from gridfoam.physics.turbulence._tensor import (
     mag_sqr,
     skew,
 )
-from gridfoam.physics.turbulence.closure import NutInputs, like_scalar
+from gridfoam.physics.turbulence.closure import (
+    IEddyViscosity,
+    NutInputs,
+    like_scalar,
+)
 from gridfoam.physics.turbulence.models import TurbulenceModelInfo
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.physics.turbulence.transport._assembly import (
@@ -58,13 +57,19 @@ from gridfoam.physics.turbulence.transport._assembly import (
     extrapolated,
     pin_wall_cells,
     require_scalar,
-    solve_transport,
     strain_production,
     velocity_divergence,
     velocity_gradient,
     wall_generation,
 )
-from gridfoam.physics.turbulence.transport.base import TurbulenceTransport
+from gridfoam.physics.turbulence.transport.equation import (
+    ISourceTerms,
+    TurbulenceTransportEquation,
+    transport_term_names,
+)
+from gridfoam.physics.turbulence.transport.interfaces import ITurbulenceModel
+from gridfoam.physics.turbulence.transport.spec import TurbulenceClosure
+from gridfoam.physics.turbulence.transport.updater import EddyViscosityUpdater
 from gridfoam.utils.dimensions import (
     dimTurbulentDissipationRate,
     dimTurbulentKineticEnergy,
@@ -72,27 +77,9 @@ from gridfoam.utils.dimensions import (
 from gridfoam.utils.safe import small_like
 
 
-def _k_terms() -> frozenset[TermName]:
-    return convection_diffusion_terms(K, DK_EFF) | {
-        production_name(K),
-        dilatation_name(K),
-        dissipation_name(K),
-    }
-
-
-def _epsilon_terms(*, dilatation: bool) -> frozenset[TermName]:
-    terms = convection_diffusion_terms(EPSILON, DEPSILON_EFF) | {
-        production_name(EPSILON),
-        dissipation_name(EPSILON),
-    }
-    if dilatation:
-        terms = terms | {dilatation_name(EPSILON)}
-    return terms
-
-
 @dataclass(frozen=True)
 class EpsilonSourceInputs:
-    """Fields an epsilon source may read, after the wall pinning.
+    """Fields an epsilon source reads, fixed before the epsilon solve.
 
     Attributes
     ----------
@@ -102,8 +89,6 @@ class EpsilonSourceInputs:
         ``div(phi)`` per cell.
     k : CellField
         Bounded turbulent kinetic energy.
-    epsilon : CellField
-        Bounded dissipation with wall cells pinned.
     generation : Tensor
         Production ``G`` of the k equation, wall cells included.
     nu : Tensor
@@ -113,38 +98,254 @@ class EpsilonSourceInputs:
     gradient: Float[Tensor, " C 3 3"]
     divergence: Float[Tensor, " C"]
     k: CellField
-    epsilon: CellField
     generation: Float[Tensor, " C"]
     nu: Float[Tensor, " C"]
 
 
-class KEpsilonFamily[C: (KEpsilonTurbulence, RealizableKETurbulence)](
-    TurbulenceTransport[C]
-):
-    """Epsilon then k transport shared by the k-epsilon closures.
+@final
+class KSourceTerms(ISourceTerms):
+    """Production, dilatation and dissipation of the k equation.
+
+    Parameters
+    ----------
+    generation : Tensor
+        Production ``G`` per cell, wall cells included.
+    divergence : Tensor
+        ``div(phi)`` per cell.
+    epsilon : CellField
+        Dissipation just solved.
+    """
+
+    TERM_NAMES: ClassVar[frozenset[TermName]] = frozenset(
+        {production_name(K), dilatation_name(K), dissipation_name(K)}
+    )
+
+    def __init__(
+        self,
+        generation: Float[Tensor, " C"],
+        divergence: Float[Tensor, " C"],
+        epsilon: CellField,
+    ) -> None:
+        self.generation = generation
+        self.divergence = divergence
+        self.epsilon = epsilon
+
+    @property
+    @override
+    def term_names(self) -> frozenset[TermName]:
+        return self.TERM_NAMES
+
+    @override
+    def terms(self, field: CellField) -> dict[TermName, FvMatrix]:
+        zero = FvMatrix.zeros(field.grid, ())
+        volume = field.grid.cell_volumes
+        return {
+            production_name(K): zero.add_source(volume * self.generation),
+            dilatation_name(K): zero.susp(
+                (2.0 / 3.0) * self.divergence, field.data
+            ),
+            dissipation_name(K): zero.sp(self.epsilon.data / field.data),
+        }
+
+
+@final
+class StandardEpsilonSources(ISourceTerms):
+    """Epsilon sources of standard k-epsilon (OpenFOAM ``kEpsilon``).
+
+    Parameters
+    ----------
+    config : KEpsilonTurbulence
+        ``C1``, ``C2`` and ``C3``.
+    inputs : EpsilonSourceInputs
+        Fields fixed before the epsilon solve.
+    """
+
+    TERM_NAMES: ClassVar[frozenset[TermName]] = frozenset(
+        {
+            production_name(EPSILON),
+            dilatation_name(EPSILON),
+            dissipation_name(EPSILON),
+        }
+    )
+
+    def __init__(
+        self, config: KEpsilonTurbulence, inputs: EpsilonSourceInputs
+    ) -> None:
+        self.config = config
+        self.inputs = inputs
+
+    @property
+    @override
+    def term_names(self) -> frozenset[TermName]:
+        return self.TERM_NAMES
+
+    @override
+    def terms(self, field: CellField) -> dict[TermName, FvMatrix]:
+        model, inputs = self.config, self.inputs
+        nu = inputs.nu
+        c1 = nu.new_full((), model.C1)
+        c2 = nu.new_full((), model.C2)
+        c3 = nu.new_full((), model.C3)
+        k, epsilon = inputs.k.data, field.data
+        zero = FvMatrix.zeros(field.grid, ())
+        volume = field.grid.cell_volumes
+        return {
+            # C1 G epsilon / k with the G of the k equation, so the two
+            # productions agree whatever nut holds.
+            production_name(EPSILON): zero.add_source(
+                volume * (c1 * inputs.generation * epsilon / k)
+            ),
+            dilatation_name(EPSILON): zero.susp(
+                ((2.0 / 3.0) * c1 - c3) * inputs.divergence, epsilon
+            ),
+            dissipation_name(EPSILON): zero.sp(c2 * epsilon / k),
+        }
+
+
+@final
+class RealizableEpsilonSources(ISourceTerms):
+    """Epsilon sources of realizable k-epsilon (``realizableKE``).
+
+    Parameters
+    ----------
+    config : RealizableKETurbulence
+        ``C2``.
+    inputs : EpsilonSourceInputs
+        Fields fixed before the epsilon solve.
+    """
+
+    TERM_NAMES: ClassVar[frozenset[TermName]] = frozenset(
+        {production_name(EPSILON), dissipation_name(EPSILON)}
+    )
+
+    def __init__(
+        self, config: RealizableKETurbulence, inputs: EpsilonSourceInputs
+    ) -> None:
+        self.config = config
+        self.inputs = inputs
+
+    @property
+    @override
+    def term_names(self) -> frozenset[TermName]:
+        return self.TERM_NAMES
+
+    @override
+    def terms(self, field: CellField) -> dict[TermName, FvMatrix]:
+        model, inputs = self.config, self.inputs
+        k, epsilon = inputs.k.data, field.data
+        mag_s = torch.sqrt(2.0 * mag_sqr(dev_symm(inputs.gradient)))
+        eta = mag_s * k / epsilon
+        c1 = torch.maximum(eta / (5.0 + eta), like_scalar(0.43, eta))
+        c2 = inputs.nu.new_full((), model.C2)
+        nu = torch.clamp(inputs.nu, min=0.0)
+        denominator = k + torch.sqrt(torch.clamp(nu * epsilon, min=0.0))
+        zero = FvMatrix.zeros(field.grid, ())
+        volume = field.grid.cell_volumes
+        return {
+            production_name(EPSILON): zero.add_source(
+                volume * (c1 * mag_s * epsilon)
+            ),
+            dissipation_name(EPSILON): zero.sp(c2 * epsilon / denominator),
+        }
+
+
+type EpsilonSourcesFactory = Callable[[EpsilonSourceInputs], ISourceTerms]
+
+
+@final
+class KEpsilonEddyViscosity(IEddyViscosity):
+    """``nut = Cmu k^2 / epsilon``.
+
+    Parameters
+    ----------
+    config : KEpsilonTurbulence
+        ``Cmu``.
+    """
+
+    def __init__(self, config: KEpsilonTurbulence) -> None:
+        self.config = config
+
+    @override
+    def evaluate(self, inputs: NutInputs) -> Float[Tensor, " C"]:
+        k = inputs.field(K, dimTurbulentKineticEnergy).data
+        epsilon = inputs.field(EPSILON, dimTurbulentDissipationRate).data
+        return k.new_full((), self.config.Cmu) * k * k / epsilon
+
+
+@final
+class RealizableEddyViscosity(IEddyViscosity):
+    """``nut = Cmu k^2 / epsilon`` with the realizable ``Cmu``.
+
+    Parameters
+    ----------
+    config : RealizableKETurbulence
+        ``A0``.
+    """
+
+    def __init__(self, config: RealizableKETurbulence) -> None:
+        self.config = config
+
+    @override
+    def evaluate(self, inputs: NutInputs) -> Float[Tensor, " C"]:
+        k = inputs.field(K, dimTurbulentKineticEnergy).data
+        epsilon = inputs.field(EPSILON, dimTurbulentDissipationRate).data
+        grad = inputs.require_gradient()
+        strain = dev_symm(grad)
+        s2 = 2.0 * mag_sqr(strain)
+        mag_s = torch.sqrt(s2)
+        triple = double_dot(torch.matmul(strain, strain), strain)
+        w = (2.0 * math.sqrt(2.0)) * triple / (mag_s * s2 + small_like(s2))
+        phis = torch.acos(torch.clamp(math.sqrt(6.0) * w, -1.0, 1.0)) / 3.0
+        as_ = math.sqrt(6.0) * torch.cos(phis)
+        us = torch.sqrt(s2 / 2.0 + mag_sqr(skew(grad)))
+        cmu = 1.0 / (k.new_full((), self.config.A0) + as_ * us * k / epsilon)
+        return cmu * k * k / epsilon
+
+
+@final
+class KEpsilonTransport(ITurbulenceModel):
+    """Epsilon then k transport of the k-epsilon closures.
 
     The sequence follows OpenFOAM ``kEpsilon::correct``: bound the
     fields, form ``G`` from the lagged ``nut`` and the wall law, pin the
     epsilon wall cells, solve epsilon, solve k, then rebuild ``nut``.
-    Subclasses provide :meth:`epsilon_sources` and ``eddy_viscosity``.
+    Standard and realizable k-epsilon differ only in ``epsilon_sources``
+    and in the ``nut`` formula of ``updater``. Both fields are solved as
+    :class:`TurbulenceTransportEquation` instances.
+
+    Parameters
+    ----------
+    config : KEpsilonTurbulence or RealizableKETurbulence
+        Bounds and diffusion coefficients shared by both closures.
+    context : SolverContext
+        Discretisation, solvers, term weights and time histories.
+    updater : EddyViscosityUpdater
+        ``nut`` refresh of the closure.
+    epsilon_sources : callable
+        Builds the epsilon sources from the fields fixed before the
+        epsilon solve.
     """
 
-    @abstractmethod
-    def epsilon_sources(
-        self, inputs: EpsilonSourceInputs
-    ) -> dict[TermName, FvMatrix]:
-        """Production, dissipation and optional dilatation of epsilon.
+    def __init__(
+        self,
+        config: KEpsilonTurbulence | RealizableKETurbulence,
+        context: SolverContext,
+        updater: EddyViscosityUpdater,
+        epsilon_sources: EpsilonSourcesFactory,
+    ) -> None:
+        self.config = config
+        self.context = context
+        self.updater = updater
+        self.epsilon_sources = epsilon_sources
 
-        Parameters
-        ----------
-        inputs : EpsilonSourceInputs
-            Fields after bounding and wall pinning.
-
-        Returns
-        -------
-        dict of TermName to FvMatrix
-            Source matrices keyed by the names listed in ``info.terms``.
-        """
+    @override
+    def momentum_viscosity(
+        self,
+        state: TurbulenceState,
+        velocity: CellField,
+        phi: FaceField,
+    ) -> TurbulenceState:
+        return self.updater.momentum_viscosity(state, velocity, phi)
 
     @override
     def correct(
@@ -186,7 +387,7 @@ class KEpsilonFamily[C: (KEpsilonTurbulence, RealizableKETurbulence)](
             ``nu_eff``, and the linear-solve records.
         """
         model = self.config
-        grad_u = velocity_gradient(velocity, phi, self.scheme)
+        grad_u = velocity_gradient(velocity, phi, self.context.scheme)
         # Bound k, evaluate the epsilon walls with that k, and lag nut.
         k = clamp_and_correct(require_scalar(state.get(K), K), model.k_min, phi)
         epsilon = clamp_and_correct(
@@ -196,7 +397,7 @@ class KEpsilonFamily[C: (KEpsilonTurbulence, RealizableKETurbulence)](
             partial(correct_dissipation, phi=phi, nu=state.nu, k=k),
         )
         bounded = state.with_transported({K: k, EPSILON: epsilon})
-        nut = self.lagged_nut(bounded, velocity, phi, grad_u)
+        nut = self.updater.lagged(bounded, velocity, phi, grad_u)
         generation = wall_generation(
             nut.data * strain_production(grad_u),
             velocity,
@@ -214,60 +415,48 @@ class KEpsilonFamily[C: (KEpsilonTurbulence, RealizableKETurbulence)](
         k_gamma = extrapolated(k, nu + nut.data / sigmak, DK_EFF)
         epsilon, fixed = pin_wall_cells(epsilon, phi, nu=state.nu, k=k)
         div_u = velocity_divergence(phi)
-        fvm = self.scheme.fvm
-        epsilon, epsilon_perf = solve_transport(
-            epsilon,
-            {
-                ddt_name(epsilon.name): self.ddt(
-                    epsilon, EquationName.DISSIPATION_RATE, dt, r_delta_t
-                ),
-                div_name(epsilon.name): fvm.div(phi, epsilon),
-                laplacian_name(
-                    epsilon.name, epsilon_gamma.name
-                ): -fvm.laplacian(epsilon_gamma, epsilon),
-                **self.epsilon_sources(
-                    EpsilonSourceInputs(
-                        grad_u, div_u, k, epsilon, generation, nu
-                    )
-                ),
-            },
+        context = self.context
+        epsilon_equation = TurbulenceTransportEquation(
+            EquationName.DISSIPATION_RATE,
+            context,
             phi,
-            self.solution,
-            self.operators,
-            equation_name=EquationName.DISSIPATION_RATE,
-            final=final,
-            grad_mode=grad_mode,
-            floor=model.epsilon_min,
-            correct_boundaries=partial(
-                correct_dissipation, phi=phi, nu=state.nu, k=k
+            epsilon_gamma,
+            self.epsilon_sources(
+                EpsilonSourceInputs(grad_u, div_u, k, generation, nu)
             ),
+            floor=model.epsilon_min,
+            boundary=partial(correct_dissipation, phi=phi, nu=state.nu, k=k),
             fixed=fixed,
         )
-        zero = FvMatrix.zeros(velocity.grid, ())
-        volume = velocity.grid.cell_volumes
-        k, k_perf = solve_transport(
-            k,
-            {
-                ddt_name(k.name): self.ddt(
-                    k, EquationName.TURBULENT_KINETIC_ENERGY, dt, r_delta_t
-                ),
-                div_name(k.name): fvm.div(phi, k),
-                laplacian_name(k.name, k_gamma.name): -fvm.laplacian(
-                    k_gamma, k
-                ),
-                production_name(K): zero.add_source(volume * generation),
-                dilatation_name(K): zero.susp((2.0 / 3.0) * div_u, k.data),
-                dissipation_name(K): zero.sp(epsilon.data / k.data),
-            },
-            phi,
-            self.solution,
-            self.operators,
-            equation_name=EquationName.TURBULENT_KINETIC_ENERGY,
+        solved_epsilon = epsilon_equation.solve(
+            epsilon,
+            context.solution,
+            dt=dt,
             final=final,
+            r_delta_t=r_delta_t,
+            memory=context.memory(EquationName.DISSIPATION_RATE),
             grad_mode=grad_mode,
+        )
+        epsilon, epsilon_perf = solved_epsilon.field, solved_epsilon.performance
+        k_equation = TurbulenceTransportEquation(
+            EquationName.TURBULENT_KINETIC_ENERGY,
+            context,
+            phi,
+            k_gamma,
+            KSourceTerms(generation, div_u, epsilon),
             floor=model.k_min,
         )
-        return self.rebuild(
+        solved_k = k_equation.solve(
+            k,
+            context.solution,
+            dt=dt,
+            final=final,
+            r_delta_t=r_delta_t,
+            memory=context.memory(EquationName.TURBULENT_KINETIC_ENERGY),
+            grad_mode=grad_mode,
+        )
+        k, k_perf = solved_k.field, solved_k.performance
+        return self.updater.rebuild(
             state,
             velocity,
             phi,
@@ -280,74 +469,32 @@ class KEpsilonFamily[C: (KEpsilonTurbulence, RealizableKETurbulence)](
         )
 
 
-class KEpsilonTransport(KEpsilonFamily[KEpsilonTurbulence]):
-    """Standard k-epsilon (OpenFOAM ``kEpsilon``)."""
-
-    info: ClassVar[TurbulenceModelInfo] = TurbulenceModelInfo(
+K_EPSILON = TurbulenceClosure(
+    KEpsilonTurbulence,
+    TurbulenceModelInfo(
         transported=(K, EPSILON),
         dimensions={
             K: dimTurbulentKineticEnergy,
             EPSILON: dimTurbulentDissipationRate,
         },
         terms={
-            EquationName.TURBULENT_KINETIC_ENERGY: _k_terms(),
-            EquationName.DISSIPATION_RATE: _epsilon_terms(dilatation=True),
+            EquationName.TURBULENT_KINETIC_ENERGY: transport_term_names(
+                K, DK_EFF, KSourceTerms.TERM_NAMES
+            ),
+            EquationName.DISSIPATION_RATE: transport_term_names(
+                EPSILON, DEPSILON_EFF, StandardEpsilonSources.TERM_NAMES
+            ),
         },
-    )
+    ),
+    KEpsilonEddyViscosity,
+    lambda config, context, updater: KEpsilonTransport(
+        config, context, updater, partial(StandardEpsilonSources, config)
+    ),
+)
 
-    @override
-    @classmethod
-    def eddy_viscosity(
-        cls, config: TurbulenceConfig, inputs: NutInputs
-    ) -> Float[Tensor, " C"]:
-        """``nut = Cmu k^2 / epsilon``.
-
-        Parameters
-        ----------
-        config : TurbulenceConfig
-            ``KEpsilonTurbulence`` supplying ``Cmu``.
-        inputs : NutInputs
-            ``k`` and ``epsilon``.
-
-        Returns
-        -------
-        Tensor
-            ``nut`` per cell.
-        """
-        assert isinstance(config, KEpsilonTurbulence)
-        k = inputs.field(K, dimTurbulentKineticEnergy).data
-        epsilon = inputs.field(EPSILON, dimTurbulentDissipationRate).data
-        return k.new_full((), config.Cmu) * k * k / epsilon
-
-    @override
-    def epsilon_sources(
-        self, inputs: EpsilonSourceInputs
-    ) -> dict[TermName, FvMatrix]:
-        model = self.config
-        nu = inputs.nu
-        c1 = nu.new_full((), model.C1)
-        c2 = nu.new_full((), model.C2)
-        c3 = nu.new_full((), model.C3)
-        k, epsilon = inputs.k.data, inputs.epsilon.data
-        zero = FvMatrix.zeros(inputs.k.grid, ())
-        volume = inputs.k.grid.cell_volumes
-        return {
-            # C1 G epsilon / k with the G of the k equation, so the two
-            # productions agree whatever nut holds.
-            production_name(EPSILON): zero.add_source(
-                volume * (c1 * inputs.generation * epsilon / k)
-            ),
-            dilatation_name(EPSILON): zero.susp(
-                ((2.0 / 3.0) * c1 - c3) * inputs.divergence, epsilon
-            ),
-            dissipation_name(EPSILON): zero.sp(c2 * epsilon / k),
-        }
-
-
-class RealizableTransport(KEpsilonFamily[RealizableKETurbulence]):
-    """Realizable k-epsilon (OpenFOAM ``realizableKE``)."""
-
-    info: ClassVar[TurbulenceModelInfo] = TurbulenceModelInfo(
+REALIZABLE_KE = TurbulenceClosure(
+    RealizableKETurbulence,
+    TurbulenceModelInfo(
         transported=(K, EPSILON),
         dimensions={
             K: dimTurbulentKineticEnergy,
@@ -355,62 +502,16 @@ class RealizableTransport(KEpsilonFamily[RealizableKETurbulence]):
         },
         needs_gradient=True,
         terms={
-            EquationName.TURBULENT_KINETIC_ENERGY: _k_terms(),
-            EquationName.DISSIPATION_RATE: _epsilon_terms(dilatation=False),
-        },
-    )
-
-    @override
-    @classmethod
-    def eddy_viscosity(
-        cls, config: TurbulenceConfig, inputs: NutInputs
-    ) -> Float[Tensor, " C"]:
-        """``nut = Cmu k^2 / epsilon`` with the realizable ``Cmu``.
-
-        Parameters
-        ----------
-        config : TurbulenceConfig
-            ``RealizableKETurbulence`` supplying ``A0``.
-        inputs : NutInputs
-            ``k``, ``epsilon`` and ``grad(U)``.
-
-        Returns
-        -------
-        Tensor
-            ``nut`` per cell.
-        """
-        assert isinstance(config, RealizableKETurbulence)
-        k = inputs.field(K, dimTurbulentKineticEnergy).data
-        epsilon = inputs.field(EPSILON, dimTurbulentDissipationRate).data
-        grad = inputs.require_gradient()
-        strain = dev_symm(grad)
-        s2 = 2.0 * mag_sqr(strain)
-        mag_s = torch.sqrt(s2)
-        triple = double_dot(torch.matmul(strain, strain), strain)
-        w = (2.0 * math.sqrt(2.0)) * triple / (mag_s * s2 + small_like(s2))
-        phis = torch.acos(torch.clamp(math.sqrt(6.0) * w, -1.0, 1.0)) / 3.0
-        as_ = math.sqrt(6.0) * torch.cos(phis)
-        us = torch.sqrt(s2 / 2.0 + mag_sqr(skew(grad)))
-        cmu = 1.0 / (k.new_full((), config.A0) + as_ * us * k / epsilon)
-        return cmu * k * k / epsilon
-
-    @override
-    def epsilon_sources(
-        self, inputs: EpsilonSourceInputs
-    ) -> dict[TermName, FvMatrix]:
-        model = self.config
-        k, epsilon = inputs.k.data, inputs.epsilon.data
-        mag_s = torch.sqrt(2.0 * mag_sqr(dev_symm(inputs.gradient)))
-        eta = mag_s * k / epsilon
-        c1 = torch.maximum(eta / (5.0 + eta), like_scalar(0.43, eta))
-        c2 = inputs.nu.new_full((), model.C2)
-        nu = torch.clamp(inputs.nu, min=0.0)
-        denominator = k + torch.sqrt(torch.clamp(nu * epsilon, min=0.0))
-        zero = FvMatrix.zeros(inputs.k.grid, ())
-        volume = inputs.k.grid.cell_volumes
-        return {
-            production_name(EPSILON): zero.add_source(
-                volume * (c1 * mag_s * epsilon)
+            EquationName.TURBULENT_KINETIC_ENERGY: transport_term_names(
+                K, DK_EFF, KSourceTerms.TERM_NAMES
             ),
-            dissipation_name(EPSILON): zero.sp(c2 * epsilon / denominator),
-        }
+            EquationName.DISSIPATION_RATE: transport_term_names(
+                EPSILON, DEPSILON_EFF, RealizableEpsilonSources.TERM_NAMES
+            ),
+        },
+    ),
+    RealizableEddyViscosity,
+    lambda config, context, updater: KEpsilonTransport(
+        config, context, updater, partial(RealizableEpsilonSources, config)
+    ),
+)

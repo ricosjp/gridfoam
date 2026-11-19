@@ -6,7 +6,7 @@ no-slip.
 
 from __future__ import annotations
 
-from typing import ClassVar, override
+from typing import ClassVar, final, override
 
 import torch
 from jaxtyping import Float
@@ -28,6 +28,7 @@ from gridfoam.core.grid._patch_faces import PatchFaces
 from gridfoam.meta.enums import BoundaryConditionType
 
 
+@final
 class DirichletBC(LocalBoundaryCondition):
     """Fixed value on both inflow and outflow faces."""
 
@@ -51,6 +52,7 @@ class DirichletBC(LocalBoundaryCondition):
         )
 
 
+@final
 class NeumannBC(LocalBoundaryCondition):
     """Fixed outward normal gradient."""
 
@@ -74,6 +76,7 @@ class NeumannBC(LocalBoundaryCondition):
         )
 
 
+@final
 class ZeroGradientBC(LocalBoundaryCondition):
     """Zero outward gradient, OpenFOAM ``zeroGradient``.
 
@@ -92,6 +95,7 @@ class ZeroGradientBC(LocalBoundaryCondition):
         )
 
 
+@final
 class EmptyBC(LocalBoundaryCondition):
     """OpenFOAM ``empty``: a patch left out of the finite-volume operators.
 
@@ -113,6 +117,7 @@ class EmptyBC(LocalBoundaryCondition):
         )
 
 
+@final
 class CalculatedBC(LocalBoundaryCondition):
     """Stored face value, OpenFOAM ``calculated``.
 
@@ -148,6 +153,7 @@ class CalculatedBC(LocalBoundaryCondition):
         )
 
 
+@final
 class NoSlipBC(LocalBoundaryCondition):
     """Velocity fixed at zero, OpenFOAM ``noSlip``.
 
@@ -170,6 +176,7 @@ class NoSlipBC(LocalBoundaryCondition):
         )
 
 
+@final
 class SlipBC(LocalBoundaryCondition):
     """Impermeable symmetry constraint, OpenFOAM ``basicSymmetry``.
 

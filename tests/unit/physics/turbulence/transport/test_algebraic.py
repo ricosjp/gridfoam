@@ -14,16 +14,14 @@ from tests.helpers.grids import make_grid
 from torch import Tensor
 
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.property import (
     SmagorinskyTurbulence,
     TurbulenceConfig,
 )
-from gridfoam.physics.turbulence.transport.algebraic import (
-    LaminarTransport,
-    SmagorinskyTransport,
-)
+from gridfoam.physics.turbulence.transport.factory import make_turbulence
 
 if TYPE_CHECKING:
     from tests.unit.physics.turbulence.conftest import ShearFlow
@@ -49,7 +47,7 @@ class TestNumerics:
         schemes: FvDiscretization,
         solution: SolverProvider,
     ) -> None:
-        model = LaminarTransport(LAMINAR, schemes, solution)
+        model = make_turbulence(LAMINAR, SolverContext(schemes, solution))
         state = model.correct(flow.velocity(), flow.phi(), flow.state())
         assert state.nut is not None
         assert state.nu_eff is not None
@@ -67,7 +65,7 @@ class TestNumerics:
         solution: SolverProvider,
         rate: float,
     ) -> None:
-        model = SmagorinskyTransport(SMAGORINSKY, schemes, solution)
+        model = make_turbulence(SMAGORINSKY, SolverContext(schemes, solution))
         state = model.correct(flow.velocity(rate), flow.phi(), flow.state())
         expected = _smagorinsky_nut(flow.grid.cell_volumes, rate)
         assert state.nut is not None
@@ -83,7 +81,7 @@ class TestNumerics:
         schemes: FvDiscretization,
         solution: SolverProvider,
     ) -> None:
-        model = SmagorinskyTransport(SMAGORINSKY, schemes, solution)
+        model = make_turbulence(SMAGORINSKY, SolverContext(schemes, solution))
         velocity, phi, state = flow.velocity(), flow.phi(), flow.state()
         plain = model.correct(velocity, phi, state)
         stepped = model.correct(
@@ -99,7 +97,7 @@ class TestNumerics:
         schemes: FvDiscretization,
         solution: SolverProvider,
     ) -> None:
-        model = SmagorinskyTransport(SMAGORINSKY, schemes, solution)
+        model = make_turbulence(SMAGORINSKY, SolverContext(schemes, solution))
         first = model.correct(flow.velocity(1.0), flow.phi(), flow.state())
         second = model.correct(flow.velocity(2.0), flow.phi(), first)
         assert first.nut is not None
@@ -112,7 +110,7 @@ class TestNumerics:
         schemes: FvDiscretization,
         solution: SolverProvider,
     ) -> None:
-        model = SmagorinskyTransport(SMAGORINSKY, schemes, solution)
+        model = make_turbulence(SMAGORINSKY, SolverContext(schemes, solution))
         built = model.momentum_viscosity(
             flow.state(), flow.velocity(1.0), flow.phi()
         )
@@ -135,7 +133,9 @@ class TestNumerics:
     ) -> None:
         def run(grid: AxisProjectedGrid) -> Tensor:
             flow = flow_on(grid)
-            model = SmagorinskyTransport(SMAGORINSKY, schemes, solution)
+            model = make_turbulence(
+                SMAGORINSKY, SolverContext(schemes, solution)
+            )
             state = model.correct(flow.velocity(), flow.phi(), flow.state())
             assert state.nu_eff is not None
             return state.nu_eff.data

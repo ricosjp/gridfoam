@@ -24,13 +24,12 @@ from gridfoam.boundary.correct import (
 from gridfoam.boundary.flow import correct_inlet_outlet
 from gridfoam.core.fields import CellField, FaceField, require_boundary
 from gridfoam.core.grid.interface import IGrid
-from gridfoam.equation.helper import find_relaxation_factor, weighted_sum
+from gridfoam.equation.helper import solve_relaxed, weighted_sum
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.fv.operators.div import gauss_div
 from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.linalg.performance import SolverPerformance
-from gridfoam.linalg.solve import solve
 from gridfoam.meta.enums import EquationName, SolverGradMode
 from gridfoam.meta.field_names import (
     NUT,
@@ -484,25 +483,15 @@ def solve_transport(
     performance : SolverPerformance
         Report from the linear solve.
     """
-    matrix = weighted_sum(equation_name, terms, operators)
-    factor = find_relaxation_factor(
-        solution.relaxation_factors.equations, field.name, final=final
+    # The shared equation path: relax, boundary cells, wall cells, solve.
+    solved, performance = solve_relaxed(
+        weighted_sum(equation_name, terms, operators),
+        field,
+        solution,
+        final=final,
+        grad_mode=grad_mode,
+        fixed=fixed,
     )
-    if factor is not None:
-        matrix = matrix.relaxed(factor, field.data)
-    boundary = field.boundary
-    if boundary is not None and boundary.values is not None:
-        matrix = matrix.with_fixed_values(
-            boundary.values.fixed_cells, boundary.values.fixed_values
-        )
-    if fixed is not None:
-        cells, values = fixed
-        matrix = matrix.with_fixed_values(cells, values)
-    config = solution.solver(field.name, final=final)
-    logger.info("Solving for %s", field.name)
-    values, performance = solve(matrix, config, field.data, grad_mode=grad_mode)
-    performance.log(field.name)
-    solved = field.with_data(values)
     return clamp_and_correct(
         solved, floor, phi, correct_boundaries
     ), performance

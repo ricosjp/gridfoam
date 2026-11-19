@@ -1,4 +1,4 @@
-"""Inputs and algebraic formulas of the turbulent viscosity.
+"""The turbulent-viscosity contract, its inputs and the algebraic formulas.
 
 ``nut`` follows OpenFOAM 2412 ``correctNut``. Each closure class under
 :mod:`gridfoam.physics.turbulence.transport` owns its ``nut`` formula and
@@ -10,8 +10,10 @@ Laminar models and ``turbulence off`` leave ``nut`` at zero.
 from __future__ import annotations
 
 import math
+from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import final, override
 
 import torch
 from jaxtyping import Float
@@ -35,6 +37,7 @@ from gridfoam.physics.turbulence._tensor import (
     mag_sqr,
     symm,
 )
+from gridfoam.physics.turbulence.models import turbulence_enabled
 from gridfoam.utils.dimensions import assert_compatible, dimViscosity
 from gridfoam.utils.safe import great_like, small_like
 
@@ -133,22 +136,114 @@ class NutInputs:
         return self.delta.to(dtype=nu.data.dtype, device=nu.data.device)
 
 
-def zero_nut(model: TurbulenceConfig, inputs: NutInputs) -> Float[Tensor, " C"]:
-    """Laminar ``nut = 0``.
+class IEddyViscosity(ABC):
+    """The ``nut`` formula of one closure, with its coefficients bound."""
+
+    @abstractmethod
+    def evaluate(self, inputs: NutInputs) -> Float[Tensor, " C"]:
+        """``nut`` per cell for an active closure.
+
+        Parameters
+        ----------
+        inputs : NutInputs
+            Fields the formula may read.
+
+        Returns
+        -------
+        Tensor
+            ``nut`` per cell.
+        """
+
+
+@final
+class ZeroEddyViscosity(IEddyViscosity):
+    """Laminar ``nut = 0``."""
+
+    @override
+    def evaluate(self, inputs: NutInputs) -> Float[Tensor, " C"]:
+        return inputs.nu.data.new_zeros(inputs.nu.grid.num_cells)
+
+
+@final
+class SmagorinskyEddyViscosity(IEddyViscosity):
+    """Smagorinsky LES (OpenFOAM ``Smagorinsky``).
 
     Parameters
     ----------
-    model : TurbulenceConfig
-        Unused closure settings.
+    config : SmagorinskyTurbulence
+        ``Ce`` and ``Ck``.
+    """
+
+    def __init__(self, config: SmagorinskyTurbulence) -> None:
+        self.config = config
+
+    @override
+    def evaluate(self, inputs: NutInputs) -> Float[Tensor, " C"]:
+        return smagorinsky_nut(self.config, inputs)
+
+
+@final
+class WaleEddyViscosity(IEddyViscosity):
+    """Wall-adapting local eddy-viscosity LES (OpenFOAM ``WALE``).
+
+    Parameters
+    ----------
+    config : WALETurbulence
+        ``Ck`` and ``Cw``.
+    """
+
+    def __init__(self, config: WALETurbulence) -> None:
+        self.config = config
+
+    @override
+    def evaluate(self, inputs: NutInputs) -> Float[Tensor, " C"]:
+        return wale_nut(self.config, inputs)
+
+
+@final
+class SigmaEddyViscosity(IEddyViscosity):
+    """Nicoud sigma LES (OpenFOAM ``sigma``).
+
+    Parameters
+    ----------
+    config : SigmaTurbulence
+        ``Csigma``.
+    """
+
+    def __init__(self, config: SigmaTurbulence) -> None:
+        self.config = config
+
+    @override
+    def evaluate(self, inputs: NutInputs) -> Float[Tensor, " C"]:
+        return sigma_nut(self.config, inputs)
+
+
+def turbulent_viscosity_field(
+    config: TurbulenceConfig, eddy: IEddyViscosity, inputs: NutInputs
+) -> CellField:
+    """``nut`` field of ``eddy``, zero when ``turbulence`` is switched off.
+
+    Parameters
+    ----------
+    config : TurbulenceConfig
+        Closure settings carrying the ``turbulence`` switch.
+    eddy : IEddyViscosity
+        Formula of the closure.
     inputs : NutInputs
-        Supplies the mesh size, dtype and device.
+        Fields the formula may read.
 
     Returns
     -------
-    Tensor
-        Zero per cell.
+    CellField
+        ``nut`` with dimension ``dimViscosity`` and no boundary.
     """
-    return inputs.nu.data.new_zeros(inputs.nu.grid.num_cells)
+    nu = inputs.nu
+    assert_compatible(nu.dimension, dimViscosity, "nu")
+    if not turbulence_enabled(config):
+        values = nu.data.new_zeros(nu.grid.num_cells)
+    else:
+        values = eddy.evaluate(inputs)
+    return eddy_viscosity_field(nu, values)
 
 
 def eddy_viscosity_field(nu: CellField, data: Float[Tensor, " C"]) -> CellField:

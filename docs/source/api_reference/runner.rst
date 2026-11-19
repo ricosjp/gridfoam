@@ -46,7 +46,7 @@ Physics modules
    :toctree: generated
    :template: autosummary/class.rst
 
-   PhysicsModule
+   IPhysicsModule
    FieldRequirement
 
 .. autosummary::

@@ -96,13 +96,38 @@ Turbulence interface
 
    ITurbulenceModel
 
-.. currentmodule:: gridfoam.physics.turbulence.transport.base
+.. currentmodule:: gridfoam.physics.turbulence.closure
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/class.rst
 
-   TurbulenceTransport
+   IEddyViscosity
+
+.. currentmodule:: gridfoam.physics.turbulence.transport.equation
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   ISourceTerms
+   TurbulenceTransportEquation
+
+.. currentmodule:: gridfoam.physics.turbulence.transport.updater
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   EddyViscosityUpdater
+
+.. currentmodule:: gridfoam.physics.turbulence.transport.spec
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   TurbulenceClosure
 
 Temperature equation
 --------------------

@@ -69,8 +69,8 @@ class BoundaryInputs:
     """Fields, fluxes and constants that coupled conditions may read.
 
     Every entry is optional. A condition takes what it needs through
-    :meth:`CoupledBoundaryCondition.need` and fails with its own name
-    when an entry is absent.
+    :func:`require_input` and fails with its own name when an entry is
+    absent.
     Add an attribute here when a new condition reads a new input.
 
     Attributes
@@ -162,27 +162,32 @@ class CoupledBoundaryCondition(BoundaryCondition, ABC):
             An input the condition needs is missing from ``inputs``.
         """
 
-    def need[V](self, value: V | None, name: str) -> V:
-        """Return an input of :meth:`evaluate_with`, or fail naming it.
 
-        Parameters
-        ----------
-        value : object or None
-            The ``BoundaryInputs`` attribute the condition reads.
-        name : str
-            Its name in the error message.
+def require_input[V](
+    condition: BoundaryCondition, value: V | None, name: str
+) -> V:
+    """Return an input of ``evaluate_with``, or fail naming the condition.
 
-        Returns
-        -------
-        object
-            ``value``, never ``None``.
+    Parameters
+    ----------
+    condition : BoundaryCondition
+        Condition that reads the input; its type names the error.
+    value : object or None
+        The ``BoundaryInputs`` attribute the condition reads.
+    name : str
+        Its name in the error message.
 
-        Raises
-        ------
-        ValueError
-            ``value`` is ``None``; the message reads
-            ``"<condition type> requires <name>"``.
-        """
-        if value is None:
-            raise ValueError(f"{self.type.value} requires {name}")
-        return value
+    Returns
+    -------
+    object
+        ``value``, never ``None``.
+
+    Raises
+    ------
+    ValueError
+        ``value`` is ``None``; the message reads
+        ``"<condition type> requires <name>"``.
+    """
+    if value is None:
+        raise ValueError(f"{condition.type.value} requires {name}")
+    return value

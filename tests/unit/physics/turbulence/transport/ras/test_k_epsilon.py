@@ -15,6 +15,7 @@ from tests.helpers.grids import make_grid
 from torch import Tensor
 
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.property import (
@@ -24,10 +25,8 @@ from gridfoam.meta.config.property import (
 )
 from gridfoam.meta.field_names import EPSILON, K
 from gridfoam.physics.turbulence.state import store_old_time
-from gridfoam.physics.turbulence.transport.ras.k_epsilon import (
-    KEpsilonTransport,
-    RealizableTransport,
-)
+from gridfoam.physics.turbulence.transport.factory import make_turbulence
+from gridfoam.physics.turbulence.transport.interfaces import ITurbulenceModel
 from gridfoam.physics.turbulence.transport.registry import turbulent_viscosity
 from gridfoam.utils.dimensions import dimViscosity
 
@@ -57,16 +56,14 @@ def _shear_gradient(cells: int, rate: float) -> Tensor:
 
 def _standard(
     schemes: FvDiscretization, solution: SolverProvider
-) -> KEpsilonTransport:
-    assert isinstance(STANDARD, KEpsilonTurbulence)
-    return KEpsilonTransport(STANDARD, schemes, solution)
+) -> ITurbulenceModel:
+    return make_turbulence(STANDARD, SolverContext(schemes, solution))
 
 
 def _realizable(
     schemes: FvDiscretization, solution: SolverProvider
-) -> RealizableTransport:
-    assert isinstance(REALIZABLE, RealizableKETurbulence)
-    return RealizableTransport(REALIZABLE, schemes, solution)
+) -> ITurbulenceModel:
+    return make_turbulence(REALIZABLE, SolverContext(schemes, solution))
 
 
 class TestErrorHandling:

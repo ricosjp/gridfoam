@@ -1,4 +1,4 @@
-"""Shared ``nut`` refresh and momentum viscosity of every closure."""
+"""The ``nut`` refresh and momentum viscosity every model delegates to."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from pydantic import TypeAdapter
 from gridfoam.algorithm.result import SolveRecord
 from gridfoam.boundary.conditions.wall import NutKWallFunctionBC
 from gridfoam.core.fields import CellField
+from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.performance import (
     ScalarPerformance,
@@ -18,19 +19,13 @@ from gridfoam.linalg.performance import (
 )
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.property import (
-    KEpsilonTurbulence,
-    SmagorinskyTurbulence,
     TurbulenceConfig,
 )
 from gridfoam.meta.enums import DomainBoundaryPatch as Patch
 from gridfoam.meta.field_names import EPSILON, FieldName, K
 from gridfoam.physics.turbulence.state import TurbulenceState
-from gridfoam.physics.turbulence.transport.algebraic import (
-    SmagorinskyTransport,
-)
-from gridfoam.physics.turbulence.transport.ras.k_epsilon import (
-    KEpsilonTransport,
-)
+from gridfoam.physics.turbulence.transport.registry import closure_of
+from gridfoam.physics.turbulence.transport.updater import EddyViscosityUpdater
 from gridfoam.utils.dimensions import (
     dimTurbulentDissipationRate,
     dimTurbulentKineticEnergy,
@@ -54,17 +49,19 @@ CMU = 0.09
 @pytest.fixture
 def k_epsilon(
     schemes: FvDiscretization, solution: SolverProvider
-) -> KEpsilonTransport:
-    assert isinstance(K_EPSILON, KEpsilonTurbulence)
-    return KEpsilonTransport(K_EPSILON, schemes, solution)
+) -> EddyViscosityUpdater:
+    return closure_of(K_EPSILON).updater(
+        K_EPSILON, SolverContext(schemes, solution)
+    )
 
 
 @pytest.fixture
 def smagorinsky(
     schemes: FvDiscretization, solution: SolverProvider
-) -> SmagorinskyTransport:
-    assert isinstance(SMAGORINSKY, SmagorinskyTurbulence)
-    return SmagorinskyTransport(SMAGORINSKY, schemes, solution)
+) -> EddyViscosityUpdater:
+    return closure_of(SMAGORINSKY).updater(
+        SMAGORINSKY, SolverContext(schemes, solution)
+    )
 
 
 def _k_epsilon_state(
@@ -86,7 +83,7 @@ def _uniform(flow: ShearFlow, value: float) -> torch.Tensor:
 
 class TestErrorHandling:
     def test_nut_wall_function_requires_k(
-        self, flow: ShearFlow, k_epsilon: KEpsilonTransport
+        self, flow: ShearFlow, k_epsilon: EddyViscosityUpdater
     ) -> None:
         template = flow.scalar(
             "nut",
@@ -101,26 +98,26 @@ class TestErrorHandling:
             nut=template,
         )
         with pytest.raises(ValueError, match="nutkWallFunction requires k"):
-            k_epsilon.lagged_nut(state, flow.velocity(), flow.phi(), None)
+            k_epsilon.lagged(state, flow.velocity(), flow.phi(), None)
 
 
 class TestNumerics:
     def test_gradient_is_only_formed_when_the_model_reads_it(
         self,
         flow: ShearFlow,
-        k_epsilon: KEpsilonTransport,
-        smagorinsky: SmagorinskyTransport,
+        k_epsilon: EddyViscosityUpdater,
+        smagorinsky: EddyViscosityUpdater,
     ) -> None:
         velocity, phi = flow.velocity(2.0), flow.phi()
-        assert k_epsilon.closure_gradient(velocity, phi) is None
-        gradient = smagorinsky.closure_gradient(velocity, phi)
+        assert k_epsilon.gradient(velocity, phi) is None
+        gradient = smagorinsky.gradient(velocity, phi)
         assert gradient is not None
         expected = torch.zeros(flow.grid.num_cells, 3, 3, dtype=DTYPE)
         expected[:, 0, 1] = 2.0
         torch.testing.assert_close(gradient, expected)
 
     def test_rebuild_forms_nut_and_the_effective_viscosity(
-        self, flow: ShearFlow, k_epsilon: KEpsilonTransport
+        self, flow: ShearFlow, k_epsilon: EddyViscosityUpdater
     ) -> None:
         records = (
             SolveRecord(
@@ -150,7 +147,7 @@ class TestNumerics:
         assert rebuilt.nu_eff.boundary.values is not None
 
     def test_rebuild_uses_the_supplied_fields_over_the_stored_ones(
-        self, flow: ShearFlow, k_epsilon: KEpsilonTransport
+        self, flow: ShearFlow, k_epsilon: EddyViscosityUpdater
     ) -> None:
         state = _k_epsilon_state(flow)
         new_k = flow.scalar("k", 1.0, dimTurbulentKineticEnergy)
@@ -165,7 +162,7 @@ class TestNumerics:
         )
 
     def test_rebuild_keeps_the_patch_conditions_of_the_stored_nut(
-        self, flow: ShearFlow, k_epsilon: KEpsilonTransport
+        self, flow: ShearFlow, k_epsilon: EddyViscosityUpdater
     ) -> None:
         state = _k_epsilon_state(
             flow, nut=flow.scalar("nut", 0.0, dimViscosity)
@@ -176,10 +173,10 @@ class TestNumerics:
         assert set(rebuilt.nut.boundary.patches) == set(flow.grid.patches)
 
     def test_lagged_nut_keeps_the_stored_values(
-        self, flow: ShearFlow, k_epsilon: KEpsilonTransport
+        self, flow: ShearFlow, k_epsilon: EddyViscosityUpdater
     ) -> None:
         stored = flow.scalar("nut", 0.123, dimViscosity)
-        nut = k_epsilon.lagged_nut(
+        nut = k_epsilon.lagged(
             _k_epsilon_state(flow, nut=stored),
             flow.velocity(),
             flow.phi(),
@@ -188,15 +185,15 @@ class TestNumerics:
         torch.testing.assert_close(nut.data, stored.data)
 
     def test_lagged_nut_is_recomputed_when_absent(
-        self, flow: ShearFlow, k_epsilon: KEpsilonTransport
+        self, flow: ShearFlow, k_epsilon: EddyViscosityUpdater
     ) -> None:
-        nut = k_epsilon.lagged_nut(
+        nut = k_epsilon.lagged(
             _k_epsilon_state(flow), flow.velocity(), flow.phi(), None
         )
         torch.testing.assert_close(nut.data, _uniform(flow, CMU * 4.0 / 0.5))
 
     def test_stored_effective_viscosity_is_reused(
-        self, flow: ShearFlow, k_epsilon: KEpsilonTransport
+        self, flow: ShearFlow, k_epsilon: EddyViscosityUpdater
     ) -> None:
         built = k_epsilon.momentum_viscosity(
             _k_epsilon_state(flow), flow.velocity(), flow.phi()
@@ -212,7 +209,7 @@ class TestNumerics:
         assert again.nut is built.nut
 
     def test_first_call_builds_nut_from_the_closure(
-        self, flow: ShearFlow, smagorinsky: SmagorinskyTransport
+        self, flow: ShearFlow, smagorinsky: EddyViscosityUpdater
     ) -> None:
         built = smagorinsky.momentum_viscosity(
             flow.state(), flow.velocity(2.0), flow.phi()

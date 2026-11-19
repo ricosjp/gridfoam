@@ -141,11 +141,12 @@ class ICoupledStage(ABC):
     the algorithms.
     """
 
+    @abstractmethod
     def archive(self, state: CouplingState, time: StepTime) -> CouplingState:
         """Store the old time levels of this stage's fields.
 
-        Called once at the start of a transient step. The default stage
-        keeps no history.
+        Called once at the start of a transient step. A stage without a
+        time derivative returns ``state`` unchanged.
 
         Parameters
         ----------
@@ -159,7 +160,6 @@ class ICoupledStage(ABC):
         CouplingState
             State whose fields of this stage carry ``old_time``.
         """
-        return state
 
     @abstractmethod
     def solve(
