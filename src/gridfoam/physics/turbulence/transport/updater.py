@@ -121,7 +121,7 @@ class EddyViscosityUpdater:
         velocity: CellField,
         phi: FaceField,
     ) -> TurbulenceState:
-        """Stored ``nu_eff``, or ``nut`` and ``nu_eff`` built once.
+        """Return stored ``nu_eff``, or build ``nut`` and ``nu_eff`` once.
 
         Parameters
         ----------

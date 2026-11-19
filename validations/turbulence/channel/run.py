@@ -41,6 +41,7 @@ from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.interface import IGrid
+from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.operators.laplacian import laplacian
 from gridfoam.linalg.solve import solve
@@ -60,6 +61,7 @@ from gridfoam.meta.enums import (
     PreconditionerType,
     SolverType,
 )
+from gridfoam.meta.field_names import EPSILON, NU_TILDA, K
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.physics.turbulence.transport.factory import make_turbulence
 from gridfoam.utils.dimensions import (
@@ -141,7 +143,7 @@ def _run(model: TurbulenceConfig, n_cells: int) -> tuple[Tensor, Tensor, int]:
     phi = FaceField.zeros(mesh, dimVolumetricFlux, name="phi")
     schemes = _schemes()
     solution = SolverProvider(_solution())
-    transport = make_turbulence(model, schemes, solution)
+    transport = make_turbulence(model, SolverContext(schemes, solution))
     velocity = _vector(mesh, speed)
     steps = 0
     while steps < _ITERS:
@@ -182,7 +184,10 @@ def _initial_k_epsilon(mesh: IGrid, distance: Tensor) -> TurbulenceState:
         NutKWallFunctionBC(),
     )
     return TurbulenceState(
-        nu, k=k, epsilon=epsilon, wall_distance=distance, nut=nut
+        nu,
+        {K: k, EPSILON: epsilon},
+        wall_distance=distance,
+        nut=nut,
     )
 
 
@@ -200,7 +205,7 @@ def _initial_spalart(mesh: IGrid, distance: Tensor) -> TurbulenceState:
         mesh, torch.zeros(mesh.num_cells, dtype=mesh.dtype), "nut", zero
     )
     return TurbulenceState(
-        nu, nu_tilda=nu_tilda, wall_distance=distance, nut=nut
+        nu, {NU_TILDA: nu_tilda}, wall_distance=distance, nut=nut
     )
 
 
