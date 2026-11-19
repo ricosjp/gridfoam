@@ -55,6 +55,7 @@ class SpalartAllmarasTransport(TurbulenceTransport[SpalartAllmarasTurbulence]):
 
     info: ClassVar[TurbulenceModelInfo] = TurbulenceModelInfo(
         transported=(NU_TILDA,),
+        dimensions={NU_TILDA: dimViscosity},
         needs_wall_distance=True,
         terms={
             EquationName.MODIFIED_VISCOSITY: convection_diffusion_terms(

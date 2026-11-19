@@ -23,9 +23,10 @@ A turbulence closure is one ``TurbulenceTransport`` subclass
 own module:
 
 ``info``
-   A ``TurbulenceModelInfo``: the transported field names, whether the
-   closure reads the wall distance or ``grad(U)``, and the term names its
-   equations assemble.
+   A ``TurbulenceModelInfo``: the transported field names and their
+   dimensions, whether the closure reads the wall distance or ``grad(U)``,
+   and the term names its equations assemble. The runner validates the
+   case and allocates time histories from this declaration alone.
 ``eddy_viscosity``
    The ``nut`` formula. It reads its inputs through ``NutInputs``, which
    checks the presence and dimension of each transported field.
@@ -50,6 +51,32 @@ Temperature, buoyancy, and radiation are implemented under ``physics/heat/``.
 A new physical domain can be a sibling package that uses ``fv`` and
 ``equation``. Pass coupling inputs explicitly and keep the model independent
 of ``algorithm`` and ``runner``.
+
+Connect the model to the runner
+-------------------------------
+
+The runner knows no model by name. Each model it composes is a
+``PhysicsModule`` in ``runner/modules.py`` that declares, with empty
+defaults:
+
+``fields``
+   A ``FieldRequirement`` per field it reads or solves: the dimension to
+   check, the component shape when the case must define the field, whether
+   ``fvSolution`` must name a solver, and whether the field has a time
+   derivative (``localEuler`` then needs ``rDeltaT``).
+``memory_equations``
+   Equations that keep a Crank–Nicolson history.
+``reported_fields``
+   Fields whose residuals ``solverInfo`` reports by default.
+``initialise``
+   Field preparation once velocity, pressure, ``phi`` and ``nu`` exist.
+``coupled_stages``
+   ``ICoupledStage`` instances solved before the pressure equation.
+
+A new turbulence closure needs no module of its own: ``TurbulenceModule``
+reads everything from its ``info``. A new physical domain adds a module
+and one line to ``select_modules``, which decides from the configuration
+which modules a case uses.
 
 Validate the model
 ------------------

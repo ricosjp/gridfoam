@@ -18,6 +18,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
+from phlower_tensor import PhlowerDimensionTensor
+
 from gridfoam.meta.config.property import TurbulenceConfig
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import FieldName
@@ -41,6 +43,8 @@ class TurbulenceModelInfo:
         Term names each transport equation assembles, keyed by the
         equation name, independently of the transported field name.
         These are the term names an operator-weight mapping may scale.
+    dimensions : mapping of FieldName to PhlowerDimensionTensor
+        Dimension of each transported field, checked against the case.
     """
 
     transported: tuple[FieldName, ...] = ()
@@ -49,6 +53,15 @@ class TurbulenceModelInfo:
     terms: Mapping[EquationName, frozenset[TermName]] = field(
         default_factory=lambda: MappingProxyType({})
     )
+    dimensions: Mapping[FieldName, PhlowerDimensionTensor] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+
+    def __post_init__(self) -> None:
+        if set(self.dimensions) != set(self.transported):
+            raise ValueError(
+                "dimensions must name exactly the transported fields"
+            )
 
 
 def turbulence_enabled(model: TurbulenceConfig) -> bool:

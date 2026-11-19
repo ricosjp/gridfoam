@@ -37,6 +37,24 @@ Case execution
    SnapshotWriter
    PostProcessor
 
+Physics modules
+---------------
+
+.. currentmodule:: gridfoam.runner.modules
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   PhysicsModule
+   FieldRequirement
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/function.rst
+
+   select_modules
+
 Differentiable flow problems
 ----------------------------
 

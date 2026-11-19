@@ -9,39 +9,16 @@ import torch
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.top import load_config
-from gridfoam.meta.config.user_defined_eq import FieldDiffusivity
-from gridfoam.meta.enums import ApplicationType, DdtScheme, RadiationModelType
+from gridfoam.meta.enums import DdtScheme
 from gridfoam.meta.field_names import (
-    ALPHA_T,
-    EPSILON,
-    INCIDENT_RADIATION,
-    NU,
-    NU_TILDA,
-    NUT,
-    P_RGH,
-    PRESSURE,
-    TEMPERATURE,
-    VELOCITY,
-    VELOCITY_POTENTIAL,
-    K,
+    FieldName,
 )
-from gridfoam.physics.turbulence.transport.registry import (
-    model_info,
-    solves_transport,
-)
+from gridfoam.runner.modules import select_modules
 from gridfoam.utils.dimensions import (
     PhlowerDimensionTensor,
     assert_compatible,
-    dimEnergyFlux,
-    dimKinematicPressure,
     dimless,
-    dimTemperature,
     dimTime,
-    dimTurbulentDissipationRate,
-    dimTurbulentKineticEnergy,
-    dimVelocity,
-    dimVelocityPotential,
-    dimViscosity,
 )
 
 type CaseSource = str | Path | GridfoamConfig
@@ -68,7 +45,8 @@ def validate_case(config: GridfoamConfig, scheme: IDiscretization) -> None:
     """Check field shapes, dimensions and solvers of a parsed case.
 
     Structural rules (algorithm choice, reserved names, flux names) are
-    enforced when the YAML is loaded. This pass needs the discretisation
+    enforced when the YAML is loaded. This pass checks what each
+    physics module declares in ``fields``, and needs the discretisation
     to detect ``localEuler`` and to look up linear solvers.
 
     Parameters
@@ -84,55 +62,19 @@ def validate_case(config: GridfoamConfig, scheme: IDiscretization) -> None:
         A field shape, dimension, equation or solver requirement is not
         met.
     """
-    sim, solution = config.simulator, config.simulator.fv_solution
-    fields = sim.conditions
-    required: dict[str, tuple[int, ...]] = {}
-    transient_fields: set[str] = set()
-    if sim.application is ApplicationType.INCOMPRESSIBLE_FLOW:
-        properties = sim.flow_properties
-        pressure = P_RGH if P_RGH in fields else PRESSURE
-        required.update({VELOCITY: (3,), pressure: ()})
-        transient_fields.add(VELOCITY)
-        if solves_transport(properties.turbulence):
-            for name in model_info(properties.turbulence).transported:
-                required[name] = ()
+    solution = config.simulator.fv_solution
+    conditions = config.simulator.conditions
+    transient_fields: set[FieldName] = set()
+    for module in select_modules(config):
+        for name, requirement in module.fields().items():
+            if requirement.shape is not None:
+                _require_shape(config, name, requirement.shape)
+            if requirement.dimension is not None and name in conditions:
+                _require_dimension(config, name, requirement.dimension)
+            if requirement.solved:
+                solution.solver(name)
+            if requirement.transient:
                 transient_fields.add(name)
-        if properties.boussinesq is not None:
-            required[TEMPERATURE] = ()
-            transient_fields.add(TEMPERATURE)
-        if (
-            properties.radiation is not None
-            and properties.radiation.model is not RadiationModelType.NONE
-        ):
-            solution.solver(INCIDENT_RADIATION)
-        if solution.potential_flow is not None:
-            solution.solver(VELOCITY_POTENTIAL)
-        for name, dimension in {
-            VELOCITY: dimVelocity,
-            PRESSURE: dimKinematicPressure,
-            P_RGH: dimKinematicPressure,
-            VELOCITY_POTENTIAL: dimVelocityPotential,
-            TEMPERATURE: dimTemperature,
-            NU: dimViscosity,
-            NUT: dimViscosity,
-            NU_TILDA: dimViscosity,
-            ALPHA_T: dimViscosity,
-            K: dimTurbulentKineticEnergy,
-            EPSILON: dimTurbulentDissipationRate,
-            INCIDENT_RADIATION: dimEnergyFlux,
-        }.items():
-            if name in fields:
-                _require_dimension(config, name, dimension)
-    for spec in sim.equations:
-        required[spec.field] = ()
-        if isinstance(spec.diffusivity, FieldDiffusivity):
-            _require_shape(config, spec.diffusivity.field, ())
-            _require_dimension(config, spec.diffusivity.field, dimViscosity)
-        if spec.is_transient:
-            transient_fields.add(spec.field)
-    for name, shape in required.items():
-        _require_shape(config, name, shape)
-        solution.solver(name)
     if solution.SIMPLE is None:
         for name in transient_fields:
             if scheme.ddt_scheme(name).scheme is DdtScheme.LOCAL_EULER:

@@ -5,34 +5,17 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from gridfoam.algorithm import make_flow_algorithm, potential_flow
-from gridfoam.algorithm.coupling.iteration import default_coupled_stages
-from gridfoam.algorithm.support.wall_distance import (
-    wall_distance,
-    wall_patch_names,
-)
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
 from gridfoam.equation.context import SolverContext
 from gridfoam.meta.enums import ApplicationType
 from gridfoam.meta.field_names import (
-    ALPHA_T,
-    INCIDENT_RADIATION,
-    NUT,
+    NU,
     P_RGH,
     PHI,
     PRESSURE,
-    TEMPERATURE,
     VELOCITY,
     VELOCITY_POTENTIAL,
-    K,
-)
-from gridfoam.physics.heat.boussinesq import TemperatureEquation, refresh_alphat
-from gridfoam.physics.heat.radiation import create_radiation_state
-from gridfoam.physics.turbulence.state import TurbulenceState
-from gridfoam.physics.turbulence.transport.factory import make_turbulence
-from gridfoam.physics.turbulence.transport.registry import (
-    model_info,
-    solves_transport,
 )
 from gridfoam.runner.fields import initial_pressure, initialise_flow
 
@@ -61,7 +44,7 @@ def initialise_models(
         Molecular viscosity carried from the previous mesh.
     """
     sim = case.config.simulator
-    fields, mesh = case.fields, case.mesh
+    fields = case.fields
     scheme, solution, memories = case.scheme, case.solution, case.memories
     if sim.application is ApplicationType.EQUATIONS:
         case.fields = {
@@ -88,57 +71,19 @@ def initialise_models(
         fields[pressure_name] = initial_pressure(
             fields[pressure_name], result.velocity, result.phi
         )
-    model = properties.turbulence
-    info = model_info(model)
-    nu = case.molecular_viscosity(previous_nu)
-    distance = (
-        wall_distance(mesh.grid, wall_patch_names(fields))
-        if info.needs_wall_distance and solves_transport(model)
-        else None
-    )
-    transported = {
-        name: fields[name] for name in info.transported if name in fields
-    }
-    state = TurbulenceState(
-        nu,
-        transported,
-        nut=fields.get(NUT),
-        wall_distance=distance,
-    )
-    turbulence_state = make_turbulence(
-        model, scheme, solution
-    ).momentum_viscosity(state, fields[VELOCITY], case.fluxes[PHI])
-    case.turbulence_state = turbulence_state
-    case.radiation = create_radiation_state(
-        mesh.grid, properties.radiation, fields.get(INCIDENT_RADIATION)
-    )
-    case.sync_models()
-    heat = properties.boussinesq
-    if heat is not None:
-        eddy = turbulence_state.nut
-        alphat = fields.get(ALPHA_T)
-        if alphat is not None:
-            alphat = refresh_alphat(
-                alphat, case.fluxes[PHI], nu, eddy, fields.get(K), heat
-            )
-            fields[ALPHA_T] = alphat
-        fields[TEMPERATURE] = TemperatureEquation(
-            scheme,
-            case.fluxes[PHI],
-            nu,
-            eddy,
-            heat,
-            alphat=alphat,
-            radiation=case.radiation,
-        ).correct(fields[TEMPERATURE])
+    fields[NU] = case.molecular_viscosity(previous_nu)
+    for module in case.modules:
+        module.initialise(case)
     fv = sim.fv_solution
     context = SolverContext(scheme, solution, memories=memories)
     case.algorithm = make_flow_algorithm(
         context,
         fv,
-        turbulence_model=model,
-        heat=heat,
-        coupled=default_coupled_stages(
-            context, heat, radiation=properties.radiation
+        turbulence_model=properties.turbulence,
+        heat=properties.boussinesq,
+        coupled=tuple(
+            stage
+            for module in case.modules
+            for stage in module.coupled_stages(context)
         ),
     )

@@ -12,19 +12,13 @@ from torch import Tensor
 
 from gridfoam.meta.config import GridfoamConfig, PostProcessingConfig
 from gridfoam.meta.field_names import (
-    INCIDENT_RADIATION,
     NU_EFF,
     PHI,
     TEMPERATURE,
-    VELOCITY,
     FieldName,
     field_name,
 )
 from gridfoam.physics.heat.boussinesq import absolute_pressure
-from gridfoam.physics.turbulence.transport.registry import (
-    model_info,
-    solves_transport,
-)
 from gridfoam.post._csv import CsvSeries
 from gridfoam.post.diagnostics import DiagnosticsCollector
 from gridfoam.post.forces import ForceEvaluator
@@ -113,17 +107,8 @@ class PostProcessor:
                 case.mesh.grid, self.config.force_coeff, case.scheme
             )
         selected: list[FieldName] = [
-            field_name(spec.field) for spec in sim.equations
+            name for module in case.modules for name in module.reported_fields()
         ]
-        if case.algorithm is not None:
-            selected = [VELOCITY, case.pressure_name, *selected]
-            properties = sim.flow_properties
-            if solves_transport(properties.turbulence):
-                selected.extend(model_info(properties.turbulence).transported)
-            if properties.boussinesq is not None:
-                selected.append(TEMPERATURE)
-            if case.radiation is not None:
-                selected.append(INCIDENT_RADIATION)
         if (
             self.config.solver_info is not None
             and self.config.solver_info.fields is not None

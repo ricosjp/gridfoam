@@ -285,6 +285,10 @@ class KEpsilonTransport(KEpsilonFamily[KEpsilonTurbulence]):
 
     info: ClassVar[TurbulenceModelInfo] = TurbulenceModelInfo(
         transported=(K, EPSILON),
+        dimensions={
+            K: dimTurbulentKineticEnergy,
+            EPSILON: dimTurbulentDissipationRate,
+        },
         terms={
             EquationName.TURBULENT_KINETIC_ENERGY: _k_terms(),
             EquationName.DISSIPATION_RATE: _epsilon_terms(dilatation=True),
@@ -345,6 +349,10 @@ class RealizableTransport(KEpsilonFamily[RealizableKETurbulence]):
 
     info: ClassVar[TurbulenceModelInfo] = TurbulenceModelInfo(
         transported=(K, EPSILON),
+        dimensions={
+            K: dimTurbulentKineticEnergy,
+            EPSILON: dimTurbulentDissipationRate,
+        },
         needs_gradient=True,
         terms={
             EquationName.TURBULENT_KINETIC_ENERGY: _k_terms(),

@@ -44,7 +44,6 @@ def transfer_simulation(case: Simulation) -> None:
         fluxes={},
         algorithm=None,
         turbulence_state=None,
-        radiation=None,
         memories={name: CrankNicolsonMemory() for name in case.memories},
         equation_memories={
             name: CrankNicolsonMemory() for name in case.equation_memories
@@ -55,7 +54,6 @@ def transfer_simulation(case: Simulation) -> None:
     case.fields, case.fluxes = candidate.fields, candidate.fluxes
     case.algorithm = candidate.algorithm
     case.turbulence_state = candidate.turbulence_state
-    case.radiation = candidate.radiation
     case.memories = candidate.memories
     case.equation_memories = candidate.equation_memories
     case.initial_residuals = None

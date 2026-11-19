@@ -34,19 +34,16 @@ from gridfoam.meta.config.property import ArrheniusFactor
 from gridfoam.meta.config.type import Float3
 from gridfoam.meta.enums import EquationName, EquationStage
 from gridfoam.meta.field_names import (
-    INCIDENT_RADIATION,
     NU,
     NU_EFF,
     NUT,
     PHI,
     PRESSURE,
-    QR,
     VELOCITY,
     FieldName,
     field_name,
 )
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
-from gridfoam.physics.heat.radiation import RadiationState
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.runner._equations import (
     R_DELTA_T,
@@ -55,15 +52,8 @@ from gridfoam.runner._equations import (
 )
 from gridfoam.runner._remesh import transfer_simulation
 from gridfoam.runner.interfaces import ICase, IMeshBuilder
+from gridfoam.runner.modules import PhysicsModule, select_modules
 from gridfoam.runner.state import RunState
-
-_MEMORY_EQUATIONS = (
-    EquationName.MOMENTUM,
-    EquationName.TEMPERATURE,
-    EquationName.TURBULENT_KINETIC_ENERGY,
-    EquationName.DISSIPATION_RATE,
-    EquationName.MODIFIED_VISCOSITY,
-)
 
 
 class _AfterPressureEquations(IAfterPressureCorrection):
@@ -117,8 +107,8 @@ class Simulation(ICase):
         Current face fluxes.
     turbulence_state : TurbulenceState or None
         Molecular viscosity and transported turbulence fields.
-    radiation : RadiationState or None
-        P1 radiation state.
+    modules : tuple of PhysicsModule
+        Physical models the case enables, in initialisation order.
     memories : dict of EquationName to CrankNicolsonMemory
         Crank-Nicolson histories of the flow equations.
     equation_memories : dict of str to CrankNicolsonMemory
@@ -137,7 +127,7 @@ class Simulation(ICase):
     algorithm: IFlowAlgorithm | None = None
     fluxes: dict[FieldName, FaceField] = field(default_factory=dict)
     turbulence_state: TurbulenceState | None = None
-    radiation: RadiationState | None = None
+    modules: tuple[PhysicsModule, ...] = ()
     memories: dict[EquationName, CrankNicolsonMemory] = field(
         default_factory=dict
     )
@@ -171,14 +161,18 @@ class Simulation(ICase):
             Case whose models are not assembled yet.
         """
         sim = config.simulator
+        modules = select_modules(config)
         return cls(
             config,
             mesh,
             fields,
             FvDiscretization(sim.fv_schemes),
             SolverProvider(sim.fv_solution),
+            modules=modules,
             memories={
-                name: CrankNicolsonMemory() for name in _MEMORY_EQUATIONS
+                name: CrankNicolsonMemory()
+                for module in modules
+                for name in module.memory_equations()
             },
             equation_memories={
                 spec.name: CrankNicolsonMemory() for spec in sim.equations
@@ -293,9 +287,6 @@ class Simulation(ICase):
             for name, value in ((NUT, state.nut), (NU_EFF, state.nu_eff)):
                 if value is not None:
                     self.fields[name] = value
-        if self.radiation is not None:
-            self.fields[INCIDENT_RADIATION] = self.radiation.G
-            self.fluxes[QR] = self.radiation.qr
 
     @override
     def step(self, index: int, time: float, dt: float, dt0: float) -> RunState:
@@ -389,10 +380,3 @@ class Simulation(ICase):
         self.fields[VELOCITY] = state.velocity
         self.fields[self.pressure_name] = state.pressure
         self.fluxes[PHI] = state.phi
-        radiation = self.radiation
-        if radiation is not None:
-            self.radiation = replace(
-                radiation,
-                G=state.fields.get(INCIDENT_RADIATION, radiation.G),
-                qr=state.fluxes.get(QR, radiation.qr),
-            )
