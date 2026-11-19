@@ -417,7 +417,7 @@ def _euler_pressure(
         # zero gradient.
         return correct_coupled_boundary(
             current,
-            BoundaryInputs(phi=phi, U=velocity),
+            BoundaryInputs(phi=phi, velocity=velocity),
             substitutes={FixedFluxPressureBC: ZeroGradientBC()},
         )
 

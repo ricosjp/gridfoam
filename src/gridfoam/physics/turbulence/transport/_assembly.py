@@ -15,8 +15,8 @@ from gridfoam.boundary.conditions.types import BoundaryInputs
 from gridfoam.boundary.conditions.wall import (
     EpsilonWallFunctionBC,
     wall_cell_dissipation,
-    weighted_cell_mean,
 )
+from gridfoam.boundary.conditions.wall_law import weighted_cell_mean
 from gridfoam.boundary.correct import (
     correct_boundary,
     correct_coupled_boundary,
@@ -37,7 +37,7 @@ from gridfoam.meta.field_names import (
     VELOCITY,
     FieldName,
 )
-from gridfoam.meta.term_names import TermName
+from gridfoam.meta.term_names import OperatorWeights, TermName
 from gridfoam.physics.turbulence._tensor import dev_two_symm, double_dot
 from gridfoam.utils.dimensions import dimViscosity
 from gridfoam.utils.safe import small_like
@@ -435,7 +435,7 @@ def solve_transport(
     terms: Mapping[TermName, FvMatrix],
     phi: FaceField,
     solution: ISolverProvider,
-    operators: Mapping[tuple[EquationName, TermName], Tensor],
+    operators: OperatorWeights,
     *,
     equation_name: EquationName,
     final: bool,
@@ -549,5 +549,5 @@ def correct_nut_boundary(
         return extrapolated(nut, nut.data, NUT)
     configured = nut.with_boundary_conditions(template.boundary.patches)
     return correct_coupled_boundary(
-        configured, BoundaryInputs(phi=phi, U=velocity, nu=nu, k=k)
+        configured, BoundaryInputs(phi=phi, velocity=velocity, nu=nu, k=k)
     )

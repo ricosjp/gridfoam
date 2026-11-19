@@ -14,8 +14,6 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import override
 
-from torch import Tensor
-
 from gridfoam.algorithm.coupling.archive import OldTimeArchive
 from gridfoam.algorithm.coupling.corrector import PressureCorrector
 from gridfoam.algorithm.coupling.interfaces import (
@@ -46,7 +44,7 @@ from gridfoam.meta.config import (
     TurbulenceConfig,
 )
 from gridfoam.meta.enums import EquationName, SolverGradMode
-from gridfoam.meta.term_names import TermName
+from gridfoam.meta.term_names import OperatorWeights
 from gridfoam.physics.turbulence.transport.factory import make_turbulence
 
 logger = logging.getLogger(__name__)
@@ -85,7 +83,7 @@ class Pimple(IFlowAlgorithm):
         turbulence_model: TurbulenceConfig | None = None,
         heat: BoussinesqConfig | None = None,
         coupled: Sequence[ICoupledStage] | None = None,
-        operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+        operators: OperatorWeights | None = None,
         memories: Mapping[EquationName, CrankNicolsonMemory] | None = None,
     ) -> Pimple:
         """Build the default PIMPLE stages from case settings.

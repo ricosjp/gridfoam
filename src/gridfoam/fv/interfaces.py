@@ -234,7 +234,7 @@ class IDdtOperator(ABC):
     @abstractmethod
     def correct_flux(
         self,
-        U: CellField,
+        velocity: CellField,
         phi: FaceField,
         dt: float,
         *,
@@ -249,7 +249,7 @@ class IDdtOperator(ABC):
 
         Parameters
         ----------
-        U : CellField
+        velocity : CellField
             Velocity with history from the same time levels as ``phi``.
         phi : FaceField
             Face flux with history from the same time levels as ``U``.

@@ -13,7 +13,6 @@ accepts operator weights on ``laplacian(gammaRad, G)``,
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 import torch
@@ -50,6 +49,7 @@ from gridfoam.meta.field_names import (
     FieldName,
 )
 from gridfoam.meta.term_names import (
+    OperatorWeights,
     TermName,
     dissipation_name,
     laplacian_name,
@@ -142,7 +142,7 @@ class RadiationEquation(IEquation):
         phi: FaceField,
         scheme: IDiscretization,
         *,
-        operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+        operators: OperatorWeights | None = None,
     ) -> None:
         assert_compatible(temperature.dimension, dimTemperature, "radiation T")
         self.temperature, self.phi, self.scheme = temperature, phi, scheme
@@ -175,7 +175,7 @@ class RadiationEquation(IEquation):
         return correct_coupled_boundary(
             field,
             BoundaryInputs(
-                phi=phi, T=temperature, gamma_rad=gamma, sigma=sigma
+                phi=phi, temperature=temperature, gamma_rad=gamma, sigma=sigma
             ),
         )
 
@@ -309,7 +309,7 @@ def correct_radiation(
     phi: FaceField,
     *,
     final: bool,
-    operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+    operators: OperatorWeights | None = None,
     grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
 ) -> tuple[RadiationState, SolverPerformance]:
     """Solve P1 and refresh ``qr``, selecting weights by ``RADIATION``.

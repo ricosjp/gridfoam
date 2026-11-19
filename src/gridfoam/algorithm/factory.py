@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from torch import Tensor
-
 from gridfoam.algorithm.coupling.interfaces import ICoupledStage
 from gridfoam.algorithm.interfaces import IFlowAlgorithm
 from gridfoam.algorithm.pimple import Pimple
@@ -20,7 +18,7 @@ from gridfoam.meta.config import (
     TurbulenceConfig,
 )
 from gridfoam.meta.enums import EquationName
-from gridfoam.meta.term_names import TermName
+from gridfoam.meta.term_names import OperatorWeights
 
 
 def make_flow_algorithm(
@@ -31,7 +29,7 @@ def make_flow_algorithm(
     turbulence_model: TurbulenceConfig | None = None,
     heat: BoussinesqConfig | None = None,
     coupled: Sequence[ICoupledStage] | None = None,
-    operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+    operators: OperatorWeights | None = None,
     memories: Mapping[EquationName, CrankNicolsonMemory] | None = None,
 ) -> IFlowAlgorithm:
     """Build the one coupling algorithm selected in ``fvSolution``.

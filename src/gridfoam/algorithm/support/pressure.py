@@ -52,9 +52,9 @@ def constrain_pressure(
         pressure,
         BoundaryInputs(
             phi=phi_hby_a,
-            phi_hbya=phi_hby_a,
-            U=velocity,
-            rAtU=r_at_u,
+            phi_hby_a=phi_hby_a,
+            velocity=velocity,
+            r_at_u=r_at_u,
             rho=rho,
         ),
     )

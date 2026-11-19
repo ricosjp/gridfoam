@@ -11,7 +11,6 @@ from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
-from gridfoam.boundary.conditions._wall_law import y_plus_lam, y_plus_laminar
 from gridfoam.boundary.conditions.basic import EmptyBC, ZeroGradientBC
 from gridfoam.boundary.conditions.types import BoundaryCondition
 from gridfoam.boundary.conditions.wall import (
@@ -21,7 +20,11 @@ from gridfoam.boundary.conditions.wall import (
     NutKWallFunctionBC,
     NutUSpaldingWallFunctionBC,
     wall_cell_dissipation,
+)
+from gridfoam.boundary.conditions.wall_law import (
     weighted_cell_mean,
+    y_plus_lam,
+    y_plus_laminar,
 )
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.grid._patch_faces import PatchFaces
@@ -197,7 +200,7 @@ class TestSpalding:
         _, value, _ = NutUSpaldingWallFunctionBC().evaluate(
             _uniform(grid, 0.0),
             _patch(grid),
-            U=_uniform(grid, [0.0, 0.0, 0.0]),
+            velocity=_uniform(grid, [0.0, 0.0, 0.0]),
             nu=_uniform(grid, _NU),
         )
         assert not bool(value.any())
@@ -207,7 +210,7 @@ class TestSpalding:
         _, value, _ = NutUSpaldingWallFunctionBC().evaluate(
             _uniform(grid, 0.0),
             _patch(grid),
-            U=_uniform(grid, [0.0, 5.0, 0.0]),
+            velocity=_uniform(grid, [0.0, 5.0, 0.0]),
             nu=_uniform(grid, _NU),
         )
         assert not bool(value.any())
@@ -237,7 +240,7 @@ class TestSpalding:
         ).evaluate(
             _uniform(grid, 0.0),
             _patch(grid),
-            U=_uniform(grid, [speed, 0.0, 0.0]),
+            velocity=_uniform(grid, [speed, 0.0, 0.0]),
             nu=_uniform(grid, _NU),
         )
         assert isinstance(nut, Tensor)
@@ -324,7 +327,7 @@ class TestErrorHandling:
             NutUSpaldingWallFunctionBC().evaluate(
                 _uniform(grid, 0.0),
                 _patch(grid),
-                U=_uniform(grid, 1.0),
+                velocity=_uniform(grid, 1.0),
                 nu=_uniform(grid, _NU),
             )
 
@@ -337,7 +340,7 @@ def _nut(grid: AxisProjectedGrid) -> Tensor:
     _, value, _ = NutUSpaldingWallFunctionBC().evaluate(
         CellField.uniform(grid, 0.0, dimless),
         _patch(grid),
-        U=CellField(grid, velocity, dimless),
+        velocity=CellField(grid, velocity, dimless),
         nu=CellField.uniform(grid, _NU, dimless),
     )
     return value

@@ -21,12 +21,6 @@ from typing import ClassVar, override
 import torch
 from torch import Tensor
 
-from gridfoam.boundary.conditions._wall_law import (
-    layer_integrals,
-    sublayer_thickness,
-    y_plus_lam,
-    y_plus_laminar,
-)
 from gridfoam.boundary.conditions.helpers import (
     patch_fraction,
     patch_zero,
@@ -37,10 +31,22 @@ from gridfoam.boundary.conditions.types import (
     Evaluation,
     LocalBoundaryCondition,
 )
+from gridfoam.boundary.conditions.wall_law import (
+    WallLayer,
+    jayatilleke_p,
+    layer_integrals,
+    nut_k,
+    spalding_nut,
+    sublayer_thickness,
+    weighted_cell_mean,
+    y_plus_from_k,
+    y_plus_laminar,
+    y_plus_thermal,
+)
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.grid._patch_faces import PatchFaces
 from gridfoam.meta.enums import BoundaryConditionType
-from gridfoam.utils.safe import rootvsmall_like, small_like
+from gridfoam.utils.safe import small_like
 
 
 @dataclass(frozen=True)
@@ -151,8 +157,10 @@ class NutKWallFunctionBC(CoupledBoundaryCondition):
         _validate_scalar(field)
         nu_wall = _require_patch_scalar(nu, patch, "nu")
         k_wall = _wall_k(k, patch)
-        y_plus = _y_plus(nu_wall, k_wall, patch.wall_law_distance, self.Cmu)
-        value = _nutk(y_plus, nu_wall, kappa=self.kappa, E=self.E)
+        y_plus = y_plus_from_k(
+            nu_wall, k_wall, patch.wall_law_distance, self.Cmu
+        )
+        value = nut_k(y_plus, nu_wall, kappa=self.kappa, E=self.E)
         return (
             patch_fraction(field, patch, 1.0),
             value,
@@ -308,55 +316,6 @@ class EpsilonWallFunctionBC(CoupledBoundaryCondition):
         return integral, layer.weight
 
 
-@dataclass(frozen=True)
-class WallLayer:
-    """Near-wall layer quantities of each wall face.
-
-    Attributes
-    ----------
-    nu : Tensor
-        Positive molecular viscosity of the adjacent cell.
-    k : Tensor
-        Nonnegative turbulent kinetic energy of the adjacent cell.
-    u_k : Tensor
-        Velocity scale ``Cmu^(1/4) sqrt(k)``.
-    log_weight : Tensor
-        Integral of ``1/y`` over the log-layer part of the cell.
-    sublayer : Tensor
-        Length of the cell inside the viscous sublayer.
-    weight : Tensor
-        ``|Sf| c (y2 - y1)``, the measure a cell average divides by.
-    """
-
-    nu: Tensor
-    k: Tensor
-    u_k: Tensor
-    log_weight: Tensor
-    sublayer: Tensor
-    weight: Tensor
-
-
-def weighted_cell_mean(total: Tensor, weight: Tensor) -> tuple[Tensor, Tensor]:
-    """Divide summed face integrals by their summed weight.
-
-    Parameters
-    ----------
-    total : Tensor
-        Weighted face integrals summed per cell, ``[C]``.
-    weight : Tensor
-        Face weights summed per cell, ``[C]``.
-
-    Returns
-    -------
-    tuple of Tensor
-        Cell means, zero without weight, and the mask of weighted cells.
-    """
-    has_wall = weight > 0
-    safe = torch.where(has_wall, weight, torch.ones_like(weight))
-    mean = torch.where(has_wall, total / safe, torch.zeros_like(total))
-    return mean, has_wall
-
-
 def wall_cell_dissipation(
     field: CellField, *, nu: CellField, k: CellField
 ) -> tuple[Tensor, Tensor] | None:
@@ -426,7 +385,7 @@ class NutUSpaldingWallFunctionBC(CoupledBoundaryCondition):
         return self.evaluate(
             field,
             patch,
-            U=self.need(inputs.U, "U"),
+            velocity=self.need(inputs.velocity, "U"),
             nu=self.need(inputs.nu, "nu"),
         )
 
@@ -435,7 +394,7 @@ class NutUSpaldingWallFunctionBC(CoupledBoundaryCondition):
         field: CellField,
         patch: PatchFaces,
         *,
-        U: CellField,
+        velocity: CellField,
         nu: CellField,
     ) -> Evaluation:
         """Return ``nut`` from the solved friction velocity.
@@ -446,7 +405,7 @@ class NutUSpaldingWallFunctionBC(CoupledBoundaryCondition):
             Scalar field receiving the wall ``nut``.
         patch : PatchFaces
             Wall side to evaluate.
-        U : CellField
+        velocity : CellField
             Velocity.
         nu : CellField
             Molecular kinematic viscosity.
@@ -462,17 +421,18 @@ class NutUSpaldingWallFunctionBC(CoupledBoundaryCondition):
             ``field`` or ``nu`` is not scalar, or ``U`` is not a vector.
         """
         _validate_scalar(field)
-        velocity = _require_patch_vector(U, patch, "U")
+        face_velocity = _require_patch_vector(velocity, patch, "U")
         normal = patch.wall_normal
         tangential = (
-            velocity - (velocity * normal).sum(dim=-1, keepdim=True) * normal
+            face_velocity
+            - (face_velocity * normal).sum(dim=-1, keepdim=True) * normal
         )
         speed = torch.linalg.vector_norm(tangential, dim=-1)
         nu_wall = _require_patch_scalar(nu, patch, "nu")
         distance = patch.wall_law_distance
         stored = _stored_face(field, patch)
         nut = torch.zeros_like(speed) if stored is None else stored
-        value = _spalding_nut(
+        value = spalding_nut(
             speed,
             distance,
             nu_wall,
@@ -577,10 +537,10 @@ class AlphatWallFunctionBC(CoupledBoundaryCondition):
             dtype=nu_wall.dtype,
             device=nu_wall.device,
         )
-        y_plus = _y_plus(nu_wall, k_wall, distance, self.Cmu)
+        y_plus = y_plus_from_k(nu_wall, k_wall, distance, self.Cmu)
         prat = pr / prt
-        jay = _jayatilleke_p(prat)
-        y_therm = _y_plus_therm(self.kappa, self.E, jay, prat, y_plus)
+        jay = jayatilleke_p(prat)
+        y_therm = y_plus_thermal(self.kappa, self.E, jay, prat, y_plus)
         log_arg = torch.clamp(self.E * y_plus, min=1.0)
         thermal = prt * (torch.log(log_arg) / self.kappa + jay)
         alphat = nu_wall * (
@@ -598,131 +558,9 @@ class AlphatWallFunctionBC(CoupledBoundaryCondition):
         )
 
 
-def _y_plus(nu: Tensor, k: Tensor, distance: Tensor, cmu: float) -> Tensor:
-    """Dimensionless wall distance: Cmu^(1/4) sqrt(k) y / nu."""
-    return (
-        cmu**0.25 * distance * torch.sqrt(k) / torch.maximum(nu, small_like(nu))
-    )
-
-
-def _nutk(y_plus: Tensor, nu: Tensor, *, kappa: float, E: float) -> Tensor:
-    """OpenFOAM ``nutkWallFunction::nut``.
-
-    Parameters
-    ----------
-    y_plus : Tensor
-        ``Cmu^(1/4) sqrt(k) y / nu`` on each wall face.
-    nu : Tensor
-        Molecular kinematic viscosity on the same faces.
-    kappa : float
-        The von Karman constant.
-    E : float
-        Log-law roughness constant.
-
-    Returns
-    -------
-    Tensor
-        Zero at or below ``y+_lam``, otherwise the log-law eddy viscosity.
-    """
-    turbulent = y_plus > y_plus_lam(kappa=kappa, E=E)
-    # ``ln(E y+)`` is evaluated only in the log layer, where it exceeds 1.
-    argument = torch.where(turbulent, E * y_plus, torch.ones_like(y_plus))
-    ratio = kappa * y_plus / torch.log(argument) - 1.0
-    return torch.where(turbulent, nu * ratio, torch.zeros_like(nu))
-
-
 def _wall_k(k: CellField, patch: PatchFaces) -> Tensor:
     """Non-negative near-wall turbulent kinetic energy."""
     return torch.clamp(_require_patch_scalar(k, patch, "k"), min=0.0)
-
-
-def _jayatilleke_p(prat: Tensor) -> Tensor:
-    """Jayatilleke smoothing ``P(Pr/Prt)``."""
-    return 9.24 * (prat**0.75 - 1.0) * (1.0 + 0.28 * torch.exp(-0.007 * prat))
-
-
-def _y_plus_therm(
-    kappa: float,
-    e_coeff: float,
-    jay: Tensor,
-    prat: Tensor,
-    like: Tensor,
-) -> Tensor:
-    """Thermal sublayer edge ``y+`` of the Jayatilleke wall function."""
-    ypt = like.new_tensor(11.0)
-    for _ in range(10):
-        f = ypt - (torch.log(e_coeff * ypt) / kappa + jay) / prat
-        df = 1.0 - 1.0 / (ypt * kappa * prat)
-        ypt = torch.clamp(ypt - f / df, min=1.0e-6)
-    return ypt
-
-
-def _spalding_utau(
-    speed: Tensor,
-    distance: Tensor,
-    nu: Tensor,
-    *,
-    kappa: float = 0.41,
-    E: float = 9.8,
-    n_iterations: int = 25,
-    tolerance: float = 0.01,
-    nut: Tensor | None = None,
-) -> Tensor:
-    """Friction velocity of the Spalding law, OpenFOAM ``calcUTau``.
-
-    Cold starts from a laminar seed can need more than OpenFOAM's default
-    ten Newton steps before ``kappa u+`` leaves the ``exp`` overflow
-    clamp, so the default iteration count is 25.
-    """
-    grad = speed / distance
-    floor = rootvsmall_like(speed)
-    seed = torch.zeros_like(speed) if nut is None else nut
-    ut = torch.sqrt(torch.clamp((seed + nu) * grad, min=0.0))
-    active = ut > floor
-    for _ in range(n_iterations):
-        if not active.any():
-            break
-        ut_safe = torch.clamp(ut, min=floor)
-        ku = torch.clamp(kappa * speed / ut_safe, max=50.0)
-        fk = torch.exp(ku) - 1.0 - ku * (1.0 + 0.5 * ku)
-        residual = (
-            -ut * distance / nu + speed / ut_safe + (fk - ku**3 / 6.0) / E
-        )
-        derivative = (
-            distance / nu + speed / ut_safe**2 + ku * fk / (E * ut_safe)
-        )
-        updated = torch.clamp(ut + residual / derivative, min=0.0)
-        err = torch.abs((ut - updated) / ut_safe)
-        ut = torch.where(active, updated, ut)
-        active = active & (ut > floor) & (err > tolerance)
-    return ut
-
-
-def _spalding_nut(
-    speed: Tensor,
-    distance: Tensor,
-    nu: Tensor,
-    nut: Tensor,
-    *,
-    kappa: float,
-    e_coeff: float,
-    n_iterations: int,
-    tolerance: float,
-) -> Tensor:
-    """OpenFOAM ``calcNut`` from ``calcUTau``."""
-    grad = speed / distance
-    floor = rootvsmall_like(speed)
-    ut = _spalding_utau(
-        speed,
-        distance,
-        nu,
-        kappa=kappa,
-        E=e_coeff,
-        n_iterations=n_iterations,
-        tolerance=tolerance,
-        nut=nut,
-    )
-    return torch.clamp(ut**2 / torch.clamp(grad, min=floor) - nu, min=0.0)
 
 
 def _stored_face(field: CellField, patch: PatchFaces) -> Tensor | None:

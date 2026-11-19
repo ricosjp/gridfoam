@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from torch import Tensor
-
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.meta.config.property import TurbulenceConfig
 from gridfoam.meta.enums import EquationName
-from gridfoam.meta.term_names import TermName
+from gridfoam.meta.term_names import OperatorWeights
 from gridfoam.physics.turbulence.models import turbulence_enabled
 from gridfoam.physics.turbulence.transport.algebraic import LaminarTransport
 from gridfoam.physics.turbulence.transport.interfaces import ITurbulenceModel
@@ -23,7 +21,7 @@ def make_turbulence(
     scheme: IDiscretization,
     solution: ISolverProvider,
     *,
-    operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+    operators: OperatorWeights | None = None,
     memories: Mapping[EquationName, CrankNicolsonMemory] | None = None,
 ) -> ITurbulenceModel:
     """Select an implementation once from case settings.

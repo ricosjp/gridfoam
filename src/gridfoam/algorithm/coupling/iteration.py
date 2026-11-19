@@ -12,8 +12,6 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from torch import Tensor
-
 from gridfoam.algorithm.coupling.energy import BoussinesqEnergy
 from gridfoam.algorithm.coupling.interfaces import (
     ICoupledStage,
@@ -35,7 +33,7 @@ from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.meta.config import BoussinesqConfig
 from gridfoam.meta.config.property import RadiationConfig
 from gridfoam.meta.enums import EquationName, SolverGradMode
-from gridfoam.meta.term_names import TermName
+from gridfoam.meta.term_names import OperatorWeights
 from gridfoam.physics.turbulence.transport.interfaces import ITurbulenceModel
 
 
@@ -181,7 +179,7 @@ def coupling_iteration(
     turbulence_policy: TurbulencePolicy = TurbulencePolicy.EVERY_ITERATION,
     heat: BoussinesqConfig | None = None,
     coupled: Sequence[ICoupledStage] | None = None,
-    operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+    operators: OperatorWeights | None = None,
     memories: Mapping[EquationName, CrankNicolsonMemory] | None = None,
 ) -> CouplingIteration:
     """Default viscosity, predictor and coupled stages around ``pressure``.
@@ -245,7 +243,7 @@ def default_coupled_stages(
     heat: BoussinesqConfig | None,
     *,
     radiation: RadiationConfig | None = None,
-    operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+    operators: OperatorWeights | None = None,
     memories: Mapping[EquationName, CrankNicolsonMemory] | None = None,
 ) -> tuple[ICoupledStage, ...]:
     """Coupled stages a case's physical properties select.

@@ -10,8 +10,12 @@ from :mod:`gridfoam.meta.field_names`.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import NewType
 
+from torch import Tensor
+
+from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import (
     GAMMA_RAD,
     INCIDENT_RADIATION,
@@ -21,6 +25,10 @@ from gridfoam.meta.field_names import (
 )
 
 TermName = NewType("TermName", str)
+
+# Scalar weight of each named term, keyed by (equation, term). Terms that
+# are not listed keep weight one.
+type OperatorWeights = Mapping[tuple[EquationName, TermName], Tensor]
 
 
 # ---------------------------------------------------------------------------

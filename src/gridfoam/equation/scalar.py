@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import cast
 
 from torch import Tensor
@@ -24,6 +23,7 @@ from gridfoam.meta.config.user_defined_eq import ScalarTransportConfig
 from gridfoam.meta.enums import EquationName, SolverGradMode
 from gridfoam.meta.field_names import field_name
 from gridfoam.meta.term_names import (
+    OperatorWeights,
     TermName,
     ddt_name,
     div_name,
@@ -48,7 +48,7 @@ class ScalarTransportEquation(IEquation):
         flux: FaceField | None,
         diffusivity: CellField | float,
         *,
-        operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+        operators: OperatorWeights | None = None,
     ) -> None:
         if config.flux is None and flux is not None:
             raise ValueError(f"{config.name}: flux was not configured")

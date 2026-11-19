@@ -55,6 +55,18 @@ class TestErrorHandling:
 
 
 class TestNumerics:
+    def test_with_time_history_restores_what_arithmetic_drops(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        archived = FaceField.filled(cartesian_grid, dimless, 1.0)
+        archived = archived.store_old_time(0.5)
+        difference = archived - FaceField.filled(cartesian_grid, dimless, 0.25)
+        assert difference.old_time is None
+        restored = difference.with_time_history(archived)
+        assert restored.old_time is archived.old_time
+        assert restored.delta_t0 == archived.delta_t0
+        torch.testing.assert_close(restored.single, difference.single)
+
     """Area magnitudes and ``U · Sf`` for a unit vector."""
 
     def test_filled_value_and_area_magnitude(

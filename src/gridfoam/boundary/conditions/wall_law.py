@@ -1,0 +1,310 @@
+"""Wall-law mathematics shared by the wall-function conditions.
+
+Layer integrals and the OpenFOAM viscous-sublayer edge, ``y+`` from ``k``,
+the log-law ``nut``, Jayatilleke's thermal ``P`` and Spalding's law. The
+functions read tensors only; reading fields on a patch stays in
+:mod:`gridfoam.boundary.conditions.wall`.
+
+Every quantity is evaluated on one cut face from its adjacent cell, the
+axial distance to the wall hit and the triangle normal. No neighbouring
+cells are read, so thin bodies and narrow gaps need no special handling.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import torch
+from torch import Tensor
+
+from gridfoam.utils.safe import rootvsmall_like, small_like
+
+
+def y_plus_lam(*, kappa: float, E: float) -> float:
+    """OpenFOAM ``nutWallFunction::yPlusLam``.
+
+    Iterates ``y = ln(E y) / kappa`` from 12. When that exceeds 12, the
+    iteration restarts from 13 so the threshold sits above the intersection
+    of ``u+ = y+`` and the log law, and the log-law ``nut`` stays positive.
+
+    Parameters
+    ----------
+    kappa : float
+        The von Karman constant.
+    E : float
+        Log-law roughness constant.
+
+    Returns
+    -------
+    float
+        Dimensionless sublayer edge. About 11.53 for ``kappa = 0.41`` and
+        ``E = 9.8``.
+    """
+    value = 12.0
+    for _ in range(10):
+        value = math.log(max(E * value, 1.0)) / kappa
+    if value > 12.0:
+        value += 1.0
+        for _ in range(10):
+            value = math.log(max(E * value, 1.0)) / kappa
+    return value
+
+
+def y_plus_laminar(*, kappa: float, E: float, like: Tensor) -> Tensor:
+    """Intersection of ``u+ = y+`` and the log law ``u+ = ln(E y+)/kappa``.
+
+    Parameters
+    ----------
+    kappa : float
+        The von Karman constant.
+    E : float
+        Log-law roughness constant.
+    like : Tensor
+        Tensor whose dtype and device the result follows.
+
+    Returns
+    -------
+    Tensor
+        Scalar ``y+_lam``, about 11.53 for the default constants.
+    """
+    value = like.new_full((), 11.0)
+    for _ in range(10):
+        value = torch.log(torch.clamp(E * value, min=1.0)) / kappa
+    return value
+
+
+def sublayer_thickness(
+    nu: Tensor, u_k: Tensor, *, kappa: float, E: float
+) -> Tensor:
+    """Viscous sublayer thickness ``y_v = nu y+_lam / u_k``.
+
+    Parameters
+    ----------
+    nu : Tensor
+        Molecular kinematic viscosity at each face.
+    u_k : Tensor
+        Velocity scale ``Cmu^(1/4) sqrt(k)`` at each face.
+    kappa : float
+        The von Karman constant.
+    E : float
+        Log-law roughness constant.
+
+    Returns
+    -------
+    Tensor
+        ``y_v``. It is ``inf`` where ``u_k`` is zero, so the whole cell
+        lies in the sublayer.
+    """
+    y_lam = y_plus_laminar(kappa=kappa, E=E, like=nu)
+    active = u_k > 0
+    safe = torch.where(active, u_k, torch.ones_like(u_k))
+    return torch.where(
+        active, nu * y_lam / safe, torch.full_like(u_k, float("inf"))
+    )
+
+
+def layer_integrals(
+    y1: Tensor, y2: Tensor, y_v: Tensor
+) -> tuple[Tensor, Tensor]:
+    """Log-layer weight and sublayer length of ``[y1, y2]``.
+
+    Parameters
+    ----------
+    y1 : Tensor
+        Near end of the wall-normal interval.
+    y2 : Tensor
+        Far end of the wall-normal interval, with ``y1 <= y2``.
+    y_v : Tensor
+        Viscous sublayer thickness.
+
+    Returns
+    -------
+    log_weight : Tensor
+        ``max(0, ln(y2 / max(y1, y_v)))``, the integral of ``1/y`` over
+        the part of the interval above the sublayer.
+    sublayer : Tensor
+        ``max(0, min(y2, y_v) - y1)``, the length inside the sublayer.
+    """
+    lower = torch.maximum(y1, y_v)
+    active = y2 > lower
+    safe_lower = torch.where(active, lower, torch.ones_like(lower))
+    gap = torch.where(active, y2 - lower, torch.zeros_like(lower))
+    log_weight = torch.where(
+        active, torch.log1p(gap / safe_lower), torch.zeros_like(lower)
+    )
+    sublayer = torch.clamp(torch.minimum(y2, y_v) - y1, min=0.0)
+    return log_weight, sublayer
+
+
+@dataclass(frozen=True)
+class WallLayer:
+    """Near-wall layer quantities of each wall face.
+
+    Attributes
+    ----------
+    nu : Tensor
+        Positive molecular viscosity of the adjacent cell.
+    k : Tensor
+        Nonnegative turbulent kinetic energy of the adjacent cell.
+    u_k : Tensor
+        Velocity scale ``Cmu^(1/4) sqrt(k)``.
+    log_weight : Tensor
+        Integral of ``1/y`` over the log-layer part of the cell.
+    sublayer : Tensor
+        Length of the cell inside the viscous sublayer.
+    weight : Tensor
+        ``|Sf| c (y2 - y1)``, the measure a cell average divides by.
+    """
+
+    nu: Tensor
+    k: Tensor
+    u_k: Tensor
+    log_weight: Tensor
+    sublayer: Tensor
+    weight: Tensor
+
+
+def weighted_cell_mean(total: Tensor, weight: Tensor) -> tuple[Tensor, Tensor]:
+    """Divide summed face integrals by their summed weight.
+
+    Parameters
+    ----------
+    total : Tensor
+        Weighted face integrals summed per cell, ``[C]``.
+    weight : Tensor
+        Face weights summed per cell, ``[C]``.
+
+    Returns
+    -------
+    tuple of Tensor
+        Cell means, zero without weight, and the mask of weighted cells.
+    """
+    has_wall = weight > 0
+    safe = torch.where(has_wall, weight, torch.ones_like(weight))
+    mean = torch.where(has_wall, total / safe, torch.zeros_like(total))
+    return mean, has_wall
+
+
+def y_plus_from_k(
+    nu: Tensor, k: Tensor, distance: Tensor, cmu: float
+) -> Tensor:
+    """Dimensionless wall distance: Cmu^(1/4) sqrt(k) y / nu."""
+    return (
+        cmu**0.25 * distance * torch.sqrt(k) / torch.maximum(nu, small_like(nu))
+    )
+
+
+def nut_k(y_plus: Tensor, nu: Tensor, *, kappa: float, E: float) -> Tensor:
+    """OpenFOAM ``nutkWallFunction::nut``.
+
+    Parameters
+    ----------
+    y_plus : Tensor
+        ``Cmu^(1/4) sqrt(k) y / nu`` on each wall face.
+    nu : Tensor
+        Molecular kinematic viscosity on the same faces.
+    kappa : float
+        The von Karman constant.
+    E : float
+        Log-law roughness constant.
+
+    Returns
+    -------
+    Tensor
+        Zero at or below ``y+_lam``, otherwise the log-law eddy viscosity.
+    """
+    turbulent = y_plus > y_plus_lam(kappa=kappa, E=E)
+    # ``ln(E y+)`` is evaluated only in the log layer, where it exceeds 1.
+    argument = torch.where(turbulent, E * y_plus, torch.ones_like(y_plus))
+    ratio = kappa * y_plus / torch.log(argument) - 1.0
+    return torch.where(turbulent, nu * ratio, torch.zeros_like(nu))
+
+
+def jayatilleke_p(prat: Tensor) -> Tensor:
+    """Jayatilleke smoothing ``P(Pr/Prt)``."""
+    return 9.24 * (prat**0.75 - 1.0) * (1.0 + 0.28 * torch.exp(-0.007 * prat))
+
+
+def y_plus_thermal(
+    kappa: float,
+    e_coeff: float,
+    jay: Tensor,
+    prat: Tensor,
+    like: Tensor,
+) -> Tensor:
+    """Thermal sublayer edge ``y+`` of the Jayatilleke wall function."""
+    ypt = like.new_tensor(11.0)
+    for _ in range(10):
+        f = ypt - (torch.log(e_coeff * ypt) / kappa + jay) / prat
+        df = 1.0 - 1.0 / (ypt * kappa * prat)
+        ypt = torch.clamp(ypt - f / df, min=1.0e-6)
+    return ypt
+
+
+def spalding_u_tau(
+    speed: Tensor,
+    distance: Tensor,
+    nu: Tensor,
+    *,
+    kappa: float = 0.41,
+    E: float = 9.8,
+    n_iterations: int = 25,
+    tolerance: float = 0.01,
+    nut: Tensor | None = None,
+) -> Tensor:
+    """Friction velocity of the Spalding law, OpenFOAM ``calcUTau``.
+
+    Cold starts from a laminar seed can need more than OpenFOAM's default
+    ten Newton steps before ``kappa u+`` leaves the ``exp`` overflow
+    clamp, so the default iteration count is 25.
+    """
+    grad = speed / distance
+    floor = rootvsmall_like(speed)
+    seed = torch.zeros_like(speed) if nut is None else nut
+    ut = torch.sqrt(torch.clamp((seed + nu) * grad, min=0.0))
+    active = ut > floor
+    for _ in range(n_iterations):
+        if not active.any():
+            break
+        ut_safe = torch.clamp(ut, min=floor)
+        ku = torch.clamp(kappa * speed / ut_safe, max=50.0)
+        fk = torch.exp(ku) - 1.0 - ku * (1.0 + 0.5 * ku)
+        residual = (
+            -ut * distance / nu + speed / ut_safe + (fk - ku**3 / 6.0) / E
+        )
+        derivative = (
+            distance / nu + speed / ut_safe**2 + ku * fk / (E * ut_safe)
+        )
+        updated = torch.clamp(ut + residual / derivative, min=0.0)
+        err = torch.abs((ut - updated) / ut_safe)
+        ut = torch.where(active, updated, ut)
+        active = active & (ut > floor) & (err > tolerance)
+    return ut
+
+
+def spalding_nut(
+    speed: Tensor,
+    distance: Tensor,
+    nu: Tensor,
+    nut: Tensor,
+    *,
+    kappa: float,
+    e_coeff: float,
+    n_iterations: int,
+    tolerance: float,
+) -> Tensor:
+    """OpenFOAM ``calcNut`` from ``calcUTau``."""
+    grad = speed / distance
+    floor = rootvsmall_like(speed)
+    ut = spalding_u_tau(
+        speed,
+        distance,
+        nu,
+        kappa=kappa,
+        E=e_coeff,
+        n_iterations=n_iterations,
+        tolerance=tolerance,
+        nut=nut,
+    )
+    return torch.clamp(ut**2 / torch.clamp(grad, min=floor) - nu, min=0.0)

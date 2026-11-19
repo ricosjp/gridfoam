@@ -197,7 +197,7 @@ class TotalPressureBC(CoupledBoundaryCondition):
         return self.evaluate(
             field,
             patch,
-            U=self.need(inputs.U, "U"),
+            velocity=self.need(inputs.velocity, "U"),
             phi=self.need(inputs.phi, "phi"),
             rho=inputs.rho,
             psi=inputs.psi,
@@ -208,7 +208,7 @@ class TotalPressureBC(CoupledBoundaryCondition):
         field: CellField,
         patch: PatchFaces,
         *,
-        U: CellField,
+        velocity: CellField,
         phi: FaceField,
         rho: CellField | None = None,
         psi: CellField | None = None,
@@ -221,7 +221,7 @@ class TotalPressureBC(CoupledBoundaryCondition):
             Pressure being corrected.
         patch : PatchFaces
             Boundary side to evaluate.
-        U : CellField
+        velocity : CellField
             Velocity at the patch.
         phi : FaceField
             Face flux. A negative boundary value is inflow.
@@ -245,14 +245,14 @@ class TotalPressureBC(CoupledBoundaryCondition):
                 patch_value(field, patch, p0),
                 patch_zero(field, patch),
             )
-        if U.component_shape != (3,):
+        if velocity.component_shape != (3,):
             raise ValueError("totalPressure velocity must be a vector")
         static = _static_pressure(
             field,
             patch,
             p0,
             self.gamma,
-            U=U,
+            velocity=velocity,
             phi=phi,
             rho=rho,
             psi=psi,
@@ -289,9 +289,9 @@ class FixedFluxPressureBC(CoupledBoundaryCondition):
         return self.evaluate(
             field,
             patch,
-            phi_hbya=self.need(inputs.phi_hbya, "phiHbyA"),
-            rAtU=self.need(inputs.rAtU, "rAtU"),
-            U=self.need(inputs.U, "U"),
+            phi_hby_a=self.need(inputs.phi_hby_a, "phiHbyA"),
+            r_at_u=self.need(inputs.r_at_u, "rAtU"),
+            velocity=self.need(inputs.velocity, "U"),
             rho=inputs.rho,
         )
 
@@ -300,9 +300,9 @@ class FixedFluxPressureBC(CoupledBoundaryCondition):
         field: CellField,
         patch: PatchFaces,
         *,
-        phi_hbya: FaceField,
-        rAtU: CellField,
-        U: CellField,
+        phi_hby_a: FaceField,
+        r_at_u: CellField,
+        velocity: CellField,
         rho: CellField | None = None,
     ) -> Evaluation:
         """Return the pressure gradient that matches the predicted flux.
@@ -313,11 +313,11 @@ class FixedFluxPressureBC(CoupledBoundaryCondition):
             Pressure being corrected.
         patch : PatchFaces
             Boundary side to evaluate.
-        phi_hbya : FaceField
+        phi_hby_a : FaceField
             Predicted flux before the pressure gradient is applied.
-        rAtU : CellField
+        r_at_u : CellField
             Inverse momentum diagonal, including the SIMPLEC correction.
-        U : CellField
+        velocity : CellField
             Velocity used in the flux constraint.
         rho : CellField, optional
             Density. Defaults to 1.
@@ -335,12 +335,12 @@ class FixedFluxPressureBC(CoupledBoundaryCondition):
                 patch_zero(field, patch),
                 patch_zero(field, patch),
             )
-        if U.component_shape != (3,):
+        if velocity.component_shape != (3,):
             raise ValueError("fixedFluxPressure velocity must be a vector")
-        predicted = phi_hbya.boundary_side(patch.kind, patch.side)[patch.idx]
-        velocity = _patch_values(U, patch, "fixedFluxPressure")
-        target = (velocity * patch.Sf).sum(dim=-1)
-        resistance = _patch_values(rAtU, patch, "fixedFluxPressure")
+        predicted = phi_hby_a.boundary_side(patch.kind, patch.side)[patch.idx]
+        face_velocity = _patch_values(velocity, patch, "fixedFluxPressure")
+        target = (face_velocity * patch.Sf).sum(dim=-1)
+        resistance = _patch_values(r_at_u, patch, "fixedFluxPressure")
         density = (
             _patch_values(rho, patch, "fixedFluxPressure")
             if rho is not None
@@ -375,7 +375,7 @@ def _static_pressure(
     p0: Tensor,
     gamma: float,
     *,
-    U: CellField,
+    velocity: CellField,
     phi: FaceField,
     rho: CellField | None,
     psi: CellField | None,
@@ -385,8 +385,8 @@ def _static_pressure(
     Subtracts the inflow dynamic contribution from ``p0``
     (OpenFOAM ``totalPressureFvPatchScalarField::updateCoeffs``).
     """
-    velocity = _patch_values(U, patch, "totalPressure")
-    speed_sq = (velocity * velocity).sum(dim=-1)
+    face_velocity = _patch_values(velocity, patch, "totalPressure")
+    speed_sq = (face_velocity * face_velocity).sum(dim=-1)
     phi_b = phi.boundary_side(patch.kind, patch.side)[patch.idx]
     half_dynamic = 0.5 * (phi_b < 0).to(speed_sq.dtype) * speed_sq
     dimension = field.dimension

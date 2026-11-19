@@ -13,8 +13,6 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import override
 
-from torch import Tensor
-
 from gridfoam.algorithm.coupling.corrector import PressureCorrector
 from gridfoam.algorithm.coupling.interfaces import ICoupledStage
 from gridfoam.algorithm.coupling.iteration import (
@@ -36,7 +34,7 @@ from gridfoam.meta.config import (
     TurbulenceConfig,
 )
 from gridfoam.meta.enums import EquationName, SolverGradMode
-from gridfoam.meta.term_names import TermName
+from gridfoam.meta.term_names import OperatorWeights
 from gridfoam.physics.turbulence.transport.factory import make_turbulence
 
 
@@ -68,7 +66,7 @@ class Simple(IFlowAlgorithm):
         turbulence_model: TurbulenceConfig | None = None,
         heat: BoussinesqConfig | None = None,
         coupled: Sequence[ICoupledStage] | None = None,
-        operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+        operators: OperatorWeights | None = None,
         memories: Mapping[EquationName, CrankNicolsonMemory] | None = None,
     ) -> Simple:
         """Build the default SIMPLE stages from case settings.

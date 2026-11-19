@@ -9,7 +9,7 @@ import torch
 from tests.helpers.devices import assert_matches_cuda
 from torch import Tensor
 
-from gridfoam.boundary.conditions._wall_law import (
+from gridfoam.boundary.conditions.wall_law import (
     layer_integrals,
     sublayer_thickness,
     y_plus_lam,

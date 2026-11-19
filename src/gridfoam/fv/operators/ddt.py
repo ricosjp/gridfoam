@@ -209,7 +209,7 @@ class TimeDerivative(IDdtOperator):
     @override
     def correct_flux(
         self,
-        U: CellField,
+        velocity: CellField,
         phi: FaceField,
         dt: float,
         *,
@@ -218,44 +218,58 @@ class TimeDerivative(IDdtOperator):
     ) -> FaceField:
         scheme, oc_coeff = self.scheme, self.oc_coeff
         _assert_positive_dt(dt)
-        assert_compatible(phi.dimension, U.dimension * dimArea, "ddtCorr flux")
+        assert_compatible(
+            phi.dimension, velocity.dimension * dimArea, "ddtCorr flux"
+        )
         if scheme is DdtScheme.STEADY_STATE:
-            return FaceField.zeros(U.grid, dimension=phi.dimension / dimTime)
-        U0, phi0 = U.old_time, phi.old_time
-        if U0 is None or phi0 is None:
+            return FaceField.zeros(
+                velocity.grid, dimension=phi.dimension / dimTime
+            )
+        velocity0, phi0 = velocity.old_time, phi.old_time
+        if velocity0 is None or phi0 is None:
             raise ValueError("ddtCorr requires store_old_time on U and phi")
-        mismatch = _phi_minus_flux(U0, phi0)
-        coupling = _open_coupling(phi0, mismatch, U0)
+        mismatch = _phi_minus_flux(velocity0, phi0)
+        coupling = _open_coupling(phi0, mismatch, velocity0)
         match scheme:
             case DdtScheme.EULER:
                 history = mismatch.scale(1.0 / dt).with_dimension(
                     phi.dimension / dimTime
                 )
             case DdtScheme.BACKWARD:
-                _, b, c = _backward_coefficients(U, dt)
+                _, b, c = _backward_coefficients(velocity, dt)
                 history = mismatch.scale(b)
                 if c != 0.0:
-                    U00, phi00 = U0.old_time, phi0.old_time
+                    velocity00, phi00 = velocity0.old_time, phi0.old_time
                     if (
-                        U00 is None
+                        velocity00 is None
                         or phi00 is None
-                        or U.delta_t0 != phi.delta_t0
+                        or velocity.delta_t0 != phi.delta_t0
                     ):
                         raise ValueError(
                             "backward ddtCorr needs synchronised U/phi history"
                         )
-                    history = history - _phi_minus_flux(U00, phi00).scale(c)
+                    history = history - _phi_minus_flux(
+                        velocity00, phi00
+                    ).scale(c)
                 history = history.scale(1.0 / dt).with_dimension(
                     phi.dimension / dimTime
                 )
             case DdtScheme.LOCAL_EULER:
                 if r_delta_t is None:
                     raise ValueError("localEuler ddtCorr needs r_delta_t")
-                rate = _face_r_delta_t(U, _cell_r_delta_t(U, r_delta_t))
+                rate = _face_r_delta_t(
+                    velocity, _cell_r_delta_t(velocity, r_delta_t)
+                )
                 history = rate * mismatch
             case DdtScheme.CRANK_NICOLSON:
                 history = _cn_corr(
-                    U0, phi0, dt, oc_coeff, memory, U.delta_t0, phi.delta_t0
+                    velocity0,
+                    phi0,
+                    dt,
+                    oc_coeff,
+                    memory,
+                    velocity.delta_t0,
+                    phi.delta_t0,
                 )
             case _:
                 raise ValueError(f"Unknown ddt scheme: {scheme}")
@@ -302,7 +316,7 @@ def ddt(
 
 
 def ddt_corr(
-    U: CellField,
+    velocity: CellField,
     phi: FaceField,
     dt: float,
     scheme: DdtScheme = DdtScheme.EULER,
@@ -329,7 +343,7 @@ def ddt_corr(
 
     Parameters
     ----------
-    U : CellField
+    velocity : CellField
         Velocity whose ``old_time`` was corrected before it was stored.
     phi : FaceField
         Face flux, positive along ``Sf`` on single-sided faces.
@@ -352,7 +366,7 @@ def ddt_corr(
         with dimension ``[phi] / time``.
     """
     return TimeDerivative(scheme, oc_coeff=oc_coeff).correct_flux(
-        U, phi, dt, r_delta_t=r_delta_t, memory=memory
+        velocity, phi, dt, r_delta_t=r_delta_t, memory=memory
     )
 
 
@@ -539,7 +553,7 @@ def _face_r_delta_t(
 # Crank-Nicolson ddtCorr
 # ---------------------------------------------------------------------------
 def _cn_corr(
-    U0: CellField,
+    velocity0: CellField,
     phi0: FaceField,
     dt: float,
     oc_coeff: float,
@@ -552,7 +566,7 @@ def _cn_corr(
         raise ValueError(
             "CrankNicolson ddtCorr requires persistent momentum memory"
         )
-    older = U0.old_time
+    older = velocity0.old_time
     older_phi = phi0.old_time
     older_u = None if older is None else older.data
     older_flux = None if older_phi is None else older_phi.single
@@ -562,22 +576,22 @@ def _cn_corr(
             "CrankNicolson ddtCorr needs synchronised U/phi history"
         )
     scale = _off_centre_scale(oc_coeff)
-    if memory._corr_old is not U0 or memory._corr_phi is not phi0:
+    if memory._corr_old is not velocity0 or memory._corr_phi is not phi0:
         steps = memory.corr_steps
         updated_u = _cn_old_derivative(
-            U0.data, older_u, dt0, memory.corr_ddt0, steps, oc_coeff
+            velocity0.data, older_u, dt0, memory.corr_ddt0, steps, oc_coeff
         )
         updated_phi = _cn_face(
             phi0, older_phi, phi_dt0, memory.corr_dphi0, steps, oc_coeff
         )
         updated_ub = _cn_boundary_velocity(
-            U0, older, dt0, memory.corr_ub, steps, oc_coeff
+            velocity0, older, dt0, memory.corr_ub, steps, oc_coeff
         )
         memory.corr_ddt0 = updated_u
         memory.corr_dphi0 = updated_phi
         memory.corr_ub = updated_ub
         memory.corr_steps = steps + 1
-        memory._corr_old = U0
+        memory._corr_old = velocity0
         memory._corr_phi = phi0
     updated_u, updated_phi, updated_ub = (
         memory.corr_ddt0,
@@ -590,12 +604,12 @@ def _cn_corr(
         and updated_ub is not None
     )
     r_dt = (1.0 if memory.corr_steps == 1 else 1.0 + oc_coeff) / dt
-    cell = r_dt * U0.data + scale * updated_u
+    cell = r_dt * velocity0.data + scale * updated_u
     phi_face = _cn_weighted_sum(phi0, updated_phi, r_dt, scale)
-    boundary = _boundary_velocity(U0)
+    boundary = _boundary_velocity(velocity0)
     combined = _cn_weighted_sum(boundary, updated_ub, r_dt, scale)
     internal = phi_face.single - _single_flux(
-        _cn_velocity_for_internal_flux(U0, cell)
+        _cn_velocity_for_internal_flux(velocity0, cell)
     )
     face_flux = combined.dot_Sf()
     return replace(
@@ -657,7 +671,7 @@ def _optional_face_sides(
 
 
 def _cn_boundary_velocity(
-    U0: CellField,
+    velocity0: CellField,
     older: CellField | None,
     dt0: float | None,
     previous: FaceField | None,
@@ -665,15 +679,15 @@ def _cn_boundary_velocity(
     oc_coeff: float,
 ) -> FaceField:
     """Update the boundary-velocity derivative, keeping internal faces zero."""
-    current = _boundary_velocity(U0)
+    current = _boundary_velocity(velocity0)
     old = None if older is None else _boundary_velocity(older)
     updated = FaceField.zeros(
-        U0.grid,
+        velocity0.grid,
         current.dimension / dimTime,
         current.component_shape,
         name=current.name,
     )
-    for kind, side in U0.grid.boundary_keys:
+    for kind, side in velocity0.grid.boundary_keys:
         updated = updated.with_boundary_side(
             kind,
             side,

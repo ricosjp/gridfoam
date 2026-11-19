@@ -20,8 +20,6 @@ radiation adds ``ST`` through :mod:`gridfoam.physics.heat.radiation`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-
 import torch
 from jaxtyping import Float
 from torch import Tensor
@@ -60,6 +58,7 @@ from gridfoam.meta.field_names import (
     FieldName,
 )
 from gridfoam.meta.term_names import (
+    OperatorWeights,
     TermName,
     ddt_name,
     div_name,
@@ -299,7 +298,7 @@ class TemperatureEquation(IEquation):
         eddy: CellField | None,
         heat: BoussinesqConfig,
         *,
-        operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+        operators: OperatorWeights | None = None,
         alphat: CellField | None = None,
         radiation: RadiationState | None = None,
     ) -> None:

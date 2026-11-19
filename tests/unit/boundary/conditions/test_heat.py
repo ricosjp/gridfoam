@@ -152,7 +152,7 @@ class TestMarshak:
         fraction, ref_v, ref_g = MarshakRadiationBC(emissivity).evaluate(
             field,
             _patch(grid),
-            T=_uniform(grid, 400.0),
+            temperature=_uniform(grid, 400.0),
             gamma_rad=_uniform(grid, 0.02),
         )
         ep = emissivity / (2.0 * (2.0 - emissivity))
@@ -169,7 +169,7 @@ class TestMarshak:
         _, ref_v, _ = MarshakRadiationBC().evaluate(
             _uniform(grid, 0.0),
             _patch(grid),
-            T=_uniform(grid, 2.0),
+            temperature=_uniform(grid, 2.0),
             gamma_rad=_uniform(grid, 1.0),
             sigma=1.0,
         )
@@ -248,7 +248,7 @@ class TestErrorHandling:
             MarshakRadiationBC().evaluate(
                 fields["field"],
                 _patch(grid),
-                T=fields["T"],
+                temperature=fields["T"],
                 gamma_rad=fields["gamma_rad"],
             )
 

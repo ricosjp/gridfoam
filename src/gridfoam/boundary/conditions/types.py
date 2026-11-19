@@ -78,7 +78,7 @@ class BoundaryInputs:
     phi : FaceField, optional
         Face flux that sets inflow and outflow; ``phiHbyA`` inside the
         pressure corrector.
-    U : CellField, optional
+    velocity : CellField, optional
         Velocity.
     nu : CellField, optional
         Molecular kinematic viscosity.
@@ -88,15 +88,15 @@ class BoundaryInputs:
         Turbulent viscosity.
     alphat : CellField, optional
         Turbulent thermal diffusivity.
-    T : CellField, optional
+    temperature : CellField, optional
         Temperature.
     qr : FaceField or CellField, optional
         Radiative heat flux.
     gamma_rad : CellField, optional
         P1 radiation diffusivity.
-    phi_hbya : FaceField, optional
+    phi_hby_a : FaceField, optional
         Predicted flux ``phiHbyA``.
-    rAtU : CellField, optional
+    r_at_u : CellField, optional
         Pressure diffusivity ``rAU`` or SIMPLEC ``rAtU``.
     rho : CellField, optional
         Density; omitted for kinematic pressure.
@@ -114,16 +114,16 @@ class BoundaryInputs:
     """
 
     phi: FaceField | None = None
-    U: CellField | None = None
+    velocity: CellField | None = None
     nu: CellField | None = None
     k: CellField | None = None
     nut: CellField | None = None
     alphat: CellField | None = None
-    T: CellField | None = None
+    temperature: CellField | None = None
     qr: FaceField | CellField | None = None
     gamma_rad: CellField | None = None
-    phi_hbya: FaceField | None = None
-    rAtU: CellField | None = None
+    phi_hby_a: FaceField | None = None
+    r_at_u: CellField | None = None
     rho: CellField | None = None
     psi: CellField | None = None
     pr: float | Tensor | None = None

@@ -392,6 +392,24 @@ class FaceField:
         """
         return replace(self, single=values)
 
+    def with_time_history(self, source: FaceField) -> FaceField:
+        """Return a copy that carries the time history of ``source``.
+
+        Arithmetic drops ``old_time``; a corrected flux that replaces
+        ``source`` within a time step restores it with this method.
+
+        Parameters
+        ----------
+        source : FaceField
+            Field whose ``old_time`` and ``delta_t0`` are kept.
+
+        Returns
+        -------
+        FaceField
+            Copy with the history of ``source``.
+        """
+        return replace(self, old_time=source.old_time, delta_t0=source.delta_t0)
+
     def with_name(self, name: FieldName) -> FaceField:
         """Return a copy with a new field label.
 

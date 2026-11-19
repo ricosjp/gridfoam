@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
 from dataclasses import replace
 from typing import override
 
@@ -32,7 +31,7 @@ from gridfoam.linalg.solve import solve
 from gridfoam.meta.config import BoussinesqConfig
 from gridfoam.meta.enums import EquationName, SolverGradMode
 from gridfoam.meta.field_names import TEMPERATURE, VELOCITY
-from gridfoam.meta.term_names import TermName, buoyancy_name
+from gridfoam.meta.term_names import OperatorWeights, buoyancy_name
 from gridfoam.physics.flow.momentum import MomentumEquation
 from gridfoam.physics.heat.boussinesq import buoyancy_source
 from gridfoam.physics.turbulence.state import TurbulenceState
@@ -87,7 +86,7 @@ def momentum_buoyancy(
     temperature: CellField | None,
     heat: BoussinesqConfig | None,
     scheme: IDiscretization,
-    operators: Mapping[tuple[EquationName, TermName], Tensor],
+    operators: OperatorWeights,
 ) -> Tensor | None:
     """Reconstruct buoyancy and apply its momentum operator weight.
 
@@ -129,7 +128,7 @@ def solve_momentum_predictor(
     dt: float | None,
     r_delta_t: Float[Tensor, " C"] | CellField | None = None,
     memory: CrankNicolsonMemory | None = None,
-    operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+    operators: OperatorWeights | None = None,
     buoyancy: Float[Tensor, "C 3"] | None = None,
     grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
 ) -> tuple[CellField, FvMatrix, list[SolveRecord]]:
@@ -280,7 +279,7 @@ class MomentumPredictor(IMomentumPredictor):
         *,
         predictor: bool,
         heat: BoussinesqConfig | None = None,
-        operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+        operators: OperatorWeights | None = None,
         memory: CrankNicolsonMemory | None = None,
     ) -> None:
         self.scheme = scheme

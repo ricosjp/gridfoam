@@ -169,7 +169,7 @@ class TestTotalPressure:
         _, ref_v, _ = TotalPressureBC(torch.tensor(10.0)).evaluate(
             pressure,
             _patch(grid),
-            U=_velocity(grid, [2.0, 0.0, 0.0]),
+            velocity=_velocity(grid, [2.0, 0.0, 0.0]),
             phi=_phi(grid, _SIGNS),
             **fields,  # type: ignore[arg-type]
         )
@@ -209,13 +209,13 @@ class TestFixedFluxPressure:
             if rho is None
             else correct_boundary(_field(grid, _uniform(grid, rho)))
         )
-        phi_hbya = _phi(grid, [0.1, 0.0, 0.05, -0.05])
+        phi_hby_a = _phi(grid, [0.1, 0.0, 0.05, -0.05])
         fraction, ref_v, ref_g = FixedFluxPressureBC().evaluate(
             pressure,
             patch,
-            phi_hbya=phi_hbya,
-            rAtU=r_at_u,
-            U=_velocity(grid, [1.0, 0.0, 0.0]),
+            phi_hby_a=phi_hby_a,
+            r_at_u=r_at_u,
+            velocity=_velocity(grid, [1.0, 0.0, 0.0]),
             rho=density,
         )
         assert not bool(fraction.any()) and not bool(ref_v.any())
@@ -262,7 +262,10 @@ class TestErrorHandling:
         velocity = _field(grid, _uniform(grid, [1.0, 0.0, 0.0]), dimVelocity)
         with pytest.raises(ValueError, match="evaluated"):
             TotalPressureBC(torch.tensor(1.0)).evaluate(
-                pressure, _patch(grid), U=velocity, phi=_phi(grid, _SIGNS)
+                pressure,
+                _patch(grid),
+                velocity=velocity,
+                phi=_phi(grid, _SIGNS),
             )
 
     def test_fixed_flux_pressure_needs_scalar(self) -> None:
@@ -273,9 +276,9 @@ class TestErrorHandling:
             FixedFluxPressureBC().evaluate(
                 field,
                 _patch(grid),
-                phi_hbya=_phi(grid, _SIGNS),
-                rAtU=velocity,
-                U=velocity,
+                phi_hby_a=_phi(grid, _SIGNS),
+                r_at_u=velocity,
+                velocity=velocity,
             )
 
 

@@ -11,7 +11,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 
-from jaxtyping import Float
 from torch import Tensor
 
 from gridfoam.core.fields.cell import CellField
@@ -23,7 +22,7 @@ from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.linalg.performance import SolverPerformance
 from gridfoam.linalg.solve import solve
 from gridfoam.meta.enums import EquationName, SolverGradMode
-from gridfoam.meta.term_names import TermName
+from gridfoam.meta.term_names import OperatorWeights, TermName
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +57,7 @@ def find_relaxation_factor(
 def weighted_sum(
     equation_name: EquationName,
     terms: Mapping[TermName, FvMatrix],
-    operators: Mapping[tuple[EquationName, TermName], Float[Tensor, ""]],
+    operators: OperatorWeights,
 ) -> FvMatrix:
     """Sum named matrices after applying ``operators``.
 
@@ -149,7 +148,7 @@ def solve_relaxed(
 def weighted_matrix(
     equation: IEquation,
     field: CellField,
-    operators: Mapping[tuple[EquationName, TermName], Tensor],
+    operators: OperatorWeights,
     *,
     dt: float | None = None,
     r_delta_t: Tensor | CellField | None = None,
@@ -189,7 +188,7 @@ def solve_equation(
     equation: IEquation,
     field: CellField,
     solution: ISolverProvider,
-    operators: Mapping[tuple[EquationName, TermName], Tensor],
+    operators: OperatorWeights,
     *,
     dt: float | None = None,
     final: bool = False,

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-
 from torch import Tensor
 
 from gridfoam.boundary.flow import correct_inlet_outlet
@@ -17,6 +15,7 @@ from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.meta.enums import EquationName, SolverGradMode
 from gridfoam.meta.field_names import NU_EFF, VELOCITY
 from gridfoam.meta.term_names import (
+    OperatorWeights,
     TermName,
     ddt_name,
     div_name,
@@ -41,7 +40,7 @@ class MomentumEquation(IEquation):
         phi: FaceField,
         nu_eff: CellField | float,
         *,
-        operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+        operators: OperatorWeights | None = None,
     ) -> None:
         self.scheme = scheme
         self.phi = phi

@@ -27,7 +27,7 @@ from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.meta.config.property import TurbulenceConfig
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import NU_EFF, NU_MOLECULAR, FieldName, K
-from gridfoam.meta.term_names import TermName
+from gridfoam.meta.term_names import OperatorWeights
 from gridfoam.physics.turbulence.closure import (
     NutInputs,
     eddy_viscosity_field,
@@ -81,7 +81,7 @@ class TurbulenceTransport[C: TurbulenceConfig](ITurbulenceModel):
         scheme: IDiscretization,
         solution: ISolverProvider,
         *,
-        operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+        operators: OperatorWeights | None = None,
         memories: Mapping[EquationName, CrankNicolsonMemory] | None = None,
     ) -> None:
         self.config: C = config

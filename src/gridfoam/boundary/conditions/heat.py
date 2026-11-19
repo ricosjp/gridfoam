@@ -210,7 +210,7 @@ class MarshakRadiationBC(CoupledBoundaryCondition):
         return self.evaluate(
             field,
             patch,
-            T=self.need(inputs.T, "T"),
+            temperature=self.need(inputs.temperature, "T"),
             gamma_rad=self.need(inputs.gamma_rad, "gammaRad"),
             sigma=STEFAN_BOLTZMANN if inputs.sigma is None else inputs.sigma,
         )
@@ -220,7 +220,7 @@ class MarshakRadiationBC(CoupledBoundaryCondition):
         field: CellField,
         patch: PatchFaces,
         *,
-        T: CellField,
+        temperature: CellField,
         gamma_rad: CellField,
         sigma: float | Tensor = STEFAN_BOLTZMANN,
     ) -> Evaluation:
@@ -232,7 +232,7 @@ class MarshakRadiationBC(CoupledBoundaryCondition):
             Scalar incident radiation being corrected.
         patch : PatchFaces
             Boundary side to evaluate.
-        T : CellField
+        temperature : CellField
             Scalar temperature.
         gamma_rad : CellField
             Scalar ``gammaRad``.
@@ -251,21 +251,21 @@ class MarshakRadiationBC(CoupledBoundaryCondition):
         """
         if not field.is_scalar:
             raise ValueError("MarshakRadiation requires a scalar field")
-        if not T.is_scalar:
+        if not temperature.is_scalar:
             raise ValueError("MarshakRadiation requires temperature T")
         if not gamma_rad.is_scalar:
             raise ValueError("MarshakRadiation requires gammaRad")
-        temperature = T.data[patch.adj_cells]
+        cell_temperature = temperature.data[patch.adj_cells]
         gamma = gamma_rad.data[patch.adj_cells]
         delta = 1.0 / torch.maximum(patch.mag_d, small_like(patch.mag_d))
         emissivity = min(max(float(self.emissivity), 1.0e-15), 1.0)
         ep = emissivity / (2.0 * (2.0 - emissivity))
-        ref_v = 4.0 * sigma * torch.pow(temperature, 4)
+        ref_v = 4.0 * sigma * torch.pow(cell_temperature, 4)
         fraction = 1.0 / (1.0 + gamma * delta / ep)
         return (
             fraction,
             ref_v,
-            torch.zeros_like(temperature),
+            torch.zeros_like(cell_temperature),
         )
 
 

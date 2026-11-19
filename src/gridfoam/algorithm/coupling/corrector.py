@@ -9,8 +9,6 @@ the pressure stage of :mod:`gridfoam.algorithm.coupling.interfaces`.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
-from dataclasses import replace
 from typing import override
 
 import torch
@@ -56,7 +54,7 @@ from gridfoam.meta.field_names import (
     VELOCITY,
     FieldName,
 )
-from gridfoam.meta.term_names import TermName, buoyancy_name
+from gridfoam.meta.term_names import OperatorWeights, buoyancy_name
 from gridfoam.physics.heat.boussinesq import (
     hydrostatic_flux,
     pressure_flux,
@@ -87,7 +85,7 @@ def pressure_loop(
     final: bool = False,
     temperature: CellField | None = None,
     heat: BoussinesqConfig | None = None,
-    operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+    operators: OperatorWeights | None = None,
     grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
 ) -> FlowStep:
     """``nCorrectors`` pressure equations on one frozen momentum matrix.
@@ -228,7 +226,7 @@ class PressureCorrector(IPressureCorrector):
         floor_consistent: bool,
         always_final: bool = False,
         heat: BoussinesqConfig | None = None,
-        operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+        operators: OperatorWeights | None = None,
         memory: CrankNicolsonMemory | None = None,
     ) -> None:
         self.scheme = scheme
@@ -308,7 +306,7 @@ def correct_pressure_velocity(
     final_inner: bool = True,
     temperature: CellField | None = None,
     heat: BoussinesqConfig | None = None,
-    operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+    operators: OperatorWeights | None = None,
     grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
 ) -> FlowStep:
     """One pressure–velocity correction, in equation order.
@@ -407,9 +405,9 @@ def correct_pressure_velocity(
         phi_hby_a, _closed = adjust_phi(phi_hby_a, velocity, pressure)
     # SIMPLEC replaces rAU with rAtU and adjusts phiHbyA and HbyA.
     hby_data = hby_a.data
-    r_at = r_au
+    r_at_u = r_au
     if consistent:
-        r_at, phi_hby_a, hby_data = _simplec(
+        r_at_u, phi_hby_a, hby_data = _simplec(
             momentum_matrix,
             r_au,
             pressure,
@@ -420,7 +418,7 @@ def correct_pressure_velocity(
         )
     body = _buoyancy_flux(
         phi_hby_a,
-        r_at,
+        r_at_u,
         temperature,
         heat,
         scheme,
@@ -439,8 +437,8 @@ def correct_pressure_velocity(
     records: list[SolveRecord] = []
     last = algorithm.n_non_orthogonal_correctors
     for correction in range(last + 1):
-        pressure = constrain_pressure(pressure, velocity, phi_hby_a, r_at)
-        pressure_matrix = fvm.laplacian(r_at, pressure).add_source(
+        pressure = constrain_pressure(pressure, velocity, phi_hby_a, r_at_u)
+        pressure_matrix = fvm.laplacian(r_at_u, pressure).add_source(
             pressure.grid.cell_volumes * predicted_divergence
         )
         boundary = require_boundary(pressure)
@@ -464,38 +462,31 @@ def correct_pressure_velocity(
             # phi = phiHbyA - flux(p). Use the unrelaxed pressure and
             # retain the incoming flux's time history for transient runs.
             boundary_pressure_flux = boundary_flux(
-                pressure, r_at, pressure_values
+                pressure, r_at_u, pressure_values
             )
             assert_compatible(
                 phi_hby_a.dimension,
                 boundary_pressure_flux.dimension,
                 "pressure flux correction",
             )
-            phi = replace(
-                phi_hby_a.with_name(phi.name or PHI),
-                single=phi_hby_a.single - pressure_matrix.flux(pressure_values),
-                domain=phi_hby_a.domain - boundary_pressure_flux.domain,
-                immersed_owner=(
-                    phi_hby_a.immersed_owner
-                    - boundary_pressure_flux.immersed_owner
-                ),
-                immersed_neighbour=(
-                    phi_hby_a.immersed_neighbour
-                    - boundary_pressure_flux.immersed_neighbour
-                ),
-                old_time=phi.old_time,
-                delta_t0=phi.delta_t0,
+            pressure_flux = boundary_pressure_flux.with_single(
+                pressure_matrix.flux(pressure_values)
+            )
+            phi = (
+                (phi_hby_a - pressure_flux)
+                .with_name(phi.name or PHI)
+                .with_time_history(phi)
             )
         pressure = pressure.with_data(pressure_values)
-    pressure = constrain_pressure(pressure, velocity, phi_hby_a, r_at)
+    pressure = constrain_pressure(pressure, velocity, phi_hby_a, r_at_u)
     if relax_pressure:
         pressure = _relax_pressure(pressure, solution.relaxation_factors, final)
     pressure = apply_fixed_cells(pressure)
     # Velocity correction: U = HbyA - rAtU grad(p) + rAtU*buoyancy.
     gradient = scheme.fvc.grad(pressure)
-    updated = hby_data - broadcast_to(r_at.data, gradient) * gradient
+    updated = hby_data - broadcast_to(r_at_u.data, gradient) * gradient
     if body_force is not None:
-        updated = updated + broadcast_to(r_at.data, body_force) * body_force
+        updated = updated + broadcast_to(r_at_u.data, body_force) * body_force
     velocity = apply_fixed_cells(
         correct_inlet_outlet(velocity.with_data(updated), phi)
     )
@@ -519,14 +510,14 @@ def _simplec(
     # PIMPLE refuses a coefficient below 0.1 A, which would amplify U.
     if floor:
         reciprocal = torch.maximum(reciprocal, 0.1 / r_au.data)
-    r_at = _reciprocal_field(pressure, 1.0 / reciprocal, RATU)
-    difference = interpolate(r_at - r_au)
+    r_at_u = _reciprocal_field(pressure, 1.0 / reciprocal, RATU)
+    difference = interpolate(r_at_u - r_au)
     correction = difference * (
         scheme.fvc.sn_grad(pressure) * FaceField.mag_Sf(pressure.grid)
     )
     gradient = scheme.fvc.grad(pressure)
-    delta = broadcast_to(r_au.data - r_at.data, gradient) * gradient
-    return r_at, phi_hby_a + correction, hby_data - delta
+    delta = broadcast_to(r_au.data - r_at_u.data, gradient) * gradient
+    return r_at_u, phi_hby_a + correction, hby_data - delta
 
 
 def _add_ddt_corr(
@@ -556,11 +547,11 @@ def _add_ddt_corr(
 
 def _buoyancy_flux(
     phi_hby_a: FaceField,
-    r_at: CellField,
+    r_at_u: CellField,
     temperature: CellField | None,
     heat: BoussinesqConfig | None,
     scheme: IDiscretization,
-    operators: Mapping[tuple[EquationName, TermName], Tensor] | None,
+    operators: OperatorWeights | None,
 ) -> tuple[FaceField, Float[Tensor, "C 3"]] | None:
     """``phiHbyA += phig`` and the reconstructed buoyancy force."""
     if heat is None or temperature is None:
@@ -573,7 +564,7 @@ def _buoyancy_flux(
     )
     if weight is not None:
         hydrostatic = hydrostatic.map(lambda block: block * weight)
-    face = scheme.fvc.interpolate(r_at)
+    face = scheme.fvc.interpolate(r_at_u)
     added = pressure_flux(face, hydrostatic)
     return phi_hby_a + added, reconstruct(hydrostatic)
 

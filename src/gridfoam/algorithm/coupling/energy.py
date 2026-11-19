@@ -23,7 +23,7 @@ from gridfoam.fv.operators.ddt import CrankNicolsonMemory, old_time_levels
 from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.meta.config import BoussinesqConfig
 from gridfoam.meta.config.property import RadiationConfig
-from gridfoam.meta.enums import EquationName, SolverGradMode
+from gridfoam.meta.enums import SolverGradMode
 from gridfoam.meta.field_names import (
     ALPHA_T,
     INCIDENT_RADIATION,
@@ -33,7 +33,7 @@ from gridfoam.meta.field_names import (
     FieldName,
     K,
 )
-from gridfoam.meta.term_names import TermName
+from gridfoam.meta.term_names import OperatorWeights
 from gridfoam.physics.heat.boussinesq import (
     TemperatureEquation,
     density_ratio,
@@ -75,7 +75,7 @@ def solve_heat(
     radiation: RadiationState | None,
     scheme: IDiscretization,
     solution: ISolverProvider,
-    operators: Mapping[tuple[EquationName, TermName], Tensor],
+    operators: OperatorWeights,
     fields: Mapping[FieldName, CellField] | None,
     records: list[SolveRecord],
     *,
@@ -200,7 +200,7 @@ class BoussinesqEnergy(ICoupledStage):
         heat: BoussinesqConfig,
         *,
         radiation: RadiationConfig | None = None,
-        operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+        operators: OperatorWeights | None = None,
         memory: CrankNicolsonMemory | None = None,
     ) -> None:
         self.scheme = scheme
