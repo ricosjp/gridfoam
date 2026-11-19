@@ -15,10 +15,26 @@ takes a ``CouplingState`` and ``StepTime`` and returns an ``AlgorithmResult``
 containing the updated state, solve records, and convergence information.
 
 ``CouplingIteration`` runs the shared stages in this order: viscosity,
-momentum prediction, energy, pressure correction, an optional after-pressure
-hook, and turbulence correction. The driver controls how often this sequence
-runs. Transient drivers archive old time levels once before the corrector
-loops.
+momentum prediction, the coupled stages, pressure correction, an optional
+after-pressure hook, and turbulence correction. The driver controls how often
+this sequence runs. Transient drivers archive old time levels once before the
+corrector loops.
+
+``CouplingState`` holds velocity, pressure, flux, viscosity and turbulence.
+Every other field lives in its read-only ``fields`` and ``fluxes`` maps under
+its OpenFOAM name; stages return a new state through ``with_fields`` and
+``with_fluxes`` instead of mutating one.
+
+Add a coupled field
+-------------------
+
+Temperature with radiation is one ``ICoupledStage``
+(``algorithm/coupling/energy.py``). A passive scalar, a species or another
+energy model is another: implement ``solve``, which reads the predicted flow
+and returns the state with its fields replaced, and ``archive``, which stores
+the old time levels of those fields. Pass the stage in ``coupled`` to
+``make_flow_algorithm``, or extend ``default_coupled_stages`` when a case
+setting should select it. Neither ``CouplingState`` nor the drivers change.
 
 Place shared stages in ``algorithm/coupling/`` and pressure or flux helpers
 in ``algorithm/support/``. Keep loop counts, final-iteration decisions, and

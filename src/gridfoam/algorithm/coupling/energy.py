@@ -1,29 +1,33 @@
 """Temperature and radiation solved within a pressure–velocity step.
 
-:class:`BoussinesqEnergy` and :class:`NoEnergy` implement the energy
-stage of :mod:`gridfoam.algorithm.coupling.interfaces`.
+:class:`BoussinesqEnergy` is the heat stage of
+:mod:`gridfoam.algorithm.coupling.interfaces`. It reads and writes its
+fields in ``CouplingState.fields`` (``T``, ``rhok``, ``alphat``, ``G``)
+and ``fluxes`` (``qr``).
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import dataclass
 from typing import override
 
 from torch import Tensor
 
-from gridfoam.algorithm.coupling.interfaces import IEnergyStage
+from gridfoam.algorithm.coupling.interfaces import ICoupledStage
 from gridfoam.algorithm.result import SolveRecord
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.fv.interfaces import IDiscretization
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
+from gridfoam.fv.operators.ddt import CrankNicolsonMemory, old_time_levels
 from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.meta.config import BoussinesqConfig
+from gridfoam.meta.config.property import RadiationConfig
 from gridfoam.meta.enums import EquationName, SolverGradMode
 from gridfoam.meta.field_names import (
     ALPHA_T,
     INCIDENT_RADIATION,
+    QR,
     RHOK,
     TEMPERATURE,
     FieldName,
@@ -35,8 +39,31 @@ from gridfoam.physics.heat.boussinesq import (
     density_ratio,
     refresh_alphat,
 )
-from gridfoam.physics.heat.radiation import RadiationState, correct_radiation
+from gridfoam.physics.heat.radiation import (
+    RadiationState,
+    correct_radiation,
+    create_radiation_state,
+)
 from gridfoam.physics.turbulence.state import TurbulenceState
+
+
+@dataclass(frozen=True)
+class HeatResult:
+    """Fields one heat solve produced.
+
+    Attributes
+    ----------
+    temperature : CellField
+        Solved temperature.
+    radiation : RadiationState or None
+        Updated P1 state, or ``None`` without radiation.
+    alphat : CellField or None
+        Refreshed turbulent thermal diffusivity, when the case has one.
+    """
+
+    temperature: CellField
+    radiation: RadiationState | None
+    alphat: CellField | None
 
 
 def solve_heat(
@@ -49,7 +76,7 @@ def solve_heat(
     scheme: IDiscretization,
     solution: ISolverProvider,
     operators: Mapping[tuple[EquationName, TermName], Tensor],
-    fields: dict[FieldName, CellField] | None,
+    fields: Mapping[FieldName, CellField] | None,
     records: list[SolveRecord],
     *,
     dt: float | None,
@@ -57,8 +84,8 @@ def solve_heat(
     memory: CrankNicolsonMemory | None,
     final: bool,
     grad_mode: SolverGradMode,
-) -> tuple[CellField, RadiationState | None]:
-    """Solve temperature and radiation, then write them into ``fields``.
+) -> HeatResult:
+    """Solve temperature, then radiation, on the predicted flux.
 
     Parameters
     ----------
@@ -80,8 +107,8 @@ def solve_heat(
         Linear solvers for those equations.
     operators : mapping
         Term weights.
-    fields : dict of FieldName to CellField, or None
-        Case fields updated with ``T``, ``rhok``, ``alphat`` and ``G``.
+    fields : mapping of FieldName to CellField, or None
+        Other fields; ``alphat`` and ``k`` are read from it when present.
     records : list of SolveRecord
         Linear solves are appended here.
     dt : float or None
@@ -97,10 +124,8 @@ def solve_heat(
 
     Returns
     -------
-    temperature : CellField
-        Solved temperature.
-    radiation : RadiationState or None
-        Updated P1 state, or the absent state that was passed.
+    HeatResult
+        Temperature, radiation and ``alphat`` after the solve.
     """
     molecular = nu_eff if turbulence_state is None else turbulence_state.nu
     eddy = None if turbulence_state is None else turbulence_state.nut
@@ -144,37 +169,13 @@ def solve_heat(
             grad_mode=grad_mode,
         )
         records.append(SolveRecord(INCIDENT_RADIATION, performance_g))
-    # Publish T, the density ratio and radiation for later stages.
-    if fields is not None:
-        fields[TEMPERATURE] = temperature
-        fields[RHOK] = density_ratio(temperature, heat)
-        if alphat is not None:
-            fields[ALPHA_T] = alphat
-        if radiation is not None:
-            fields[INCIDENT_RADIATION] = radiation.G
-    return temperature, radiation
+    return HeatResult(temperature, radiation, alphat)
 
 
-class NoEnergy(IEnergyStage):
-    """Energy stage of isothermal flow; the state passes unchanged."""
-
-    @override
-    def solve(
-        self,
-        state: CouplingState,
-        time: StepTime,
-        records: list[SolveRecord],
-        *,
-        final: bool,
-        grad_mode: SolverGradMode,
-    ) -> CouplingState:
-        return state
-
-
-class BoussinesqEnergy(IEnergyStage):
+class BoussinesqEnergy(ICoupledStage):
     """Boussinesq temperature followed by optional P1 radiation.
 
-    A state without temperature passes unchanged.
+    A state without ``T`` in its fields passes unchanged.
 
     Parameters
     ----------
@@ -184,6 +185,8 @@ class BoussinesqEnergy(IEnergyStage):
         Linear solvers and relaxation factors.
     heat : BoussinesqConfig
         Temperature-equation settings.
+    radiation : RadiationConfig, optional
+        P1 settings; ``None`` or model ``none`` leaves radiation off.
     operators : mapping, optional
         Weights keyed by ``(equation name, term name)``.
     memory : CrankNicolsonMemory, optional
@@ -196,14 +199,27 @@ class BoussinesqEnergy(IEnergyStage):
         solution: ISolverProvider,
         heat: BoussinesqConfig,
         *,
+        radiation: RadiationConfig | None = None,
         operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
         memory: CrankNicolsonMemory | None = None,
     ) -> None:
         self.scheme = scheme
         self.solution = solution
         self.heat = heat
+        self.radiation = radiation
         self.operators = {} if operators is None else operators
         self.memory = memory
+
+    @override
+    def archive(self, state: CouplingState, time: StepTime) -> CouplingState:
+        temperature = state.fields.get(TEMPERATURE)
+        if temperature is None:
+            return state
+        _, dt0 = time.require_transient()
+        levels = old_time_levels(self.scheme.ddt_scheme(TEMPERATURE).scheme)
+        return state.with_fields(
+            {TEMPERATURE: temperature.store_old_time(dt0, levels=levels)}
+        )
 
     @override
     def solve(
@@ -215,15 +231,16 @@ class BoussinesqEnergy(IEnergyStage):
         final: bool,
         grad_mode: SolverGradMode,
     ) -> CouplingState:
-        if state.temperature is None:
+        temperature = state.fields.get(TEMPERATURE)
+        if temperature is None:
             return state
-        temperature, radiation = solve_heat(
-            state.temperature,
+        result = solve_heat(
+            temperature,
             state.phi,
             state.nu_eff,
             state.turbulence_state,
             self.heat,
-            state.radiation,
+            self._radiation_state(state, temperature),
             self.scheme,
             self.solution,
             self.operators,
@@ -235,4 +252,31 @@ class BoussinesqEnergy(IEnergyStage):
             final=final,
             grad_mode=grad_mode,
         )
-        return replace(state, temperature=temperature, radiation=radiation)
+        temperature = result.temperature
+        fields: dict[FieldName, CellField] = {
+            TEMPERATURE: temperature,
+            RHOK: density_ratio(temperature, self.heat),
+        }
+        fluxes: dict[FieldName, FaceField] = {}
+        if result.alphat is not None:
+            fields[ALPHA_T] = result.alphat
+        if result.radiation is not None:
+            fields[INCIDENT_RADIATION] = result.radiation.G
+            fluxes[QR] = result.radiation.qr
+        return state.with_fields(fields).with_fluxes(fluxes)
+
+    def _radiation_state(
+        self, state: CouplingState, temperature: CellField
+    ) -> RadiationState | None:
+        """P1 state from the stored ``G`` and ``qr``, or a fresh one."""
+        fresh = create_radiation_state(
+            temperature.grid,
+            self.radiation,
+            state.fields.get(INCIDENT_RADIATION),
+        )
+        if fresh is None:
+            return None
+        qr = state.fluxes.get(QR)
+        if qr is None:
+            return fresh
+        return RadiationState(fresh.config, fresh.G, qr)

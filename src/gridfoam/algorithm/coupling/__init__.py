@@ -5,7 +5,7 @@ The stage contracts live in :mod:`.interfaces`. One outer iteration is
 
     IViscosityStage.apply
     IMomentumPredictor.predict
-    IEnergyStage.solve
+    ICoupledStage.solve
     IPressureCorrector.correct
     IAfterPressureCorrection
     ITurbulenceModel.correct

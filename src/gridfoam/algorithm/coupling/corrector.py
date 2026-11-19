@@ -52,6 +52,7 @@ from gridfoam.meta.field_names import (
     PRESSURE,
     RATU,
     RAU,
+    TEMPERATURE,
     VELOCITY,
     FieldName,
 )
@@ -280,7 +281,7 @@ class PressureCorrector(IPressureCorrector):
             r_delta_t=time.r_delta_t,
             memory=self.memory,
             final=final,
-            temperature=state.temperature,
+            temperature=state.fields.get(TEMPERATURE),
             heat=self.heat,
             operators=self.operators,
             grad_mode=grad_mode,

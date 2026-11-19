@@ -129,13 +129,13 @@ def solve(
     )
     for _ in range(iterations):
         viscosity = _viscosity(properties.transport, fields[VELOCITY], grid, nu)
+        flow = (VELOCITY, pressure_name)
         state = CouplingState(
             fields[VELOCITY],
             fields[pressure_name],
             phi,
             viscosity,
-            temperature=fields.get(TEMPERATURE),
-            fields=fields,
+            fields={n: f for n, f in fields.items() if n not in flow},
         )
         result = algorithm.step(state, StepTime.steady())
         if any(
@@ -143,11 +143,10 @@ def solve(
         ):
             raise RuntimeError("SIMPLE linear solve did not converge")
         state = result.state
+        fields.update(state.fields)
         fields[VELOCITY] = state.velocity
         fields[pressure_name] = state.pressure
         phi = state.phi
-        if state.temperature is not None:
-            fields[TEMPERATURE] = state.temperature
     return next(iter(RegionEvaluator(grid, regions).evaluate(fields).values()))
 
 

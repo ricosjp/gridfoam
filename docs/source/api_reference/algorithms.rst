@@ -26,6 +26,36 @@ Drivers and state
    IFlowAlgorithm
    CouplingIteration
 
+Coupled stages
+--------------
+
+Fields solved between the momentum predictor and the pressure equation,
+such as temperature with radiation.
+
+.. currentmodule:: gridfoam.algorithm.coupling.interfaces
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   ICoupledStage
+
+.. currentmodule:: gridfoam.algorithm.coupling.energy
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   BoussinesqEnergy
+
+.. currentmodule:: gridfoam.algorithm.coupling.iteration
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/function.rst
+
+   default_coupled_stages
+
 Construction
 ------------
 

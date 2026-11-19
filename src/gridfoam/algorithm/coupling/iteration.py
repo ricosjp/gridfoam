@@ -3,20 +3,20 @@
 SIMPLE, PISO and PIMPLE all run this sequence; they differ in the stages
 they inject and in how often they repeat it::
 
-    viscosity → momentum predictor → energy → pressure corrector
+    viscosity → momentum predictor → coupled stages → pressure corrector
     → after-pressure hook → turbulence (per TurbulencePolicy)
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from torch import Tensor
 
-from gridfoam.algorithm.coupling.energy import BoussinesqEnergy, NoEnergy
+from gridfoam.algorithm.coupling.energy import BoussinesqEnergy
 from gridfoam.algorithm.coupling.interfaces import (
-    IEnergyStage,
+    ICoupledStage,
     IMomentumPredictor,
     IPressureCorrector,
     IViscosityStage,
@@ -33,6 +33,7 @@ from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.meta.config import BoussinesqConfig
+from gridfoam.meta.config.property import RadiationConfig
 from gridfoam.meta.enums import EquationName, SolverGradMode
 from gridfoam.meta.term_names import TermName
 from gridfoam.physics.turbulence.transport.interfaces import ITurbulenceModel
@@ -67,8 +68,9 @@ class CouplingIteration:
         Effective viscosity for momentum.
     predictor : IMomentumPredictor
         Momentum matrix and predictor solve.
-    energy : IEnergyStage
-        Temperature and radiation on the predicted flux.
+    coupled : tuple of ICoupledStage
+        Stages solved in order on the predicted flux, such as temperature
+        with radiation. Empty for isothermal flow.
     pressure : IPressureCorrector
         Pressure equations and flux correction.
     turbulence : ITurbulenceModel or None
@@ -79,8 +81,8 @@ class CouplingIteration:
 
     viscosity: IViscosityStage
     predictor: IMomentumPredictor
-    energy: IEnergyStage
     pressure: IPressureCorrector
+    coupled: tuple[ICoupledStage, ...] = ()
     turbulence: ITurbulenceModel | None = None
     turbulence_policy: TurbulencePolicy = TurbulencePolicy.EVERY_ITERATION
 
@@ -124,10 +126,11 @@ class CouplingIteration:
         state = replace(state, velocity=prediction.velocity)
         records = prediction.records
 
-        # Temperature and radiation on the predicted velocity.
-        state = self.energy.solve(
-            state, time, records, final=final, grad_mode=grad_mode
-        )
+        # Temperature, radiation and other fields on the predicted flow.
+        for stage in self.coupled:
+            state = stage.solve(
+                state, time, records, final=final, grad_mode=grad_mode
+            )
 
         # rAU, HbyA, phiHbyA, the pressure equation, then phi and U.
         corrected = self.pressure.correct(
@@ -143,7 +146,9 @@ class CouplingIteration:
 
         # The hook sees the corrected flow before turbulence changes it.
         if after_pressure is not None:
-            after_pressure(state, records)
+            updated = after_pressure(state, records)
+            if updated is not None:
+                state = updated
 
         # Turbulence transport on the corrected velocity and flux.
         model = self.turbulence
@@ -175,10 +180,11 @@ def coupling_iteration(
     turbulence: ITurbulenceModel | None = None,
     turbulence_policy: TurbulencePolicy = TurbulencePolicy.EVERY_ITERATION,
     heat: BoussinesqConfig | None = None,
+    coupled: Sequence[ICoupledStage] | None = None,
     operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
     memories: Mapping[EquationName, CrankNicolsonMemory] | None = None,
 ) -> CouplingIteration:
-    """Default viscosity, predictor and energy stages around ``pressure``.
+    """Default viscosity, predictor and coupled stages around ``pressure``.
 
     Parameters
     ----------
@@ -195,8 +201,11 @@ def coupling_iteration(
     turbulence_policy : TurbulencePolicy, optional
         Whether turbulence runs on every or only the final iteration.
     heat : BoussinesqConfig, optional
-        Buoyancy and temperature settings; ``None`` selects
-        :class:`NoEnergy`.
+        Buoyancy settings of the momentum predictor.
+    coupled : sequence of ICoupledStage, optional
+        Stages solved before the pressure equation. Omitted, ``heat``
+        selects one :class:`BoussinesqEnergy` without radiation and its
+        absence selects none.
     operators : mapping, optional
         Weights keyed by ``(equation name, term name)``.
     memories : mapping, optional
@@ -209,17 +218,10 @@ def coupling_iteration(
         Stages in the fixed coupling order.
     """
     memories = {} if memories is None else memories
-    energy = (
-        NoEnergy()
-        if heat is None
-        else BoussinesqEnergy(
-            scheme,
-            solution,
-            heat,
-            operators=operators,
-            memory=memories.get(EquationName.TEMPERATURE),
+    if coupled is None:
+        coupled = default_coupled_stages(
+            scheme, solution, heat, operators=operators, memories=memories
         )
-    )
     return CouplingIteration(
         viscosity=TurbulentViscosity(turbulence),
         predictor=MomentumPredictor(
@@ -230,8 +232,56 @@ def coupling_iteration(
             operators=operators,
             memory=memories.get(EquationName.MOMENTUM),
         ),
-        energy=energy,
         pressure=pressure,
+        coupled=tuple(coupled),
         turbulence=turbulence,
         turbulence_policy=turbulence_policy,
+    )
+
+
+def default_coupled_stages(
+    scheme: IDiscretization,
+    solution: ISolverProvider,
+    heat: BoussinesqConfig | None,
+    *,
+    radiation: RadiationConfig | None = None,
+    operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+    memories: Mapping[EquationName, CrankNicolsonMemory] | None = None,
+) -> tuple[ICoupledStage, ...]:
+    """Coupled stages a case's physical properties select.
+
+    Parameters
+    ----------
+    scheme : IDiscretization
+        ``fvSchemes`` lookup.
+    solution : ISolverProvider
+        Linear solvers and relaxation factors.
+    heat : BoussinesqConfig or None
+        Boussinesq settings; ``None`` means isothermal flow.
+    radiation : RadiationConfig, optional
+        P1 radiation solved after temperature.
+    operators : mapping, optional
+        Weights keyed by ``(equation name, term name)``.
+    memories : mapping, optional
+        Crank-Nicolson histories keyed by equation name.
+
+    Returns
+    -------
+    tuple of ICoupledStage
+        ``BoussinesqEnergy`` for a heated case, else nothing.
+    """
+    if heat is None:
+        return ()
+    memory = (
+        None if memories is None else memories.get(EquationName.TEMPERATURE)
+    )
+    return (
+        BoussinesqEnergy(
+            scheme,
+            solution,
+            heat,
+            radiation=radiation,
+            operators=operators,
+            memory=memory,
+        ),
     )

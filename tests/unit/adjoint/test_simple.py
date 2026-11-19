@@ -87,13 +87,13 @@ class TestErrorHandling:
         with pytest.raises(NotImplementedError, match="model-free laminar"):
             cavity.problem(setup).initial_state(_parameters())
 
-    def test_energy_is_not_supported(self, cavity: Cavity) -> None:
+    def test_coupled_stages_are_not_supported(self, cavity: Cavity) -> None:
         def setup(parameters: TensorState) -> SimpleInputs:
             bound = cavity.inputs(parameters)
             assert isinstance(bound.algorithm, Simple)
             iteration = dataclasses.replace(
                 bound.algorithm.iteration,
-                energy=object(),  # type: ignore[arg-type]
+                coupled=(object(),),  # type: ignore[arg-type]
             )
             return dataclasses.replace(
                 bound,

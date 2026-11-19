@@ -2,13 +2,13 @@
 
 A transient algorithm first archives old time levels once per step::
 
-    ITimeArchive.archive
+    ITimeArchive.archive         flow, turbulence, then each ICoupledStage
 
 Each outer iteration then calls, in this order::
 
     IViscosityStage.apply        effective viscosity for momentum
     IMomentumPredictor.predict   relaxed momentum matrix and predictor
-    IEnergyStage.solve           temperature and radiation
+    ICoupledStage.solve          temperature, radiation, scalars ...
     IPressureCorrector.correct   pressure equations and flux correction
     (after-pressure hook)
     ITurbulenceModel.correct     when the TurbulencePolicy allows it
@@ -131,8 +131,35 @@ class IMomentumPredictor(ABC):
         """
 
 
-class IEnergyStage(ABC):
-    """Solve temperature and radiation on the predicted flux."""
+class ICoupledStage(ABC):
+    """Fields solved on the predicted flow, before the pressure equation.
+
+    Temperature with radiation is one such stage; a passive scalar or a
+    species would be another. A stage keeps its fields in
+    ``CouplingState.fields`` and ``fluxes`` under their own names and
+    archives them itself, so adding one changes neither the state nor
+    the algorithms.
+    """
+
+    def archive(self, state: CouplingState, time: StepTime) -> CouplingState:
+        """Store the old time levels of this stage's fields.
+
+        Called once at the start of a transient step. The default stage
+        keeps no history.
+
+        Parameters
+        ----------
+        state : CouplingState
+            Fields at the end of the previous step.
+        time : StepTime
+            Step widths; ``dt0`` is stored with the archived level.
+
+        Returns
+        -------
+        CouplingState
+            State whose fields of this stage carry ``old_time``.
+        """
+        return state
 
     @abstractmethod
     def solve(
@@ -144,12 +171,12 @@ class IEnergyStage(ABC):
         final: bool,
         grad_mode: SolverGradMode,
     ) -> CouplingState:
-        """Return the state with updated temperature and radiation.
+        """Return the state with this stage's fields solved.
 
         Parameters
         ----------
         state : CouplingState
-            Fields after the momentum predictor.
+            Fields after the momentum predictor and earlier stages.
         time : StepTime
             Step widths; ``dt=None`` omits the time derivative.
         records : list of SolveRecord
@@ -162,7 +189,7 @@ class IEnergyStage(ABC):
         Returns
         -------
         CouplingState
-            State with the solved temperature and radiation.
+            State with the solved fields.
         """
 
 
@@ -184,7 +211,7 @@ class IPressureCorrector(ABC):
         Parameters
         ----------
         state : CouplingState
-            Fields after the energy stage.
+            Fields after the coupled stages.
         matrix : FvMatrix
             Relaxed momentum operator from the predictor.
         time : StepTime

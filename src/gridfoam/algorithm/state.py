@@ -7,19 +7,24 @@ settings; those belong to the algorithm and its stages.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
+from types import MappingProxyType
 
 from torch import Tensor
 
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.meta.field_names import FieldName
-from gridfoam.physics.heat.radiation import RadiationState
 from gridfoam.physics.turbulence.state import TurbulenceState
 
 
 @dataclass(frozen=True)
 class CouplingState:
     """Evolving fields of one pressure–velocity coupling step.
+
+    Velocity, pressure and flux are the unknowns every algorithm owns.
+    Every other field lives in ``fields`` or ``fluxes`` under its OpenFOAM
+    name, so a coupled stage can add its own without changing this class.
 
     Attributes
     ----------
@@ -35,13 +40,11 @@ class CouplingState:
         the viscosity of ``turbulence_state``.
     turbulence_state : TurbulenceState or None
         Molecular viscosity and transported turbulence fields.
-    temperature : CellField or None
-        Temperature for the configured Boussinesq coupling.
-    radiation : RadiationState or None
-        P1 radiation state when radiation is configured.
-    fields : dict of FieldName to CellField or None
-        Additional named fields read by sources and models. The heat stage
-        writes ``T``, ``rhok``, ``alphat`` and ``G`` into it.
+    fields : mapping of FieldName to CellField
+        Other named cell fields, read-only. Coupled stages read and
+        replace entries such as ``T``, ``rhok``, ``alphat`` and ``G``.
+    fluxes : mapping of FieldName to FaceField
+        Other named face fields, read-only, such as the wall flux ``qr``.
     """
 
     velocity: CellField
@@ -49,9 +52,50 @@ class CouplingState:
     phi: FaceField
     nu_eff: CellField | float
     turbulence_state: TurbulenceState | None = None
-    temperature: CellField | None = None
-    radiation: RadiationState | None = None
-    fields: dict[FieldName, CellField] | None = None
+    fields: Mapping[FieldName, CellField] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    fluxes: Mapping[FieldName, FaceField] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "fields", MappingProxyType(dict(self.fields)))
+        object.__setattr__(self, "fluxes", MappingProxyType(dict(self.fluxes)))
+
+    def with_fields(
+        self, updates: Mapping[FieldName, CellField]
+    ) -> CouplingState:
+        """Copy with ``updates`` replacing or adding named cell fields.
+
+        Parameters
+        ----------
+        updates : mapping of FieldName to CellField
+            New values; other fields are kept.
+
+        Returns
+        -------
+        CouplingState
+            The updated state.
+        """
+        return replace(self, fields={**self.fields, **updates})
+
+    def with_fluxes(
+        self, updates: Mapping[FieldName, FaceField]
+    ) -> CouplingState:
+        """Copy with ``updates`` replacing or adding named face fields.
+
+        Parameters
+        ----------
+        updates : mapping of FieldName to FaceField
+            New values; other fluxes are kept.
+
+        Returns
+        -------
+        CouplingState
+            The updated state.
+        """
+        return replace(self, fluxes={**self.fluxes, **updates})
 
 
 @dataclass(frozen=True)

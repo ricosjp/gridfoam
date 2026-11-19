@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from typing import override
 
 import pytest
 import torch
 
 from gridfoam.algorithm import CouplingState, StepTime
+from gridfoam.algorithm.coupling.archive import OldTimeArchive
 from gridfoam.algorithm.coupling.corrector import PressureCorrector
+from gridfoam.algorithm.coupling.interfaces import ICoupledStage
 from gridfoam.algorithm.coupling.iteration import (
     CouplingIteration,
     coupling_iteration,
@@ -18,7 +21,8 @@ from gridfoam.algorithm.interfaces import IAfterPressureCorrection
 from gridfoam.algorithm.result import SolveRecord
 from gridfoam.fv.operators.div import gauss_div
 from gridfoam.meta.config import GridfoamConfig
-from gridfoam.meta.field_names import PHI, PRESSURE, VELOCITY
+from gridfoam.meta.enums import SolverGradMode
+from gridfoam.meta.field_names import PHI, PRESSURE, VELOCITY, FieldName
 from gridfoam.physics.turbulence.transport.factory import make_turbulence
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
@@ -114,3 +118,76 @@ class TestNumerics:
         iteration.run(state, StepTime.steady(), after_pressure=_Hook())
         assert len(seen) == 1
         assert seen[0] < 1e-6
+
+
+class _Marker(ICoupledStage):
+    """Coupled stage that adds a uniform field and logs its calls."""
+
+    def __init__(self, name: str, log: list[str]) -> None:
+        self.name = FieldName(name)
+        self.log = log
+
+    @override
+    def archive(self, state: CouplingState, time: StepTime) -> CouplingState:
+        self.log.append(f"archive {self.name}")
+        return state
+
+    @override
+    def solve(
+        self,
+        state: CouplingState,
+        time: StepTime,
+        records: list[SolveRecord],
+        *,
+        final: bool,
+        grad_mode: SolverGradMode,
+    ) -> CouplingState:
+        self.log.append(f"solve {self.name} sees {sorted(state.fields)}")
+        marker = state.pressure.with_data(
+            torch.ones_like(state.pressure.data)
+        ).with_name(self.name)
+        return state.with_fields({self.name: marker})
+
+
+class TestCoupledStages:
+    """Stages plug in without changing the state or the algorithms."""
+
+    def test_stages_run_in_order_and_hand_on_their_fields(
+        self, iteration: CouplingIteration, state: CouplingState
+    ) -> None:
+        log: list[str] = []
+        stages = (_Marker("a", log), _Marker("b", log))
+        result = replace(iteration, coupled=stages).run(
+            state, StepTime.steady()
+        )
+        assert log == ["solve a sees []", "solve b sees ['a']"]
+        assert {"a", "b"} <= set(result.state.fields)
+
+    def test_archive_calls_every_stage_in_order(
+        self, case: Simulation, state: CouplingState
+    ) -> None:
+        log: list[str] = []
+        stages = (_Marker("a", log), _Marker("b", log))
+        archive = OldTimeArchive(case.scheme, stages)
+        archived = archive.archive(state, StepTime.transient(0.1))
+        assert log == ["archive a", "archive b"]
+        assert archived.velocity.grid is state.velocity.grid
+
+    def test_hook_may_return_the_fields_it_solved(
+        self, iteration: CouplingIteration, state: CouplingState
+    ) -> None:
+        class _Hook(IAfterPressureCorrection):
+            def __call__(
+                self, corrected: CouplingState, records: list[SolveRecord]
+            ) -> CouplingState:
+                extra = corrected.pressure.with_name(FieldName("s"))
+                return corrected.with_fields({FieldName("s"): extra})
+
+        result = iteration.run(state, StepTime.steady(), after_pressure=_Hook())
+        assert FieldName("s") in result.state.fields
+
+    def test_named_fields_are_read_only(self, state: CouplingState) -> None:
+        with pytest.raises(TypeError):
+            state.fields[FieldName("x")] = state.pressure  # type: ignore[index]
+        with pytest.raises(TypeError):
+            state.fluxes[FieldName("x")] = state.phi  # type: ignore[index]

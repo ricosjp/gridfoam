@@ -4,18 +4,19 @@ One step is one
 :class:`~gridfoam.algorithm.coupling.iteration.CouplingIteration`
 without time derivatives::
 
-    viscosity → predictor → energy → one relaxed pressure corrector
+    viscosity → predictor → coupled stages → one relaxed pressure corrector
     → after-pressure hook → turbulence
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import override
 
 from torch import Tensor
 
 from gridfoam.algorithm.coupling.corrector import PressureCorrector
+from gridfoam.algorithm.coupling.interfaces import ICoupledStage
 from gridfoam.algorithm.coupling.iteration import (
     CouplingIteration,
     coupling_iteration,
@@ -66,6 +67,7 @@ class Simple(IFlowAlgorithm):
         *,
         turbulence_model: TurbulenceConfig | None = None,
         heat: BoussinesqConfig | None = None,
+        coupled: Sequence[ICoupledStage] | None = None,
         operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
         memories: Mapping[EquationName, CrankNicolsonMemory] | None = None,
     ) -> Simple:
@@ -85,7 +87,10 @@ class Simple(IFlowAlgorithm):
         turbulence_model : TurbulenceConfig, optional
             Turbulence model corrected after the pressure solve.
         heat : BoussinesqConfig, optional
-            Buoyancy and temperature-equation settings.
+            Buoyancy settings of momentum and pressure.
+        coupled : sequence of ICoupledStage, optional
+            Stages solved before the pressure equation. Omitted, ``heat``
+            selects the Boussinesq temperature stage.
         operators : mapping, optional
             Weights keyed by ``(equation name, term name)``.
         memories : mapping, optional
@@ -127,6 +132,7 @@ class Simple(IFlowAlgorithm):
             predictor=config.momentum_predictor,
             turbulence=turbulence,
             heat=heat,
+            coupled=coupled,
             operators=operators,
         )
         return cls(iteration, config)
@@ -161,7 +167,7 @@ class Simple(IFlowAlgorithm):
             residual control. Relative control belongs to the caller,
             which keeps the first-iteration baseline across steps.
         """
-        # Steady iteration: viscosity, predictor, energy, pressure, turbulence.
+        # Steady iteration: viscosity, predictor, coupled, pressure, turbulence.
         result = self.iteration.run(
             state,
             StepTime.steady(),

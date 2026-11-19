@@ -41,7 +41,6 @@ from gridfoam.meta.field_names import (
     PHI,
     PRESSURE,
     QR,
-    TEMPERATURE,
     VELOCITY,
     FieldName,
     field_name,
@@ -77,15 +76,20 @@ class _AfterPressureEquations(IAfterPressureCorrection):
     @override
     def __call__(
         self, state: CouplingState, records: list[SolveRecord]
-    ) -> None:
-        """Store the corrected flow and solve this stage's equations."""
+    ) -> CouplingState:
+        """Store the corrected flow and return the equations solved on it."""
         simulation = self._simulation
-        simulation.fields[VELOCITY] = state.velocity
-        simulation.fields[simulation.pressure_name] = state.pressure
-        simulation.fluxes[PHI] = state.phi
+        simulation.store_coupling_state(state)
+        before = dict(simulation.fields)
         solve_equations(
             simulation, EquationStage.AFTER_PRESSURE, self._dt, records
         )
+        solved = {
+            name: value
+            for name, value in simulation.fields.items()
+            if before.get(name) is not value
+        }
+        return state.with_fields(solved)
 
 
 @dataclass
@@ -348,36 +352,47 @@ class Simulation(ICase):
     def _advance_flow(self, dt: float, dt0: float) -> tuple[SolveRecord, ...]:
         """Run the flow algorithm and store its state on this case."""
         assert self.algorithm is not None and self.turbulence_state is not None
-        properties = self.config.simulator.flow_properties
         nu = self.molecular_viscosity(self.turbulence_state.nu)
         self.turbulence_state = replace(
             self.turbulence_state, nu=nu, nu_eff=None
         )
-        temperature = (
-            self.fields.get(TEMPERATURE)
-            if properties.boussinesq is not None
-            else None
-        )
+        flow = (VELOCITY, self.pressure_name)
         state = CouplingState(
             self.fields[VELOCITY],
             self.fields[self.pressure_name],
             self.fluxes[PHI],
             nu,
             turbulence_state=self.turbulence_state,
-            temperature=temperature,
-            radiation=self.radiation,
-            fields=self.fields,
+            fields={n: f for n, f in self.fields.items() if n not in flow},
+            fluxes={n: f for n, f in self.fluxes.items() if n != PHI},
         )
         result = self.algorithm.step(
             state,
             StepTime(dt, dt0, self.fields.get(R_DELTA_T)),
             after_pressure=_AfterPressureEquations(self, dt),
         )
-        state = result.state
+        self.store_coupling_state(result.state)
+        self.turbulence_state = result.state.turbulence_state
+        self.sync_models()
+        return result.performances
+
+    def store_coupling_state(self, state: CouplingState) -> None:
+        """Copy the flow and every named field of ``state`` onto the case.
+
+        Parameters
+        ----------
+        state : CouplingState
+            Fields produced by the flow algorithm or one of its stages.
+        """
+        self.fields.update(state.fields)
+        self.fluxes.update(state.fluxes)
         self.fields[VELOCITY] = state.velocity
         self.fields[self.pressure_name] = state.pressure
         self.fluxes[PHI] = state.phi
-        self.turbulence_state = state.turbulence_state
-        self.radiation = state.radiation
-        self.sync_models()
-        return result.performances
+        radiation = self.radiation
+        if radiation is not None:
+            self.radiation = replace(
+                radiation,
+                G=state.fields.get(INCIDENT_RADIATION, radiation.G),
+                qr=state.fluxes.get(QR, radiation.qr),
+            )

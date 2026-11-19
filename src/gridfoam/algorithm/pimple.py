@@ -4,14 +4,14 @@ One time step archives old levels once, then repeats
 :class:`~gridfoam.algorithm.coupling.iteration.CouplingIteration` as
 outer correctors::
 
-    archive → [viscosity → predictor → energy → nCorrectors pressure
+    archive → [viscosity → predictor → coupled → nCorrectors pressure
     → hook (final outer only) → turbulence] × nOuterCorrectors
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import override
 
 from torch import Tensor
@@ -19,6 +19,7 @@ from torch import Tensor
 from gridfoam.algorithm.coupling.archive import OldTimeArchive
 from gridfoam.algorithm.coupling.corrector import PressureCorrector
 from gridfoam.algorithm.coupling.interfaces import (
+    ICoupledStage,
     ITimeArchive,
     TurbulencePolicy,
 )
@@ -83,6 +84,7 @@ class Pimple(IFlowAlgorithm):
         *,
         turbulence_model: TurbulenceConfig | None = None,
         heat: BoussinesqConfig | None = None,
+        coupled: Sequence[ICoupledStage] | None = None,
         operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
         memories: Mapping[EquationName, CrankNicolsonMemory] | None = None,
     ) -> Pimple:
@@ -99,7 +101,10 @@ class Pimple(IFlowAlgorithm):
         turbulence_model : TurbulenceConfig, optional
             Turbulence model corrected after a pressure loop.
         heat : BoussinesqConfig, optional
-            Buoyancy and temperature-equation settings.
+            Buoyancy settings of momentum and pressure.
+        coupled : sequence of ICoupledStage, optional
+            Stages solved before the pressure equation. Omitted, ``heat``
+            selects the Boussinesq temperature stage.
         operators : mapping, optional
             Weights keyed by ``(equation name, term name)``.
         memories : mapping, optional
@@ -151,10 +156,11 @@ class Pimple(IFlowAlgorithm):
                 else TurbulencePolicy.EVERY_ITERATION
             ),
             heat=heat,
+            coupled=coupled,
             operators=operators,
             memories=memories,
         )
-        archive = OldTimeArchive(scheme, temperature=heat is not None)
+        archive = OldTimeArchive(scheme, iteration.coupled)
         return cls(archive, iteration, config)
 
     @override

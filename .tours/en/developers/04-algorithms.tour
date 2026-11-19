@@ -11,7 +11,7 @@
     },
     {
       "title": "Input and output of one step",
-      "description": "`step` receives a `CouplingState` and a `StepTime`. It returns the updated state, solve records, and convergence information in an `AlgorithmResult`. The state carries velocity, pressure, flux, viscosity, and an optional temperature.",
+      "description": "`step` receives a `CouplingState` and a `StepTime`. It returns the updated state, solve records, and convergence information in an `AlgorithmResult`. The state carries velocity, pressure, flux, viscosity and turbulence; every other field, such as `T` or `G`, sits in its read-only `fields` and `fluxes` maps under its OpenFOAM name.",
       "file": "src/gridfoam/algorithm/interfaces.py",
       "pattern": "class IFlowAlgorithm"
     },
@@ -29,7 +29,7 @@
     },
     {
       "title": "The shared stage order",
-      "description": "All three drivers call the same stages in this order:\n\nviscosity → momentum predictor → energy → pressure correction → after-pressure hook → turbulence\n\nReplace one stage with `dataclasses.replace`. Repeat counts, the final-iteration decision, and the convergence policy stay on the driver. A transient driver archives old time levels once, before the corrector loops.",
+      "description": "All three drivers call the same stages in this order:\n\nviscosity → momentum predictor → coupled stages (temperature, radiation, …) → pressure correction → after-pressure hook → turbulence\n\nReplace one stage with `dataclasses.replace`. Repeat counts, the final-iteration decision, and the convergence policy stay on the driver. A transient driver archives old time levels once, before the corrector loops; each coupled stage archives its own fields.",
       "file": "src/gridfoam/algorithm/coupling/iteration.py",
       "pattern": "class CouplingIteration"
     },

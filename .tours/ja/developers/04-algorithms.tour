@@ -11,7 +11,7 @@
     },
     {
       "title": "1 ステップの入出力",
-      "description": "`step` は `CouplingState` と `StepTime` を受けます。更新後の状態、求解記録、収束情報を `AlgorithmResult` で返します。状態は速度、圧力、フラックス、粘性、任意の温度を持ちます。",
+      "description": "`step` は `CouplingState` と `StepTime` を受けます。更新後の状態、求解記録、収束情報を `AlgorithmResult` で返します。状態は速度、圧力、フラックス、粘性、乱流を持ちます。`T` や `G` などそれ以外の場は、読み取り専用の `fields` / `fluxes` マップに OpenFOAM 名で入ります。",
       "file": "src/gridfoam/algorithm/interfaces.py",
       "pattern": "class IFlowAlgorithm"
     },
@@ -29,7 +29,7 @@
     },
     {
       "title": "共有する段の順序",
-      "description": "3 つのドライバは、同じ段をこの順で呼びます。\n\n粘性 → 運動量予測 → エネルギー → 圧力補正 → after-pressure フック → 乱流\n\n1 つの段を差し替えるときは `dataclasses.replace` を使います。繰り返し回数、最終反復の判定、収束方針はドライバが持ちます。過渡ドライバは、補正ループの前に旧時刻を 1 回だけ保存します。",
+      "description": "3 つのドライバは、同じ段をこの順で呼びます。\n\n粘性 → 運動量予測 → 結合段（温度、輻射など） → 圧力補正 → after-pressure フック → 乱流\n\n1 つの段を差し替えるときは `dataclasses.replace` を使います。繰り返し回数、最終反復の判定、収束方針はドライバが持ちます。過渡ドライバは、補正ループの前に旧時刻を 1 回だけ保存します。結合段は自分の場を自分で保存します。",
       "file": "src/gridfoam/algorithm/coupling/iteration.py",
       "pattern": "class CouplingIteration"
     },

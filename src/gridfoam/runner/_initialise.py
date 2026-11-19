@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from gridfoam.algorithm import make_flow_algorithm, potential_flow
+from gridfoam.algorithm.coupling.iteration import default_coupled_stages
 from gridfoam.algorithm.support.wall_distance import (
     wall_distance,
     wall_patch_names,
@@ -136,5 +137,12 @@ def initialise_models(
         fv,
         turbulence_model=model,
         heat=heat,
+        coupled=default_coupled_stages(
+            scheme,
+            solution,
+            heat,
+            radiation=properties.radiation,
+            memories=memories,
+        ),
         memories=memories,
     )

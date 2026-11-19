@@ -10,7 +10,6 @@ import torch
 
 from gridfoam.adjoint.flow_state import FlowState
 from gridfoam.adjoint.interfaces import IFixedPointProblem, TensorState
-from gridfoam.algorithm.coupling.energy import NoEnergy
 from gridfoam.algorithm.interfaces import IFlowAlgorithm
 from gridfoam.algorithm.simple import Simple
 from gridfoam.algorithm.state import CouplingState, StepTime
@@ -59,9 +58,7 @@ class SimpleProblem(IFixedPointProblem):
         if not isinstance(algorithm, Simple):
             raise TypeError("SimpleProblem requires a Simple algorithm")
         iteration = algorithm.iteration
-        if iteration.turbulence is not None or not isinstance(
-            iteration.energy, NoEnergy
-        ):
+        if iteration.turbulence is not None or iteration.coupled:
             raise NotImplementedError(
                 "SimpleProblem currently supports model-free laminar flow"
             )

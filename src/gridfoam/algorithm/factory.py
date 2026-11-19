@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from torch import Tensor
 
+from gridfoam.algorithm.coupling.interfaces import ICoupledStage
 from gridfoam.algorithm.interfaces import IFlowAlgorithm
 from gridfoam.algorithm.pimple import Pimple
 from gridfoam.algorithm.piso import Piso
@@ -29,6 +30,7 @@ def make_flow_algorithm(
     *,
     turbulence_model: TurbulenceConfig | None = None,
     heat: BoussinesqConfig | None = None,
+    coupled: Sequence[ICoupledStage] | None = None,
     operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
     memories: Mapping[EquationName, CrankNicolsonMemory] | None = None,
 ) -> IFlowAlgorithm:
@@ -48,7 +50,10 @@ def make_flow_algorithm(
     turbulence_model : TurbulenceConfig, optional
         Model corrected after the pressure solve.
     heat : BoussinesqConfig, optional
-        Buoyancy and temperature settings.
+        Buoyancy settings.
+    coupled : sequence of ICoupledStage, optional
+        Stages solved before the pressure equation; omitted, ``heat``
+        selects the Boussinesq temperature stage.
     operators : mapping, optional
         Term weights.
     memories : mapping, optional
@@ -71,6 +76,7 @@ def make_flow_algorithm(
             config.SIMPLE,
             turbulence_model=turbulence_model,
             heat=heat,
+            coupled=coupled,
             operators=operators,
             memories=memories,
         )
@@ -81,6 +87,7 @@ def make_flow_algorithm(
             config.PISO,
             turbulence_model=turbulence_model,
             heat=heat,
+            coupled=coupled,
             operators=operators,
             memories=memories,
         )
@@ -91,6 +98,7 @@ def make_flow_algorithm(
             config.PIMPLE,
             turbulence_model=turbulence_model,
             heat=heat,
+            coupled=coupled,
             operators=operators,
             memories=memories,
         )

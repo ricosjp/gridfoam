@@ -31,7 +31,7 @@ from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.linalg.solve import solve
 from gridfoam.meta.config import BoussinesqConfig
 from gridfoam.meta.enums import EquationName, SolverGradMode
-from gridfoam.meta.field_names import VELOCITY
+from gridfoam.meta.field_names import TEMPERATURE, VELOCITY
 from gridfoam.meta.term_names import TermName, buoyancy_name
 from gridfoam.physics.flow.momentum import MomentumEquation
 from gridfoam.physics.heat.boussinesq import buoyancy_source
@@ -300,7 +300,10 @@ class MomentumPredictor(IMomentumPredictor):
         grad_mode: SolverGradMode,
     ) -> Prediction:
         buoyancy = momentum_buoyancy(
-            state.temperature, self.heat, self.scheme, self.operators
+            state.fields.get(TEMPERATURE),
+            self.heat,
+            self.scheme,
+            self.operators,
         )
         velocity, matrix, records = solve_momentum_predictor(
             state.velocity,

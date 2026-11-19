@@ -3,20 +3,20 @@
 One time step archives old levels, then runs one
 :class:`~gridfoam.algorithm.coupling.iteration.CouplingIteration`::
 
-    archive (U, φ, T, turb) → viscosity → predictor → energy
+    archive (U, φ, turb, coupled) → viscosity → predictor → coupled
     → nCorrectors pressure (no p relax, ddtCorr) → hook → turbulence
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import override
 
 from torch import Tensor
 
 from gridfoam.algorithm.coupling.archive import OldTimeArchive
 from gridfoam.algorithm.coupling.corrector import PressureCorrector
-from gridfoam.algorithm.coupling.interfaces import ITimeArchive
+from gridfoam.algorithm.coupling.interfaces import ICoupledStage, ITimeArchive
 from gridfoam.algorithm.coupling.iteration import (
     CouplingIteration,
     coupling_iteration,
@@ -67,6 +67,7 @@ class Piso(IFlowAlgorithm):
         *,
         turbulence_model: TurbulenceConfig | None = None,
         heat: BoussinesqConfig | None = None,
+        coupled: Sequence[ICoupledStage] | None = None,
         operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
         memories: Mapping[EquationName, CrankNicolsonMemory] | None = None,
     ) -> Piso:
@@ -83,7 +84,10 @@ class Piso(IFlowAlgorithm):
         turbulence_model : TurbulenceConfig, optional
             Turbulence model corrected after the pressure loop.
         heat : BoussinesqConfig, optional
-            Buoyancy and temperature-equation settings.
+            Buoyancy settings of momentum and pressure.
+        coupled : sequence of ICoupledStage, optional
+            Stages solved before the pressure equation. Omitted, ``heat``
+            selects the Boussinesq temperature stage.
         operators : mapping, optional
             Weights keyed by ``(equation name, term name)``.
         memories : mapping, optional
@@ -131,12 +135,11 @@ class Piso(IFlowAlgorithm):
             predictor=config.momentum_predictor,
             turbulence=turbulence,
             heat=heat,
+            coupled=coupled,
             operators=operators,
             memories=memories,
         )
-        return cls(
-            OldTimeArchive(scheme, temperature=heat is not None), iteration
-        )
+        return cls(OldTimeArchive(scheme, iteration.coupled), iteration)
 
     @override
     def step(

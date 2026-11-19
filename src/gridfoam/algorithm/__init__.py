@@ -12,7 +12,7 @@ Every driver implements :class:`IFlowAlgorithm`. ``step`` takes a
     CouplingIteration.run             once (SIMPLE, PISO) or per outer
         IViscosityStage.apply             (PIMPLE)
         IMomentumPredictor.predict
-        IEnergyStage.solve
+        ICoupledStage.solve
         IPressureCorrector.correct
         IAfterPressureCorrection          caller hook
         ITurbulenceModel.correct          per TurbulencePolicy

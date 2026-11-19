@@ -6,14 +6,15 @@ stage of :mod:`gridfoam.algorithm.coupling.interfaces`.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from typing import override
 
-from gridfoam.algorithm.coupling.interfaces import ITimeArchive
+from gridfoam.algorithm.coupling.interfaces import ICoupledStage, ITimeArchive
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.operators.ddt import old_time_levels
-from gridfoam.meta.field_names import TEMPERATURE, VELOCITY
+from gridfoam.meta.field_names import VELOCITY
 from gridfoam.physics.turbulence.state import store_old_time
 
 
@@ -26,42 +27,40 @@ class NoArchive(ITimeArchive):
 
 
 class OldTimeArchive(ITimeArchive):
-    """``storeOldTime`` on velocity, flux, temperature and turbulence.
+    """``storeOldTime`` on velocity, flux, turbulence and coupled stages.
 
-    The archive depth follows each field's ``ddt`` scheme.
+    The archive depth follows each field's ``ddt`` scheme. Each coupled
+    stage archives the fields it owns.
 
     Parameters
     ----------
     scheme : IDiscretization
         ``fvSchemes`` lookup selecting the archive depth.
-    temperature : bool, optional
-        Archive the temperature when the state carries one.
+    stages : sequence of ICoupledStage, optional
+        Coupled stages whose fields are archived too.
     """
 
     def __init__(
-        self, scheme: IDiscretization, *, temperature: bool = False
+        self, scheme: IDiscretization, stages: Sequence[ICoupledStage] = ()
     ) -> None:
         self.scheme = scheme
-        self.temperature = temperature
+        self.stages = tuple(stages)
 
     @override
     def archive(self, state: CouplingState, time: StepTime) -> CouplingState:
         _, dt0 = time.require_transient()
-        scheme = self.scheme
-        levels = old_time_levels(scheme.ddt_scheme(VELOCITY).scheme)
-        velocity = state.velocity.store_old_time(dt0, levels=levels)
-        phi = state.phi.store_old_time(dt0, levels=levels)
-        temperature = state.temperature
-        if self.temperature and temperature is not None:
-            levels = old_time_levels(scheme.ddt_scheme(TEMPERATURE).scheme)
-            temperature = temperature.store_old_time(dt0, levels=levels)
+        levels = old_time_levels(self.scheme.ddt_scheme(VELOCITY).scheme)
         turbulence_state = state.turbulence_state
         if turbulence_state is not None:
-            turbulence_state = store_old_time(turbulence_state, dt0, scheme)
-        return replace(
+            turbulence_state = store_old_time(
+                turbulence_state, dt0, self.scheme
+            )
+        state = replace(
             state,
-            velocity=velocity,
-            phi=phi,
-            temperature=temperature,
+            velocity=state.velocity.store_old_time(dt0, levels=levels),
+            phi=state.phi.store_old_time(dt0, levels=levels),
             turbulence_state=turbulence_state,
         )
+        for stage in self.stages:
+            state = stage.archive(state, time)
+        return state

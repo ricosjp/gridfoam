@@ -27,7 +27,7 @@ class IAfterPressureCorrection(ABC):
     @abstractmethod
     def __call__(
         self, state: CouplingState, records: list[SolveRecord]
-    ) -> None:
+    ) -> CouplingState | None:
         """Receive the flow immediately after the pressure correction.
 
         Parameters
@@ -36,6 +36,12 @@ class IAfterPressureCorrection(ABC):
             Fields after this correction. Turbulence is not yet corrected.
         records : list of SolveRecord
             Momentum predictor, heat and pressure solves so far, in order.
+
+        Returns
+        -------
+        CouplingState or None
+            State carrying fields the hook solved, which the iteration
+            continues with, or ``None`` to keep ``state``.
         """
 
 
