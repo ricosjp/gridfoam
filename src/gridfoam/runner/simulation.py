@@ -25,13 +25,13 @@ from gridfoam.algorithm import (
 )
 from gridfoam.algorithm.result import SolveRecord, residuals_met
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import GridfoamConfig
+from gridfoam.meta.config.base import Float3
 from gridfoam.meta.config.property import ArrheniusFactor
-from gridfoam.meta.config.type import Float3
 from gridfoam.meta.enums import EquationName, EquationStage
 from gridfoam.meta.field_names import (
     NU,
@@ -52,7 +52,7 @@ from gridfoam.runner._equations import (
 )
 from gridfoam.runner._remesh import transfer_simulation
 from gridfoam.runner.interfaces import ICase, IMeshBuilder
-from gridfoam.runner.modules import IPhysicsModule, select_modules
+from gridfoam.runner.physics_modules import IPhysicsModule, select_modules
 from gridfoam.runner.state import RunState
 
 

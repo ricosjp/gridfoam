@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
 
-from gridfoam.meta.config.type import OpenFoamModel
+from gridfoam.meta.config.base import OpenFoamModel
 from gridfoam.meta.enums import DiffusivityType, EquationStage, EquationType
 
 

@@ -20,7 +20,7 @@ import torch
 from jaxtyping import Bool, Float, Int
 from torch import Tensor
 
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.matrix import FvMatrix
 
 type Component = tuple[int, ...]

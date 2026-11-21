@@ -17,7 +17,7 @@ from gridfoam.boundary.conditions.basic import (
     NoSlipBC,
     ZeroGradientBC,
 )
-from gridfoam.boundary.conditions.types import BoundaryCondition
+from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.conditions.wall import (
     EpsilonWallFunctionBC,
     NutKWallFunctionBC,

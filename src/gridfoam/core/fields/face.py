@@ -12,7 +12,7 @@ from phlower_tensor import PhlowerTensor, phlower_tensor
 from torch import Tensor
 
 from gridfoam.core.fields._history import store_old_time
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.enums import BoundaryKind, FaceSide
 from gridfoam.meta.field_names import UNNAMED, FieldName
 from gridfoam.utils.broadcast import broadcast_to

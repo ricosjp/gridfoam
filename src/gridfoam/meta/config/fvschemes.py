@@ -9,6 +9,7 @@ from typing import override
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from gridfoam.meta.config.base import OpenFoamModel
 from gridfoam.meta.config.scheme_lines import (
     DdtSelection,
     DivSelection,
@@ -21,7 +22,6 @@ from gridfoam.meta.config.scheme_lines import (
     parse_laplacian,
     parse_sn_grad,
 )
-from gridfoam.meta.config.type import OpenFoamModel
 
 
 # ---------------------------------------------------------------------------

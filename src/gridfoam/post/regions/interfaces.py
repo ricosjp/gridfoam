@@ -5,7 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 
 if TYPE_CHECKING:
     from gridfoam.post.regions.selection import CellSelection

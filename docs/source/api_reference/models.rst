@@ -56,7 +56,7 @@ Turbulence state
 Turbulent viscosity
 -------------------
 
-.. currentmodule:: gridfoam.physics.turbulence.transport.registry
+.. currentmodule:: gridfoam.physics.turbulence.registry
 
 .. autosummary::
    :toctree: generated
@@ -66,7 +66,7 @@ Turbulent viscosity
    model_info
    solves_transport
 
-.. currentmodule:: gridfoam.physics.turbulence.closure
+.. currentmodule:: gridfoam.physics.turbulence.eddy_viscosity
 
 .. autosummary::
    :toctree: generated
@@ -77,7 +77,7 @@ Turbulent viscosity
 Turbulence model construction
 -----------------------------
 
-.. currentmodule:: gridfoam.physics.turbulence.transport.factory
+.. currentmodule:: gridfoam.physics.turbulence.factory
 
 .. autosummary::
    :toctree: generated
@@ -88,7 +88,7 @@ Turbulence model construction
 Turbulence interface
 --------------------
 
-.. currentmodule:: gridfoam.physics.turbulence.transport.interfaces
+.. currentmodule:: gridfoam.physics.turbulence.interfaces
 
 .. autosummary::
    :toctree: generated
@@ -96,7 +96,7 @@ Turbulence interface
 
    ITurbulenceModel
 
-.. currentmodule:: gridfoam.physics.turbulence.closure
+.. currentmodule:: gridfoam.physics.turbulence.eddy_viscosity
 
 .. autosummary::
    :toctree: generated
@@ -104,7 +104,7 @@ Turbulence interface
 
    IEddyViscosity
 
-.. currentmodule:: gridfoam.physics.turbulence.transport.equation
+.. currentmodule:: gridfoam.physics.turbulence.equation
 
 .. autosummary::
    :toctree: generated
@@ -113,7 +113,7 @@ Turbulence interface
    ISourceTerms
    TurbulenceTransportEquation
 
-.. currentmodule:: gridfoam.physics.turbulence.transport.updater
+.. currentmodule:: gridfoam.physics.turbulence.updater
 
 .. autosummary::
    :toctree: generated
@@ -121,7 +121,7 @@ Turbulence interface
 
    EddyViscosityUpdater
 
-.. currentmodule:: gridfoam.physics.turbulence.transport.spec
+.. currentmodule:: gridfoam.physics.turbulence.closure
 
 .. autosummary::
    :toctree: generated
@@ -132,7 +132,7 @@ Turbulence interface
 Temperature equation
 --------------------
 
-.. currentmodule:: gridfoam.physics.heat.boussinesq
+.. currentmodule:: gridfoam.physics.heat.temperature
 
 .. autosummary::
    :toctree: generated
@@ -143,7 +143,7 @@ Temperature equation
 Buoyancy and heat transfer
 --------------------------
 
-.. currentmodule:: gridfoam.physics.heat.boussinesq
+.. currentmodule:: gridfoam.physics.heat.buoyancy
 
 .. autosummary::
    :toctree: generated

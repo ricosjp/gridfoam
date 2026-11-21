@@ -6,7 +6,7 @@ import pathlib
 
 from pydantic import BaseModel, Field, model_validator
 
-from gridfoam.meta.config.type import OpenFoamModel
+from gridfoam.meta.config.base import OpenFoamModel
 from gridfoam.meta.enums import PrecisionType, WriteControl
 
 

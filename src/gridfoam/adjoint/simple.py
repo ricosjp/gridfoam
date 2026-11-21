@@ -14,7 +14,7 @@ from gridfoam.algorithm.interfaces import IFlowAlgorithm
 from gridfoam.algorithm.simple import Simple
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.core.fields import CellField, require_boundary
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 
 
 @dataclass(frozen=True)

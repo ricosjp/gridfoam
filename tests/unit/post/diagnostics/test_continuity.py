@@ -10,7 +10,7 @@ from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import make_grid
 
 from gridfoam.core.fields import FaceField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.enums import BoundaryKind
 from gridfoam.post.diagnostics.continuity import compute_continuity_error
 from gridfoam.utils.dimensions import dimVelocity, dimVolumetricFlux

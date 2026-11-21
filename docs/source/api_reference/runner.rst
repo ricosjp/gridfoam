@@ -40,7 +40,7 @@ Case execution
 Physics modules
 ---------------
 
-.. currentmodule:: gridfoam.runner.modules
+.. currentmodule:: gridfoam.runner.physics_modules
 
 .. autosummary::
    :toctree: generated

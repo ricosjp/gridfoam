@@ -5,7 +5,7 @@
   "steps": [
     {
       "title": "ドメインがパッケージを決める",
-      "description": "物理モデルは数値層を使い、構成則を評価するか輸送方程式を解きます。離散化は `fv` に残します。\n\n- 層流粘性 — `physics/flow/viscosity.py`\n- 乱流クロージャ — `physics/turbulence/closure.py` と `models.py`\n- 輸送される乱流 — `physics/turbulence/transport/`\n- 温度、浮力、放射 — `physics/heat/`\n\n係数と直列化名は `meta/config/property.py` と `meta/enums.py` です。計算は PyTorch のままにし、物性を最適化の入力にできるようにします。",
+      "description": "物理モデルは数値層を使い、構成則を評価するか輸送方程式を解きます。離散化は `fv` に残します。\n\n- 層流粘性 — `physics/flow/viscosity.py`\n- 乱流クロージャ — `physics/turbulence/eddy_viscosity.py` と `models.py`\n- 輸送される乱流 — `physics/turbulence/`\n- 温度、浮力、放射 — `physics/heat/`\n\n係数と直列化名は `meta/config/property.py` と `meta/enums.py` です。計算は PyTorch のままにし、物性を最適化の入力にできるようにします。",
       "file": "docs/source/contributor_guide/extending/adding_model.rst",
       "pattern": "Physical models live under"
     },
@@ -30,19 +30,19 @@
     {
       "title": "輸送乱流の契約",
       "description": "輸送モデルが実装するのは 2 つのメソッドです。\n\n- `momentum_viscosity` — 運動量用の有効粘性。すでに `nu_eff` を持つ状態はそのまま返し、直前の補正を保持する\n- `correct` — 圧力方程式のあとに乱流場を更新する\n\nモデルは離散化、線形ソルバ、項の重み、Crank–Nicolson の履歴を保持します。メソッドが受け取るのは、変化していく速度、フラックス、時間刻みです。",
-      "file": "src/gridfoam/physics/turbulence/transport/interfaces.py",
+      "file": "src/gridfoam/physics/turbulence/interfaces.py",
       "pattern": "def momentum_viscosity"
     },
     {
       "title": "設定から実装を選ぶ",
       "description": "この表は設定クラスをクロージャに対応づけます。クロージャは `TurbulenceClosure` という値で、部品のオブジェクトを組み合わせます。`nut` の式である `IEddyViscosity`、モデル本体の `ITurbulenceModel`（`AlgebraicTurbulence`、または `EddyViscosityUpdater` を保持して `TurbulenceTransportEquation` を解く輸送モデル）、そして `TurbulenceModelInfo` です。継承は使いません。新しいモデルに必要なのは、設定クラス、クロージャのモジュール、ここへの 1 項目です。輸送モデルの例は `K_EPSILON`、代数モデルの例は `SMAGORINSKY` です。",
-      "file": "src/gridfoam/physics/turbulence/transport/registry.py",
+      "file": "src/gridfoam/physics/turbulence/registry.py",
       "pattern": "TURBULENCE_MODELS: Mapping"
     },
     {
       "title": "温度と浮力",
-      "description": "エネルギー方程式は `TemperatureEquation` です。密度比、浮力ソース、静水圧フラックスは同じモジュールの関数で、結合段が呼びます。YAML で熱を有効にするには `boussinesq` と `T` という場の両方が必要です。伝導の雛形は `beta: 0` で浮力を切っています。",
-      "file": "src/gridfoam/physics/heat/boussinesq.py",
+      "description": "エネルギー方程式は `TemperatureEquation` です。密度比、浮力ソース、静水圧フラックスは `physics/heat/buoyancy.py` の関数で、運動量予測と圧力補正が呼びます。YAML で熱を有効にするには `boussinesq` と `T` という場の両方が必要です。伝導の雛形は `beta: 0` で浮力を切っています。",
+      "file": "src/gridfoam/physics/heat/temperature.py",
       "pattern": "class TemperatureEquation"
     },
     {

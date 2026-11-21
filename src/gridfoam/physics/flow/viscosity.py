@@ -25,6 +25,7 @@ from gridfoam.meta.config.property import (
     CassonCoeffs,
     ConstantStrainFunction,
     CrossPowerLawCoeffs,
+    GeneralizedNewtonianTurbulence,
     HerschelBulkleyCoeffs,
     NewtonianCoeffs,
     PolynomialStrainFunction,
@@ -32,6 +33,7 @@ from gridfoam.meta.config.property import (
     StrainFunction,
     StrainRateFunctionTransportConfig,
     TransportConfig,
+    TurbulenceConfig,
 )
 from gridfoam.meta.field_names import NU
 from gridfoam.utils.dimensions import (
@@ -278,3 +280,43 @@ def _arrhenius(
     t_alpha = temperature.data.new_full((), model.t_alpha)
     factor = torch.exp(-alpha * (temperature.data - t_alpha))
     return nu * factor
+
+
+def molecular_viscosity(
+    model: TurbulenceConfig,
+    nu: CellField,
+    velocity: CellField,
+    gradient: Float[Tensor, " C 3 3"] | None,
+) -> CellField:
+    """Molecular viscosity, including the generalized-Newtonian closure.
+
+    Parameters
+    ----------
+    model : TurbulenceConfig
+        Turbulence model, rebuilding ``nu`` only for generalized
+        Newtonian.
+    nu : CellField
+        Stored molecular viscosity, returned unchanged for other models.
+    velocity : CellField
+        Velocity used by the generalized-Newtonian strain rate.
+    gradient : Tensor or None
+        Velocity gradient of shape ``(cells, 3, 3)``, or ``None``.
+
+    Returns
+    -------
+    CellField
+        Molecular kinematic viscosity.
+    """
+    if isinstance(model, GeneralizedNewtonianTurbulence):
+        previous = (
+            nu
+            if isinstance(model.viscosity, ArrheniusNewtonianTransportConfig)
+            else None
+        )
+        return kinematic_viscosity(
+            model.viscosity,
+            velocity,
+            gradient=gradient,
+            previous=previous,
+        )
+    return nu

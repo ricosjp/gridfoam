@@ -19,7 +19,7 @@ from torch import Tensor
 from gridfoam.core.fields.boundary import require_implicit_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.interfaces import IDivOperator
 from gridfoam.fv.interpolate.surface import (
     face_correction,

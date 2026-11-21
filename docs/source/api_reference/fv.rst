@@ -80,7 +80,7 @@ Equation assembly and solving
 
    SolverContext
 
-.. currentmodule:: gridfoam.equation.helper
+.. currentmodule:: gridfoam.equation.solve
 
 .. autosummary::
    :toctree: generated

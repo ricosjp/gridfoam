@@ -17,7 +17,7 @@ from jaxtyping import Float
 from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import CalculatedBC, EmptyBC
-from gridfoam.boundary.conditions.types import (
+from gridfoam.boundary.conditions.interfaces import (
     BoundaryCondition,
     BoundaryInputs,
     CoupledBoundaryCondition,
@@ -415,3 +415,21 @@ def _filled_boundary_faces(
         dimension,
         field.name,
     )
+
+
+def correct_inlet_outlet(field: CellField, phi: FaceField) -> CellField:
+    """Correct local and flux-dependent conditions using ``phi``.
+
+    Parameters
+    ----------
+    field : CellField
+        Field whose local and flux-dependent conditions are corrected.
+    phi : FaceField
+        Face flux used by inlet and outlet conditions.
+
+    Returns
+    -------
+    CellField
+        ``field`` after the boundary correction.
+    """
+    return correct_coupled_boundary(field, BoundaryInputs(phi=phi))

@@ -21,7 +21,7 @@ import torch
 from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import SlipBC
-from gridfoam.boundary.conditions.types import Evaluation
+from gridfoam.boundary.conditions.interfaces import Evaluation
 from gridfoam.core.fields import CellField
 from gridfoam.core.grid._patch_faces import PatchFaces
 from gridfoam.meta.config import GridfoamConfig, load_config

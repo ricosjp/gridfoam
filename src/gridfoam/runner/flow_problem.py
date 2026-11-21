@@ -26,7 +26,7 @@ from gridfoam.algorithm.result import Performances
 from gridfoam.boundary.conditions.basic import ZeroGradientBC
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
@@ -44,7 +44,7 @@ from gridfoam.meta.enums import (
 from gridfoam.meta.field_names import PRESSURE, VELOCITY
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
 from gridfoam.post.forces import ForceEvaluator, ForceResult
-from gridfoam.runner._config import CaseSource, read_config, validate_case
+from gridfoam.runner._validation import CaseSource, read_config, validate_case
 from gridfoam.runner.fields import create_fields, initialise_flow
 from gridfoam.runner.mesh import CaseMesh
 

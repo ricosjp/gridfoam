@@ -6,7 +6,7 @@ from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
-from gridfoam.meta.config.type import Float3, NotBindable, OpenFoamModel
+from gridfoam.meta.config.base import Float3, NotBindable, OpenFoamModel
 from gridfoam.meta.enums import (
     LaminarModelType,
     LESModelType,

@@ -13,7 +13,7 @@ from jaxtyping import Float
 from torch import Tensor
 
 from gridfoam.core.fields import CellField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.field_names import FieldName
 

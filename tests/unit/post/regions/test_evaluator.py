@@ -10,7 +10,7 @@ from torch import Tensor
 
 from gridfoam.core.fields import CellField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config.regions import RegionStatisticsConfig
 from gridfoam.meta.field_names import PRESSURE, VELOCITY, FieldName
 from gridfoam.post.regions import (

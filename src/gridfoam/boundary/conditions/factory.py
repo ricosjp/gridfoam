@@ -35,7 +35,7 @@ from gridfoam.boundary.conditions.heat import (
     ExternalWallHeatFluxTemperatureBC,
     MarshakRadiationBC,
 )
-from gridfoam.boundary.conditions.types import BoundaryCondition
+from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.conditions.wall import (
     AlphatWallFunctionBC,
     EpsilonWallFunctionBC,

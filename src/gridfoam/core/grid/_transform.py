@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from gridfoam.meta.config.type import Float3, Float4
+from gridfoam.meta.config.base import Float3, Float4
 
 
 @dataclass(frozen=True)

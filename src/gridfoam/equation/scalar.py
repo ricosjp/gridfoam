@@ -6,15 +6,15 @@ from typing import cast
 
 from torch import Tensor
 
-from gridfoam.boundary.conditions.types import BoundaryInputs
+from gridfoam.boundary.conditions.interfaces import BoundaryInputs
 from gridfoam.boundary.correct import (
     correct_coupled_boundary,
 )
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
-from gridfoam.equation.helper import solve_equation, weighted_matrix
 from gridfoam.equation.interfaces import IEquation
 from gridfoam.equation.result import EquationResult
+from gridfoam.equation.solve import solve_equation, weighted_matrix
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory

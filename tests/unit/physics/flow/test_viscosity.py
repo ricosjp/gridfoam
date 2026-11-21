@@ -18,7 +18,7 @@ from gridfoam.boundary.conditions.basic import (
 )
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.config.property import TransportConfig
 from gridfoam.meta.enums import DomainBoundaryPatch as Patch

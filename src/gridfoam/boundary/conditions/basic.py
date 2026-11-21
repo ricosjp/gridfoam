@@ -19,7 +19,7 @@ from gridfoam.boundary.conditions.helpers import (
     ref_for_face,
     validate_boundary_shape,
 )
-from gridfoam.boundary.conditions.types import (
+from gridfoam.boundary.conditions.interfaces import (
     Evaluation,
     LocalBoundaryCondition,
 )

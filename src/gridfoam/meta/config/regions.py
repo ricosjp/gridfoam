@@ -7,7 +7,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
-from gridfoam.meta.config.type import Float3, OpenFoamModel
+from gridfoam.meta.config.base import Float3, OpenFoamModel
 
 
 class BoxRegionConfig(OpenFoamModel, extra="forbid"):

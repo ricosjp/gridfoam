@@ -19,9 +19,8 @@ from gridfoam.boundary.conditions.flow import (
     InletOutletBC,
     PressureInletOutletVelocityBC,
 )
-from gridfoam.boundary.conditions.types import BoundaryCondition
-from gridfoam.boundary.correct import correct_boundary
-from gridfoam.boundary.flow import correct_inlet_outlet
+from gridfoam.boundary.conditions.interfaces import BoundaryCondition
+from gridfoam.boundary.correct import correct_boundary, correct_inlet_outlet
 from gridfoam.core.fields.boundary import require_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField

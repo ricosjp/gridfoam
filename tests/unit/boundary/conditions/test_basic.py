@@ -20,7 +20,7 @@ from gridfoam.boundary.conditions.basic import (
     ZeroGradientBC,
 )
 from gridfoam.boundary.conditions.helpers import blend_boundary
-from gridfoam.boundary.conditions.types import (
+from gridfoam.boundary.conditions.interfaces import (
     BoundaryCondition,
     LocalBoundaryCondition,
 )
@@ -28,7 +28,7 @@ from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.grid._patch_faces import PatchFaces
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.utils.dimensions import dimless

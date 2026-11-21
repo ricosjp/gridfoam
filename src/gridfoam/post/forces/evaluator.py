@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import torch
 
 from gridfoam.core.fields import CellField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.meta.config.patch_name import expand_patch_names
 from gridfoam.meta.config.post_process import ForceCoeffConfig

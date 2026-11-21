@@ -17,8 +17,8 @@ from pydantic import (
     model_validator,
 )
 
+from gridfoam.meta.config.base import OpenFoamModel
 from gridfoam.meta.config.patch_name import is_name_pattern
-from gridfoam.meta.config.type import OpenFoamModel
 from gridfoam.meta.enums import (
     AgglomeratorType,
     NormType,

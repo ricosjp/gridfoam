@@ -21,7 +21,7 @@ from gridfoam.core.grid._transform import (
     IDENTITY_TRANSFORMATION,
     Transformation,
 )
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import BoundaryKind, DomainBoundaryPatch, FaceSide
 from gridfoam.utils.safe import safe_unit_vector

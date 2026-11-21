@@ -12,7 +12,7 @@ from torch import Tensor
 
 from gridfoam.meta.field_names import EPSILON, NU_TILDA, FieldName, K
 
-# ``gridfoam.algorithm`` must load first: the transport modules and the
+# ``gridfoam.algorithm`` must load first: the turbulence modules and the
 # algorithm package import each other, so entering through a transport
 # module fails with a circular import.
 import gridfoam.algorithm  # noqa: F401  # isort: skip
@@ -21,7 +21,7 @@ from gridfoam.boundary.conditions.basic import (
     EmptyBC,
     ZeroGradientBC,
 )
-from gridfoam.boundary.conditions.types import BoundaryCondition
+from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid

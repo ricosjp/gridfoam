@@ -43,7 +43,7 @@ a ``TurbulenceClosure``
 Transported fields live in ``TurbulenceState.transported`` under their
 OpenFOAM names, so a new model needs no change to the state. Register the
 configuration in ``meta/config/property.py`` and list the closure in
-``TURBULENCE_MODELS`` in ``physics/turbulence/transport/registry.py``.
+``TURBULENCE_MODELS`` in ``physics/turbulence/registry.py``.
 ``K_EPSILON`` and ``SPALART_ALLMARAS`` are transported examples;
 ``SMAGORINSKY`` is an algebraic one.
 
@@ -59,7 +59,7 @@ Connect the model to the runner
 -------------------------------
 
 The runner knows no model by name. Each model it composes implements
-``IPhysicsModule`` in ``runner/modules.py``. Every method is abstract, so a
+``IPhysicsModule`` in ``runner/physics_modules.py``. Every method is abstract, so a
 module states each demand explicitly and returns an empty value when it has
 none:
 

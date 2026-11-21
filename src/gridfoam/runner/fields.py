@@ -11,11 +11,14 @@ from gridfoam.algorithm.support.pressure import constrain_pressure
 from gridfoam.boundary.conditions.basic import DirichletBC, ZeroGradientBC
 from gridfoam.boundary.conditions.factory import create_boundary_condition
 from gridfoam.boundary.conditions.helpers import validate_boundary_shape
-from gridfoam.boundary.conditions.types import BoundaryCondition
-from gridfoam.boundary.correct import apply_fixed_cells, correct_boundary
-from gridfoam.boundary.flow import correct_inlet_outlet
+from gridfoam.boundary.conditions.interfaces import BoundaryCondition
+from gridfoam.boundary.correct import (
+    apply_fixed_cells,
+    correct_boundary,
+    correct_inlet_outlet,
+)
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.operators.flux import flux
 from gridfoam.meta.config.condition import ConditionConfig
 from gridfoam.meta.config.patch_name import PatchName, expand_patch_names

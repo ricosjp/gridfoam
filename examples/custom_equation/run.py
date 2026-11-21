@@ -27,10 +27,10 @@ from matplotlib.tri import Triangulation
 
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields.cell import CellField
-from gridfoam.core.grid.interface import IGrid
-from gridfoam.equation.helper import solve_equation, weighted_matrix
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.interfaces import IEquation
 from gridfoam.equation.result import EquationResult
+from gridfoam.equation.solve import solve_equation, weighted_matrix
 from gridfoam.fv import FvDiscretization
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix

@@ -1,21 +1,39 @@
 """Incompressible turbulence and generalized-Newtonian closures.
 
+Each closure is assembled from objects, not subclasses: an
+``IEddyViscosity`` (the ``nut`` formula), an ``ITurbulenceModel`` and a
+``TurbulenceClosure`` value that wires them. Transported RAS models solve
+each field as a ``TurbulenceTransportEquation``.
+
 Notes
 -----
 Package contents:
 
+``interfaces``
+    ``ITurbulenceModel``, the contract the coupling algorithm calls.
 ``state``
     ``TurbulenceState`` carried between corrections and its time archive.
-``tensor``
-    Batched 3 by 3 tensor algebra shared by the closures.
+``info``
+    ``TurbulenceModelInfo``: transported fields, their dimensions and the
+    term names a closure declares.
+``eddy_viscosity``
+    ``IEddyViscosity``, ``NutInputs`` and the algebraic LES formulas.
+``updater``
+    ``EddyViscosityUpdater``: the ``nut`` refresh every model delegates to.
+``equation``
+    ``ISourceTerms`` and ``TurbulenceTransportEquation``.
 ``closure``
-    ``NutInputs``, the algebraic LES ``nut`` formulas and the molecular
-    viscosity.
-``models``
-    ``TurbulenceModelInfo``: transported fields and term names a closure
-    declares.
-``transport``
-    The closures themselves and their registry: OpenFOAM
-    ``turbulence->correct`` for transported RAS equations and the
-    algebraic ``nut`` refresh.
+    ``TurbulenceClosure``: the factory value that wires one closure.
+``registry``
+    The table from configuration class to closure and the queries on it.
+``factory``
+    ``make_turbulence``. Callers keep the model and use its methods.
+``algebraic``
+    ``AlgebraicTurbulence`` and the laminar, generalized-Newtonian and LES
+    closures.
+``ras``
+    Transported RAS closures, ``k_epsilon`` and ``spalart_allmaras``.
+``_kinematics``, ``_fields``, ``_wall``, ``_tensor``
+    Velocity kinematics, bounding and helper fields, the wall treatment,
+    and batched 3 by 3 tensor algebra.
 """

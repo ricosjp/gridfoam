@@ -7,9 +7,9 @@ from collections.abc import Mapping
 from torch import Tensor
 
 from gridfoam.core.fields import CellField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
+from gridfoam.meta.config.base import Float3
 from gridfoam.meta.config.regions import RegionStatisticsConfig
-from gridfoam.meta.config.type import Float3
 from gridfoam.meta.field_names import FieldName, field_name
 from gridfoam.post.regions.reduction import (
     region_integral,

@@ -12,7 +12,7 @@
     {
       "title": "Two blocks at the top",
       "description": "`GridfoamConfig` is the whole file. The required keys are `simulator` and `fluxel`. `load_config` parses YAML into this type.",
-      "file": "src/gridfoam/meta/config/top.py",
+      "file": "src/gridfoam/meta/config/case.py",
       "pattern": "class GridfoamConfig"
     },
     {

@@ -22,7 +22,7 @@ from gridfoam.boundary.conditions.heat import (
     ExternalWallHeatFluxTemperatureBC,
     MarshakRadiationBC,
 )
-from gridfoam.boundary.conditions.types import (
+from gridfoam.boundary.conditions.interfaces import (
     BoundaryCondition,
     BoundaryInputs,
     CoupledBoundaryCondition,

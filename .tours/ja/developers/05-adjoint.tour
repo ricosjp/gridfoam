@@ -36,7 +36,7 @@
     {
       "title": "制約は組立のあと",
       "description": "緩和と固定セル制約を課したあと、上の `grad_mode` で解きます。境界係数は組立前に評価します。行列の契約は、制約行を消す前の結合を残します。フラックス再構成にその結合が必要なためです。この経路に載るスキームは、小さい決定的な問題で主変数と勾配の両方を比較します。",
-      "file": "src/gridfoam/equation/helper.py",
+      "file": "src/gridfoam/equation/solve.py",
       "pattern": "def solve_relaxed"
     },
     {

@@ -11,7 +11,7 @@ frame, so the flux is not made relative to an MRF.
 
 from __future__ import annotations
 
-from gridfoam.boundary.conditions.types import BoundaryInputs
+from gridfoam.boundary.conditions.interfaces import BoundaryInputs
 from gridfoam.boundary.correct import (
     correct_coupled_boundary,
 )

@@ -20,14 +20,14 @@ from gridfoam.core.fields.boundary import (
     require_boundary,
 )
 from gridfoam.core.fields.face import FaceField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
+from gridfoam.meta.config.base import TensorValue
 from gridfoam.meta.config.patch_name import PatchName
-from gridfoam.meta.config.type import TensorValue
 from gridfoam.meta.field_names import UNNAMED, FieldName
 from gridfoam.utils.dimensions import PhlowerDimensionTensor, assert_compatible
 
 if TYPE_CHECKING:
-    from gridfoam.boundary.conditions.types import BoundaryCondition
+    from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 
 
 @dataclass(frozen=True)

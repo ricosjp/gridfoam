@@ -29,7 +29,7 @@ from gridfoam.boundary.conditions.basic import (
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.operators.ddt import ddt
 from gridfoam.fv.operators.div import implicit_div
 from gridfoam.fv.operators.flux import flux

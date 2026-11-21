@@ -19,7 +19,7 @@ from torch import Tensor
 from gridfoam.core.fields.boundary import require_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.interfaces import ISnGradOperator
 from gridfoam.fv.interpolate.weights import sn_grad_hanging_correction
 from gridfoam.fv.operators.grad import grad

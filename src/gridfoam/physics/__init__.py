@@ -14,9 +14,10 @@ Package contents:
     Incompressible momentum terms, viscous stress and laminar viscosity.
 ``turbulence``
     ``TurbulenceState``, ``nut`` closures and transported RAS models.
-    Depends on ``flow`` for the laminar viscosity.
+    Depends on ``flow`` for the molecular viscosity.
 ``heat``
-    Boussinesq buoyancy, the temperature equation and P1 radiation.
+    Boussinesq buoyancy (``buoyancy``), the temperature equation
+    (``temperature``) and P1 radiation (``radiation``).
 
 A new domain (species, multiphase, electromagnetics, ...) is a sibling
 subpackage that depends only on the core layers and, where it couples,

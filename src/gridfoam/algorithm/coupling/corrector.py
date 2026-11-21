@@ -23,11 +23,14 @@ from gridfoam.algorithm.support.hby_a import constrain_hby_a
 from gridfoam.algorithm.support.phi import adjust_phi, needs_reference
 from gridfoam.algorithm.support.pressure import constrain_pressure
 from gridfoam.boundary.conditions.basic import ZeroGradientBC
-from gridfoam.boundary.correct import apply_fixed_cells, correct_boundary
-from gridfoam.boundary.flow import correct_inlet_outlet
+from gridfoam.boundary.correct import (
+    apply_fixed_cells,
+    correct_boundary,
+    correct_inlet_outlet,
+)
 from gridfoam.core.fields import CellField, FaceField, require_boundary
 from gridfoam.equation.context import SolverContext
-from gridfoam.equation.helper import find_relaxation_factor
+from gridfoam.equation.solve import find_relaxation_factor
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.interpolate import interpolate
 from gridfoam.fv.matrix import FvMatrix
@@ -56,10 +59,7 @@ from gridfoam.meta.field_names import (
     FieldName,
 )
 from gridfoam.meta.term_names import OperatorWeights, buoyancy_name
-from gridfoam.physics.heat.boussinesq import (
-    hydrostatic_flux,
-    pressure_flux,
-)
+from gridfoam.physics.heat.buoyancy import hydrostatic_flux, pressure_flux
 from gridfoam.utils.broadcast import broadcast_to
 from gridfoam.utils.dimensions import assert_compatible, dimTime
 

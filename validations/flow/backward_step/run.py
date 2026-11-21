@@ -20,7 +20,7 @@ import torch
 from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import DirichletBC
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.runner import Runner, RunState, Simulation
 from gridfoam.runner.fields import initialise_flow

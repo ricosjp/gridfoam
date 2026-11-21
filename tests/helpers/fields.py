@@ -8,7 +8,7 @@ from torch import Tensor
 from gridfoam.boundary.conditions.basic import DirichletBC, EmptyBC
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields.cell import CellField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import BoundaryKind
 from gridfoam.meta.field_names import field_name

@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from gridfoam.meta.config.type import Bool3, Float3, Int3
+from gridfoam.meta.config.base import Bool3, Float3, Int3
 from gridfoam.meta.enums import (
     CoordinateSystem,
     ImmersedBoundaryMethodType,

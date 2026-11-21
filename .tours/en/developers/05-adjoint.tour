@@ -36,7 +36,7 @@
     {
       "title": "Constraints come after assembly",
       "description": "Relaxation and fixed-cell constraints are applied, and then the system is solved with the `grad_mode` above. Boundary coefficients are evaluated before assembly. The matrix contract keeps the couplings from before constrained rows are eliminated, because flux reconstruction needs them. A scheme on this path should compare both the primal result and the gradient on a small deterministic problem.",
-      "file": "src/gridfoam/equation/helper.py",
+      "file": "src/gridfoam/equation/solve.py",
       "pattern": "def solve_relaxed"
     },
     {

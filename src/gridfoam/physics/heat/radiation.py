@@ -20,14 +20,14 @@ from jaxtyping import Float
 from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import ZeroGradientBC
-from gridfoam.boundary.conditions.types import BoundaryInputs
+from gridfoam.boundary.conditions.interfaces import BoundaryInputs
 from gridfoam.boundary.correct import (
     correct_coupled_boundary,
 )
 from gridfoam.core.fields import CellField, FaceField, require_boundary
-from gridfoam.core.grid.interface import IGrid
-from gridfoam.equation.helper import solve_equation, weighted_matrix
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.interfaces import EquationResult, IEquation
+from gridfoam.equation.solve import solve_equation, weighted_matrix
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory

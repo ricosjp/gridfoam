@@ -12,7 +12,7 @@
     {
       "title": "トップレベルは 2 ブロック",
       "description": "`GridfoamConfig` がファイル全体です。必須キーは `simulator` と `fluxel` です。`load_config` が YAML をこの型にします。",
-      "file": "src/gridfoam/meta/config/top.py",
+      "file": "src/gridfoam/meta/config/case.py",
       "pattern": "class GridfoamConfig"
     },
     {

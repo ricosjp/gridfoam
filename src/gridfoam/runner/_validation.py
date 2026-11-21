@@ -1,0 +1,102 @@
+"""Read and validate numerical case settings shared by runner entry points."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import torch
+
+from gridfoam.fv.interfaces import IDiscretization
+from gridfoam.meta.config import GridfoamConfig
+from gridfoam.meta.config.case import load_config
+from gridfoam.meta.enums import DdtScheme
+from gridfoam.meta.field_names import (
+    FieldName,
+)
+from gridfoam.runner.physics_modules import select_modules
+from gridfoam.utils.dimensions import (
+    PhlowerDimensionTensor,
+    assert_compatible,
+    dimless,
+    dimTime,
+)
+
+type CaseSource = str | Path | GridfoamConfig
+
+
+def read_config(source: CaseSource) -> GridfoamConfig:
+    """Read YAML or accept a config; embedded paths stay relative to cwd.
+
+    Parameters
+    ----------
+    source : str or Path or GridfoamConfig
+        YAML path, or a configuration returned unchanged.
+
+    Returns
+    -------
+    GridfoamConfig
+        Loaded case, with embedded paths kept relative to the working
+        directory.
+    """
+    return source if isinstance(source, GridfoamConfig) else load_config(source)
+
+
+def validate_case(config: GridfoamConfig, scheme: IDiscretization) -> None:
+    """Check field shapes, dimensions and solvers of a parsed case.
+
+    Structural rules (algorithm choice, reserved names, flux names) are
+    enforced when the YAML is loaded. This pass checks what each
+    physics module declares in ``fields``, and needs the discretisation
+    to detect ``localEuler`` and to look up linear solvers.
+
+    Parameters
+    ----------
+    config : GridfoamConfig
+        Case whose fields, equations and solvers are checked.
+    scheme : IDiscretization
+        Discretization used to detect ``localEuler`` time schemes.
+
+    Raises
+    ------
+    ValueError
+        A field shape, dimension, equation or solver requirement is not
+        met.
+    """
+    solution = config.simulator.fv_solution
+    conditions = config.simulator.conditions
+    transient_fields: set[FieldName] = set()
+    for module in select_modules(config):
+        for name, requirement in module.fields().items():
+            if requirement.shape is not None:
+                _require_shape(config, name, requirement.shape)
+            if requirement.dimension is not None and name in conditions:
+                _require_dimension(config, name, requirement.dimension)
+            if requirement.solved:
+                solution.solver(name)
+            if requirement.transient:
+                transient_fields.add(name)
+    if not solution.steady:
+        for name in transient_fields:
+            if scheme.ddt_scheme(name).scheme is DdtScheme.LOCAL_EULER:
+                _require_shape(config, "rDeltaT", ())
+                _require_dimension(config, "rDeltaT", dimless / dimTime)
+
+
+def _require_dimension(
+    config: GridfoamConfig, name: str, dimension: PhlowerDimensionTensor
+) -> None:
+    assert_compatible(
+        config.simulator.conditions[name].dimension, dimension, name
+    )
+
+
+def _require_shape(
+    config: GridfoamConfig, name: str, shape: tuple[int, ...]
+) -> None:
+    condition = config.simulator.conditions.get(name)
+    if condition is None:
+        raise ValueError(f"conditions must include {name}")
+    if tuple(torch.as_tensor(condition.internal).shape) != shape:
+        raise ValueError(
+            f"{name}: internal value must have component shape {shape}"
+        )

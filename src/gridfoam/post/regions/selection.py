@@ -10,8 +10,8 @@ import torch
 from torch import Tensor
 
 from gridfoam.core.fields import CellField
-from gridfoam.core.grid.interface import IGrid
-from gridfoam.meta.config.type import Float3
+from gridfoam.core.grid.interfaces import IGrid
+from gridfoam.meta.config.base import Float3
 from gridfoam.post.regions.interfaces import IRegion
 
 

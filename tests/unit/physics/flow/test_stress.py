@@ -14,10 +14,10 @@ from gridfoam.boundary.conditions.basic import (
     EmptyBC,
     ZeroGradientBC,
 )
-from gridfoam.boundary.conditions.types import BoundaryCondition
+from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import DomainBoundaryPatch as Patch

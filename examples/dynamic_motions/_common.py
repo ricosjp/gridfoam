@@ -15,7 +15,7 @@ from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.io import write_pvd
 from gridfoam.io.paths import format_index_label
 from gridfoam.meta.config import GridfoamConfig
-from gridfoam.meta.config.type import Float3
+from gridfoam.meta.config.base import Float3
 from gridfoam.runner import (
     ICase,
     Runner,

@@ -8,9 +8,9 @@ from collections.abc import Sequence
 import fluxel
 
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config import GridfoamConfig
-from gridfoam.meta.config.type import Float3
+from gridfoam.meta.config.base import Float3
 from gridfoam.meta.field_names import FieldName
 from gridfoam.runner.state import RunState
 

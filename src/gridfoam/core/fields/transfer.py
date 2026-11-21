@@ -11,12 +11,12 @@ from scipy.spatial import cKDTree
 
 from gridfoam.core.fields.boundary import BoundaryField
 from gridfoam.core.fields.cell import CellField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.field_names import FieldName
 
 if TYPE_CHECKING:
-    from gridfoam.boundary.conditions.types import BoundaryCondition
+    from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 
 
 class CellFieldTransfer:

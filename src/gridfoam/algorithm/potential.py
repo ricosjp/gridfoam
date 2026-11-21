@@ -23,7 +23,7 @@ from gridfoam.boundary.conditions.flow import (
     InletOutletBC,
     PressureInletOutletVelocityBC,
 )
-from gridfoam.boundary.conditions.types import (
+from gridfoam.boundary.conditions.interfaces import (
     BoundaryCondition,
     BoundaryInputs,
 )
@@ -31,10 +31,10 @@ from gridfoam.boundary.correct import (
     apply_fixed_cells,
     correct_boundary,
     correct_coupled_boundary,
+    correct_inlet_outlet,
 )
-from gridfoam.boundary.flow import correct_inlet_outlet
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.operators.div import gauss_div
 from gridfoam.fv.operators.flux import flux

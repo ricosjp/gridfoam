@@ -30,15 +30,15 @@ from gridfoam.meta.field_names import (
     FieldName,
     K,
 )
-from gridfoam.physics.heat.boussinesq import (
-    TemperatureEquation,
-    density_ratio,
-    refresh_alphat,
-)
+from gridfoam.physics.heat.buoyancy import density_ratio
 from gridfoam.physics.heat.radiation import (
     RadiationState,
     correct_radiation,
     create_radiation_state,
+)
+from gridfoam.physics.heat.temperature import (
+    TemperatureEquation,
+    refresh_alphat,
 )
 from gridfoam.physics.turbulence.state import TurbulenceState
 

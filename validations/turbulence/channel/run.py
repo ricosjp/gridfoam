@@ -28,7 +28,7 @@ from torch import Tensor
 
 from gridfoam.algorithm.support.wall_distance import wall_distance
 from gridfoam.boundary.conditions.basic import DirichletBC, EmptyBC, NoSlipBC
-from gridfoam.boundary.conditions.types import (
+from gridfoam.boundary.conditions.interfaces import (
     BoundaryCondition,
     LocalBoundaryCondition,
 )
@@ -40,7 +40,7 @@ from gridfoam.boundary.conditions.wall import (
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.operators.laplacian import laplacian
@@ -62,8 +62,8 @@ from gridfoam.meta.enums import (
     SolverType,
 )
 from gridfoam.meta.field_names import EPSILON, NU_TILDA, K
+from gridfoam.physics.turbulence.factory import make_turbulence
 from gridfoam.physics.turbulence.state import TurbulenceState
-from gridfoam.physics.turbulence.transport.factory import make_turbulence
 from gridfoam.utils.dimensions import (
     dimTurbulentDissipationRate,
     dimTurbulentKineticEnergy,

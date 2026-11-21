@@ -5,7 +5,7 @@ import logging
 from pathlib import Path
 
 from gridfoam.io.vtk import export_snapshots
-from gridfoam.meta.config.top import load_config
+from gridfoam.meta.config.case import load_config
 
 
 def main() -> None:

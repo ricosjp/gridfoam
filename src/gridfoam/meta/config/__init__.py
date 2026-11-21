@@ -1,5 +1,18 @@
 """Public configuration models and helpers."""
 
+from gridfoam.meta.config.base import (
+    Float3,
+    Float4,
+    Int3,
+    NotBindable,
+    OpenFoamModel,
+    TensorValue,
+)
+from gridfoam.meta.config.case import (
+    GridfoamConfig,
+    SimulatorConfig,
+    load_config,
+)
 from gridfoam.meta.config.condition import (
     AlphatWallFunctionConfig,
     BareBoundaryConfig,
@@ -105,19 +118,6 @@ from gridfoam.meta.config.regions import (
     BoxRegionConfig,
     RegionQueryConfig,
     RegionStatisticsConfig,
-)
-from gridfoam.meta.config.top import (
-    GridfoamConfig,
-    SimulatorConfig,
-    load_config,
-)
-from gridfoam.meta.config.type import (
-    Float3,
-    Float4,
-    Int3,
-    NotBindable,
-    OpenFoamModel,
-    TensorValue,
 )
 from gridfoam.meta.config.user_defined_eq import (
     ConstantDiffusivity,

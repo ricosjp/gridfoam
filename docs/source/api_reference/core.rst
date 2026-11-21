@@ -36,7 +36,7 @@ Field transfer
 Grid interface
 --------------
 
-.. currentmodule:: gridfoam.core.grid.interface
+.. currentmodule:: gridfoam.core.grid.interfaces
 
 .. autosummary::
    :toctree: generated

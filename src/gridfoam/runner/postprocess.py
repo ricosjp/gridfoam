@@ -18,7 +18,7 @@ from gridfoam.meta.field_names import (
     FieldName,
     field_name,
 )
-from gridfoam.physics.heat.boussinesq import absolute_pressure
+from gridfoam.physics.heat.buoyancy import absolute_pressure
 from gridfoam.post._csv import CsvSeries
 from gridfoam.post.diagnostics import DiagnosticsCollector
 from gridfoam.post.forces import ForceEvaluator

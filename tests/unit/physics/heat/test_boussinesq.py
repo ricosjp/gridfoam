@@ -14,11 +14,11 @@ from gridfoam.boundary.conditions.basic import (
     ZeroGradientBC,
 )
 from gridfoam.boundary.conditions.flow import InletOutletBC
-from gridfoam.boundary.conditions.types import BoundaryCondition
+from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.conditions.wall import AlphatWallFunctionBC
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.patch_name import PatchName
@@ -33,17 +33,19 @@ from gridfoam.meta.term_names import (
     laplacian_name,
     source_name,
 )
-from gridfoam.physics.heat.boussinesq import (
-    TemperatureEquation,
+from gridfoam.physics.heat.buoyancy import (
     absolute_pressure,
-    as_cell_viscosity,
     buoyancy_source,
     density_ratio,
     hydrostatic_flux,
     pressure_flux,
-    refresh_alphat,
 )
 from gridfoam.physics.heat.radiation import create_radiation_state
+from gridfoam.physics.heat.temperature import (
+    TemperatureEquation,
+    as_cell_viscosity,
+    refresh_alphat,
+)
 from gridfoam.utils.dimensions import (
     DimensionMismatchError,
     dimKinematicPressure,

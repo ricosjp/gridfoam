@@ -27,7 +27,7 @@ Case configuration
 Loading YAML
 ------------
 
-.. currentmodule:: gridfoam.meta.config.top
+.. currentmodule:: gridfoam.meta.config.case
 
 .. autosummary::
    :toctree: generated

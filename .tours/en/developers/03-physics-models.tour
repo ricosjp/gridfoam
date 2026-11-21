@@ -5,7 +5,7 @@
   "steps": [
     {
       "title": "The domain chooses the package",
-      "description": "A physical model uses the numerical layers to evaluate a constitutive relation or to solve a transport equation. Leave the discretisation in `fv`.\n\n- Laminar viscosity — `physics/flow/viscosity.py`\n- Turbulence closures — `physics/turbulence/closure.py` and `models.py`\n- Transported turbulence — `physics/turbulence/transport/`\n- Temperature, buoyancy, and radiation — `physics/heat/`\n\nCoefficients and serialized names belong in `meta/config/property.py` and `meta/enums.py`. Keep the calculation in PyTorch so a material property can be an optimization input.",
+      "description": "A physical model uses the numerical layers to evaluate a constitutive relation or to solve a transport equation. Leave the discretisation in `fv`.\n\n- Laminar viscosity — `physics/flow/viscosity.py`\n- Turbulence closures — `physics/turbulence/eddy_viscosity.py` and `models.py`\n- Transported turbulence — `physics/turbulence/`\n- Temperature, buoyancy, and radiation — `physics/heat/`\n\nCoefficients and serialized names belong in `meta/config/property.py` and `meta/enums.py`. Keep the calculation in PyTorch so a material property can be an optimization input.",
       "file": "docs/source/contributor_guide/extending/adding_model.rst",
       "pattern": "Physical models live under"
     },
@@ -30,19 +30,19 @@
     {
       "title": "Contract for transported turbulence",
       "description": "A transported model implements two methods:\n\n- `momentum_viscosity` — effective viscosity for momentum. A state that already carries `nu_eff` is returned unchanged, keeping the previous correction.\n- `correct` — update the turbulence fields after the pressure equation.\n\nThe model keeps the discretisation, linear solvers, term weights, and Crank–Nicolson history. The methods receive the evolving velocity, flux, and time step.",
-      "file": "src/gridfoam/physics/turbulence/transport/interfaces.py",
+      "file": "src/gridfoam/physics/turbulence/interfaces.py",
       "pattern": "def momentum_viscosity"
     },
     {
       "title": "Select an implementation from configuration",
       "description": "This table maps each configuration class to its closure. A closure is a `TurbulenceClosure` value that wires objects together: an `IEddyViscosity` (the `nut` formula), an `ITurbulenceModel` (`AlgebraicTurbulence`, or a transported model that holds an `EddyViscosityUpdater` and solves `TurbulenceTransportEquation`s), and the `TurbulenceModelInfo`. Nothing is subclassed. A new model needs a configuration class, its closure module, and one entry here. `K_EPSILON` is the transported example; `SMAGORINSKY` is the algebraic one.",
-      "file": "src/gridfoam/physics/turbulence/transport/registry.py",
+      "file": "src/gridfoam/physics/turbulence/registry.py",
       "pattern": "TURBULENCE_MODELS: Mapping"
     },
     {
       "title": "Temperature and buoyancy",
-      "description": "The energy equation is `TemperatureEquation`. Density ratio, the buoyancy source, and the hydrostatic flux are functions in the same module, called by the coupling stage. YAML enables heat with both `boussinesq` and a field named `T`. The conduction starter sets `beta: 0` to disable buoyancy.",
-      "file": "src/gridfoam/physics/heat/boussinesq.py",
+      "description": "The energy equation is `TemperatureEquation`. Density ratio, the buoyancy source, and the hydrostatic flux are functions in `physics/heat/buoyancy.py`, called by the momentum predictor and the pressure corrector. YAML enables heat with both `boussinesq` and a field named `T`. The conduction starter sets `beta: 0` to disable buoyancy.",
+      "file": "src/gridfoam/physics/heat/temperature.py",
       "pattern": "class TemperatureEquation"
     },
     {

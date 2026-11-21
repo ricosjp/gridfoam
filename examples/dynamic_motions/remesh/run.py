@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 from gridfoam.meta.config import load_config
-from gridfoam.meta.config.type import Float3
+from gridfoam.meta.config.base import Float3
 from gridfoam.runner import Simulation
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]

@@ -20,9 +20,9 @@ from dataclasses import dataclass, field
 
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.field_names import PHI
-from gridfoam.runner._config import CaseSource
 from gridfoam.runner._initialise import initialise_models
 from gridfoam.runner._loader import load_case
+from gridfoam.runner._validation import CaseSource
 from gridfoam.runner.fields import create_fields
 from gridfoam.runner.interfaces import ISnapshotWriter
 from gridfoam.runner.mesh import CaseMesh

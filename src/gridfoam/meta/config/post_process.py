@@ -6,9 +6,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from gridfoam.meta.config.base import Float3, OpenFoamModel
 from gridfoam.meta.config.patch_name import PatchEntry
 from gridfoam.meta.config.regions import RegionStatisticsConfig
-from gridfoam.meta.config.type import Float3, OpenFoamModel
 from gridfoam.meta.enums import ForceCoordMode
 
 

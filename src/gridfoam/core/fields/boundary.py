@@ -12,14 +12,14 @@ from jaxtyping import Float, Int
 from torch import Tensor
 
 from gridfoam.core.fields.face import FaceField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.utils.broadcast import broadcast_to
 from gridfoam.utils.dimensions import PhlowerDimensionTensor, dimLength, dimless
 from gridfoam.utils.safe import safe_positive_reciprocal
 
 if TYPE_CHECKING:
-    from gridfoam.boundary.conditions.types import BoundaryCondition
+    from gridfoam.boundary.conditions.interfaces import BoundaryCondition
     from gridfoam.core.fields.cell import CellField
 
 NO_CONDITIONS: Mapping[PatchName, BoundaryCondition] = MappingProxyType({})

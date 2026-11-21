@@ -20,7 +20,7 @@ from gridfoam.algorithm.coupling.interfaces import (
     IViscosityStage,
     TurbulencePolicy,
 )
-from gridfoam.algorithm.coupling.predict import (
+from gridfoam.algorithm.coupling.predictor import (
     MomentumPredictor,
     TurbulentViscosity,
 )
@@ -31,8 +31,8 @@ from gridfoam.equation.context import SolverContext
 from gridfoam.meta.config import BoussinesqConfig, TurbulenceConfig
 from gridfoam.meta.config.property import RadiationConfig
 from gridfoam.meta.enums import SolverGradMode
-from gridfoam.physics.turbulence.transport.factory import make_turbulence
-from gridfoam.physics.turbulence.transport.interfaces import ITurbulenceModel
+from gridfoam.physics.turbulence.factory import make_turbulence
+from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
 
 
 @dataclass(frozen=True)

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from torch import Tensor
 
-from gridfoam.boundary.flow import correct_inlet_outlet
+from gridfoam.boundary.correct import correct_inlet_outlet
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.equation.helper import solve_equation, weighted_matrix
 from gridfoam.equation.interfaces import EquationResult, IEquation
+from gridfoam.equation.solve import solve_equation, weighted_matrix
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory

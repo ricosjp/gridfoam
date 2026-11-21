@@ -19,7 +19,7 @@ from gridfoam.boundary.conditions.basic import (
     ZeroGradientBC,
 )
 from gridfoam.boundary.conditions.flow import InletOutletBC
-from gridfoam.boundary.conditions.types import (
+from gridfoam.boundary.conditions.interfaces import (
     BoundaryCondition,
     BoundaryInputs,
     CoupledBoundaryCondition,

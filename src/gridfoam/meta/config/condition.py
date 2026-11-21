@@ -12,8 +12,8 @@ from pydantic import (
     model_validator,
 )
 
+from gridfoam.meta.config.base import TensorValue
 from gridfoam.meta.config.patch_name import PatchEntry
-from gridfoam.meta.config.type import TensorValue
 from gridfoam.meta.enums import (
     BoundaryConditionType,
     ExternalWallHeatFluxMode,

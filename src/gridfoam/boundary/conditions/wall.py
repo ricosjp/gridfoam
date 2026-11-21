@@ -25,7 +25,7 @@ from gridfoam.boundary.conditions.helpers import (
     patch_fraction,
     patch_zero,
 )
-from gridfoam.boundary.conditions.types import (
+from gridfoam.boundary.conditions.interfaces import (
     BoundaryInputs,
     CoupledBoundaryCondition,
     Evaluation,
