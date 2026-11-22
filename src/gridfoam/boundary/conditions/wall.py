@@ -1,20 +1,19 @@
 """Wall turbulence boundary conditions.
 
-``nutkWallFunction`` and ``epsilonWallFunction`` average the wall law
-over the wall-normal extent of the wall cell instead of reading it at the
-cell centre, unlike OpenFOAM. A cut cell whose centre lies almost on the
-wall then still carries the mean velocity and dissipation of the layer it
-covers. With a zero-width extent ``nutkWallFunction`` reduces to
-OpenFOAM's: ``nut`` is zero at or below ``y+_lam`` and the log law above
-it. ``omegaWallFunction`` uses the same layer mean for ``omega``.
-They read only the adjacent cell and
+``nutkWallFunction``, ``alphatWallFunction``, ``epsilonWallFunction`` and
+``omegaWallFunction`` average the wall law over the wall-normal extent of
+the wall cell instead of reading it at the cell centre, unlike OpenFOAM.
+A cut cell whose centre lies almost on the wall then still carries the
+mean velocity, temperature and dissipation of the layer it covers. With
+a zero-width extent ``nutkWallFunction`` and ``alphatWallFunction``
+reduce to OpenFOAM's ``nutkWallFunction`` and incompressible
+``alphatJayatillekeWallFunction``. They read only the adjacent cell and
 the face axis, so thin bodies and narrow gaps need no neighbour, and the
 values stay finite as ``y`` tends to zero or the axis grazes the wall.
 Domain walls use the same formulas with an axis cosine of one.
 
 ``nutUSpaldingWallFunction`` follows OpenFOAM's ``calcUTau``.
-``alphatWallFunction`` is the incompressible Jayatilleke thermal wall
-function. ``kqRWallFunction`` is a named ``zeroGradient`` condition.
+``kqRWallFunction`` is a named ``zeroGradient`` condition.
 """
 
 from __future__ import annotations
@@ -39,15 +38,13 @@ from gridfoam.boundary.conditions.interfaces import (
 )
 from gridfoam.boundary.conditions.wall_law import (
     WallLayer,
-    jayatilleke_p,
+    layer_alphat,
     layer_integrals,
     layer_nut,
     spalding_nut,
     sublayer_thickness,
     weighted_cell_mean,
-    y_plus_from_k,
     y_plus_laminar,
-    y_plus_thermal,
 )
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.grid._patch_faces import PatchFaces
@@ -662,12 +659,19 @@ class NutUSpaldingWallFunctionBC(CoupledBoundaryCondition):
 @final
 @dataclass(frozen=True)
 class AlphatWallFunctionBC(CoupledBoundaryCondition):
-    """OpenFOAM incompressible ``alphatJayatillekeWallFunction``.
+    """Wall ``alphat`` from the cell-averaged Jayatilleke thermal law.
 
-    ``y+`` uses ``Cmu^{1/4} sqrt(k) y / nu``. Below the thermal sublayer
-    thickness ``alphat`` is zero; above it
-
-    ``alphat = nu (y+ / (Prt (1/kappa ln(E y+) + P)) - 1/Pr)``.
+    With ``u_k = Cmu^(1/4) sqrt(k)``, the wall flux
+    ``(nu/Pr + alphat) (T_w - T_P) / y_c`` must carry the wall heat flux
+    when the cell value ``T_P`` is the thermal law averaged over the
+    cell's wall-normal extent ``[y1, y2]``; see
+    :func:`~gridfoam.boundary.conditions.wall_law.layer_alphat`. The law
+    is ``Pr y+`` inside the thermal sublayer and
+    ``Prt (ln(E y+)/kappa + P)`` above it. With a zero-width extent this
+    is OpenFOAM's incompressible ``alphatJayatillekeWallFunction``; reading
+    the law at the centre lets a cut cell whose centre lies almost on the
+    wall shift the whole temperature profile, as ``nutkWallFunction``
+    does for velocity.
     """
 
     Cmu: float = 0.09
@@ -735,9 +739,10 @@ class AlphatWallFunctionBC(CoupledBoundaryCondition):
             ``field``, ``nu`` or ``k`` is not scalar.
         """
         _validate_scalar(field)
-        nu_wall = _require_patch_scalar(nu, patch, "nu")
-        k_wall = _wall_k(k, patch)
-        distance = patch.wall_law_distance
+        nu_wall = torch.maximum(
+            _require_patch_scalar(nu, patch, "nu"), small_like(patch.mag_d)
+        )
+        u_k = self.Cmu**0.25 * torch.sqrt(_wall_k(k, patch))
         pr = torch.as_tensor(
             self.Pr if pr is None else pr,
             dtype=nu_wall.dtype,
@@ -748,19 +753,17 @@ class AlphatWallFunctionBC(CoupledBoundaryCondition):
             dtype=nu_wall.dtype,
             device=nu_wall.device,
         )
-        y_plus = y_plus_from_k(nu_wall, k_wall, distance, self.Cmu)
-        prat = pr / prt
-        jay = jayatilleke_p(prat)
-        y_therm = y_plus_thermal(self.kappa, self.E, jay, prat, y_plus)
-        log_arg = torch.clamp(self.E * y_plus, min=1.0)
-        thermal = prt * (torch.log(log_arg) / self.kappa + jay)
-        alphat = nu_wall * (
-            y_plus / torch.clamp(thermal, min=small_like(y_plus)) - 1.0 / pr
-        )
-        value = torch.where(
-            y_plus > y_therm,
-            torch.clamp(alphat, min=0.0),
-            torch.zeros_like(nu_wall),
+        y1, y2 = wall_extent(patch)
+        value = layer_alphat(
+            nu_wall,
+            u_k,
+            centre=patch.wall_law_distance,
+            lower=y1,
+            upper=y2,
+            pr=pr,
+            prt=prt,
+            kappa=self.kappa,
+            E=self.E,
         )
         return (
             patch_fraction(field, patch, 1.0),

@@ -1,7 +1,8 @@
 """Wall-law mathematics shared by the wall-function conditions.
 
 Layer integrals and the OpenFOAM viscous-sublayer edge, ``y+`` from ``k``,
-the log-law ``nut``, Jayatilleke's thermal ``P`` and Spalding's law. The
+the layer means of the velocity and Jayatilleke thermal laws with the
+wall ``nut`` and ``alphat`` they imply, and Spalding's law. The
 functions read tensors only; reading fields on a patch stays in
 :mod:`gridfoam.boundary.conditions.wall`.
 
@@ -220,19 +221,100 @@ def mean_u_plus(
     Tensor
         Mean ``u+`` over the interval.
     """
-    y_v = y_plus_laminar(kappa=kappa, E=E, like=lower)
-    # Viscous part: the integral of y over [lower, min(upper, y_v)].
-    viscous = 0.5 * (
-        torch.minimum(upper, y_v) ** 2 - torch.minimum(lower, y_v) ** 2
+    edge = y_plus_laminar(kappa=kappa, E=E, like=lower)
+    return _mean_two_layer(
+        lower,
+        upper,
+        edge=edge,
+        slope=1.0,
+        log_scale=1.0,
+        offset=0.0,
+        kappa=kappa,
+        E=E,
     )
-    # Log part: y (ln(E y) - 1) / kappa between max(lower, y_v) and upper.
-    start = torch.maximum(lower, y_v)
+
+
+def mean_t_plus(
+    lower: Tensor,
+    upper: Tensor,
+    *,
+    pr: Tensor,
+    prt: Tensor,
+    kappa: float,
+    E: float,
+) -> Tensor:
+    """Mean of Jayatilleke's thermal wall law over ``[lower, upper]``.
+
+    The law is ``T+ = Pr y+`` below the thermal sublayer edge and
+    ``Prt (ln(E y+) / kappa + P)`` above it, with Jayatilleke's ``P``;
+    the two meet at the edge. A zero-width interval returns the law at
+    ``lower``.
+
+    Parameters
+    ----------
+    lower : Tensor
+        Near end of the interval, ``y1+ >= 0``.
+    upper : Tensor
+        Far end of the interval, ``y2+ >= y1+``.
+    pr : Tensor
+        Molecular Prandtl number.
+    prt : Tensor
+        Turbulent Prandtl number.
+    kappa : float
+        The von Karman constant.
+    E : float
+        Log-law roughness constant.
+
+    Returns
+    -------
+    Tensor
+        Mean ``T+`` over the interval.
+    """
+    prat = pr / prt
+    jay = jayatilleke_p(prat)
+    edge = y_plus_thermal(kappa, E, jay, prat, lower)
+    return _mean_two_layer(
+        lower,
+        upper,
+        edge=edge,
+        slope=pr,
+        log_scale=prt,
+        offset=prt * jay,
+        kappa=kappa,
+        E=E,
+    )
+
+
+def _mean_two_layer(
+    lower: Tensor,
+    upper: Tensor,
+    *,
+    edge: Tensor,
+    slope: Tensor | float,
+    log_scale: Tensor | float,
+    offset: Tensor | float,
+    kappa: float,
+    E: float,
+) -> Tensor:
+    """Mean of ``slope y`` below ``edge`` and the log law above it.
+
+    The log law is ``log_scale ln(E y) / kappa + offset``. Both branches
+    must meet at ``edge`` for the mean to be the integral of one profile.
+    """
+    # Viscous part: the integral of slope y over [lower, min(upper, edge)].
+    viscous = (
+        0.5
+        * (torch.minimum(upper, edge) ** 2 - torch.minimum(lower, edge) ** 2)
+        * slope
+    )
+    # Log part between max(lower, edge) and upper.
+    start = torch.maximum(lower, edge)
     logged = upper > start
-    safe_upper = torch.where(logged, upper, y_v)
-    safe_start = torch.where(logged, start, y_v)
+    safe_upper = torch.where(logged, upper, edge)
+    safe_start = torch.where(logged, start, edge)
 
     def primitive(y: Tensor) -> Tensor:
-        return y * (torch.log(E * y) - 1.0) / kappa
+        return log_scale * y * (torch.log(E * y) - 1.0) / kappa + offset * y
 
     log = torch.where(
         logged,
@@ -243,8 +325,13 @@ def mean_u_plus(
     wide = width > 0
     safe_width = torch.where(wide, width, torch.ones_like(width))
     # Zero width: the law at the point itself.
-    safe_point = torch.where(lower > y_v, lower, y_v)
-    point = torch.where(lower > y_v, torch.log(E * safe_point) / kappa, lower)
+    above = lower > edge
+    safe_point = torch.where(above, lower, edge)
+    point = torch.where(
+        above,
+        log_scale * torch.log(E * safe_point) / kappa + offset,
+        slope * lower,
+    )
     return torch.where(wide, (viscous + log) / safe_width, point)
 
 
@@ -296,6 +383,65 @@ def layer_nut(
     safe_mean = torch.where(moving, mean, torch.ones_like(mean))
     ratio = centre * scale / safe_mean
     return torch.where(moving, nu * (ratio - 1.0), torch.zeros_like(nu))
+
+
+def layer_alphat(
+    nu: Tensor,
+    u_k: Tensor,
+    *,
+    centre: Tensor,
+    lower: Tensor,
+    upper: Tensor,
+    pr: Tensor,
+    prt: Tensor,
+    kappa: float,
+    E: float,
+) -> Tensor:
+    """Wall ``alphat`` that matches the thermal law averaged over the cell.
+
+    The thermal counterpart of :func:`layer_nut`: the wall flux
+    ``(nu/Pr + alphat) (T_w - T_P) / y_c`` carries the wall heat flux when
+    ``T_P`` is Jayatilleke's law averaged over ``[lower, upper]``, so
+    ``nu/Pr + alphat = nu y_c+ / mean(T+)``. A zero-width interval
+    recovers OpenFOAM ``alphatJayatillekeWallFunction``: zero inside the
+    thermal sublayer and ``nu (y+ / (Prt (ln(E y+)/kappa + P)) - 1/Pr)``
+    above it. ``alphat`` is negative when the centre lies closer to the
+    wall than the cell mean does; ``nu/Pr + alphat`` stays positive.
+
+    Parameters
+    ----------
+    nu : Tensor
+        Positive molecular kinematic viscosity on each wall face.
+    u_k : Tensor
+        Velocity scale ``Cmu^(1/4) sqrt(k)``.
+    centre : Tensor
+        Wall-normal distance of the adjacent cell centre.
+    lower : Tensor
+        Near end of the cell's wall-normal extent.
+    upper : Tensor
+        Far end of the cell's wall-normal extent.
+    pr : Tensor
+        Molecular Prandtl number.
+    prt : Tensor
+        Turbulent Prandtl number.
+    kappa : float
+        The von Karman constant.
+    E : float
+        Log-law roughness constant.
+
+    Returns
+    -------
+    Tensor
+        Wall turbulent thermal diffusivity, zero when ``u_k`` is zero.
+    """
+    scale = u_k / nu
+    mean = mean_t_plus(
+        lower * scale, upper * scale, pr=pr, prt=prt, kappa=kappa, E=E
+    )
+    moving = mean > 0
+    safe_mean = torch.where(moving, mean, torch.ones_like(mean))
+    ratio = centre * scale / safe_mean
+    return torch.where(moving, nu * (ratio - 1.0 / pr), torch.zeros_like(nu))
 
 
 def jayatilleke_p(prat: Tensor) -> Tensor:

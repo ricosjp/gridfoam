@@ -27,6 +27,7 @@ from gridfoam.boundary.conditions.wall_law import (
     weighted_cell_mean,
     y_plus_lam,
     y_plus_laminar,
+    y_plus_thermal,
 )
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.grid._patch_faces import PatchFaces
@@ -339,7 +340,9 @@ class TestAlphat:
         )
         assert not bool(value.any())
 
-    def test_log_layer_matches_jayatilleke(self) -> None:
+    def test_log_layer_matches_the_cell_mean_of_jayatilleke(self) -> None:
+        # A domain wall cell spans [0, 2 y]; its value is the mean of the
+        # thermal law there, which the wall flux must turn into q_w.
         grid = make_grid()
         k = 0.1
         _, value, _ = AlphatWallFunctionBC().evaluate(
@@ -350,9 +353,20 @@ class TestAlphat:
         )
         prat = 0.7 / 0.85
         jay = 9.24 * (prat**0.75 - 1.0) * (1.0 + 0.28 * math.exp(-0.007 * prat))
+        edge = float(
+            y_plus_thermal(
+                0.41, 9.8, torch.tensor(jay), torch.tensor(prat), value
+            )
+        )
         y_plus = _y_plus(k)
-        thermal = 0.85 * (math.log(9.8 * y_plus) / 0.41 + jay)
-        expected = _NU * (y_plus / thermal - 1.0 / 0.7)
+        top = 2.0 * y_plus
+        assert top > edge
+
+        def primitive(y: float) -> float:
+            return 0.85 * (y * (math.log(9.8 * y) - 1.0) / 0.41 + jay * y)
+
+        mean = (0.7 * 0.5 * edge**2 + primitive(top) - primitive(edge)) / top
+        expected = _NU * (y_plus / mean - 1.0 / 0.7)
         torch.testing.assert_close(value, torch.full_like(value, expected))
 
     def test_prandtl_override(self) -> None:
