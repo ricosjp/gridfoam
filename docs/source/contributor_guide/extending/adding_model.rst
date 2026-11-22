@@ -59,8 +59,8 @@ Connect the model to the runner
 -------------------------------
 
 The runner knows no model by name. Each model it composes implements
-``IPhysicsModule`` in ``runner/physics_modules.py``. Every method is abstract, so a
-module states each demand explicitly and returns an empty value when it has
+``IPhysicsModule`` from ``runner/physics_modules/interfaces.py``. Every method
+is abstract, so a module states each demand explicitly and returns an empty value when it has
 none:
 
 ``fields``
@@ -78,9 +78,10 @@ none:
    ``ICoupledStage`` instances solved before the pressure equation.
 
 A new turbulence closure needs no module of its own: ``TurbulenceModule``
-reads everything from its ``info``. A new physical domain adds a module
-and one line to ``select_modules``, which decides from the configuration
-which modules a case uses.
+reads everything from its ``info``. A new physical domain adds one file to
+``runner/physics_modules/`` and one line to ``select_modules`` in
+``selection.py``, which decides from the configuration which modules a case
+uses.
 
 Validate the model
 ------------------

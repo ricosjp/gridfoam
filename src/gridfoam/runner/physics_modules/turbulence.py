@@ -1,0 +1,93 @@
+"""The configured turbulence closure as a physics module."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, final, override
+
+from gridfoam.algorithm.support.wall_distance import (
+    wall_distance,
+    wall_patch_names,
+)
+from gridfoam.equation.context import SolverContext
+from gridfoam.meta.field_names import NU, NUT, PHI, VELOCITY, FieldName
+from gridfoam.physics.turbulence.factory import make_turbulence
+from gridfoam.physics.turbulence.registry import (
+    model_info,
+    solves_transport,
+)
+from gridfoam.physics.turbulence.state import TurbulenceState
+from gridfoam.runner.physics_modules.interfaces import (
+    FieldRequirement,
+    IPhysicsModule,
+)
+from gridfoam.utils.dimensions import dimViscosity
+
+if TYPE_CHECKING:
+    from gridfoam.algorithm.coupling.interfaces import ICoupledStage
+    from gridfoam.meta.config.property import TurbulenceConfig
+    from gridfoam.meta.enums import EquationName
+    from gridfoam.runner.simulation import Simulation
+
+
+@final
+class TurbulenceModule(IPhysicsModule):
+    """The configured turbulence closure and its transported fields.
+
+    Parameters
+    ----------
+    model : TurbulenceConfig
+        Closure from the case.
+    """
+
+    def __init__(self, model: TurbulenceConfig) -> None:
+        self.model = model
+        self.info = model_info(model)
+        self.transports = solves_transport(model)
+
+    @override
+    def fields(self) -> Mapping[FieldName, FieldRequirement]:
+        required = {NUT: FieldRequirement(dimViscosity)}
+        if self.transports:
+            for name in self.info.transported:
+                required[name] = FieldRequirement(
+                    self.info.dimensions[name], (), solved=True, transient=True
+                )
+        return required
+
+    @override
+    def memory_equations(self) -> tuple[EquationName, ...]:
+        return tuple(self.info.terms) if self.transports else ()
+
+    @override
+    def reported_fields(self) -> tuple[FieldName, ...]:
+        return self.info.transported if self.transports else ()
+
+    @override
+    def initialise(self, case: Simulation) -> None:
+        fields = case.fields
+        distance = (
+            wall_distance(case.mesh.grid, wall_patch_names(fields))
+            if self.info.needs_wall_distance and self.transports
+            else None
+        )
+        state = TurbulenceState(
+            fields[NU],
+            {n: fields[n] for n in self.info.transported if n in fields},
+            nut=fields.get(NUT),
+            wall_distance=distance,
+        )
+        model = make_turbulence(
+            self.model, SolverContext(case.scheme, case.solution)
+        )
+        case.turbulence_state = model.momentum_viscosity(
+            state, fields[VELOCITY], case.fluxes[PHI]
+        )
+        case.sync_models()
+
+    @override
+    def coupled_stages(
+        self, context: SolverContext
+    ) -> tuple[ICoupledStage, ...]:
+        # Turbulence is corrected by the algorithm after pressure.
+        return ()
