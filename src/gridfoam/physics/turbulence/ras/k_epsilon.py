@@ -55,7 +55,7 @@ from gridfoam.physics.turbulence._tensor import (
     skew,
 )
 from gridfoam.physics.turbulence._wall import (
-    correct_dissipation,
+    correct_wall_cells,
     pin_wall_cells,
     wall_generation,
 )
@@ -398,7 +398,7 @@ class KEpsilonTransport(ITurbulenceModel):
             require_scalar(state.get(EPSILON), EPSILON),
             model.epsilon_min,
             phi,
-            partial(correct_dissipation, phi=phi, nu=state.nu, k=k),
+            partial(correct_wall_cells, phi=phi, nu=state.nu, k=k),
         )
         bounded = state.with_transported({K: k, EPSILON: epsilon})
         nut = self.updater.lagged(bounded, velocity, phi, grad_u)
@@ -429,7 +429,7 @@ class KEpsilonTransport(ITurbulenceModel):
                 EpsilonSourceInputs(grad_u, div_u, k, generation, nu)
             ),
             floor=model.epsilon_min,
-            boundary=partial(correct_dissipation, phi=phi, nu=state.nu, k=k),
+            boundary=partial(correct_wall_cells, phi=phi, nu=state.nu, k=k),
             fixed=fixed,
         )
         solved_epsilon = epsilon_equation.solve(

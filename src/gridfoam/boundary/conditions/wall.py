@@ -1,9 +1,13 @@
 """Wall turbulence boundary conditions.
 
-``nutkWallFunction`` follows OpenFOAM: ``nut`` is zero at or below
-``y+_lam`` and the log law above it. ``epsilonWallFunction`` averages
-the sublayer and log-layer dissipation over the wall cell, which is not
-OpenFOAM's ``epsilonWallFunction``. Both read only the adjacent cell and
+``nutkWallFunction`` and ``epsilonWallFunction`` average the wall law
+over the wall-normal extent of the wall cell instead of reading it at the
+cell centre, unlike OpenFOAM. A cut cell whose centre lies almost on the
+wall then still carries the mean velocity and dissipation of the layer it
+covers. With a zero-width extent ``nutkWallFunction`` reduces to
+OpenFOAM's: ``nut`` is zero at or below ``y+_lam`` and the log law above
+it. ``omegaWallFunction`` uses the same layer mean for ``omega``.
+They read only the adjacent cell and
 the face axis, so thin bodies and narrow gaps need no neighbour, and the
 values stay finite as ``y`` tends to zero or the axis grazes the wall.
 Domain walls use the same formulas with an axis cosine of one.
@@ -15,6 +19,7 @@ function. ``kqRWallFunction`` is a named ``zeroGradient`` condition.
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import ClassVar, final, override
 
@@ -36,7 +41,7 @@ from gridfoam.boundary.conditions.wall_law import (
     WallLayer,
     jayatilleke_p,
     layer_integrals,
-    nut_k,
+    layer_nut,
     spalding_nut,
     sublayer_thickness,
     weighted_cell_mean,
@@ -48,6 +53,29 @@ from gridfoam.core.fields.cell import CellField
 from gridfoam.core.grid._patch_faces import PatchFaces
 from gridfoam.meta.enums import BoundaryConditionType
 from gridfoam.utils.safe import small_like
+
+
+def wall_extent(patch: PatchFaces) -> tuple[Tensor, Tensor]:
+    """Wall-normal extent ``[y1, y2]`` of each wall cell.
+
+    The cell spans ``s - h`` to ``s + h`` along the face axis, where ``s``
+    is the axial distance of its centre to the wall and ``h`` its half
+    width. The part beyond the wall is dropped and the axis is projected
+    on the wall normal, so ``y1`` is zero when the wall cuts the cell.
+
+    Parameters
+    ----------
+    patch : PatchFaces
+        Wall faces.
+
+    Returns
+    -------
+    tuple of Tensor
+        ``y1`` and ``y2`` per face.
+    """
+    cosine = patch.axis_cosine
+    lower = cosine * torch.clamp(patch.mag_d - patch.half_width, min=0.0)
+    return lower, cosine * (patch.mag_d + patch.half_width)
 
 
 @final
@@ -94,12 +122,16 @@ class KqRWallFunctionBC(LocalBoundaryCondition):
 @final
 @dataclass(frozen=True)
 class NutKWallFunctionBC(CoupledBoundaryCondition):
-    """Eddy viscosity on a wall from the log law and near-wall ``k``.
+    """Eddy viscosity on a wall from the cell-averaged wall law.
 
-    With ``u_k = Cmu^(1/4) sqrt(k)`` and ``y+ = u_k y / nu``, OpenFOAM
-    ``nutkWallFunction::nut`` sets ``nut = 0`` for ``y+ <= y+_lam`` and
-    ``nut = nu (kappa y+ / ln(E y+) - 1)`` above it. ``y`` is the
-    wall-normal distance of the adjacent cell centre.
+    With ``u_k = Cmu^(1/4) sqrt(k)``, the wall flux ``(nu + nut) U_P / y_c``
+    must give the shear ``u_k^2`` when the cell value ``U_P`` is the wall
+    law averaged over the cell's wall-normal extent ``[y1, y2]``; see
+    :func:`~gridfoam.boundary.conditions.wall_law.layer_nut`. ``y_c`` is
+    the distance of the cell centre. On a uniform domain wall
+    ``[y1, y2] = [0, 2 y_c]``. Reading the law at the centre instead, as
+    OpenFOAM does, lets a cut cell whose centre lies almost on the wall
+    pin a near-zero velocity and shift the whole profile.
 
     YAML name: ``nutkWallFunction``.
     """
@@ -158,12 +190,20 @@ class NutKWallFunctionBC(CoupledBoundaryCondition):
             ``field``, ``nu`` or ``k`` is not scalar.
         """
         _validate_scalar(field)
-        nu_wall = _require_patch_scalar(nu, patch, "nu")
-        k_wall = _wall_k(k, patch)
-        y_plus = y_plus_from_k(
-            nu_wall, k_wall, patch.wall_law_distance, self.Cmu
+        nu_wall = torch.maximum(
+            _require_patch_scalar(nu, patch, "nu"), small_like(patch.mag_d)
         )
-        value = nut_k(y_plus, nu_wall, kappa=self.kappa, E=self.E)
+        u_k = self.Cmu**0.25 * torch.sqrt(_wall_k(k, patch))
+        y1, y2 = wall_extent(patch)
+        value = layer_nut(
+            nu_wall,
+            u_k,
+            centre=patch.wall_law_distance,
+            lower=y1,
+            upper=y2,
+            kappa=self.kappa,
+            E=self.E,
+        )
         return (
             patch_fraction(field, patch, 1.0),
             value,
@@ -171,83 +211,18 @@ class NutKWallFunctionBC(CoupledBoundaryCondition):
         )
 
 
-@final
-@dataclass(frozen=True)
-class EpsilonWallFunctionBC(CoupledBoundaryCondition):
-    """Dissipation in wall cells from the near-wall layer integrals.
+class IWallCellFunction(ABC):
+    """A wall function that fixes the value of every wall-adjacent cell.
 
-    Each cut face spans the wall-normal range ``[y1, y2]`` of its cell,
-    ``y1 = c max(s - h/2, 0)`` and ``y2 = c (s + h/2)``, with ``s`` the
-    axial distance to the wall, ``h/2`` the half width and ``c`` the axis
-    cosine. The log layer above the sublayer ``y_v`` dissipates
-    ``u_k^3 / (kappa y)`` and the sublayer ``2 nu k / y_v^2``. The cell
-    value is the mean of those integrals over ``[y1, y2]``, weighted by
-    ``|Sf| c (y2 - y1)`` over its wall faces, see
-    :func:`wall_cell_dissipation`. On a flat domain wall the weight is the
-    cell volume. The face value equals that adjacent cell value.
-
-    YAML name: ``epsilonWallFunction``.
+    The cell value is the mean of a wall-law profile over the cell's
+    wall-normal extent ``[y1, y2]`` (see :func:`wall_extent`), weighted by
+    ``|Sf| c (y2 - y1)`` over the cell's wall faces; see
+    :func:`wall_cell_values`. The transport model pins those cells and
+    replaces their production with the wall-shear work, so the same
+    near-wall layer drives both.
     """
 
-    Cmu: float = 0.09
-    kappa: float = 0.41
-    E: float = 9.8
-    type: ClassVar[BoundaryConditionType] = (
-        BoundaryConditionType.EPSILON_WALL_FUNCTION
-    )
-    marks_wall: ClassVar[bool] = True
-    fixes_value: ClassVar[bool] = True
-    assignable: ClassVar[bool] = False
-
-    @override
-    def evaluate_with(
-        self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
-    ) -> Evaluation:
-        """Evaluate from the shared coupling inputs; see :meth:`evaluate`."""
-        cell_values = inputs.wall_cell_values
-        if cell_values is None:
-            wall = wall_cell_dissipation(
-                field,
-                nu=require_input(self, inputs.nu, "nu"),
-                k=require_input(self, inputs.k, "k"),
-            )
-            cell_values = (
-                field.data
-                if wall is None
-                else torch.where(wall[1], wall[0], field.data)
-            )
-        return self.evaluate(field, patch, cell_values=cell_values)
-
-    def evaluate(
-        self,
-        field: CellField,
-        patch: PatchFaces,
-        *,
-        cell_values: Tensor,
-    ) -> Evaluation:
-        """Return the adjacent cell value of ``wall_cell_dissipation``.
-
-        Parameters
-        ----------
-        field : CellField
-            Dissipation rate.
-        patch : PatchFaces
-            Wall faces.
-        cell_values : Tensor
-            Cell dissipation from :func:`wall_cell_dissipation`, ``[C]``.
-
-        Returns
-        -------
-        Evaluation
-            Fixed-value coefficients.
-        """
-        _validate_scalar(field)
-        return (
-            patch_fraction(field, patch, 1.0),
-            cell_values[patch.adj_cells],
-            patch_zero(field, patch),
-        )
-
+    @abstractmethod
     def face_layer(
         self, patch: PatchFaces, *, nu: CellField, k: CellField
     ) -> WallLayer:
@@ -267,31 +242,12 @@ class EpsilonWallFunctionBC(CoupledBoundaryCondition):
         WallLayer
             Velocity scale and layer integrals per face.
         """
-        nu_wall = torch.maximum(
-            _require_patch_scalar(nu, patch, "nu"), small_like(patch.mag_d)
-        )
-        k_wall = _wall_k(k, patch)
-        u_k = self.Cmu**0.25 * torch.sqrt(k_wall)
-        cosine = patch.axis_cosine
-        s = patch.mag_d
-        half = patch.half_width
-        y1 = cosine * torch.clamp(s - half, min=0.0)
-        y2 = cosine * (s + half)
-        y_v = sublayer_thickness(nu_wall, u_k, kappa=self.kappa, E=self.E)
-        log_weight, sublayer = layer_integrals(y1, y2, y_v)
-        return WallLayer(
-            nu=nu_wall,
-            k=k_wall,
-            u_k=u_k,
-            log_weight=log_weight,
-            sublayer=sublayer,
-            weight=patch.mag_Sf * cosine * (y2 - y1),
-        )
 
-    def face_dissipation(
+    @abstractmethod
+    def face_integral(
         self, patch: PatchFaces, *, nu: CellField, k: CellField
     ) -> tuple[Tensor, Tensor]:
-        """``|Sf| c`` times the dissipation integral of each face.
+        """``|Sf| c`` times the integral of the profile over each face layer.
 
         Dividing by :attr:`WallLayer.weight` gives the mean over the layer.
 
@@ -307,8 +263,97 @@ class EpsilonWallFunctionBC(CoupledBoundaryCondition):
         Returns
         -------
         tuple of Tensor
-            Dissipation times weight and the weight, each ``[Fp]``.
+            Integral times ``|Sf| c`` and the weight, each ``[Fp]``.
         """
+
+    @abstractmethod
+    def shear_work(self, layer: WallLayer) -> Tensor:
+        """Log-layer velocity gradient integrated over each face layer.
+
+        Multiplied by the wall shear stress and ``|Sf|``, this is the
+        production that replaces the strain production in the wall cell.
+
+        Parameters
+        ----------
+        layer : WallLayer
+            Layer of each face from :meth:`face_layer`.
+
+        Returns
+        -------
+        Tensor
+            ``u_k log_weight / kappa`` per face.
+        """
+
+
+@final
+@dataclass(frozen=True)
+class EpsilonWallFunctionBC(CoupledBoundaryCondition, IWallCellFunction):
+    """Dissipation in wall cells from the near-wall layer integrals.
+
+    Each face spans the wall-normal range ``[y1, y2]`` of its cell (see
+    :func:`wall_extent`). The log layer above the sublayer ``y_v``
+    dissipates ``u_k^3 / (kappa y)`` and the sublayer ``2 nu k / y_v^2``.
+    The cell value is the mean of those integrals, see
+    :func:`wall_cell_values`. On a flat domain wall the weight is the cell
+    volume. The face value equals that adjacent cell value.
+
+    YAML name: ``epsilonWallFunction``.
+    """
+
+    Cmu: float = 0.09
+    kappa: float = 0.41
+    E: float = 9.8
+    type: ClassVar[BoundaryConditionType] = (
+        BoundaryConditionType.EPSILON_WALL_FUNCTION
+    )
+    marks_wall: ClassVar[bool] = True
+    fixes_value: ClassVar[bool] = True
+    assignable: ClassVar[bool] = False
+
+    @override
+    def evaluate_with(
+        self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
+    ) -> Evaluation:
+        """Evaluate from the shared coupling inputs; see :meth:`evaluate`."""
+        return _evaluate_wall_cells(self, field, patch, inputs)
+
+    def evaluate(
+        self,
+        field: CellField,
+        patch: PatchFaces,
+        *,
+        cell_values: Tensor,
+    ) -> Evaluation:
+        """Return the adjacent cell value of :func:`wall_cell_values`.
+
+        Parameters
+        ----------
+        field : CellField
+            Dissipation rate.
+        patch : PatchFaces
+            Wall faces.
+        cell_values : Tensor
+            Cell dissipation from :func:`wall_cell_values`, ``[C]``.
+
+        Returns
+        -------
+        Evaluation
+            Fixed-value coefficients.
+        """
+        return _adjacent_cell_value(field, patch, cell_values)
+
+    @override
+    def face_layer(
+        self, patch: PatchFaces, *, nu: CellField, k: CellField
+    ) -> WallLayer:
+        return _face_layer(
+            patch, nu=nu, k=k, Cmu=self.Cmu, kappa=self.kappa, E=self.E
+        )
+
+    @override
+    def face_integral(
+        self, patch: PatchFaces, *, nu: CellField, k: CellField
+    ) -> tuple[Tensor, Tensor]:
         layer = self.face_layer(patch, nu=nu, k=k)
         y_lam = y_plus_laminar(kappa=self.kappa, E=self.E, like=layer.u_k)
         log_part = layer.u_k**3 * layer.log_weight / self.kappa
@@ -319,16 +364,176 @@ class EpsilonWallFunctionBC(CoupledBoundaryCondition):
         integral = patch.mag_Sf * patch.axis_cosine * (log_part + sublayer_part)
         return integral, layer.weight
 
+    @override
+    def shear_work(self, layer: WallLayer) -> Tensor:
+        return layer.u_k * layer.log_weight / self.kappa
 
-def wall_cell_dissipation(
+
+@final
+@dataclass(frozen=True)
+class OmegaWallFunctionBC(CoupledBoundaryCondition, IWallCellFunction):
+    """Specific dissipation in wall cells from the near-wall layer.
+
+    The profile is ``epsilon / (Cmu k)`` of the ``epsilonWallFunction``
+    profile: ``u_k / (sqrt(Cmu) kappa y)`` in the log layer and
+    ``2 nu / (Cmu y_v^2)`` in the sublayer. The viscous solution
+    ``6 nu / (beta1 y^2)`` is not used: it diverges as ``y`` tends to zero,
+    so its layer mean does not exist, and its sublayer dissipation
+    ``betaStar k omega`` is about four times that of the epsilon wall
+    function, which starves the wall-cell ``k`` and lifts the velocity
+    profile whenever the cell reaches into the sublayer. With this
+    profile ``betaStar k omega`` equals the dissipation of the epsilon
+    wall function, so both closures balance the wall-cell ``k`` alike.
+    The cell value is the mean over ``[y1, y2]``, so a cut cell whose
+    centre lies on the wall stays finite. OpenFOAM's
+    ``omegaWallFunction`` instead blends both branches at the cell centre.
+
+    YAML name: ``omegaWallFunction``.
+    """
+
+    Cmu: float = 0.09
+    kappa: float = 0.41
+    E: float = 9.8
+    type: ClassVar[BoundaryConditionType] = (
+        BoundaryConditionType.OMEGA_WALL_FUNCTION
+    )
+    marks_wall: ClassVar[bool] = True
+    fixes_value: ClassVar[bool] = True
+    assignable: ClassVar[bool] = False
+
+    @override
+    def evaluate_with(
+        self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
+    ) -> Evaluation:
+        """Evaluate from the shared coupling inputs; see :meth:`evaluate`."""
+        return _evaluate_wall_cells(self, field, patch, inputs)
+
+    def evaluate(
+        self,
+        field: CellField,
+        patch: PatchFaces,
+        *,
+        cell_values: Tensor,
+    ) -> Evaluation:
+        """Return the adjacent cell value of :func:`wall_cell_values`.
+
+        Parameters
+        ----------
+        field : CellField
+            Specific dissipation rate.
+        patch : PatchFaces
+            Wall faces.
+        cell_values : Tensor
+            Cell ``omega`` from :func:`wall_cell_values`, ``[C]``.
+
+        Returns
+        -------
+        Evaluation
+            Fixed-value coefficients.
+        """
+        return _adjacent_cell_value(field, patch, cell_values)
+
+    @override
+    def face_layer(
+        self, patch: PatchFaces, *, nu: CellField, k: CellField
+    ) -> WallLayer:
+        return _face_layer(
+            patch, nu=nu, k=k, Cmu=self.Cmu, kappa=self.kappa, E=self.E
+        )
+
+    @override
+    def face_integral(
+        self, patch: PatchFaces, *, nu: CellField, k: CellField
+    ) -> tuple[Tensor, Tensor]:
+        layer = self.face_layer(patch, nu=nu, k=k)
+        y_lam = y_plus_laminar(kappa=self.kappa, E=self.E, like=layer.u_k)
+        log_part = layer.u_k * layer.log_weight / (self.Cmu**0.5 * self.kappa)
+        # 2 nu / (Cmu y_v^2) with y_v = nu y+_lam / u_k, zero when u_k = 0.
+        sublayer_part = 2.0 * layer.u_k**2 / (self.Cmu * y_lam**2 * layer.nu)
+        integral = (
+            patch.mag_Sf
+            * patch.axis_cosine
+            * (log_part + sublayer_part * layer.sublayer)
+        )
+        return integral, layer.weight
+
+    @override
+    def shear_work(self, layer: WallLayer) -> Tensor:
+        return layer.u_k * layer.log_weight / self.kappa
+
+
+def _face_layer(
+    patch: PatchFaces,
+    *,
+    nu: CellField,
+    k: CellField,
+    Cmu: float,
+    kappa: float,
+    E: float,
+) -> WallLayer:
+    """Velocity scale and layer integrals of each wall face."""
+    nu_wall = torch.maximum(
+        _require_patch_scalar(nu, patch, "nu"), small_like(patch.mag_d)
+    )
+    k_wall = _wall_k(k, patch)
+    u_k = Cmu**0.25 * torch.sqrt(k_wall)
+    y1, y2 = wall_extent(patch)
+    y_v = sublayer_thickness(nu_wall, u_k, kappa=kappa, E=E)
+    log_weight, sublayer = layer_integrals(y1, y2, y_v)
+    return WallLayer(
+        nu=nu_wall,
+        k=k_wall,
+        u_k=u_k,
+        log_weight=log_weight,
+        sublayer=sublayer,
+        weight=patch.mag_Sf * patch.axis_cosine * (y2 - y1),
+    )
+
+
+def _evaluate_wall_cells(
+    condition: CoupledBoundaryCondition,
+    field: CellField,
+    patch: PatchFaces,
+    inputs: BoundaryInputs,
+) -> Evaluation:
+    """Adjacent wall-cell value, computed unless the inputs carry it."""
+    cell_values = inputs.wall_cell_values
+    if cell_values is None:
+        wall = wall_cell_values(
+            field,
+            nu=require_input(condition, inputs.nu, "nu"),
+            k=require_input(condition, inputs.k, "k"),
+        )
+        cell_values = (
+            field.data
+            if wall is None
+            else torch.where(wall[1], wall[0], field.data)
+        )
+    return _adjacent_cell_value(field, patch, cell_values)
+
+
+def _adjacent_cell_value(
+    field: CellField, patch: PatchFaces, cell_values: Tensor
+) -> Evaluation:
+    """Fixed value equal to the adjacent cell's entry of ``cell_values``."""
+    _validate_scalar(field)
+    return (
+        patch_fraction(field, patch, 1.0),
+        cell_values[patch.adj_cells],
+        patch_zero(field, patch),
+    )
+
+
+def wall_cell_values(
     field: CellField, *, nu: CellField, k: CellField
 ) -> tuple[Tensor, Tensor] | None:
-    """Cell dissipation from every ``epsilonWallFunction`` face.
+    """Wall-cell values from every :class:`IWallCellFunction` face.
 
     Parameters
     ----------
     field : CellField
-        Dissipation rate carrying the boundary conditions.
+        Field carrying the wall-cell conditions, such as ``epsilon`` or
+        ``omega``.
     nu : CellField
         Molecular kinematic viscosity.
     k : CellField
@@ -347,12 +552,12 @@ def wall_cell_dissipation(
     total = torch.zeros_like(field.data)
     weight = torch.zeros_like(field.data)
     for name, condition in boundary.patches.items():
-        if not isinstance(condition, EpsilonWallFunctionBC):
+        if not isinstance(condition, IWallCellFunction):
             continue
         for patch in field.grid.patches[name]:
             if patch.num_faces == 0:
                 continue
-            value, face_weight = condition.face_dissipation(patch, nu=nu, k=k)
+            value, face_weight = condition.face_integral(patch, nu=nu, k=k)
             total = total.index_add(0, patch.adj_cells, value)
             weight = weight.index_add(0, patch.adj_cells, face_weight)
     mean, has_wall = weighted_cell_mean(total, weight)

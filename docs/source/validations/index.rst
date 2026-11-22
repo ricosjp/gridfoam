@@ -75,6 +75,7 @@ re-run every script.
    :caption: Turbulence
 
    turbulence/channel
+   turbulence/wall_offset
 
 .. toctree::
    :maxdepth: 1

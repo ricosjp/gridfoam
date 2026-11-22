@@ -42,6 +42,7 @@ from gridfoam.boundary.conditions.wall import (
     KqRWallFunctionBC,
     NutKWallFunctionBC,
     NutUSpaldingWallFunctionBC,
+    OmegaWallFunctionBC,
 )
 from gridfoam.meta.config.condition import (
     AlphatWallFunctionConfig,
@@ -51,6 +52,7 @@ from gridfoam.meta.config.condition import (
     MarshakRadiationConfig,
     NutKWallFunctionConfig,
     NutUSpaldingWallFunctionConfig,
+    OmegaWallFunctionConfig,
     OptionalValueBoundaryConfig,
     TotalPressureBoundaryConfig,
     ValueBoundaryConfig,
@@ -116,6 +118,12 @@ def _epsilon_wall_function(
     cfg: EpsilonWallFunctionConfig, dtype: torch.dtype, device: torch.device
 ) -> BoundaryCondition:
     return EpsilonWallFunctionBC(cfg.Cmu, cfg.kappa, cfg.E)
+
+
+def _omega_wall_function(
+    cfg: OmegaWallFunctionConfig, dtype: torch.dtype, device: torch.device
+) -> BoundaryCondition:
+    return OmegaWallFunctionBC(cfg.Cmu, cfg.kappa, cfg.E)
 
 
 def _nut_u_spalding_wall_function(
@@ -195,6 +203,7 @@ BOUNDARY_CONDITION_BUILDERS: Mapping[BoundaryConditionType, Builder] = (
             # -- wall functions ------------------------------------------------
             BoundaryConditionType.NUT_K_WALL_FUNCTION: _nut_k_wall_function,
             BoundaryConditionType.EPSILON_WALL_FUNCTION: _epsilon_wall_function,
+            BoundaryConditionType.OMEGA_WALL_FUNCTION: _omega_wall_function,
             BoundaryConditionType.NUT_U_SPALDING_WALL_FUNCTION: (
                 _nut_u_spalding_wall_function
             ),

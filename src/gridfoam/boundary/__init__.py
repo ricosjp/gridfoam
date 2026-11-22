@@ -35,6 +35,7 @@ from gridfoam.boundary.conditions.wall import (
     KqRWallFunctionBC,
     NutKWallFunctionBC,
     NutUSpaldingWallFunctionBC,
+    OmegaWallFunctionBC,
 )
 from gridfoam.boundary.correct import (
     apply_fixed_cells,
@@ -64,6 +65,7 @@ __all__ = [
     "NoSlipBC",
     "NutKWallFunctionBC",
     "NutUSpaldingWallFunctionBC",
+    "OmegaWallFunctionBC",
     "PressureInletOutletVelocityBC",
     "SlipBC",
     "TotalPressureBC",

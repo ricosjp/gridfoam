@@ -80,7 +80,7 @@ class TotalPressureBoundaryConfig(_BoundaryPatches, frozen=True):
 
 
 class NutKWallFunctionConfig(_BoundaryPatches, frozen=True):
-    """Wall eddy viscosity from Spalding's law and near-wall ``k``."""
+    """Wall eddy viscosity from the cell-averaged log law and wall ``k``."""
 
     type: Literal[BoundaryConditionType.NUT_K_WALL_FUNCTION]
     Cmu: float = 0.09
@@ -96,6 +96,19 @@ class EpsilonWallFunctionConfig(_BoundaryPatches, frozen=True):
     """
 
     type: Literal[BoundaryConditionType.EPSILON_WALL_FUNCTION]
+    Cmu: float = 0.09
+    kappa: float = 0.41
+    E: float = 9.8
+
+
+class OmegaWallFunctionConfig(_BoundaryPatches, frozen=True):
+    """Wall-cell ``omega`` and ``k`` production from the near-wall layer.
+
+    Both are cell averages over the wall faces of each cell; ``E`` sets
+    the viscous sublayer thickness.
+    """
+
+    type: Literal[BoundaryConditionType.OMEGA_WALL_FUNCTION]
     Cmu: float = 0.09
     kappa: float = 0.41
     E: float = 9.8
@@ -172,6 +185,7 @@ type BoundaryConditionConfig = Annotated[
     | TotalPressureBoundaryConfig
     | NutKWallFunctionConfig
     | EpsilonWallFunctionConfig
+    | OmegaWallFunctionConfig
     | NutUSpaldingWallFunctionConfig
     | AlphatWallFunctionConfig
     | ExternalWallHeatFluxTemperatureConfig

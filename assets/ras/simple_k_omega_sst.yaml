@@ -1,0 +1,185 @@
+# Steady RAS channel with kOmegaSST (simpleFoam + RAS).
+# Wall laws: kqRWallFunction, omegaWallFunction, nutkWallFunction.
+# omega = epsilon / (Cmu k) of the kEpsilon starter.
+# gridfoam config file version
+version: 0.0.1
+
+# system/blockMeshDict
+fluxel:
+  domain:
+    coordinate_system: cartesian
+    lower: [0.0, 0.0, 0.0]
+    upper: [1.0, 0.1, 0.1]
+  root_resolution: [32, 16, 1]
+  target_level: 0
+  n_leaf_refinement: 0
+  ibm_type: axis_projected
+  motion: static
+
+simulator:
+  # system/controlDict
+  control:
+    deltaT: 1.0
+    endTime: 200
+    writeControl: timeStep
+    writeInterval: 20
+    precision: float64
+    output:
+      output_dir: outputs/ras_k_omega_sst
+      base_name: k_omega_sst
+      overwrite_file: true
+
+  # system/fvSchemes
+  fvSchemes:
+    ddtSchemes:
+      default: steadyState
+    gradSchemes:
+      default: Gauss linear
+    divSchemes:
+      default: none
+      div(phi,U): Gauss upwind
+      div(phi,k): Gauss upwind
+      div(phi,omega): Gauss upwind
+      div((nuEff*dev2(T(grad(U))))): Gauss linear
+    laplacianSchemes:
+      default: Gauss linear orthogonal
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: orthogonal
+    wallDist:
+      method: meshWave
+
+  # system/fvSolution
+  fvSolution:
+    solvers:
+      p:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-6
+        relTol: 0.1
+      "(U|k|omega)":
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-6
+        relTol: 0.1
+    SIMPLE:
+      nNonOrthogonalCorrectors: 0
+      consistent: false
+      momentumPredictor: true
+      residualControl:
+        p: 1.0e-4
+        U: 1.0e-4
+        k: 1.0e-4
+        omega: 1.0e-4
+      pRefCell: 0
+      pRefValue: 0
+    relaxationFactors:
+      fields:
+        p: 0.3
+      equations:
+        U: 0.7
+        k: 0.7
+        omega: 0.7
+
+  # 0/U, 0/p, 0/k, 0/omega, 0/nut
+  conditions:
+    U:
+      dimension: "[0 1 -1 0 0 0 0]"
+      internal: [1.0, 0.0, 0.0]
+      boundary:
+        inlet:
+          type: fixedValue
+          patches: [domain:xMinus]
+          value: [1.0, 0.0, 0.0]
+        outlet:
+          type: zeroGradient
+          patches: [domain:xPlus]
+        walls:
+          type: noSlip
+          patches: [domain:yMinus, domain:yPlus]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+    p:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        inlet:
+          type: zeroGradient
+          patches: [domain:xMinus]
+        outlet:
+          type: fixedValue
+          patches: [domain:xPlus]
+          value: 0.0
+        walls:
+          type: zeroGradient
+          patches: [domain:yMinus, domain:yPlus]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+    k:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 0.1
+      boundary:
+        inlet:
+          type: fixedValue
+          patches: [domain:xMinus]
+          value: 0.1
+        outlet:
+          type: zeroGradient
+          patches: [domain:xPlus]
+        walls:
+          type: kqRWallFunction
+          patches: [domain:yMinus, domain:yPlus]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+    omega:
+      dimension: "[0 0 -1 0 0 0 0]"
+      internal: 11.1
+      boundary:
+        inlet:
+          type: fixedValue
+          patches: [domain:xMinus]
+          value: 11.1
+        outlet:
+          type: zeroGradient
+          patches: [domain:xPlus]
+        walls:
+          type: omegaWallFunction
+          patches: [domain:yMinus, domain:yPlus]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+    nut:
+      dimension: "[0 2 -1 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        inlet:
+          type: calculated
+          patches: [domain:xMinus]
+          value: 0.0
+        outlet:
+          type: calculated
+          patches: [domain:xPlus]
+          value: 0.0
+        walls:
+          type: nutkWallFunction
+          patches: [domain:yMinus, domain:yPlus]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+
+  # constant/transportProperties and constant/turbulenceProperties
+  properties:
+    transport:
+      type: Newtonian
+      nu: 1.0e-5
+    turbulence:
+      simulationType: RAS
+      model: kOmegaSST
+      turbulence: true
+      printCoeffs: false
+
+  device: cuda

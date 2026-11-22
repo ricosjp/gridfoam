@@ -13,7 +13,7 @@ from torch import Tensor
 from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.boundary.conditions.wall import (
     EpsilonWallFunctionBC,
-    wall_cell_dissipation,
+    wall_cell_values,
 )
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
@@ -40,7 +40,7 @@ from gridfoam.physics.turbulence._kinematics import (
     velocity_gradient,
 )
 from gridfoam.physics.turbulence._wall import (
-    correct_dissipation,
+    correct_wall_cells,
     pin_wall_cells,
     wall_generation,
 )
@@ -70,7 +70,7 @@ def _eps_wall(flow: ShearFlow, value: float = 1.0) -> CellField:
         {Patch.Y_MINUS: EpsilonWallFunctionBC()},
         corrected=False,
     )
-    return correct_dissipation(
+    return correct_wall_cells(
         field,
         phi=flow.phi(),
         nu=flow.nu(),
@@ -289,7 +289,7 @@ class TestNumerics:
         k = flow.scalar("k", 1.0, dimTurbulentKineticEnergy)
         nu = flow.nu()
         out, fixed = pin_wall_cells(epsilon, flow.phi(), nu=nu, k=k)
-        wall = wall_cell_dissipation(epsilon, nu=nu, k=k)
+        wall = wall_cell_values(epsilon, nu=nu, k=k)
         assert fixed is not None
         assert wall is not None
         cells, values = fixed
@@ -307,7 +307,7 @@ class TestNumerics:
     ) -> None:
         epsilon = _eps_wall(flow, 1.0)
         k = flow.scalar("k", 2.0, dimTurbulentKineticEnergy)
-        corrected = correct_dissipation(
+        corrected = correct_wall_cells(
             epsilon, phi=flow.phi(), nu=flow.nu(), k=k
         )
         assert corrected.boundary is not None
@@ -316,7 +316,7 @@ class TestNumerics:
         face = corrected.boundary.values.psi.boundary_side(
             block.kind, block.side
         )[block.idx]
-        wall = wall_cell_dissipation(epsilon, nu=flow.nu(), k=k)
+        wall = wall_cell_values(epsilon, nu=flow.nu(), k=k)
         assert wall is not None
         torch.testing.assert_close(face, wall[0][block.adj_cells])
 
@@ -324,7 +324,7 @@ class TestNumerics:
         self, flow: ShearFlow
     ) -> None:
         epsilon = flow.scalar("epsilon", 1.5, dimTurbulentDissipationRate)
-        corrected = correct_dissipation(
+        corrected = correct_wall_cells(
             epsilon,
             phi=flow.phi(),
             nu=flow.nu(),

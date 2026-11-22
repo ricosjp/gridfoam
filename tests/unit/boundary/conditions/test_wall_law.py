@@ -1,4 +1,4 @@
-"""Viscous sublayer edge and near-wall layer integrals."""
+"""Viscous sublayer edge, near-wall layer integrals and the wall nut."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from torch import Tensor
 
 from gridfoam.boundary.conditions.wall_law import (
     layer_integrals,
+    layer_nut,
+    mean_u_plus,
     sublayer_thickness,
     y_plus_lam,
     y_plus_laminar,
@@ -99,6 +101,95 @@ class TestLayerIntegrals:
         samples = torch.linspace(0.2, 0.6, 20001, dtype=_F64)
         numeric = torch.trapezoid(1.0 / samples, samples)
         torch.testing.assert_close(log_part[0], numeric, rtol=1e-7, atol=0.0)
+
+
+_KAPPA = 0.41
+_E = 9.8
+
+
+def _law(y_plus: Tensor) -> Tensor:
+    y_v = y_plus_laminar(kappa=_KAPPA, E=_E, like=y_plus)
+    logged = torch.log(_E * torch.clamp(y_plus, min=1e-12)) / _KAPPA
+    return torch.where(y_plus > y_v, logged, y_plus)
+
+
+class TestMeanUPlus:
+    @pytest.mark.parametrize(
+        ("lower", "upper"), [(0.0, 5.0), (0.0, 80.0), (3.0, 40.0), (20.0, 90.0)]
+    )
+    def test_matches_quadrature(self, lower: float, upper: float) -> None:
+        samples = torch.linspace(lower, upper, 200001, dtype=_F64)
+        numeric = torch.trapezoid(_law(samples), samples) / (upper - lower)
+        mean = mean_u_plus(
+            torch.tensor([lower], dtype=_F64),
+            torch.tensor([upper], dtype=_F64),
+            kappa=_KAPPA,
+            E=_E,
+        )
+        torch.testing.assert_close(mean[0], numeric, rtol=1e-6, atol=0.0)
+
+    @pytest.mark.parametrize("point", [4.0, 40.0])
+    def test_zero_width_is_the_point_law(self, point: float) -> None:
+        y = torch.tensor([point], dtype=_F64)
+        torch.testing.assert_close(
+            mean_u_plus(y, y, kappa=_KAPPA, E=_E), _law(y)
+        )
+
+
+class TestLayerNut:
+    def test_zero_width_recovers_open_foam(self) -> None:
+        nu = torch.tensor([1e-5, 1e-5], dtype=_F64)
+        u_k = torch.tensor([0.05, 0.05], dtype=_F64)
+        # y+ = 5 (sublayer) and y+ = 50 (log layer).
+        centre = torch.tensor([1e-3, 1e-2], dtype=_F64)
+        nut = layer_nut(
+            nu,
+            u_k,
+            centre=centre,
+            lower=centre,
+            upper=centre,
+            kappa=_KAPPA,
+            E=_E,
+        )
+        expected = 1e-5 * (_KAPPA * 50.0 / math.log(_E * 50.0) - 1.0)
+        torch.testing.assert_close(
+            nut, torch.tensor([0.0, expected], dtype=_F64)
+        )
+
+    def test_wall_flux_carries_the_wall_shear(self) -> None:
+        nu = torch.tensor([1e-5], dtype=_F64)
+        u_k = torch.tensor([0.05], dtype=_F64)
+        centre = torch.tensor([1e-4], dtype=_F64)
+        upper = torch.tensor([3e-2], dtype=_F64)
+        zero = torch.zeros(1, dtype=_F64)
+        nut = layer_nut(
+            nu,
+            u_k,
+            centre=centre,
+            lower=zero,
+            upper=upper,
+            kappa=_KAPPA,
+            E=_E,
+        )
+        scale = u_k / nu
+        cell_speed = u_k * mean_u_plus(zero, upper * scale, kappa=_KAPPA, E=_E)
+        # A centre at y+ = 0.5 under a cell reaching y+ = 150.
+        assert bool((nut < 0).all()) and bool((nu + nut > 0).all())
+        torch.testing.assert_close((nu + nut) * cell_speed / centre, u_k**2)
+
+    def test_no_turbulence_gives_no_eddy_viscosity(self) -> None:
+        nu = torch.tensor([1e-5], dtype=_F64)
+        zero = torch.zeros(1, dtype=_F64)
+        nut = layer_nut(
+            nu,
+            zero,
+            centre=torch.tensor([1e-3], dtype=_F64),
+            lower=zero,
+            upper=torch.tensor([2e-3], dtype=_F64),
+            kappa=_KAPPA,
+            E=_E,
+        )
+        torch.testing.assert_close(nut, zero)
 
 
 def _integrals(y1: Tensor, y2: Tensor, y_v: Tensor) -> tuple[Tensor, Tensor]:

@@ -195,15 +195,21 @@ def y_plus_from_k(
     )
 
 
-def nut_k(y_plus: Tensor, nu: Tensor, *, kappa: float, E: float) -> Tensor:
-    """OpenFOAM ``nutkWallFunction::nut``.
+def mean_u_plus(
+    lower: Tensor, upper: Tensor, *, kappa: float, E: float
+) -> Tensor:
+    """Mean of the two-layer wall law over ``[lower, upper]`` in wall units.
+
+    The law is ``u+ = y+`` below ``y+_lam`` and ``ln(E y+) / kappa``
+    above it; the two meet at ``y+_lam``. A zero-width interval returns
+    the law at ``lower``.
 
     Parameters
     ----------
-    y_plus : Tensor
-        ``Cmu^(1/4) sqrt(k) y / nu`` on each wall face.
-    nu : Tensor
-        Molecular kinematic viscosity on the same faces.
+    lower : Tensor
+        Near end of the interval, ``y1+ >= 0``.
+    upper : Tensor
+        Far end of the interval, ``y2+ >= y1+``.
     kappa : float
         The von Karman constant.
     E : float
@@ -212,13 +218,84 @@ def nut_k(y_plus: Tensor, nu: Tensor, *, kappa: float, E: float) -> Tensor:
     Returns
     -------
     Tensor
-        Zero at or below ``y+_lam``, otherwise the log-law eddy viscosity.
+        Mean ``u+`` over the interval.
     """
-    turbulent = y_plus > y_plus_lam(kappa=kappa, E=E)
-    # ``ln(E y+)`` is evaluated only in the log layer, where it exceeds 1.
-    argument = torch.where(turbulent, E * y_plus, torch.ones_like(y_plus))
-    ratio = kappa * y_plus / torch.log(argument) - 1.0
-    return torch.where(turbulent, nu * ratio, torch.zeros_like(nu))
+    y_v = y_plus_laminar(kappa=kappa, E=E, like=lower)
+    # Viscous part: the integral of y over [lower, min(upper, y_v)].
+    viscous = 0.5 * (
+        torch.minimum(upper, y_v) ** 2 - torch.minimum(lower, y_v) ** 2
+    )
+    # Log part: y (ln(E y) - 1) / kappa between max(lower, y_v) and upper.
+    start = torch.maximum(lower, y_v)
+    logged = upper > start
+    safe_upper = torch.where(logged, upper, y_v)
+    safe_start = torch.where(logged, start, y_v)
+
+    def primitive(y: Tensor) -> Tensor:
+        return y * (torch.log(E * y) - 1.0) / kappa
+
+    log = torch.where(
+        logged,
+        primitive(safe_upper) - primitive(safe_start),
+        torch.zeros_like(upper),
+    )
+    width = upper - lower
+    wide = width > 0
+    safe_width = torch.where(wide, width, torch.ones_like(width))
+    # Zero width: the law at the point itself.
+    safe_point = torch.where(lower > y_v, lower, y_v)
+    point = torch.where(lower > y_v, torch.log(E * safe_point) / kappa, lower)
+    return torch.where(wide, (viscous + log) / safe_width, point)
+
+
+def layer_nut(
+    nu: Tensor,
+    u_k: Tensor,
+    *,
+    centre: Tensor,
+    lower: Tensor,
+    upper: Tensor,
+    kappa: float,
+    E: float,
+) -> Tensor:
+    """Wall ``nut`` that matches the wall law averaged over the cell.
+
+    A finite-volume cell value is the mean over the cell, not the value
+    at its centre. The wall flux ``(nu + nut) U_P / y_c`` therefore
+    reproduces the wall shear ``u_k^2`` when ``U_P`` is the wall law
+    averaged over ``[lower, upper]``, so ``nu + nut = nu y_c+ / mean(u+)``.
+    A zero-width interval recovers OpenFOAM ``nutkWallFunction``. ``nut``
+    is negative when the centre lies closer to the wall than the cell
+    mean does; ``nu + nut`` stays positive.
+
+    Parameters
+    ----------
+    nu : Tensor
+        Positive molecular kinematic viscosity on each wall face.
+    u_k : Tensor
+        Velocity scale ``Cmu^(1/4) sqrt(k)``.
+    centre : Tensor
+        Wall-normal distance of the adjacent cell centre.
+    lower : Tensor
+        Near end of the cell's wall-normal extent.
+    upper : Tensor
+        Far end of the cell's wall-normal extent.
+    kappa : float
+        The von Karman constant.
+    E : float
+        Log-law roughness constant.
+
+    Returns
+    -------
+    Tensor
+        Wall eddy viscosity, zero when ``u_k`` is zero.
+    """
+    scale = u_k / nu
+    mean = mean_u_plus(lower * scale, upper * scale, kappa=kappa, E=E)
+    moving = mean > 0
+    safe_mean = torch.where(moving, mean, torch.ones_like(mean))
+    ratio = centre * scale / safe_mean
+    return torch.where(moving, nu * (ratio - 1.0), torch.zeros_like(nu))
 
 
 def jayatilleke_p(prat: Tensor) -> Tensor:

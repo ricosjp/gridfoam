@@ -41,6 +41,7 @@ from gridfoam.physics.turbulence.ras.k_epsilon import (
     K_EPSILON,
     REALIZABLE_KE,
 )
+from gridfoam.physics.turbulence.ras.k_omega_sst import K_OMEGA_SST
 from gridfoam.physics.turbulence.ras.spalart_allmaras import (
     SPALART_ALLMARAS,
 )
@@ -55,6 +56,7 @@ TURBULENCE_MODELS: Mapping[type, TurbulenceClosure[Any]] = MappingProxyType(
             # -- RAS: transported closures ----------------------------------
             K_EPSILON,
             REALIZABLE_KE,
+            K_OMEGA_SST,
             SPALART_ALLMARAS,
             # -- LES: algebraic nut from grad(U) ----------------------------
             SMAGORINSKY,

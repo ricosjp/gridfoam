@@ -10,7 +10,7 @@ import torch
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
-from gridfoam.meta.field_names import EPSILON, NU_TILDA, FieldName, K
+from gridfoam.meta.field_names import EPSILON, NU_TILDA, OMEGA, FieldName, K
 
 # ``gridfoam.algorithm`` must load first: the turbulence modules and the
 # algorithm package import each other, so entering through a transport
@@ -30,6 +30,7 @@ from gridfoam.meta.enums import DomainBoundaryPatch as Patch
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.utils.dimensions import (
     PhlowerDimensionTensor,
+    dimSpecificDissipationRate,
     dimTurbulentDissipationRate,
     dimTurbulentKineticEnergy,
     dimVelocity,
@@ -123,6 +124,7 @@ class ShearFlow:
         *,
         k: float | None = None,
         epsilon: float | None = None,
+        omega: float | None = None,
         nu_tilda: float | None = None,
         distance: float | None = None,
         nu: float = NU,
@@ -131,6 +133,7 @@ class ShearFlow:
         values = {
             K: (k, dimTurbulentKineticEnergy),
             EPSILON: (epsilon, dimTurbulentDissipationRate),
+            OMEGA: (omega, dimSpecificDissipationRate),
             NU_TILDA: (nu_tilda, dimViscosity),
         }
         return TurbulenceState(

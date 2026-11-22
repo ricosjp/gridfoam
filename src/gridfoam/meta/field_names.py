@@ -40,9 +40,11 @@ QR = FieldName("qr")
 NUT = FieldName("nut")
 K = FieldName("k")
 EPSILON = FieldName("epsilon")
+OMEGA = FieldName("omega")
 NU_TILDA = FieldName("nuTilda")
 DK_EFF = FieldName("DkEff")
 DEPSILON_EFF = FieldName("DepsilonEff")
+DOMEGA_EFF = FieldName("DomegaEff")
 DNU_TILDA_EFF = FieldName("DnuTildaEff")
 
 # Pressure–velocity coupling and potential flow
@@ -117,6 +119,7 @@ FLOW_UNKNOWNS = frozenset(
         NU_EFF,
         K,
         EPSILON,
+        OMEGA,
         NU_TILDA,
         TEMPERATURE,
         ALPHA_T,

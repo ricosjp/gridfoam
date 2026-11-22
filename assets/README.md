@@ -8,7 +8,7 @@ files can be loaded directly; no template rendering is required.
 | --- | --- |
 | `laminar/` | Steady SIMPLE and transient PISO or PIMPLE flow |
 | `heat/` | Pure conduction, a heated cavity, and a heat-transfer-coefficient wall |
-| `ras/` | Reynolds-averaged turbulence with k–epsilon or Spalart–Allmaras |
+| `ras/` | Reynolds-averaged turbulence with k–epsilon, k–omega SST or Spalart–Allmaras |
 
 For example, from the repository root:
 

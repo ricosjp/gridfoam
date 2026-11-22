@@ -93,5 +93,6 @@ Wall functions
    KqRWallFunctionBC
    NutKWallFunctionBC
    EpsilonWallFunctionBC
+   OmegaWallFunctionBC
    NutUSpaldingWallFunctionBC
    AlphatWallFunctionBC

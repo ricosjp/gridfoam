@@ -429,6 +429,7 @@ class BoundaryConditionType(StrEnum):
     NUT_K_WALL_FUNCTION = "nutkWallFunction"
     KQR_WALL_FUNCTION = "kqRWallFunction"
     EPSILON_WALL_FUNCTION = "epsilonWallFunction"
+    OMEGA_WALL_FUNCTION = "omegaWallFunction"
     NUT_U_SPALDING_WALL_FUNCTION = "nutUSpaldingWallFunction"
     EXTERNAL_WALL_HEAT_FLUX_TEMPERATURE = "externalWallHeatFluxTemperature"
     ALPHAT_WALL_FUNCTION = "alphatWallFunction"
@@ -525,6 +526,7 @@ class RASModelType(StrEnum):
 
     K_EPSILON = "kEpsilon"
     REALIZABLE_KE = "realizableKE"
+    K_OMEGA_SST = "kOmegaSST"
     SPALART_ALLMARAS = "SpalartAllmaras"
 
 
@@ -559,6 +561,7 @@ class EquationName(StrEnum):
     RADIATION = "radiation"
     TURBULENT_KINETIC_ENERGY = "turbulent_kinetic_energy"
     DISSIPATION_RATE = "dissipation_rate"
+    SPECIFIC_DISSIPATION_RATE = "specific_dissipation_rate"
     MODIFIED_VISCOSITY = "modified_viscosity"
 
 

@@ -42,6 +42,7 @@ from gridfoam.boundary.conditions.wall import (
     KqRWallFunctionBC,
     NutKWallFunctionBC,
     NutUSpaldingWallFunctionBC,
+    OmegaWallFunctionBC,
 )
 from gridfoam.meta.config.condition import BoundaryConditionConfig
 from gridfoam.meta.enums import BoundaryConditionType, ExternalWallHeatFluxMode
@@ -77,6 +78,7 @@ _EXPECTED: list[tuple[dict[str, object], type[BoundaryCondition]]] = [
     ({"type": "totalPressure", "value": 0.0}, TotalPressureBC),
     ({"type": "nutkWallFunction"}, NutKWallFunctionBC),
     ({"type": "epsilonWallFunction"}, EpsilonWallFunctionBC),
+    ({"type": "omegaWallFunction"}, OmegaWallFunctionBC),
     ({"type": "nutUSpaldingWallFunction"}, NutUSpaldingWallFunctionBC),
     ({"type": "alphatWallFunction"}, AlphatWallFunctionBC),
     (

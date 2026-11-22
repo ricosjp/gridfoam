@@ -333,6 +333,31 @@ class RealizableKETurbulence(_RASTurbulence, frozen=True):
 
 
 # ---------------------------------------------------------------------------
+# nut = a1 k / max(a1 omega, b1 F2 S)
+# ---------------------------------------------------------------------------
+class KOmegaSSTTurbulence(_RASTurbulence, frozen=True):
+    """Menter ``k–omega`` SST RAS model (OpenFOAM ``kOmegaSST``)."""
+
+    model: Literal[RASModelType.K_OMEGA_SST] = RASModelType.K_OMEGA_SST
+    alpha_k1: float = Field(default=0.85, alias="alphaK1")
+    alpha_k2: float = Field(default=1.0, alias="alphaK2")
+    alpha_omega1: float = Field(default=0.5, alias="alphaOmega1")
+    alpha_omega2: float = Field(default=0.856, alias="alphaOmega2")
+    gamma1: float = 5.0 / 9.0
+    gamma2: float = 0.44
+    beta1: float = 0.075
+    beta2: float = 0.0828
+    beta_star: float = Field(default=0.09, alias="betaStar")
+    a1: float = 0.31
+    b1: float = 1.0
+    c1: float = 10.0
+    f3: bool = Field(default=False, alias="F3")
+    omega_min: Annotated[float, NotBindable()] = Field(
+        default=1e-15, alias="omegaMin"
+    )
+
+
+# ---------------------------------------------------------------------------
 # nut = nuTilda fv1
 # ---------------------------------------------------------------------------
 class _SATurbulence(_RASTurbulence, frozen=True):
@@ -409,6 +434,7 @@ type TurbulenceConfig = Annotated[
     | GeneralizedNewtonianTurbulence
     | KEpsilonTurbulence
     | RealizableKETurbulence
+    | KOmegaSSTTurbulence
     | SpalartAllmarasTurbulence
     | SmagorinskyTurbulence
     | WALETurbulence

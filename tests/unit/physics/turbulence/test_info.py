@@ -10,8 +10,9 @@ from pydantic import TypeAdapter
 
 from gridfoam.meta.config.property import TurbulenceConfig
 from gridfoam.meta.enums import EquationName
-from gridfoam.meta.field_names import EPSILON, NU_TILDA, K
+from gridfoam.meta.field_names import EPSILON, NU_TILDA, OMEGA, K
 from gridfoam.meta.term_names import (
+    cross_diffusion_name,
     dilatation_name,
     dissipation_name,
     production_name,
@@ -39,6 +40,7 @@ GENERALIZED = {
 }
 K_EPSILON = {"simulationType": "RAS", "model": "kEpsilon"}
 REALIZABLE = {"simulationType": "RAS", "model": "realizableKE"}
+SST = {"simulationType": "RAS", "model": "kOmegaSST"}
 SPALART = {"simulationType": "RAS", "model": "SpalartAllmaras"}
 SMAGORINSKY = {"simulationType": "LES", "model": "Smagorinsky"}
 WALE = {"simulationType": "LES", "model": "WALE"}
@@ -66,6 +68,7 @@ class TestNumerics:
             GENERALIZED,
             K_EPSILON,
             REALIZABLE,
+            SST,
             SPALART,
             SMAGORINSKY,
             WALE,
@@ -80,6 +83,7 @@ class TestNumerics:
             (GENERALIZED, (), False, True),
             (K_EPSILON, (K, EPSILON), False, False),
             (REALIZABLE, (K, EPSILON), False, True),
+            (SST, (K, OMEGA), True, True),
             (SPALART, (NU_TILDA,), True, False),
             (SMAGORINSKY, (), False, True),
             (WALE, (), False, True),
@@ -135,6 +139,20 @@ class TestNumerics:
             terms[EquationName.TURBULENT_KINETIC_ENERGY]
             == standard[EquationName.TURBULENT_KINETIC_ENERGY]
         )
+
+    def test_sst_equations_and_terms(self) -> None:
+        terms = model_info(_model(SST)).terms
+        assert set(terms) == {
+            EquationName.TURBULENT_KINETIC_ENERGY,
+            EquationName.SPECIFIC_DISSIPATION_RATE,
+        }
+        omega_terms = terms[EquationName.SPECIFIC_DISSIPATION_RATE]
+        assert {
+            production_name(OMEGA),
+            dilatation_name(OMEGA),
+            dissipation_name(OMEGA),
+            cross_diffusion_name(OMEGA),
+        } <= omega_terms
 
     def test_spalart_allmaras_has_one_equation(self) -> None:
         terms = model_info(_model(SPALART)).terms

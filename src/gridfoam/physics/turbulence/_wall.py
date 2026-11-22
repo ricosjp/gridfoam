@@ -1,9 +1,10 @@
 """Wall treatment of the turbulence fields.
 
-The epsilon wall function fixes the adjacent cell and that matrix
-row, as OpenFOAM ``updateCoeffs`` and ``boundaryManipulate`` do,
-and replaces the production of wall cells by the wall-shear work.
-``nut`` wall functions are evaluated here as well.
+An :class:`~gridfoam.boundary.conditions.wall.IWallCellFunction`
+(``epsilonWallFunction`` or ``omegaWallFunction``) fixes the adjacent cell
+and that matrix row, as OpenFOAM ``updateCoeffs`` and
+``boundaryManipulate`` do, and replaces the production of wall cells by
+the wall-shear work. ``nut`` wall functions are evaluated here as well.
 """
 
 from __future__ import annotations
@@ -14,8 +15,8 @@ from torch import Tensor
 
 from gridfoam.boundary.conditions.interfaces import BoundaryInputs
 from gridfoam.boundary.conditions.wall import (
-    EpsilonWallFunctionBC,
-    wall_cell_dissipation,
+    IWallCellFunction,
+    wall_cell_values,
 )
 from gridfoam.boundary.conditions.wall_law import weighted_cell_mean
 from gridfoam.boundary.correct import (
@@ -26,29 +27,29 @@ from gridfoam.meta.field_names import NUT
 from gridfoam.physics.turbulence._fields import extrapolated
 
 
-def correct_dissipation(
+def correct_wall_cells(
     field: CellField, *, phi: FaceField, nu: CellField, k: CellField
 ) -> CellField:
-    """Evaluate the epsilon wall function from the near-wall layer.
+    """Evaluate the wall-cell functions from the near-wall layer.
 
     Parameters
     ----------
     field : CellField
-        Dissipation field whose boundary values are evaluated.
+        ``epsilon`` or ``omega`` whose boundary values are evaluated.
     phi : FaceField
         Scalar volume flux used by ``inletOutlet`` patches.
     nu : CellField
-        Molecular viscosity read by the epsilon wall function.
+        Molecular viscosity read by the wall functions.
     k : CellField
-        Turbulent kinetic energy read by the epsilon wall function.
+        Turbulent kinetic energy read by the wall functions.
 
     Returns
     -------
     CellField
-        ``field`` after the wall function and inlet/outlet update.
+        ``field`` after the wall functions and inlet/outlet update.
     """
-    # Every epsilon wall face reads the same wall-cell values: compute once.
-    wall = wall_cell_dissipation(field, nu=nu, k=k)
+    # Every wall face reads the same wall-cell values: compute once.
+    wall = wall_cell_values(field, nu=nu, k=k)
     cell_values = (
         None if wall is None else torch.where(wall[1], wall[0], field.data)
     )
@@ -67,7 +68,7 @@ def wall_generation(
 ) -> Float[Tensor, " C"]:
     """Override production in wall cells with the wall-shear work.
 
-    Each ``epsilonWallFunction`` face contributes
+    Each wall-cell function face contributes
     ``|Sf| (nu + nut_w) |U_t| / s * u_k Lambda / kappa``, the discrete wall
     shear times the log-layer velocity gradient integrated over the cell.
     The sum is divided by the same weight as the wall dissipation, so the
@@ -89,7 +90,8 @@ def wall_generation(
     k : CellField
         Turbulent kinetic energy used to form the log-layer weight.
     transported : CellField
-        Field whose boundary lists the ``epsilonWallFunction`` patches.
+        ``epsilon`` or ``omega``, whose boundary lists the wall-cell
+        function patches.
 
     Returns
     -------
@@ -102,7 +104,7 @@ def wall_generation(
     total = torch.zeros_like(generation)
     weight = torch.zeros_like(generation)
     for name, condition in boundary.patches.items():
-        if not isinstance(condition, EpsilonWallFunctionBC):
+        if not isinstance(condition, IWallCellFunction):
             continue
         for patch in velocity.grid.patches[name]:
             if patch.num_faces == 0:
@@ -130,13 +132,7 @@ def wall_generation(
                 on_wall, shear / safe_s, torch.zeros_like(shear)
             )
             layer = condition.face_layer(patch, nu=nu, k=k)
-            value = (
-                patch.mag_Sf
-                * shear
-                * layer.u_k
-                * layer.log_weight
-                / condition.kappa
-            )
+            value = patch.mag_Sf * shear * condition.shear_work(layer)
             total = total.index_add(0, cells, value)
             weight = weight.index_add(0, cells, layer.weight)
     mean, has_wall = weighted_cell_mean(total, weight)
@@ -154,7 +150,7 @@ def pin_wall_cells(
     Parameters
     ----------
     field : CellField
-        Dissipation updated in cells adjacent to an epsilon wall.
+        ``epsilon`` or ``omega``, updated in cells adjacent to a wall.
     phi : FaceField
         Scalar volume flux used while correcting the boundary.
     nu : CellField
@@ -165,8 +161,8 @@ def pin_wall_cells(
     Returns
     -------
     field : CellField
-        Dissipation, with wall-cell values written when an epsilon wall
-        is present.
+        The field, with wall-cell values written when a wall-cell
+        function is present.
     fixed : tuple of Tensor or None
         Indices and values of the pinned cells, or ``None`` when no
         wall cell is constrained.
@@ -176,14 +172,14 @@ def pin_wall_cells(
         return field, None
     cells, values = fixed
     updated = field.with_data(field.data.index_copy(0, cells, values))
-    return correct_dissipation(updated, phi=phi, nu=nu, k=k), fixed
+    return correct_wall_cells(updated, phi=phi, nu=nu, k=k), fixed
 
 
 def _wall_fixed_values(
     field: CellField, *, nu: CellField, k: CellField
 ) -> PinnedCells | None:
-    """Cell dissipation of every cell with an epsilon wall face."""
-    wall = wall_cell_dissipation(field, nu=nu, k=k)
+    """Value of every cell with a wall-cell function face."""
+    wall = wall_cell_values(field, nu=nu, k=k)
     if wall is None:
         return None
     values, has_wall = wall

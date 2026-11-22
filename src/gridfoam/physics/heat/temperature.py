@@ -313,7 +313,9 @@ def _alpha_eff(
         prt = nu.new_full((), heat.prt)
         nut, nut_b = _cell_and_face_viscosity(eddy, grid)
         turb = nut / prt
-        turb_b = nut_b.map(lambda block: block / prt)
+        # A wall nut may be negative to match the momentum wall shear;
+        # it carries no heat, so the wall diffusivity stays molecular.
+        turb_b = nut_b.map(lambda block: torch.clamp(block, min=0.0) / prt)
     data = nu / pr + turb
     psi = nu_b.map(lambda block: block / pr) + turb_b
     return CellField.zeros(
