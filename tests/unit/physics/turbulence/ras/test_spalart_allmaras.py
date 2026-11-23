@@ -26,7 +26,7 @@ from gridfoam.meta.field_names import NU_TILDA, FieldName
 from gridfoam.meta.term_names import destruction_name
 from gridfoam.physics.turbulence.factory import make_turbulence
 from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
-from gridfoam.physics.turbulence.state import store_old_time
+from gridfoam.physics.turbulence.state import TurbulenceState, store_old_time
 
 if TYPE_CHECKING:
     from tests.unit.physics.turbulence.conftest import ShearFlow
@@ -44,16 +44,27 @@ def _config(**extra: object) -> SpalartAllmarasTurbulence:
     return model
 
 
-def _transport(
-    config: SpalartAllmarasTurbulence,
-    schemes: FvDiscretization,
-    solution: SolverProvider,
+MODEL = _config()
+
+
+@pytest.fixture
+def transport(
+    schemes: FvDiscretization, solution: SolverProvider
 ) -> ITurbulenceModel:
-    return make_turbulence(config, SolverContext(schemes, solution))
+    """Spalart-Allmaras with the default coefficients."""
+    return make_turbulence(MODEL, SolverContext(schemes, solution))
 
 
-def _uniform(cells: int, value: float) -> Tensor:
-    return torch.full((cells,), value, dtype=DTYPE)
+def _state(flow: ShearFlow, tilda: float) -> TurbulenceState:
+    """Uniform ``nuTilda`` at a uniform wall distance."""
+    return flow.state(nu_tilda=tilda, distance=DISTANCE, nu=NU)
+
+
+def _step(
+    transport: ITurbulenceModel, flow: ShearFlow, state: TurbulenceState
+) -> TurbulenceState:
+    """One correction in the simple shear of ``RATE``."""
+    return transport.correct(flow.velocity(RATE), flow.phi(), state)
 
 
 def _wall_destruction(
@@ -70,7 +81,7 @@ def _sources(
     model: SpalartAllmarasTurbulence, tilda: Tensor, *, ft2: bool
 ) -> tuple[Tensor, Tensor]:
     """Production ``P`` and destruction coefficient ``D`` at ``tilda``."""
-    chi = tilda / NU
+    chi: Tensor = tilda / NU
     fv1 = chi**3 / (chi**3 + model.Cv1**3)
     fv2 = 1.0 - chi / (1.0 + chi * fv1)
     stilda = torch.clamp(
@@ -79,7 +90,11 @@ def _sources(
     )
     cw1 = model.Cb1 / model.kappa**2 + (1.0 + model.Cb2) / model.sigma_nut
     fw = _wall_destruction(model, tilda, stilda)
-    ft2_value = model.Ct3 * torch.exp(-model.Ct4 * chi**2) if ft2 else chi * 0.0
+    ft2_value = (
+        model.Ct3 * torch.exp(-model.Ct4 * torch.square(chi))
+        if ft2
+        else torch.zeros_like(chi)
+    )
     production = model.Cb1 * stilda * tilda * (1.0 - ft2_value)
     destruction = (
         (cw1 * fw - model.Cb1 / model.kappa**2 * ft2_value)
@@ -89,20 +104,14 @@ def _sources(
     return production, destruction
 
 
-def _net_slope(
-    model: SpalartAllmarasTurbulence, tilda: float
-) -> tuple[float, float]:
-    """``D`` and ``-dN/dnuTilda`` of the net source ``N = P - D nuTilda``."""
+def _linearised(
+    model: SpalartAllmarasTurbulence, tilda: float, *, ft2: bool = False
+) -> tuple[float, float, float]:
+    """``P``, ``D`` and ``-dN/dnuTilda`` with ``N = P - D nuTilda``."""
     value = torch.tensor(tilda, dtype=DTYPE, requires_grad=True)
-    production, destruction = _sources(model, value, ft2=False)
+    production, destruction = _sources(model, value, ft2=ft2)
     (slope,) = torch.autograd.grad(production - destruction * value, value)
-    return float(destruction), -float(slope)
-
-
-def _residual(model: SpalartAllmarasTurbulence, tilda: Tensor) -> Tensor:
-    """Net source ``P - D nuTilda`` per cell."""
-    production, destruction = _sources(model, tilda, ft2=False)
-    return production - destruction * tilda
+    return float(production), float(destruction), -float(slope)
 
 
 def _newton_step(
@@ -114,262 +123,174 @@ def _newton_step(
 ) -> float:
     """One uniform ``nuTilda`` update with the Newton source split.
 
-    The implicit coefficient is ``a = max(D, -dN/dnuTilda)`` with the net
-    source ``N = P - D nuTilda``, and ``(a - D) nuTilda`` joins the
-    explicit source.
+    The implicit coefficient is ``a = max(D, -dN/dnuTilda)``, and the
+    destruction gains the explicit part ``(a - D) nuTilda``.
     """
-    value = torch.tensor(tilda, dtype=DTYPE, requires_grad=True)
-    production, destruction = _sources(model, value, ft2=ft2)
-    (slope,) = torch.autograd.grad(production - destruction * value, value)
-    implicit = max(float(destruction), -float(slope))
-    source = float(production) + (implicit - float(destruction)) * tilda
+    production, destruction, slope = _linearised(model, tilda, ft2=ft2)
+    implicit = max(destruction, slope)
+    source = production + (implicit - destruction) * tilda
     if dt is None:
         return source / implicit
     return (tilda / dt + source) / (1.0 / dt + implicit)
 
 
+def _march(
+    transport: ITurbulenceModel, flow: ShearFlow, tilda: float, steps: int
+) -> list[Tensor]:
+    """``nuTilda`` after each of ``steps`` corrections from a uniform start."""
+    state = _state(flow, tilda)
+    history = []
+    for _ in range(steps):
+        state = _step(transport, flow, state)
+        history.append(state.transported[NU_TILDA].data)
+    return history
+
+
+def _without_modified_viscosity(flow: ShearFlow) -> TurbulenceState:
+    return flow.state(distance=DISTANCE)
+
+
+def _misnamed(flow: ShearFlow) -> TurbulenceState:
+    state = _state(flow, 1e-3)
+    tilda = state.get(NU_TILDA)
+    assert tilda is not None
+    return state.with_transported({NU_TILDA: tilda.with_name(FieldName("nut"))})
+
+
+def _without_distance(flow: ShearFlow) -> TurbulenceState:
+    return flow.state(nu_tilda=1e-3)
+
+
+def _short_distance(flow: ShearFlow) -> TurbulenceState:
+    return replace(_state(flow, 1e-3), wall_distance=torch.ones(3, dtype=DTYPE))
+
+
 class TestErrorHandling:
-    def test_modified_viscosity_is_required(
+    @pytest.mark.parametrize(
+        ("build", "message"),
+        [
+            (_without_modified_viscosity, "nuTilda must be a scalar"),
+            (_misnamed, "requires the field name nuTilda"),
+            (_without_distance, "requires the wall distance"),
+            (_short_distance, "wall distance shape"),
+        ],
+        ids=["no-nuTilda", "misnamed", "no-distance", "short-distance"],
+    )
+    def test_invalid_state_is_rejected(
         self,
         flow: ShearFlow,
-        schemes: FvDiscretization,
-        solution: SolverProvider,
+        transport: ITurbulenceModel,
+        build: Callable[[ShearFlow], TurbulenceState],
+        message: str,
     ) -> None:
-        with pytest.raises(ValueError, match="nuTilda must be a scalar"):
-            _transport(_config(), schemes, solution).correct(
-                flow.velocity(), flow.phi(), flow.state(distance=DISTANCE)
-            )
-
-    def test_modified_viscosity_must_carry_its_name(
-        self,
-        flow: ShearFlow,
-        schemes: FvDiscretization,
-        solution: SolverProvider,
-    ) -> None:
-        state = flow.state(nu_tilda=1e-3, distance=DISTANCE)
-        tilda = state.get(NU_TILDA)
-        assert tilda is not None
-        wrong = state.with_transported(
-            {NU_TILDA: tilda.with_name(FieldName("nut"))}
-        )
-        with pytest.raises(ValueError, match="requires the field name nuTilda"):
-            _transport(_config(), schemes, solution).correct(
-                flow.velocity(), flow.phi(), wrong
-            )
-
-    def test_wall_distance_is_required(
-        self,
-        flow: ShearFlow,
-        schemes: FvDiscretization,
-        solution: SolverProvider,
-    ) -> None:
-        with pytest.raises(ValueError, match="requires the wall distance"):
-            _transport(_config(), schemes, solution).correct(
-                flow.velocity(), flow.phi(), flow.state(nu_tilda=1e-3)
-            )
-
-    def test_wall_distance_needs_one_value_per_cell(
-        self,
-        flow: ShearFlow,
-        schemes: FvDiscretization,
-        solution: SolverProvider,
-    ) -> None:
-        state = replace(
-            flow.state(nu_tilda=1e-3),
-            wall_distance=torch.ones(3, dtype=DTYPE),
-        )
-        with pytest.raises(ValueError, match="wall distance shape"):
-            _transport(_config(), schemes, solution).correct(
-                flow.velocity(), flow.phi(), state
-            )
+        with pytest.raises(ValueError, match=message):
+            transport.correct(flow.velocity(), flow.phi(), build(flow))
 
 
 class TestNumerics:
+    @pytest.mark.parametrize("ft2", [False, True], ids=["plain", "tripped"])
     @pytest.mark.parametrize("tilda", [2e-3, 1e-2, 5e-2])
-    def test_homogeneous_shear_balances_production_and_destruction(
+    def test_uniform_step_is_the_newton_update(
         self,
         flow: ShearFlow,
         schemes: FvDiscretization,
         solution: SolverProvider,
         tilda: float,
+        ft2: bool,
+        dt: float | None,
     ) -> None:
         # A uniform field has no transport, so one step is the Newton
         # update of the local production-destruction balance.
-        model = _config()
-        out = _transport(model, schemes, solution).correct(
-            flow.velocity(RATE),
-            flow.phi(),
-            flow.state(nu_tilda=tilda, distance=DISTANCE, nu=NU),
+        model = _config(ft2=ft2)
+        state = _state(flow, tilda)
+        if dt is not None:
+            state = store_old_time(state, dt, schemes)
+        out = make_turbulence(model, SolverContext(schemes, solution)).correct(
+            flow.velocity(RATE), flow.phi(), state, dt=dt
         )
+        expected = _newton_step(model, tilda, ft2=ft2, dt=dt)
         torch.testing.assert_close(
             out.transported[NU_TILDA].data,
-            _uniform(
-                flow.grid.num_cells, _newton_step(model, tilda, ft2=False)
-            ),
+            torch.full((flow.grid.num_cells,), expected, dtype=DTYPE),
         )
 
+    def test_trip_term_changes_the_balance(self) -> None:
+        tripped = _newton_step(_config(ft2=True), 2e-3, ft2=True)
+        assert tripped != pytest.approx(_newton_step(MODEL, 2e-3, ft2=False))
+
     def test_wall_cell_converges_without_a_two_step_cycle(
-        self,
-        flow: ShearFlow,
-        schemes: FvDiscretization,
-        solution: SolverProvider,
+        self, flow: ShearFlow, transport: ITurbulenceModel
     ) -> None:
         # At this nuTilda the lagged map nuTilda -> P/D has slope
         # 1 - (-N')/D < -1, so it would oscillate with growing amplitude.
         tilda = 2e-3
-        model = _config()
-        lagged, newton = _net_slope(model, tilda)
+        _, lagged, newton = _linearised(MODEL, tilda)
         assert 1.0 - newton / lagged < -1.0
-        transport = _transport(model, schemes, solution)
-        state = flow.state(nu_tilda=tilda, distance=DISTANCE, nu=NU)
-        values = [tilda]
-        for _ in range(20):
-            state = transport.correct(flow.velocity(RATE), flow.phi(), state)
-            values.append(float(state.transported[NU_TILDA].data[0]))
-        steps = torch.diff(torch.tensor(values, dtype=DTYPE))
+        history = _march(transport, flow, tilda, 20)
+        steps = torch.diff(torch.stack([h[0] for h in history]))
         assert torch.all(steps <= 0.0) or torch.all(steps >= 0.0)
-        final = state.transported[NU_TILDA].data
-        assert torch.all(_residual(model, final).abs() < 1e-8 * final)
+        production, destruction = _sources(MODEL, history[-1], ft2=False)
+        torch.testing.assert_close(production, destruction * history[-1])
 
+    @pytest.mark.parametrize("weight", [0.5, 2.0])
     def test_destruction_weight_scales_the_whole_destruction(
         self,
         flow: ShearFlow,
         schemes: FvDiscretization,
         solution: SolverProvider,
+        weight: float,
     ) -> None:
         # The Newton correction lives in the destruction term, so a weight
         # w on that term converges to P = w D nuTilda.
-        weight = 2.0
-        model = _config()
+        key = (EquationName.MODIFIED_VISCOSITY, destruction_name(NU_TILDA))
         context = SolverContext(
-            schemes,
-            solution,
-            {
-                (
-                    EquationName.MODIFIED_VISCOSITY,
-                    destruction_name(NU_TILDA),
-                ): torch.tensor(weight, dtype=DTYPE)
-            },
+            schemes, solution, {key: torch.tensor(weight, dtype=DTYPE)}
         )
-        transport = make_turbulence(model, context)
-        state = flow.state(nu_tilda=1e-2, distance=DISTANCE, nu=NU)
-        for _ in range(40):
-            state = transport.correct(flow.velocity(RATE), flow.phi(), state)
-        final = state.transported[NU_TILDA].data
-        production, destruction = _sources(model, final, ft2=False)
+        final = _march(make_turbulence(MODEL, context), flow, 1e-2, 40)[-1]
+        production, destruction = _sources(MODEL, final, ft2=False)
         torch.testing.assert_close(production, weight * destruction * final)
 
-    def test_trip_term_changes_the_balance(
-        self,
-        flow: ShearFlow,
-        schemes: FvDiscretization,
-        solution: SolverProvider,
-    ) -> None:
-        tilda = 2e-3
-        plain = _config()
-        tripped = _config(ft2=True)
-        out = _transport(tripped, schemes, solution).correct(
-            flow.velocity(RATE),
-            flow.phi(),
-            flow.state(nu_tilda=tilda, distance=DISTANCE, nu=NU),
-        )
-        torch.testing.assert_close(
-            out.transported[NU_TILDA].data,
-            _uniform(
-                flow.grid.num_cells, _newton_step(tripped, tilda, ft2=True)
-            ),
-        )
-        assert _newton_step(tripped, tilda, ft2=True) != pytest.approx(
-            _newton_step(plain, tilda, ft2=False)
-        )
-
     def test_eddy_viscosity_follows_the_new_modified_viscosity(
-        self,
-        flow: ShearFlow,
-        schemes: FvDiscretization,
-        solution: SolverProvider,
+        self, flow: ShearFlow, transport: ITurbulenceModel
     ) -> None:
-        model = _config()
-        out = _transport(model, schemes, solution).correct(
-            flow.velocity(RATE),
-            flow.phi(),
-            flow.state(nu_tilda=1e-2, distance=DISTANCE, nu=NU),
-        )
+        out = _step(transport, flow, _state(flow, 1e-2))
         assert out.nut is not None
         assert out.nu_eff is not None
-        chi3 = (out.transported[NU_TILDA].data / NU) ** 3
+        tilda = out.transported[NU_TILDA].data
+        chi3 = (tilda / NU) ** 3
         torch.testing.assert_close(
-            out.nut.data,
-            out.transported[NU_TILDA].data * chi3 / (chi3 + model.Cv1**3),
+            out.nut.data, tilda * chi3 / (chi3 + MODEL.Cv1**3)
         )
         torch.testing.assert_close(out.nu_eff.data, out.nut.data + NU)
 
     def test_one_solve_record_is_returned(
-        self,
-        flow: ShearFlow,
-        schemes: FvDiscretization,
-        solution: SolverProvider,
+        self, flow: ShearFlow, transport: ITurbulenceModel
     ) -> None:
-        out = _transport(_config(), schemes, solution).correct(
-            flow.velocity(RATE),
-            flow.phi(),
-            flow.state(nu_tilda=1e-2, distance=DISTANCE),
-        )
+        out = _step(transport, flow, _state(flow, 1e-2))
         assert [record.name for record in out.performances] == ["nuTilda"]
         assert out.performances[0].performance.converged
 
     def test_irrotational_flow_only_destroys_modified_viscosity(
-        self,
-        flow: ShearFlow,
-        schemes: FvDiscretization,
-        solution: SolverProvider,
+        self, flow: ShearFlow, transport: ITurbulenceModel
     ) -> None:
         # Without rotation the production only survives through fv2 and
         # Cs * Omega = 0; a large nuTilda then decays.
         tilda = 1e-2
-        out = _transport(_config(), schemes, solution).correct(
-            flow.velocity(0.0),
-            flow.phi(),
-            flow.state(nu_tilda=tilda, distance=DISTANCE),
+        out = transport.correct(
+            flow.velocity(0.0), flow.phi(), _state(flow, tilda)
         )
         assert torch.all(out.transported[NU_TILDA].data < tilda)
         assert torch.all(out.transported[NU_TILDA].data > 0.0)
 
-    def test_transient_step_mixes_in_the_old_field(
-        self,
-        flow: ShearFlow,
-        schemes: FvDiscretization,
-        solution: SolverProvider,
-    ) -> None:
-        dt, tilda = 0.05, 1e-2
-        model = _config()
-        expected = _newton_step(model, tilda, ft2=False, dt=dt)
-        state = store_old_time(
-            flow.state(nu_tilda=tilda, distance=DISTANCE), dt, schemes
-        )
-        out = _transport(model, schemes, solution).correct(
-            flow.velocity(RATE), flow.phi(), state, dt=dt
-        )
-        torch.testing.assert_close(
-            out.transported[NU_TILDA].data,
-            _uniform(flow.grid.num_cells, expected),
-        )
-
     def test_momentum_viscosity_is_built_once(
-        self,
-        flow: ShearFlow,
-        schemes: FvDiscretization,
-        solution: SolverProvider,
+        self, flow: ShearFlow, transport: ITurbulenceModel
     ) -> None:
-        model = _transport(_config(), schemes, solution)
-        first = model.momentum_viscosity(
-            flow.state(nu_tilda=1e-2, distance=DISTANCE),
-            flow.velocity(RATE),
-            flow.phi(),
+        first = transport.momentum_viscosity(
+            _state(flow, 1e-2), flow.velocity(RATE), flow.phi()
         )
         assert first.nu_eff is not None
         assert (
-            model.momentum_viscosity(first, flow.velocity(9.0), flow.phi())
+            transport.momentum_viscosity(first, flow.velocity(9.0), flow.phi())
             is first
         )
 
@@ -377,16 +298,14 @@ class TestNumerics:
     def test_step_matches_cuda(
         self,
         flow_on: Callable[[AxisProjectedGrid], ShearFlow],
-        schemes: FvDiscretization,
-        solution: SolverProvider,
+        transport: ITurbulenceModel,
     ) -> None:
         def run(grid: AxisProjectedGrid) -> Tensor:
             flow = flow_on(grid)
-            out = _transport(_config(), schemes, solution).correct(
-                flow.velocity(RATE),
-                flow.phi(),
-                flow.state(nu_tilda=1e-2, distance=DISTANCE),
+            return (
+                _step(transport, flow, _state(flow, 1e-2))
+                .transported[NU_TILDA]
+                .data
             )
-            return out.transported[NU_TILDA].data
 
         assert_matches_cuda(run, make_grid())

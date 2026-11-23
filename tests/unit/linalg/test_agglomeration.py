@@ -104,8 +104,6 @@ class TestNumerics:
         torch.testing.assert_close(merged_maps[0], composed)
         torch.testing.assert_close(_dense(merged[1]), _dense(single[2]))
 
-
-class TestCache:
     def test_cached_maps_rebuild_current_coefficients(self) -> None:
         grid = make_grid()
         controls = _controls(nCellsInCoarsestLevel=2)

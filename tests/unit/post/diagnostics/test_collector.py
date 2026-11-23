@@ -81,87 +81,10 @@ def _step(
     )
 
 
-class TestAggregatePerformances:
-    """Repeated solves of one field collapse into a single record."""
+class TestErrorHandling:
+    """Invalid configuration, call order and records are rejected."""
 
-    def test_empty_records(self) -> None:
-        assert aggregate_performances([]) == {}
-
-    def test_first_initial_last_final_and_summed_iterations(self) -> None:
-        records = [
-            SolveRecord(
-                PRESSURE, _scalar(initial=1.0, final=0.1, iterations=4)
-            ),
-            SolveRecord(
-                PRESSURE, _scalar(initial=0.2, final=1e-3, iterations=6)
-            ),
-        ]
-        merged = aggregate_performances(records)[PRESSURE]
-        (component,) = merged.components
-        assert component.initial_residual == 1.0
-        assert component.final_residual == 1e-3
-        assert component.n_iterations == 10
-
-    @pytest.mark.parametrize(
-        ("first", "second", "expected"),
-        [
-            (True, True, True),
-            (True, False, False),
-            (False, True, False),
-        ],
-    )
-    def test_converged_only_if_every_solve_converged(
-        self, first: bool, second: bool, expected: bool
-    ) -> None:
-        records = [
-            SolveRecord(PRESSURE, _scalar(converged=first)),
-            SolveRecord(PRESSURE, _scalar(converged=second)),
-        ]
-        assert aggregate_performances(records)[PRESSURE].converged is expected
-
-    def test_last_solver_name_is_kept(self) -> None:
-        records = [
-            SolveRecord(PRESSURE, _scalar("PCG")),
-            SolveRecord(PRESSURE, _scalar("GAMG")),
-        ]
-        assert aggregate_performances(records)[PRESSURE].solver == "GAMG"
-
-    def test_singular_flag_is_sticky(self) -> None:
-        singular = SolverPerformance.from_scalar(
-            "PCG", ScalarPerformance(1.0, 1.0, 1, False, True)
-        )
-        records = [
-            SolveRecord(PRESSURE, singular),
-            SolveRecord(PRESSURE, _scalar()),
-        ]
-        (component,) = aggregate_performances(records)[PRESSURE].components
-        assert component.singular
-
-    def test_fields_stay_separate_and_components_merge_elementwise(
-        self,
-    ) -> None:
-        vector = SolverPerformance(
-            "PBiCGStab",
-            (ScalarPerformance(1.0, 0.1, 1), ScalarPerformance(2.0, 0.2, 2)),
-        )
-        later = SolverPerformance(
-            "PBiCGStab",
-            (ScalarPerformance(0.5, 0.01, 3), ScalarPerformance(0.6, 0.02, 4)),
-        )
-        merged = aggregate_performances(
-            [
-                SolveRecord(VELOCITY, vector),
-                SolveRecord(PRESSURE, _scalar()),
-                SolveRecord(VELOCITY, later),
-            ]
-        )
-        assert set(merged) == {PRESSURE, VELOCITY}
-        first, second = merged[VELOCITY].components
-        assert (first.initial_residual, first.final_residual) == (1.0, 0.01)
-        assert (second.initial_residual, second.final_residual) == (2.0, 0.02)
-        assert (first.n_iterations, second.n_iterations) == (4, 6)
-
-    def test_component_count_change_is_rejected(self) -> None:
+    def test_aggregate_rejects_component_count_change(self) -> None:
         records = [
             SolveRecord(VELOCITY, _scalar()),
             SolveRecord(
@@ -173,10 +96,6 @@ class TestAggregatePerformances:
         ]
         with pytest.raises(ValueError, match="component count changed"):
             aggregate_performances(records)
-
-
-class TestErrorHandling:
-    """Invalid configuration and call order are rejected."""
 
     def test_unknown_solver_info_field(self, output: OutputConfig) -> None:
         config = PostProcessingConfig(solverInfo=SolverInfoConfig(fields=["T"]))
@@ -218,10 +137,91 @@ class TestErrorHandling:
             DiagnosticsCollector(config, output, COMPONENTS)
 
 
-class TestContinuityReport:
-    """Continuity rows follow the interval and track the running sum."""
+class TestNumerics:
+    """Record aggregation and the continuity and solver CSV reports."""
 
-    def test_header_and_interval_rows(self, output: OutputConfig) -> None:
+    def test_aggregate_of_empty_records_is_empty(self) -> None:
+        assert aggregate_performances([]) == {}
+
+    def test_aggregate_keeps_first_initial_last_final_and_sums_iterations(
+        self,
+    ) -> None:
+        records = [
+            SolveRecord(
+                PRESSURE, _scalar(initial=1.0, final=0.1, iterations=4)
+            ),
+            SolveRecord(
+                PRESSURE, _scalar(initial=0.2, final=1e-3, iterations=6)
+            ),
+        ]
+        merged = aggregate_performances(records)[PRESSURE]
+        (component,) = merged.components
+        assert component.initial_residual == 1.0
+        assert component.final_residual == 1e-3
+        assert component.n_iterations == 10
+
+    @pytest.mark.parametrize(
+        ("first", "second", "expected"),
+        [
+            (True, True, True),
+            (True, False, False),
+            (False, True, False),
+        ],
+    )
+    def test_aggregate_converged_only_if_every_solve_converged(
+        self, first: bool, second: bool, expected: bool
+    ) -> None:
+        records = [
+            SolveRecord(PRESSURE, _scalar(converged=first)),
+            SolveRecord(PRESSURE, _scalar(converged=second)),
+        ]
+        assert aggregate_performances(records)[PRESSURE].converged is expected
+
+    def test_aggregate_keeps_the_last_solver_name(self) -> None:
+        records = [
+            SolveRecord(PRESSURE, _scalar("PCG")),
+            SolveRecord(PRESSURE, _scalar("GAMG")),
+        ]
+        assert aggregate_performances(records)[PRESSURE].solver == "GAMG"
+
+    def test_aggregate_singular_flag_is_sticky(self) -> None:
+        singular = SolverPerformance.from_scalar(
+            "PCG", ScalarPerformance(1.0, 1.0, 1, False, True)
+        )
+        records = [
+            SolveRecord(PRESSURE, singular),
+            SolveRecord(PRESSURE, _scalar()),
+        ]
+        (component,) = aggregate_performances(records)[PRESSURE].components
+        assert component.singular
+
+    def test_aggregate_keeps_fields_separate_and_merges_components_elementwise(
+        self,
+    ) -> None:
+        vector = SolverPerformance(
+            "PBiCGStab",
+            (ScalarPerformance(1.0, 0.1, 1), ScalarPerformance(2.0, 0.2, 2)),
+        )
+        later = SolverPerformance(
+            "PBiCGStab",
+            (ScalarPerformance(0.5, 0.01, 3), ScalarPerformance(0.6, 0.02, 4)),
+        )
+        merged = aggregate_performances(
+            [
+                SolveRecord(VELOCITY, vector),
+                SolveRecord(PRESSURE, _scalar()),
+                SolveRecord(VELOCITY, later),
+            ]
+        )
+        assert set(merged) == {PRESSURE, VELOCITY}
+        first, second = merged[VELOCITY].components
+        assert (first.initial_residual, first.final_residual) == (1.0, 0.01)
+        assert (second.initial_residual, second.final_residual) == (2.0, 0.02)
+        assert (first.n_iterations, second.n_iterations) == (4, 6)
+
+    def test_continuity_report_header_and_interval_rows(
+        self, output: OutputConfig
+    ) -> None:
         config = PostProcessingConfig(
             continuityError=ContinuityErrorConfig(writeInterval=2)
         )
@@ -232,7 +232,7 @@ class TestContinuityReport:
         assert rows[0] == ["time", "local", "global", "cumulative"]
         assert [row[0] for row in rows[1:]] == ["2.0", "4.0"]
 
-    def test_final_step_is_written_off_interval(
+    def test_continuity_final_step_is_written_off_interval(
         self, output: OutputConfig
     ) -> None:
         config = PostProcessingConfig(
@@ -275,11 +275,7 @@ class TestContinuityReport:
         _step(collector, 1)
         assert collector.last_continuity is None
 
-
-class TestSolverInfoReport:
-    """Solver rows list one block of columns per configured component."""
-
-    def test_scalar_row(self, output: OutputConfig) -> None:
+    def test_solver_info_scalar_row(self, output: OutputConfig) -> None:
         config = PostProcessingConfig(solverInfo=SolverInfoConfig(fields=["p"]))
         collector = DiagnosticsCollector(config, output, COMPONENTS)
         _step(collector, 1, records=[SolveRecord(PRESSURE, _scalar())])
@@ -298,7 +294,7 @@ class TestSolverInfoReport:
         assert float(row[3]) == 1e-4
         assert row[4:] == ["3", "1"]
 
-    def test_vector_components_share_the_field_flag(
+    def test_solver_info_vector_components_share_the_field_flag(
         self, output: OutputConfig
     ) -> None:
         config = PostProcessingConfig(solverInfo=SolverInfoConfig(fields=["U"]))
@@ -317,7 +313,7 @@ class TestSolverInfoReport:
         assert row[4::5] == ["2", "3", "4"]
         assert row[5::5] == ["0", "0", "0"]
 
-    def test_all_fields_are_reported_when_unspecified(
+    def test_solver_info_reports_all_fields_when_unspecified(
         self, output: OutputConfig
     ) -> None:
         config = PostProcessingConfig(solverInfo=SolverInfoConfig())
@@ -330,7 +326,7 @@ class TestSolverInfoReport:
             "Uz_solver",
         ]
 
-    def test_repeated_field_names_are_collapsed(
+    def test_solver_info_collapses_repeated_field_names(
         self, output: OutputConfig
     ) -> None:
         config = PostProcessingConfig(
@@ -340,7 +336,7 @@ class TestSolverInfoReport:
         header = _read(output.output_dir / "solver_info.csv")[0]
         assert header.count("p_solver") == 1
 
-    def test_absent_solve_leaves_empty_cells(
+    def test_solver_info_absent_solve_leaves_empty_cells(
         self, output: OutputConfig
     ) -> None:
         config = PostProcessingConfig(solverInfo=SolverInfoConfig())
@@ -350,7 +346,7 @@ class TestSolverInfoReport:
         assert row[1] == "PCG"
         assert row[6:] == [""] * 15
 
-    def test_repeated_solves_are_aggregated_into_one_row(
+    def test_solver_info_aggregates_repeated_solves_into_one_row(
         self, output: OutputConfig
     ) -> None:
         config = PostProcessingConfig(solverInfo=SolverInfoConfig(fields=["p"]))
@@ -364,7 +360,7 @@ class TestSolverInfoReport:
         assert len(rows) == 2
         assert rows[1][4] == "7"
 
-    def test_interval_and_final_flag_select_rows(
+    def test_solver_info_interval_and_final_flag_select_rows(
         self, output: OutputConfig
     ) -> None:
         config = PostProcessingConfig(
@@ -376,10 +372,6 @@ class TestSolverInfoReport:
             _step(collector, step, records=records, final=step == 3)
         rows = _read(output.output_dir / "solver_info.csv")
         assert [row[0] for row in rows[1:]] == ["2.0", "3.0"]
-
-
-class TestNoReports:
-    """Without configured reports no files are created."""
 
     def test_empty_configuration_writes_nothing(
         self, output: OutputConfig

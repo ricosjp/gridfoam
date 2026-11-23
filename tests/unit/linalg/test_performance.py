@@ -111,8 +111,6 @@ class TestNumerics:
     ) -> None:
         assert iteration_limit(max_iter, min_iter) == expected
 
-
-class TestComponentFieldNames:
     @pytest.mark.parametrize(
         ("n_components", "expected"),
         [
@@ -122,12 +120,12 @@ class TestComponentFieldNames:
             (4, ("U_0", "U_1", "U_2", "U_3")),
         ],
     )
-    def test_labels(self, n_components: int, expected: tuple[str, ...]) -> None:
+    def test_component_field_names_label_each_component(
+        self, n_components: int, expected: tuple[str, ...]
+    ) -> None:
         assert component_field_names("U", n_components) == expected
 
-
-class TestSolverPerformance:
-    def test_scalar_properties_reduce_components(self) -> None:
+    def test_performance_scalar_properties_reduce_components(self) -> None:
         record = SolverPerformance.combine(
             "PCG",
             [
@@ -143,14 +141,14 @@ class TestSolverPerformance:
         assert not record.converged
         assert record.singular
 
-    def test_from_scalar_holds_one_component(self) -> None:
+    def test_performance_from_scalar_holds_one_component(self) -> None:
         item = ScalarPerformance(1.0, 0.1, 3, converged=True)
         record = SolverPerformance.from_scalar("GAMG", item)
         assert record.components == (item,)
         assert record.converged
         assert not record.singular
 
-    def test_log_reports_each_component(
+    def test_performance_log_reports_each_component(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         record = SolverPerformance.combine(
@@ -170,7 +168,7 @@ class TestSolverPerformance:
         ("singular", "message"),
         [(True, "p is singular"), (False, "p did not converge")],
     )
-    def test_log_warns_on_failure(
+    def test_performance_log_warns_on_failure(
         self,
         caplog: pytest.LogCaptureFixture,
         singular: bool,

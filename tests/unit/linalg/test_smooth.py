@@ -53,72 +53,6 @@ def _config(**entry: object) -> SmoothSolverConfig:
     return SmoothSolverConfig.model_validate(base)
 
 
-class TestSmooth:
-    def test_zero_sweeps_return_input(self) -> None:
-        system = LduSystem.from_matrix(_matrix(make_grid()))
-        psi = torch.ones(system.n_cells, dtype=torch.float64)
-        assert smooth(system, psi, psi, 0, _JACOBI) is psi
-
-    def test_unit_weight_is_one_jacobi_step(self) -> None:
-        matrix = _matrix(make_grid(), skew=0.2)
-        system = LduSystem.from_matrix(matrix)
-        dense = _dense(system)
-        psi = torch.linspace(0.0, 1.0, system.n_cells, dtype=torch.float64)
-        off_diagonal = dense - torch.diag(torch.diagonal(dense))
-        expected = (matrix.source - off_diagonal @ psi) / system.diag
-        result = smooth(system, psi, matrix.source, 1, _JACOBI, omega=1.0)
-        torch.testing.assert_close(result, expected)
-
-    @pytest.mark.parametrize("omega", [0.5, 2.0 / 3.0, 1.0])
-    def test_sweeps_reduce_residual(self, omega: float) -> None:
-        matrix = _matrix(make_grid())
-        system = LduSystem.from_matrix(matrix)
-        psi = torch.zeros_like(matrix.source)
-        before = (matrix.source - system.amul(psi)).norm()
-        result = smooth(system, psi, matrix.source, 10, _JACOBI, omega=omega)
-        after = (matrix.source - system.amul(result)).norm()
-        assert after < 0.5 * before
-
-    def test_zero_diagonal_cell_is_unchanged(self) -> None:
-        empty = torch.empty(0, dtype=torch.int64)
-        values = torch.empty(0, dtype=torch.float64)
-        diag = torch.tensor([2.0, 0.0], dtype=torch.float64)
-        system = LduSystem.from_couplings(diag, empty, empty, values, values)
-        psi = torch.tensor([0.0, 7.0], dtype=torch.float64)
-        source = torch.tensor([4.0, 1.0], dtype=torch.float64)
-        result = smooth(system, psi, source, 3, _JACOBI, omega=1.0)
-        torch.testing.assert_close(
-            result, torch.tensor([2.0, 7.0], dtype=torch.float64)
-        )
-
-
-class TestSmoothSolver:
-    @pytest.mark.parametrize("n_sweeps", [1, 3])
-    @pytest.mark.parametrize("skew", [0.0, 0.3])
-    def test_matches_dense_solve(self, n_sweeps: int, skew: float) -> None:
-        matrix = _matrix(make_grid(), skew=skew)
-        system = LduSystem.from_matrix(matrix)
-        psi, performance = SmoothSolver(_config(nSweeps=n_sweeps)).solve_system(
-            system, torch.zeros_like(matrix.source), matrix.source, matrix
-        )
-        expected = torch.linalg.solve(_dense(system), matrix.source)
-        torch.testing.assert_close(psi, expected, rtol=1e-8, atol=1e-8)
-        assert performance.converged
-        assert performance.solver == SolverType.SMOOTH_SOLVER.value
-        assert performance.n_iterations % n_sweeps == 0
-
-    def test_max_iter_rounds_up_to_whole_sweeps(self) -> None:
-        matrix = _matrix(make_grid())
-        system = LduSystem.from_matrix(matrix)
-        _, performance = SmoothSolver(
-            _config(maxIter=5, nSweeps=4, tolerance=1e-30)
-        ).solve_system(
-            system, torch.zeros_like(matrix.source), matrix.source, matrix
-        )
-        assert performance.n_iterations == 8
-        assert not performance.converged
-
-
 class TestErrorHandling:
     def test_negative_sweeps(self) -> None:
         system = LduSystem.from_matrix(_matrix(make_grid()))
@@ -150,6 +84,72 @@ class TestErrorHandling:
                 matrix,
                 SolverGradMode.UNROLLED,
             )
+
+
+class TestNumerics:
+    def test_smooth_with_zero_sweeps_returns_input(self) -> None:
+        system = LduSystem.from_matrix(_matrix(make_grid()))
+        psi = torch.ones(system.n_cells, dtype=torch.float64)
+        assert smooth(system, psi, psi, 0, _JACOBI) is psi
+
+    def test_smooth_unit_weight_is_one_jacobi_step(self) -> None:
+        matrix = _matrix(make_grid(), skew=0.2)
+        system = LduSystem.from_matrix(matrix)
+        dense = _dense(system)
+        psi = torch.linspace(0.0, 1.0, system.n_cells, dtype=torch.float64)
+        off_diagonal = dense - torch.diag(torch.diagonal(dense))
+        expected = (matrix.source - off_diagonal @ psi) / system.diag
+        result = smooth(system, psi, matrix.source, 1, _JACOBI, omega=1.0)
+        torch.testing.assert_close(result, expected)
+
+    @pytest.mark.parametrize("omega", [0.5, 2.0 / 3.0, 1.0])
+    def test_smooth_sweeps_reduce_residual(self, omega: float) -> None:
+        matrix = _matrix(make_grid())
+        system = LduSystem.from_matrix(matrix)
+        psi = torch.zeros_like(matrix.source)
+        before = (matrix.source - system.amul(psi)).norm()
+        result = smooth(system, psi, matrix.source, 10, _JACOBI, omega=omega)
+        after = (matrix.source - system.amul(result)).norm()
+        assert after < 0.5 * before
+
+    def test_smooth_zero_diagonal_cell_is_unchanged(self) -> None:
+        empty = torch.empty(0, dtype=torch.int64)
+        values = torch.empty(0, dtype=torch.float64)
+        diag = torch.tensor([2.0, 0.0], dtype=torch.float64)
+        system = LduSystem.from_couplings(diag, empty, empty, values, values)
+        psi = torch.tensor([0.0, 7.0], dtype=torch.float64)
+        source = torch.tensor([4.0, 1.0], dtype=torch.float64)
+        result = smooth(system, psi, source, 3, _JACOBI, omega=1.0)
+        torch.testing.assert_close(
+            result, torch.tensor([2.0, 7.0], dtype=torch.float64)
+        )
+
+    @pytest.mark.parametrize("n_sweeps", [1, 3])
+    @pytest.mark.parametrize("skew", [0.0, 0.3])
+    def test_smooth_solver_matches_dense_solve(
+        self, n_sweeps: int, skew: float
+    ) -> None:
+        matrix = _matrix(make_grid(), skew=skew)
+        system = LduSystem.from_matrix(matrix)
+        psi, performance = SmoothSolver(_config(nSweeps=n_sweeps)).solve_system(
+            system, torch.zeros_like(matrix.source), matrix.source, matrix
+        )
+        expected = torch.linalg.solve(_dense(system), matrix.source)
+        torch.testing.assert_close(psi, expected, rtol=1e-8, atol=1e-8)
+        assert performance.converged
+        assert performance.solver == SolverType.SMOOTH_SOLVER.value
+        assert performance.n_iterations % n_sweeps == 0
+
+    def test_smooth_solver_max_iter_rounds_up_to_whole_sweeps(self) -> None:
+        matrix = _matrix(make_grid())
+        system = LduSystem.from_matrix(matrix)
+        _, performance = SmoothSolver(
+            _config(maxIter=5, nSweeps=4, tolerance=1e-30)
+        ).solve_system(
+            system, torch.zeros_like(matrix.source), matrix.source, matrix
+        )
+        assert performance.n_iterations == 8
+        assert not performance.converged
 
 
 def _sweeps(grid: AxisProjectedGrid) -> Tensor:

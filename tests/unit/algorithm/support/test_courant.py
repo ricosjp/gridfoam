@@ -90,8 +90,6 @@ class TestNumerics:
         assert result.maximum == pytest.approx(expected_max)
         assert result.mean == pytest.approx(expected_mean)
 
-
-class TestNextDeltaT:
     @pytest.mark.parametrize(
         ("courant", "max_co", "factor"),
         [
@@ -104,7 +102,9 @@ class TestNextDeltaT:
             (4.0, 0.5, 0.125),
         ],
     )
-    def test_factor(self, courant: float, max_co: float, factor: float) -> None:
+    def test_next_delta_t_factor(
+        self, courant: float, max_co: float, factor: float
+    ) -> None:
         assert next_delta_t(0.01, courant, max_co) == pytest.approx(
             0.01 * factor
         )

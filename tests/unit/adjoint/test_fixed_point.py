@@ -150,7 +150,7 @@ class TestErrorHandling:
 
 
 class TestNumerics:
-    """The converged state and its derivative match closed forms."""
+    """Fixed points, derivatives and iteration reports."""
 
     @pytest.mark.parametrize("contraction", [0.0, 0.5, -0.6, 0.8])
     def test_scalar_fixed_point_and_derivative(
@@ -248,10 +248,6 @@ class TestNumerics:
         # d/dtheta (x*^2 + 3 theta) with x* = 2 theta
         assert _as_float(theta.grad) == pytest.approx(2.0 * 2.0 * 2.0 + 3.0)
 
-
-class TestDiagnostics:
-    """Iteration reports describe forward and backward solves."""
-
     def test_forward_report_records_convergence(self) -> None:
         result = _method().solve(_affine(0.5), (_scalar(1.0),))
         report = result.diagnostics.forward
@@ -312,21 +308,20 @@ class TestDiagnostics:
         assert problem.calls == forward_calls + 1
 
 
-class TestDevices:
+@pytest.mark.gpu
+def test_fixed_point_matches_cuda() -> None:
     """CPU and CUDA reach the same fixed point."""
 
-    @pytest.mark.gpu
-    def test_matches_cuda(self) -> None:
-        def run(theta: Tensor) -> Tensor:
-            a = torch.tensor(
-                [[0.2, 0.1], [-0.3, 0.4]], dtype=DTYPE, device=theta.device
-            )
-            problem = _Map(
-                lambda state, params: (a @ state[0] + params[0],),
-                lambda params: (torch.zeros_like(params[0]),),
-            )
-            return _method().solve(problem, (theta,)).state[0]
-
-        assert_matches_cuda(
-            run, torch.tensor([0.4, -0.9], dtype=DTYPE), rtol=1e-9, atol=1e-9
+    def run(theta: Tensor) -> Tensor:
+        a = torch.tensor(
+            [[0.2, 0.1], [-0.3, 0.4]], dtype=DTYPE, device=theta.device
         )
+        problem = _Map(
+            lambda state, params: (a @ state[0] + params[0],),
+            lambda params: (torch.zeros_like(params[0]),),
+        )
+        return _method().solve(problem, (theta,)).state[0]
+
+    assert_matches_cuda(
+        run, torch.tensor([0.4, -0.9], dtype=DTYPE), rtol=1e-9, atol=1e-9
+    )

@@ -25,11 +25,13 @@ def _control(raw: dict[str, object]) -> ResidualControlMap:
     return _CONTROL.validate_python(raw)
 
 
-class TestResidualsMet:
+class TestNumerics:
     @pytest.mark.parametrize(
         ("residual", "expected"), [(1e-4, True), (1e-3, True), (2e-3, False)]
     )
-    def test_absolute_tolerance(self, residual: float, expected: bool) -> None:
+    def test_absolute_tolerance_decides_convergence(
+        self, residual: float, expected: bool
+    ) -> None:
         records = [_record("p", residual)]
         assert residuals_met(records, _control({"p": 1e-3})) is expected
 
@@ -71,7 +73,7 @@ class TestResidualsMet:
             (0.05, {"U": 1.0}, False),
         ],
     )
-    def test_relative_tolerance(
+    def test_relative_tolerance_decides_convergence(
         self,
         initial: float,
         baseline: dict[str, float] | None,

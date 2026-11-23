@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 
 import pytest
@@ -17,6 +17,7 @@ from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.conditions.wall import (
     AlphatWallFunctionBC,
     EpsilonWallFunctionBC,
+    IWallCellFunction,
     KqRWallFunctionBC,
     NutKWallFunctionBC,
     NutUSpaldingWallFunctionBC,
@@ -39,6 +40,13 @@ _Y_MINUS = DomainBoundaryPatch.Y_MINUS
 _EMPTY = (DomainBoundaryPatch.Z_MINUS, DomainBoundaryPatch.Z_PLUS)
 _NU = 1e-5
 _Y = 0.125
+# k whose wall cell centre sits at y+ = 5, inside the viscous sublayer.
+_K_SUBLAYER = (5.0 * _NU / _Y) ** 2 / 0.3
+
+
+@pytest.fixture
+def grid() -> AxisProjectedGrid:
+    return make_grid()
 
 
 def _uniform(grid: AxisProjectedGrid, value: float | list[float]) -> CellField:
@@ -47,6 +55,20 @@ def _uniform(grid: AxisProjectedGrid, value: float | list[float]) -> CellField:
 
 def _patch(grid: AxisProjectedGrid) -> PatchFaces:
     return grid.patches[_Y_MINUS][0]
+
+
+def _cell_value(
+    condition: IWallCellFunction,
+    grid: AxisProjectedGrid,
+    k: float,
+    patch: PatchFaces | None = None,
+) -> Tensor:
+    """Wall-cell value from one face: the face integral over its weight."""
+    face = _patch(grid) if patch is None else patch
+    integral, weight = condition.face_integral(
+        face, nu=_uniform(grid, _NU), k=_uniform(grid, k)
+    )
+    return integral / weight
 
 
 def _with_conditions(
@@ -60,37 +82,103 @@ def _with_conditions(
     return field.with_boundary_conditions(conditions)
 
 
+def _wall_values(
+    grid: AxisProjectedGrid,
+    overrides: Mapping[PatchName, BoundaryCondition],
+    k: float = 1.0,
+) -> tuple[Tensor, Tensor] | None:
+    """``wall_cell_values`` of a zero field with ``overrides`` applied."""
+    field = _with_conditions(_uniform(grid, 0.0), overrides)
+    return wall_cell_values(field, nu=_uniform(grid, _NU), k=_uniform(grid, k))
+
+
 def _y_plus(k: float, cmu: float = 0.09) -> float:
     return cmu**0.25 * math.sqrt(k) * _Y / _NU
 
 
-class TestKqR:
-    def test_zero_gradient_coefficients(self) -> None:
-        grid = make_grid()
+def _vector(grid: AxisProjectedGrid) -> CellField:
+    return _uniform(grid, [1.0, 1.0, 1.0])
+
+
+def _kqr_on_a_vector(grid: AxisProjectedGrid) -> object:
+    return KqRWallFunctionBC().evaluate(_vector(grid), _patch(grid))
+
+
+def _nutk_with_vector_nu(grid: AxisProjectedGrid) -> object:
+    return NutKWallFunctionBC().evaluate(
+        _uniform(grid, 0.0),
+        _patch(grid),
+        nu=_vector(grid),
+        k=_uniform(grid, 1.0),
+    )
+
+
+def _nutk_with_vector_k(grid: AxisProjectedGrid) -> object:
+    return NutKWallFunctionBC().evaluate(
+        _uniform(grid, 0.0),
+        _patch(grid),
+        nu=_uniform(grid, 1.0),
+        k=_vector(grid),
+    )
+
+
+def _spalding_with_scalar_velocity(grid: AxisProjectedGrid) -> object:
+    return NutUSpaldingWallFunctionBC().evaluate(
+        _uniform(grid, 0.0),
+        _patch(grid),
+        velocity=_uniform(grid, 1.0),
+        nu=_uniform(grid, _NU),
+    )
+
+
+class TestErrorHandling:
+    @pytest.mark.parametrize(
+        ("evaluate", "message"),
+        [
+            (_kqr_on_a_vector, "must be scalar"),
+            (_nutk_with_vector_nu, "scalar nu"),
+            (_nutk_with_vector_k, "scalar k"),
+            (_spalding_with_scalar_velocity, "vector U"),
+        ],
+        ids=["kqr", "nutk-nu", "nutk-k", "spalding"],
+    )
+    def test_invalid_inputs_are_rejected(
+        self,
+        grid: AxisProjectedGrid,
+        evaluate: Callable[[AxisProjectedGrid], object],
+        message: str,
+    ) -> None:
+        with pytest.raises(ValueError, match=message):
+            evaluate(grid)
+
+
+class TestNumerics:
+    def test_kqr_has_zero_gradient_coefficients(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         fraction, ref_v, ref_g = KqRWallFunctionBC().evaluate(
             _uniform(grid, 1.0), _patch(grid)
         )
         assert not bool(fraction.any())
         assert not bool(ref_v.any()) and not bool(ref_g.any())
 
-
-class TestNutK:
-    def test_laminar_layer_has_no_eddy_viscosity(self) -> None:
-        grid = make_grid()
-        k = (5.0 * _NU / _Y) ** 2 / 0.3
-        assert _y_plus(k) < y_plus_lam(kappa=0.41, E=9.8)
+    def test_nutk_in_the_laminar_layer_is_zero(
+        self, grid: AxisProjectedGrid
+    ) -> None:
+        assert _y_plus(_K_SUBLAYER) < y_plus_lam(kappa=0.41, E=9.8)
         fraction, value, _ = NutKWallFunctionBC().evaluate(
             _uniform(grid, 0.0),
             _patch(grid),
             nu=_uniform(grid, _NU),
-            k=_uniform(grid, k),
+            k=_uniform(grid, _K_SUBLAYER),
         )
         assert bool((fraction == 1.0).all())
         assert not bool(value.any())
 
     @pytest.mark.parametrize("k", [1e-3, 0.1])
-    def test_log_layer_eddy_viscosity_of_the_cell_mean(self, k: float) -> None:
-        grid = make_grid()
+    def test_nutk_in_the_log_layer_is_the_cell_mean(
+        self, grid: AxisProjectedGrid, k: float
+    ) -> None:
         _, value, _ = NutKWallFunctionBC().evaluate(
             _uniform(grid, 0.0),
             _patch(grid),
@@ -110,8 +198,7 @@ class TestNutK:
         expected = _NU * (y_plus / mean - 1.0)
         torch.testing.assert_close(value, torch.full_like(value, expected))
 
-    def test_negative_k_is_clamped(self) -> None:
-        grid = make_grid()
+    def test_nutk_clamps_negative_k(self, grid: AxisProjectedGrid) -> None:
         _, value, _ = NutKWallFunctionBC().evaluate(
             _uniform(grid, 0.0),
             _patch(grid),
@@ -120,73 +207,70 @@ class TestNutK:
         )
         assert not bool(value.any())
 
-
-class TestOmega:
+    @pytest.mark.parametrize(
+        ("condition", "log_law"),
+        [
+            # OpenFOAM's log-layer values at the centre of a domain wall cell;
+            # a domain wall cell's centroid is its centre.
+            (
+                OmegaWallFunctionBC(),
+                lambda k: 0.09**0.25 * math.sqrt(k) / (0.3 * 0.41 * _Y),
+            ),
+            (
+                EpsilonWallFunctionBC(),
+                lambda k: 0.09**0.75 * k**1.5 / (0.41 * _Y),
+            ),
+        ],
+        ids=["omega", "epsilon"],
+    )
     @pytest.mark.parametrize("k", [1e-2, 1.0])
-    def test_fully_turbulent_cell_matches_log_law(self, k: float) -> None:
-        grid = make_grid()
-        field = _with_conditions(
-            _uniform(grid, 0.0), {_Y_MINUS: OmegaWallFunctionBC()}
-        )
-        result = wall_cell_values(
-            field, nu=_uniform(grid, _NU), k=_uniform(grid, k)
-        )
+    def test_fully_turbulent_wall_cell_matches_log_law(
+        self,
+        grid: AxisProjectedGrid,
+        condition: BoundaryCondition,
+        log_law: Callable[[float], float],
+        k: float,
+    ) -> None:
+        result = _wall_values(grid, {_Y_MINUS: condition}, k)
         assert result is not None
         values, has_wall = result
         assert has_wall.tolist() == [True] * 4 + [False] * 12
-        # A domain wall cell's centroid is its centre, as in OpenFOAM.
-        u_k = 0.09**0.25 * math.sqrt(k)
-        expected = u_k / (0.3 * 0.41 * _Y)
         torch.testing.assert_close(
-            values[:4], torch.full((4,), expected, dtype=grid.dtype)
+            values[:4], torch.full((4,), log_law(k), dtype=grid.dtype)
         )
+        assert not bool(values[4:].any())
 
-    def test_a_centre_on_the_wall_stays_finite(self) -> None:
-        grid = make_grid()
-        patch = _patch(grid)
+    def test_omega_with_a_centre_on_the_wall_stays_finite(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         # The wall passes through the cell centre: the fluid part is
         # [0, h/2] and its centroid sits at h/4.
+        patch = _patch(grid)
         on_wall = replace(patch, mag_d=torch.zeros_like(patch.mag_d))
-        integral, weight = OmegaWallFunctionBC().face_integral(
-            on_wall, nu=_uniform(grid, _NU), k=_uniform(grid, 1.0)
-        )
-        u_k = 0.09**0.25
-        expected = u_k / (0.3 * 0.41 * 0.5 * _Y)
-        torch.testing.assert_close(
-            integral / weight, torch.full_like(weight, expected)
-        )
+        value = _cell_value(OmegaWallFunctionBC(), grid, 1.0, on_wall)
+        expected = 0.09**0.25 / (0.3 * 0.41 * 0.5 * _Y)
+        torch.testing.assert_close(value, torch.full_like(value, expected))
 
     @pytest.mark.parametrize("k", [1e-4, 1e-2, 1.0])
-    def test_matches_the_epsilon_wall_function(self, k: float) -> None:
-        grid = make_grid()
-        values = {}
-        for condition in (OmegaWallFunctionBC(), EpsilonWallFunctionBC()):
-            field = _with_conditions(_uniform(grid, 0.0), {_Y_MINUS: condition})
-            result = wall_cell_values(
-                field, nu=_uniform(grid, _NU), k=_uniform(grid, k)
-            )
-            assert result is not None
-            values[type(condition)] = result[0]
-        torch.testing.assert_close(
-            values[OmegaWallFunctionBC] * 0.09 * k,
-            values[EpsilonWallFunctionBC],
-        )
+    def test_omega_matches_the_epsilon_wall_function(
+        self, grid: AxisProjectedGrid, k: float
+    ) -> None:
+        omega = _wall_values(grid, {_Y_MINUS: OmegaWallFunctionBC()}, k)
+        epsilon = _wall_values(grid, {_Y_MINUS: EpsilonWallFunctionBC()}, k)
+        assert omega is not None and epsilon is not None
+        torch.testing.assert_close(omega[0] * 0.09 * k, epsilon[0])
 
-    def test_viscous_sublayer_value(self) -> None:
+    def test_omega_in_the_viscous_sublayer(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         # Without k the centroid lies in the sublayer: 2 nu / (Cmu y^2).
-        grid = make_grid()
-        integral, weight = OmegaWallFunctionBC().face_integral(
-            _patch(grid), nu=_uniform(grid, _NU), k=_uniform(grid, 0.0)
-        )
+        value = _cell_value(OmegaWallFunctionBC(), grid, 0.0)
         expected = 2.0 * _NU / (0.09 * _Y**2)
-        torch.testing.assert_close(
-            integral / weight, torch.full_like(weight, expected)
-        )
+        torch.testing.assert_close(value, torch.full_like(value, expected))
 
-
-class TestEpsilon:
-    def test_evaluate_reads_adjacent_cells(self) -> None:
-        grid = make_grid()
+    def test_epsilon_evaluate_reads_adjacent_cells(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         cell_values = torch.arange(grid.num_cells, dtype=grid.dtype)
         fraction, value, _ = EpsilonWallFunctionBC().evaluate(
             _uniform(grid, 0.0), _patch(grid), cell_values=cell_values
@@ -194,8 +278,9 @@ class TestEpsilon:
         assert bool((fraction == 1.0).all())
         assert value.tolist() == [0.0, 1.0, 2.0, 3.0]
 
-    def test_zero_k_dissipates_nothing(self) -> None:
-        grid = make_grid()
+    def test_epsilon_without_k_dissipates_nothing(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         integral, weight = EpsilonWallFunctionBC().face_integral(
             _patch(grid), nu=_uniform(grid, _NU), k=_uniform(grid, 0.0)
         )
@@ -204,8 +289,9 @@ class TestEpsilon:
             weight, torch.full_like(weight, 0.025 * 0.25)
         )
 
-    def test_face_layer_spans_wall_cell(self) -> None:
-        grid = make_grid()
+    def test_epsilon_face_layer_spans_the_wall_cell(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         layer = EpsilonWallFunctionBC().face_layer(
             _patch(grid), nu=_uniform(grid, _NU), k=_uniform(grid, 0.0)
         )
@@ -214,50 +300,23 @@ class TestEpsilon:
             layer.centroid, torch.full_like(layer.centroid, _Y)
         )
 
-    @pytest.mark.parametrize("k", [1e-2, 1.0])
-    def test_fully_turbulent_cell_matches_log_law(self, k: float) -> None:
-        grid = make_grid()
-        field = _with_conditions(
-            _uniform(grid, 0.0), {_Y_MINUS: EpsilonWallFunctionBC()}
-        )
-        result = wall_cell_values(
-            field, nu=_uniform(grid, _NU), k=_uniform(grid, k)
-        )
-        assert result is not None
-        values, has_wall = result
-        assert has_wall.tolist() == [True] * 4 + [False] * 12
-        # OpenFOAM's log-layer value at the centre of a domain wall cell.
-        expected = 0.09**0.75 * k**1.5 / (0.41 * _Y)
-        torch.testing.assert_close(
-            values[:4], torch.full((4,), expected, dtype=grid.dtype)
-        )
-        assert not bool(values[4:].any())
-
-    def test_sublayer_cell_uses_the_low_re_value(self) -> None:
+    def test_epsilon_in_the_sublayer_uses_the_low_re_value(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         # y+ = 5 at the centre: OpenFOAM's 2 k nu / y^2.
-        grid = make_grid()
-        k = (5.0 * _NU / _Y) ** 2 / 0.3
-        assert _y_plus(k) < y_plus_lam(kappa=0.41, E=9.8)
-        integral, weight = EpsilonWallFunctionBC().face_integral(
-            _patch(grid), nu=_uniform(grid, _NU), k=_uniform(grid, k)
-        )
-        expected = 2.0 * k * _NU / _Y**2
-        torch.testing.assert_close(
-            integral / weight, torch.full_like(weight, expected)
-        )
+        assert _y_plus(_K_SUBLAYER) < y_plus_lam(kappa=0.41, E=9.8)
+        value = _cell_value(EpsilonWallFunctionBC(), grid, _K_SUBLAYER)
+        expected = 2.0 * _K_SUBLAYER * _NU / _Y**2
+        torch.testing.assert_close(value, torch.full_like(value, expected))
 
-    def test_no_epsilon_patch_returns_none(self) -> None:
-        grid = make_grid()
-        field = _with_conditions(_uniform(grid, 0.0), {})
-        assert (
-            wall_cell_values(
-                field, nu=_uniform(grid, _NU), k=_uniform(grid, 1.0)
-            )
-            is None
-        )
+    def test_wall_cell_values_without_a_wall_patch_is_none(
+        self, grid: AxisProjectedGrid
+    ) -> None:
+        assert _wall_values(grid, {}) is None
 
-    def test_unbounded_field_returns_none(self) -> None:
-        grid = make_grid()
+    def test_wall_cell_values_without_conditions_is_none(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         assert (
             wall_cell_values(
                 _uniform(grid, 0.0),
@@ -274,24 +333,18 @@ class TestEpsilon:
         assert mean.tolist() == [0.5, 0.0, 2.0]
         assert has_wall.tolist() == [True, False, True]
 
-
-class TestSpalding:
-    def test_still_flow_has_no_eddy_viscosity(self) -> None:
-        grid = make_grid()
+    @pytest.mark.parametrize(
+        "velocity",
+        [[0.0, 0.0, 0.0], [0.0, 5.0, 0.0]],
+        ids=["still", "wall-normal"],
+    )
+    def test_spalding_without_tangential_flow_is_zero(
+        self, grid: AxisProjectedGrid, velocity: list[float]
+    ) -> None:
         _, value, _ = NutUSpaldingWallFunctionBC().evaluate(
             _uniform(grid, 0.0),
             _patch(grid),
-            velocity=_uniform(grid, [0.0, 0.0, 0.0]),
-            nu=_uniform(grid, _NU),
-        )
-        assert not bool(value.any())
-
-    def test_wall_normal_velocity_is_ignored(self) -> None:
-        grid = make_grid()
-        _, value, _ = NutUSpaldingWallFunctionBC().evaluate(
-            _uniform(grid, 0.0),
-            _patch(grid),
-            velocity=_uniform(grid, [0.0, 5.0, 0.0]),
+            velocity=_uniform(grid, velocity),
             nu=_uniform(grid, _NU),
         )
         assert not bool(value.any())
@@ -312,10 +365,9 @@ class TestSpalding:
             ),
         ],
     )
-    def test_friction_velocity_satisfies_spalding_law(
-        self, speed: float, n_iterations: int
+    def test_spalding_friction_velocity_satisfies_the_law(
+        self, grid: AxisProjectedGrid, speed: float, n_iterations: int
     ) -> None:
-        grid = make_grid()
         _, nut, _ = NutUSpaldingWallFunctionBC(
             n_iterations=n_iterations, tolerance=1e-10
         ).evaluate(
@@ -337,10 +389,7 @@ class TestSpalding:
         torch.testing.assert_close(y_plus, spalding, rtol=1e-6, atol=0.0)
         assert bool((nut > 0).all())
 
-
-class TestAlphat:
-    def test_thin_layer_is_zero(self) -> None:
-        grid = make_grid()
+    def test_alphat_without_k_is_zero(self, grid: AxisProjectedGrid) -> None:
         _, value, _ = AlphatWallFunctionBC().evaluate(
             _uniform(grid, 0.0),
             _patch(grid),
@@ -349,10 +398,11 @@ class TestAlphat:
         )
         assert not bool(value.any())
 
-    def test_log_layer_matches_the_cell_mean_of_jayatilleke(self) -> None:
+    def test_alphat_in_the_log_layer_is_the_jayatilleke_mean(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         # A domain wall cell spans [0, 2 y]; its value is the mean of the
         # thermal law there, which the wall flux must turn into q_w.
-        grid = make_grid()
         k = 0.1
         _, value, _ = AlphatWallFunctionBC().evaluate(
             _uniform(grid, 0.0),
@@ -378,52 +428,20 @@ class TestAlphat:
         expected = _NU * (y_plus / mean - 1.0 / 0.7)
         torch.testing.assert_close(value, torch.full_like(value, expected))
 
-    def test_prandtl_override(self) -> None:
-        grid = make_grid()
+    def test_alphat_prandtl_override(self, grid: AxisProjectedGrid) -> None:
         condition = AlphatWallFunctionBC()
-        common = {"nu": _uniform(grid, _NU), "k": _uniform(grid, 0.1)}
+        nu, k = _uniform(grid, _NU), _uniform(grid, 0.1)
         _, default, _ = condition.evaluate(
-            _uniform(grid, 0.0), _patch(grid), **common
+            _uniform(grid, 0.0), _patch(grid), nu=nu, k=k
         )
         _, explicit, _ = condition.evaluate(
-            _uniform(grid, 0.0), _patch(grid), pr=0.7, prt=0.85, **common
+            _uniform(grid, 0.0), _patch(grid), pr=0.7, prt=0.85, nu=nu, k=k
         )
         _, other, _ = condition.evaluate(
-            _uniform(grid, 0.0), _patch(grid), pr=5.0, **common
+            _uniform(grid, 0.0), _patch(grid), pr=5.0, nu=nu, k=k
         )
         torch.testing.assert_close(default, explicit)
         assert not torch.allclose(default, other)
-
-
-class TestErrorHandling:
-    def test_kqr_needs_scalar(self) -> None:
-        grid = make_grid()
-        with pytest.raises(ValueError, match="must be scalar"):
-            KqRWallFunctionBC().evaluate(
-                _uniform(grid, [1.0, 0.0, 0.0]), _patch(grid)
-            )
-
-    @pytest.mark.parametrize("which", ["nu", "k"])
-    def test_nutk_needs_scalar_inputs(self, which: str) -> None:
-        grid = make_grid()
-        inputs = {
-            name: _uniform(grid, [1.0, 1.0, 1.0] if name == which else 1.0)
-            for name in ("nu", "k")
-        }
-        with pytest.raises(ValueError, match=f"scalar {which}"):
-            NutKWallFunctionBC().evaluate(
-                _uniform(grid, 0.0), _patch(grid), **inputs
-            )
-
-    def test_spalding_needs_vector_velocity(self) -> None:
-        grid = make_grid()
-        with pytest.raises(ValueError, match="vector U"):
-            NutUSpaldingWallFunctionBC().evaluate(
-                _uniform(grid, 0.0),
-                _patch(grid),
-                velocity=_uniform(grid, 1.0),
-                nu=_uniform(grid, _NU),
-            )
 
 
 def _nut(grid: AxisProjectedGrid) -> Tensor:

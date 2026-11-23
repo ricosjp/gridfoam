@@ -110,8 +110,8 @@ class TestErrorHandling:
             )
 
 
-class TestSelections:
-    """Queries share a selection when their boxes coincide."""
+class TestNumerics:
+    """Queries share coinciding boxes and reduce the supplied field."""
 
     def test_identical_boxes_share_one_selection(
         self, grid: AxisProjectedGrid
@@ -137,10 +137,6 @@ class TestSelections:
         torch.testing.assert_close(
             evaluator.selections["a"].indices, expected.indices
         )
-
-
-class TestNumerics:
-    """Each query applies its reduction to the supplied field."""
 
     @pytest.mark.parametrize(
         ("operation", "expected"),

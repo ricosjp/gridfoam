@@ -93,6 +93,10 @@ POWER = {"k": 0.2, "n": 0.5, "nuMin": 0.05, "nuMax": 1.0}
 ARRHENIUS = {"alpha": 0.02, "Talpha": 300.0}
 
 
+def _seed(value: int) -> torch.Generator:
+    return torch.Generator().manual_seed(value)
+
+
 class TestErrorHandling:
     """Invalid fields and gradients are rejected."""
 
@@ -159,21 +163,12 @@ class TestErrorHandling:
                 temperature=_temperature(grid, 300.0, dimension=dimless),
             )
 
-    def test_rate_free_model_needs_no_gradient(self) -> None:
-        grid = make_grid()
-        model = _model(
-            type="strainRateFunction",
-            function={"type": "constant", "value": 0.3},
-        )
-        nu = kinematic_viscosity(model, _velocity(grid)).data
-        torch.testing.assert_close(nu, torch.full_like(nu, 0.3))
 
-
-class TestStrainRate:
-    """``sqrt(2) |symm(grad U)|`` per cell."""
+class TestNumerics:
+    """Strain rate, viscosity laws and their Arrhenius scaling."""
 
     @pytest.mark.parametrize("rate", [0.0, 0.5, 3.0, -2.0])
-    def test_simple_shear_returns_its_rate(self, rate: float) -> None:
+    def test_strain_rate_of_simple_shear_is_its_rate(self, rate: float) -> None:
         gradient = _shear_gradient(make_grid(), rate)
         torch.testing.assert_close(
             strain_rate(gradient),
@@ -187,7 +182,7 @@ class TestStrainRate:
             strain_rate(gradient), torch.zeros(2, dtype=DTYPE)
         )
 
-    def test_isotropic_expansion(self) -> None:
+    def test_strain_rate_of_isotropic_expansion(self) -> None:
         gradient = 2.0 * torch.eye(3, dtype=DTYPE).expand(1, 3, 3)
         torch.testing.assert_close(
             strain_rate(gradient),
@@ -199,14 +194,6 @@ class TestStrainRate:
         torch.testing.assert_close(
             strain_rate(gradient), strain_rate(gradient.transpose(-1, -2))
         )
-
-
-def _seed(value: int) -> torch.Generator:
-    return torch.Generator().manual_seed(value)
-
-
-class TestNumerics:
-    """Each law matches its closed form at several strain rates."""
 
     @pytest.mark.parametrize("rate", [0.0, 0.1, 1.0, 10.0])
     def test_newtonian_is_constant(self, rate: float) -> None:
@@ -354,24 +341,31 @@ class TestNumerics:
 
         assert_matches_cuda(run, make_grid())
 
-
-class TestArrhenius:
-    """Arrhenius models scale the base law by ``exp(-alpha (T - Talpha))``."""
+    def test_rate_free_model_needs_no_gradient(self) -> None:
+        grid = make_grid()
+        model = _model(
+            type="strainRateFunction",
+            function={"type": "constant", "value": 0.3},
+        )
+        nu = kinematic_viscosity(model, _velocity(grid)).data
+        torch.testing.assert_close(nu, torch.full_like(nu, 0.3))
 
     @pytest.mark.parametrize("temperature", [280.0, 300.0, 340.0])
-    def test_newtonian_factor(self, temperature: float) -> None:
+    def test_arrhenius_newtonian_factor(self, temperature: float) -> None:
         grid = make_grid()
         model = _model(type="ArrheniusNewtonian", nu=0.1, **ARRHENIUS)
         nu = _nu(model, 0.0, grid, temperature=_temperature(grid, temperature))
         expected = 0.1 * math.exp(-0.02 * (temperature - 300.0))
         assert float(nu[0]) == pytest.approx(expected)
 
-    def test_missing_temperature_leaves_the_base_viscosity(self) -> None:
+    def test_arrhenius_without_temperature_leaves_the_base_viscosity(
+        self,
+    ) -> None:
         model = _model(type="ArrheniusNewtonian", nu=0.1, **ARRHENIUS)
         nu = _nu(model, 0.0)
         torch.testing.assert_close(nu, torch.full_like(nu, 0.1))
 
-    def test_stored_newtonian_viscosity_is_scaled_again(self) -> None:
+    def test_arrhenius_stored_newtonian_viscosity_is_scaled_again(self) -> None:
         grid = make_grid()
         model = _model(type="ArrheniusNewtonian", nu=0.1, **ARRHENIUS)
         hot = _temperature(grid, 320.0)
@@ -396,7 +390,7 @@ class TestArrhenius:
             ("ArrheniusCasson", {"type": "Casson", **CASSON}),
         ],
     )
-    def test_generalised_models_multiply_the_base_law(
+    def test_generalised_arrhenius_models_multiply_the_base_law(
         self, kind: str, base: dict[str, object]
     ) -> None:
         grid = make_grid()
@@ -410,7 +404,9 @@ class TestArrhenius:
         plain = _nu(_model(**base), 1.3, grid)
         torch.testing.assert_close(scaled, plain * math.exp(-0.02 * 10.0))
 
-    def test_stored_viscosity_is_ignored_by_generalised_models(self) -> None:
+    def test_stored_viscosity_is_ignored_by_generalised_arrhenius_models(
+        self,
+    ) -> None:
         grid = make_grid()
         model = _model(type="ArrheniusCrossPowerLaw", **CROSS, **ARRHENIUS)
         junk = CellField.uniform(grid, 99.0, dimViscosity)
@@ -424,7 +420,7 @@ class TestArrhenius:
         without = _nu(model, 1.0, grid, temperature=_temperature(grid, 300.0))
         torch.testing.assert_close(with_previous, without)
 
-    def test_custom_field_name(self) -> None:
+    def test_arrhenius_reads_a_custom_field_name(self) -> None:
         grid = make_grid()
         model = _model(
             type="ArrheniusNewtonian", nu=0.1, field="theta", **ARRHENIUS
@@ -437,7 +433,7 @@ class TestArrhenius:
         )
         assert float(nu[0]) == pytest.approx(0.1 * math.exp(-0.2))
 
-    def test_unnamed_temperature_is_accepted(self) -> None:
+    def test_arrhenius_accepts_an_unnamed_temperature(self) -> None:
         grid = make_grid()
         model = _model(type="ArrheniusNewtonian", nu=0.1, **ARRHENIUS)
         unnamed = CellField.uniform(grid, 310.0, dimTemperature)

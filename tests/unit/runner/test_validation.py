@@ -37,7 +37,7 @@ def _check(config: GridfoamConfig) -> None:
 
 
 class TestErrorHandling:
-    """Invalid fields, dimensions and solvers are rejected."""
+    """Invalid fields, dimensions, solvers and missing files are rejected."""
 
     @pytest.mark.parametrize("name", ["U", "p"])
     def test_missing_required_field(self, tmp_path: Path, name: str) -> None:
@@ -93,9 +93,6 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="must include rDeltaT"):
             _check(config)
 
-    def test_local_euler_ignored_for_steady_run(self, tmp_path: Path) -> None:
-        _check(build_flow_case(tmp_path, algorithm="SIMPLE", ddt="localEuler"))
-
     @pytest.mark.parametrize(
         ("asset", "dropped"),
         [
@@ -111,9 +108,13 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match=f"must include {dropped}"):
             _check(config)
 
+    def test_read_config_reports_missing_file(self, tmp_path: Path) -> None:
+        with pytest.raises(FileNotFoundError):
+            read_config(tmp_path / "absent.yaml")
 
-class TestValidCases:
-    """Reference cases that are consistent pass without error."""
+
+class TestNumerics:
+    """Consistent cases pass validation; configs are read from YAML."""
 
     @pytest.mark.parametrize(
         "asset",
@@ -136,20 +137,15 @@ class TestValidCases:
     ) -> None:
         _check(build_flow_case(tmp_path, algorithm=algorithm))
 
+    def test_local_euler_ignored_for_steady_run(self, tmp_path: Path) -> None:
+        _check(build_flow_case(tmp_path, algorithm="SIMPLE", ddt="localEuler"))
 
-class TestReadConfig:
-    """YAML is loaded, and an existing config is returned untouched."""
-
-    def test_config_is_returned_unchanged(self, tmp_path: Path) -> None:
+    def test_read_config_returns_config_unchanged(self, tmp_path: Path) -> None:
         config = build_flow_case(tmp_path)
         assert read_config(config) is config
 
     @pytest.mark.parametrize("kind", [str, Path], ids=["str", "Path"])
-    def test_yaml_path_is_loaded(self, kind: type) -> None:
+    def test_read_config_loads_yaml_path(self, kind: type) -> None:
         path = ASSETS / "laminar" / "simple.yaml"
         config = read_config(kind(path))
         assert config == load_config(path)
-
-    def test_missing_file_is_reported(self, tmp_path: Path) -> None:
-        with pytest.raises(FileNotFoundError):
-            read_config(tmp_path / "absent.yaml")

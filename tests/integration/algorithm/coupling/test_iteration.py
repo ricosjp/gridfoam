@@ -77,8 +77,49 @@ def state(case: Simulation) -> CouplingState:
     )
 
 
+class _Marker(ICoupledStage):
+    """Coupled stage that adds a uniform field and logs its calls."""
+
+    def __init__(self, name: str, log: list[str]) -> None:
+        self.name = FieldName(name)
+        self.log = log
+
+    @override
+    def archive(self, state: CouplingState, time: StepTime) -> CouplingState:
+        self.log.append(f"archive {self.name}")
+        return state
+
+    @override
+    def solve(
+        self,
+        state: CouplingState,
+        time: StepTime,
+        records: list[SolveRecord],
+        *,
+        final: bool,
+        grad_mode: SolverGradMode,
+    ) -> CouplingState:
+        self.log.append(f"solve {self.name} sees {sorted(state.fields)}")
+        marker = state.pressure.with_data(
+            torch.ones_like(state.pressure.data)
+        ).with_name(self.name)
+        return state.with_fields({self.name: marker})
+
+
+class TestErrorHandling:
+    """Writes to the read-only state are rejected."""
+
+    def test_coupling_state_named_fields_are_read_only(
+        self, state: CouplingState
+    ) -> None:
+        with pytest.raises(TypeError):
+            state.fields[FieldName("x")] = state.pressure  # type: ignore[index]
+        with pytest.raises(TypeError):
+            state.fluxes[FieldName("x")] = state.phi  # type: ignore[index]
+
+
 class TestNumerics:
-    """Stages run in order and return a consistent flow."""
+    """Stages run in order, plug in, and return a consistent flow."""
 
     def test_iteration_returns_finite_flow(
         self, iteration: CouplingIteration, state: CouplingState
@@ -116,40 +157,7 @@ class TestNumerics:
         assert len(seen) == 1
         assert seen[0] < 1e-6
 
-
-class _Marker(ICoupledStage):
-    """Coupled stage that adds a uniform field and logs its calls."""
-
-    def __init__(self, name: str, log: list[str]) -> None:
-        self.name = FieldName(name)
-        self.log = log
-
-    @override
-    def archive(self, state: CouplingState, time: StepTime) -> CouplingState:
-        self.log.append(f"archive {self.name}")
-        return state
-
-    @override
-    def solve(
-        self,
-        state: CouplingState,
-        time: StepTime,
-        records: list[SolveRecord],
-        *,
-        final: bool,
-        grad_mode: SolverGradMode,
-    ) -> CouplingState:
-        self.log.append(f"solve {self.name} sees {sorted(state.fields)}")
-        marker = state.pressure.with_data(
-            torch.ones_like(state.pressure.data)
-        ).with_name(self.name)
-        return state.with_fields({self.name: marker})
-
-
-class TestCoupledStages:
-    """Stages plug in without changing the state or the algorithms."""
-
-    def test_stages_run_in_order_and_hand_on_their_fields(
+    def test_coupled_stages_run_in_order_and_hand_on_their_fields(
         self, iteration: CouplingIteration, state: CouplingState
     ) -> None:
         log: list[str] = []
@@ -160,7 +168,7 @@ class TestCoupledStages:
         assert log == ["solve a sees []", "solve b sees ['a']"]
         assert {"a", "b"} <= set(result.state.fields)
 
-    def test_archive_calls_every_stage_in_order(
+    def test_archive_calls_every_coupled_stage_in_order(
         self, case: Simulation, state: CouplingState
     ) -> None:
         log: list[str] = []
@@ -170,7 +178,7 @@ class TestCoupledStages:
         assert log == ["archive a", "archive b"]
         assert archived.velocity.grid is state.velocity.grid
 
-    def test_hook_may_return_the_fields_it_solved(
+    def test_after_pressure_hook_may_return_the_fields_it_solved(
         self, iteration: CouplingIteration, state: CouplingState
     ) -> None:
         class _Hook(IAfterPressureCorrection):
@@ -182,9 +190,3 @@ class TestCoupledStages:
 
         result = iteration.run(state, StepTime.steady(), after_pressure=_Hook())
         assert FieldName("s") in result.state.fields
-
-    def test_named_fields_are_read_only(self, state: CouplingState) -> None:
-        with pytest.raises(TypeError):
-            state.fields[FieldName("x")] = state.pressure  # type: ignore[index]
-        with pytest.raises(TypeError):
-            state.fluxes[FieldName("x")] = state.phi  # type: ignore[index]

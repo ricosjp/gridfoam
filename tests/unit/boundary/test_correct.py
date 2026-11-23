@@ -101,33 +101,6 @@ def _immersed_field(
     return CellField(grid, data, dimless).with_boundary_conditions(conditions)
 
 
-class TestEvaluateLocalBoundaries:
-    def test_keys_cover_nonempty_local_patches(self) -> None:
-        grid = make_grid()
-        evaluated = evaluate_local_boundaries(_field(grid))
-        assert set(evaluated) == {(name, _DOMAIN, _OWNER) for name in _WALLS}
-
-    def test_results_match_condition(self) -> None:
-        grid = make_grid()
-        field = _field(grid, {_X_PLUS: DirichletBC(_scalar(3.0))})
-        fraction, ref_v, _ = evaluate_local_boundaries(field)[
-            _X_PLUS, _DOMAIN, _OWNER
-        ]
-        assert fraction.tolist() == [1.0] * 4
-        assert ref_v.tolist() == [3.0] * 4
-
-    def test_calculated_field_has_none(self) -> None:
-        grid = make_grid()
-        field = correct_boundary(_field(grid)) * 2.0
-        assert field.calculated
-        assert evaluate_local_boundaries(field) == {}
-
-    def test_field_without_boundary_has_none(self) -> None:
-        grid = make_grid()
-        field = CellField(grid, _ramp(grid), dimless)
-        assert evaluate_local_boundaries(field) == {}
-
-
 class _RecordingBC(CoupledBoundaryCondition):
     """Coupled condition that stores the inputs it was handed."""
 
@@ -148,7 +121,32 @@ def _outflow(grid: AxisProjectedGrid) -> FaceField:
     return FaceField.filled(grid, dimVolumetricFlux, 1.0)
 
 
-class TestEvaluateBoundaries:
+class TestNumerics:
+    def test_local_evaluation_keys_cover_nonempty_local_patches(self) -> None:
+        grid = make_grid()
+        evaluated = evaluate_local_boundaries(_field(grid))
+        assert set(evaluated) == {(name, _DOMAIN, _OWNER) for name in _WALLS}
+
+    def test_local_evaluation_results_match_condition(self) -> None:
+        grid = make_grid()
+        field = _field(grid, {_X_PLUS: DirichletBC(_scalar(3.0))})
+        fraction, ref_v, _ = evaluate_local_boundaries(field)[
+            _X_PLUS, _DOMAIN, _OWNER
+        ]
+        assert fraction.tolist() == [1.0] * 4
+        assert ref_v.tolist() == [3.0] * 4
+
+    def test_calculated_field_has_no_local_evaluation(self) -> None:
+        grid = make_grid()
+        field = correct_boundary(_field(grid)) * 2.0
+        assert field.calculated
+        assert evaluate_local_boundaries(field) == {}
+
+    def test_field_without_boundary_has_no_local_evaluation(self) -> None:
+        grid = make_grid()
+        field = CellField(grid, _ramp(grid), dimless)
+        assert evaluate_local_boundaries(field) == {}
+
     def test_coupled_condition_receives_the_inputs(self) -> None:
         grid = make_grid()
         recorder = _RecordingBC()
@@ -165,16 +163,6 @@ class TestEvaluateBoundaries:
         evaluated = evaluate_boundaries(field)
         local = evaluate_local_boundaries(field)
         assert evaluated.keys() == local.keys()
-
-    def test_missing_input_names_the_condition(self) -> None:
-        field = _field(make_grid(), {_X_PLUS: InletOutletBC(_scalar(1.0))})
-        with pytest.raises(ValueError, match="inletOutlet requires phi"):
-            evaluate_boundaries(field, BoundaryInputs())
-
-    def test_missing_field_names_the_condition(self) -> None:
-        field = _field(make_grid(), {_X_PLUS: NutKWallFunctionBC()})
-        with pytest.raises(ValueError, match="nutkWallFunction requires nu"):
-            evaluate_boundaries(field)
 
     def test_substitute_replaces_a_coupled_type(self) -> None:
         field = _field(make_grid(), {_X_PLUS: InletOutletBC(_scalar(1.0))})
@@ -211,8 +199,6 @@ class TestEvaluateBoundaries:
         assert derived.calculated
         assert evaluate_boundaries(derived) == {}
 
-
-class TestNumerics:
     def test_dirichlet_coefficients(self) -> None:
         grid = make_grid()
         field = _field(grid, {_X_PLUS: DirichletBC(_scalar(2.0))})
@@ -330,14 +316,9 @@ class TestNumerics:
             assert psi.tolist() == [expected] * 4
         torch.testing.assert_close(psi, blended)
 
-    def test_require_boundary_needs_correction(self) -> None:
-        grid = make_grid()
-        with pytest.raises(ValueError, match="has no corrected boundary"):
-            require_boundary(_field(grid))
-
-
-class TestImmersed:
-    def test_dirichlet_snaps_cell_on_plane(self, tmp_path: Path) -> None:
+    def test_immersed_dirichlet_snaps_cell_on_plane(
+        self, tmp_path: Path
+    ) -> None:
         grid = immersed_plane_grid(tmp_path, 8, 0.0)
         field = correct_boundary(
             _immersed_field(grid, DirichletBC(_scalar(5.0)))
@@ -352,7 +333,9 @@ class TestImmersed:
         gradient = values.gradient_internal.boundary_side(_IMMERSED, _OWNER)
         assert gradient.tolist() == [-8.0, 0.0]
 
-    def test_apply_fixed_cells_imposes_value(self, tmp_path: Path) -> None:
+    def test_immersed_apply_fixed_cells_imposes_value(
+        self, tmp_path: Path
+    ) -> None:
         grid = immersed_plane_grid(tmp_path, 8, 0.0)
         field = correct_boundary(
             _immersed_field(grid, DirichletBC(_scalar(5.0)))
@@ -362,7 +345,7 @@ class TestImmersed:
         expected[3] = 5.0
         torch.testing.assert_close(fixed.data, expected)
 
-    def test_neumann_fixes_no_cell(self, tmp_path: Path) -> None:
+    def test_immersed_neumann_fixes_no_cell(self, tmp_path: Path) -> None:
         grid = immersed_plane_grid(tmp_path, 8, 0.0)
         field = correct_boundary(_immersed_field(grid, NeumannBC(_scalar(1.0))))
         assert require_boundary(field).fixed_cells.numel() == 0
@@ -373,7 +356,7 @@ class TestImmersed:
         field = _field(grid)
         assert apply_fixed_cells(field) is field
 
-    def test_off_plane_cut_fixes_no_cell(self, tmp_path: Path) -> None:
+    def test_immersed_off_plane_cut_fixes_no_cell(self, tmp_path: Path) -> None:
         grid = immersed_plane_grid(tmp_path, 8, 0.3)
         field = correct_boundary(
             _immersed_field(grid, DirichletBC(_scalar(5.0)))
@@ -399,6 +382,21 @@ class TestErrorHandling:
         del evaluations[_X_PLUS, _DOMAIN, _OWNER]
         with pytest.raises(KeyError):
             correct_boundary(field, evaluations)
+
+    def test_missing_input_names_the_condition(self) -> None:
+        field = _field(make_grid(), {_X_PLUS: InletOutletBC(_scalar(1.0))})
+        with pytest.raises(ValueError, match="inletOutlet requires phi"):
+            evaluate_boundaries(field, BoundaryInputs())
+
+    def test_missing_field_names_the_condition(self) -> None:
+        field = _field(make_grid(), {_X_PLUS: NutKWallFunctionBC()})
+        with pytest.raises(ValueError, match="nutkWallFunction requires nu"):
+            evaluate_boundaries(field)
+
+    def test_require_boundary_needs_correction(self) -> None:
+        grid = make_grid()
+        with pytest.raises(ValueError, match="has no corrected boundary"):
+            require_boundary(_field(grid))
 
 
 def _corrected(grid: AxisProjectedGrid) -> tuple[Tensor, Tensor, Tensor]:

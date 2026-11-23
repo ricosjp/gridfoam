@@ -371,9 +371,9 @@ def _newton_split(
         return production - destruction * tilde
 
     with torch.no_grad():
-        _, slope = torch.func.jvp(
+        slope = torch.func.jvp(
             net, (nu_tilda.detach(),), (torch.ones_like(nu_tilda),)
-        )
+        )[1]
     implicit = torch.maximum(lagged, -slope)
     return implicit, (implicit - lagged) * nu_tilda
 

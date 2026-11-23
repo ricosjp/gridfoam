@@ -52,130 +52,6 @@ def _evaluate(
     )
 
 
-class TestExternalWallHeatFlux:
-    @pytest.mark.parametrize("rho_cp", [1.0, 2.0])
-    def test_flux_mode_is_neumann(self, rho_cp: float) -> None:
-        condition = ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=4.0)
-        fraction, ref_v, ref_g = _evaluate(condition, rho_cp_ref=rho_cp)
-        assert not bool(fraction.any())
-        torch.testing.assert_close(ref_v, torch.full_like(ref_v, 300.0))
-        expected = 4.0 / rho_cp / _KAPPA
-        torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
-
-    def test_power_mode_spreads_over_patch_area(self) -> None:
-        condition = ExternalWallHeatFluxTemperatureBC(mode=_POWER, Q=0.5)
-        _, _, ref_g = _evaluate(condition)
-        area = 4 * 0.025
-        expected = 0.5 / area / _KAPPA
-        torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
-
-    def test_alphat_adds_to_conductivity(self) -> None:
-        grid = make_grid()
-        condition = ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=1.0)
-        _, _, ref_g = _evaluate(condition, alphat=_uniform(grid, 0.03))
-        expected = 1.0 / (_KAPPA + 0.03)
-        torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
-
-    def test_nut_and_prt_add_to_conductivity(self) -> None:
-        grid = make_grid()
-        condition = ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=1.0)
-        _, _, ref_g = _evaluate(condition, nut=_uniform(grid, 0.06), prt=2.0)
-        expected = 1.0 / (_KAPPA + 0.03)
-        torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
-
-    def test_radiative_flux_is_relaxed(self) -> None:
-        grid = make_grid()
-        condition = ExternalWallHeatFluxTemperatureBC(
-            mode=_FLUX, q=1.0, qr_relaxation=0.5
-        )
-        _, _, ref_g = _evaluate(condition, qr=_uniform(grid, 2.0))
-        expected = (1.0 + 0.5 * 2.0) / _KAPPA
-        torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
-
-    @pytest.mark.parametrize("h", [1.0, 25.0])
-    def test_coefficient_mode_mixes_towards_ambient(self, h: float) -> None:
-        condition = ExternalWallHeatFluxTemperatureBC(
-            mode=_COEFFICIENT, h=h, Ta=280.0
-        )
-        fraction, ref_v, ref_g = _evaluate(condition)
-        expected = h / (h + _KAPPA * _DELTA)
-        torch.testing.assert_close(
-            fraction, torch.full_like(fraction, expected)
-        )
-        torch.testing.assert_close(ref_v, torch.full_like(ref_v, 280.0))
-        assert not bool(ref_g.any())
-
-    def test_layers_add_series_resistance(self) -> None:
-        condition = ExternalWallHeatFluxTemperatureBC(
-            mode=_COEFFICIENT,
-            h=10.0,
-            Ta=280.0,
-            thickness_layers=(0.1, 0.3),
-            kappa_layers=(0.5, 1.5),
-        )
-        fraction, _, _ = _evaluate(condition)
-        hp = 1.0 / (1.0 / 10.0 + 0.4)
-        expected = hp / (hp + _KAPPA * _DELTA)
-        torch.testing.assert_close(
-            fraction, torch.full_like(fraction, expected)
-        )
-
-    def test_emissivity_raises_transfer(self) -> None:
-        dark = ExternalWallHeatFluxTemperatureBC(
-            mode=_COEFFICIENT, h=1.0, Ta=280.0, emissivity=0.9
-        )
-        plain = ExternalWallHeatFluxTemperatureBC(
-            mode=_COEFFICIENT, h=1.0, Ta=280.0
-        )
-        dark_fraction, _, _ = _evaluate(dark)
-        plain_fraction, _, _ = _evaluate(plain)
-        assert bool((dark_fraction > plain_fraction).all())
-
-    def test_relaxation_blends_with_face_temperature(self) -> None:
-        relaxed = ExternalWallHeatFluxTemperatureBC(
-            mode=_COEFFICIENT, h=1.0, Ta=280.0, relaxation=0.5
-        )
-        full = ExternalWallHeatFluxTemperatureBC(
-            mode=_COEFFICIENT, h=1.0, Ta=280.0
-        )
-        fraction, ref_v, _ = _evaluate(relaxed)
-        full_fraction, full_ref, _ = _evaluate(full)
-        torch.testing.assert_close(fraction, 0.5 * full_fraction)
-        torch.testing.assert_close(ref_v, 0.5 * full_ref + 0.5 * 300.0)
-
-
-class TestMarshak:
-    @pytest.mark.parametrize("emissivity", [1.0, 0.5])
-    def test_mixed_coefficients(self, emissivity: float) -> None:
-        grid = make_grid()
-        field = _uniform(grid, 0.0)
-        fraction, ref_v, ref_g = MarshakRadiationBC(emissivity).evaluate(
-            field,
-            _patch(grid),
-            temperature=_uniform(grid, 400.0),
-            gamma_rad=_uniform(grid, 0.02),
-        )
-        ep = emissivity / (2.0 * (2.0 - emissivity))
-        expected = 1.0 / (1.0 + 0.02 * _DELTA / ep)
-        torch.testing.assert_close(
-            fraction, torch.full_like(fraction, expected)
-        )
-        radiation = 4.0 * STEFAN_BOLTZMANN * 400.0**4
-        torch.testing.assert_close(ref_v, torch.full_like(ref_v, radiation))
-        assert not bool(ref_g.any())
-
-    def test_custom_sigma(self) -> None:
-        grid = make_grid()
-        _, ref_v, _ = MarshakRadiationBC().evaluate(
-            _uniform(grid, 0.0),
-            _patch(grid),
-            temperature=_uniform(grid, 2.0),
-            gamma_rad=_uniform(grid, 1.0),
-            sigma=1.0,
-        )
-        torch.testing.assert_close(ref_v, torch.full_like(ref_v, 64.0))
-
-
 class TestErrorHandling:
     @pytest.mark.parametrize(
         ("kwargs", "message"),
@@ -251,6 +127,128 @@ class TestErrorHandling:
                 temperature=fields["T"],
                 gamma_rad=fields["gamma_rad"],
             )
+
+
+class TestNumerics:
+    @pytest.mark.parametrize("rho_cp", [1.0, 2.0])
+    def test_flux_mode_is_neumann(self, rho_cp: float) -> None:
+        condition = ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=4.0)
+        fraction, ref_v, ref_g = _evaluate(condition, rho_cp_ref=rho_cp)
+        assert not bool(fraction.any())
+        torch.testing.assert_close(ref_v, torch.full_like(ref_v, 300.0))
+        expected = 4.0 / rho_cp / _KAPPA
+        torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
+
+    def test_power_mode_spreads_over_patch_area(self) -> None:
+        condition = ExternalWallHeatFluxTemperatureBC(mode=_POWER, Q=0.5)
+        _, _, ref_g = _evaluate(condition)
+        area = 4 * 0.025
+        expected = 0.5 / area / _KAPPA
+        torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
+
+    def test_heat_flux_alphat_adds_to_conductivity(self) -> None:
+        grid = make_grid()
+        condition = ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=1.0)
+        _, _, ref_g = _evaluate(condition, alphat=_uniform(grid, 0.03))
+        expected = 1.0 / (_KAPPA + 0.03)
+        torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
+
+    def test_heat_flux_nut_and_prt_add_to_conductivity(self) -> None:
+        grid = make_grid()
+        condition = ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=1.0)
+        _, _, ref_g = _evaluate(condition, nut=_uniform(grid, 0.06), prt=2.0)
+        expected = 1.0 / (_KAPPA + 0.03)
+        torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
+
+    def test_heat_flux_radiative_flux_is_relaxed(self) -> None:
+        grid = make_grid()
+        condition = ExternalWallHeatFluxTemperatureBC(
+            mode=_FLUX, q=1.0, qr_relaxation=0.5
+        )
+        _, _, ref_g = _evaluate(condition, qr=_uniform(grid, 2.0))
+        expected = (1.0 + 0.5 * 2.0) / _KAPPA
+        torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
+
+    @pytest.mark.parametrize("h", [1.0, 25.0])
+    def test_coefficient_mode_mixes_towards_ambient(self, h: float) -> None:
+        condition = ExternalWallHeatFluxTemperatureBC(
+            mode=_COEFFICIENT, h=h, Ta=280.0
+        )
+        fraction, ref_v, ref_g = _evaluate(condition)
+        expected = h / (h + _KAPPA * _DELTA)
+        torch.testing.assert_close(
+            fraction, torch.full_like(fraction, expected)
+        )
+        torch.testing.assert_close(ref_v, torch.full_like(ref_v, 280.0))
+        assert not bool(ref_g.any())
+
+    def test_heat_flux_layers_add_series_resistance(self) -> None:
+        condition = ExternalWallHeatFluxTemperatureBC(
+            mode=_COEFFICIENT,
+            h=10.0,
+            Ta=280.0,
+            thickness_layers=(0.1, 0.3),
+            kappa_layers=(0.5, 1.5),
+        )
+        fraction, _, _ = _evaluate(condition)
+        hp = 1.0 / (1.0 / 10.0 + 0.4)
+        expected = hp / (hp + _KAPPA * _DELTA)
+        torch.testing.assert_close(
+            fraction, torch.full_like(fraction, expected)
+        )
+
+    def test_heat_flux_emissivity_raises_transfer(self) -> None:
+        dark = ExternalWallHeatFluxTemperatureBC(
+            mode=_COEFFICIENT, h=1.0, Ta=280.0, emissivity=0.9
+        )
+        plain = ExternalWallHeatFluxTemperatureBC(
+            mode=_COEFFICIENT, h=1.0, Ta=280.0
+        )
+        dark_fraction, _, _ = _evaluate(dark)
+        plain_fraction, _, _ = _evaluate(plain)
+        assert bool((dark_fraction > plain_fraction).all())
+
+    def test_heat_flux_relaxation_blends_with_face_temperature(self) -> None:
+        relaxed = ExternalWallHeatFluxTemperatureBC(
+            mode=_COEFFICIENT, h=1.0, Ta=280.0, relaxation=0.5
+        )
+        full = ExternalWallHeatFluxTemperatureBC(
+            mode=_COEFFICIENT, h=1.0, Ta=280.0
+        )
+        fraction, ref_v, _ = _evaluate(relaxed)
+        full_fraction, full_ref, _ = _evaluate(full)
+        torch.testing.assert_close(fraction, 0.5 * full_fraction)
+        torch.testing.assert_close(ref_v, 0.5 * full_ref + 0.5 * 300.0)
+
+    @pytest.mark.parametrize("emissivity", [1.0, 0.5])
+    def test_marshak_mixed_coefficients(self, emissivity: float) -> None:
+        grid = make_grid()
+        field = _uniform(grid, 0.0)
+        fraction, ref_v, ref_g = MarshakRadiationBC(emissivity).evaluate(
+            field,
+            _patch(grid),
+            temperature=_uniform(grid, 400.0),
+            gamma_rad=_uniform(grid, 0.02),
+        )
+        ep = emissivity / (2.0 * (2.0 - emissivity))
+        expected = 1.0 / (1.0 + 0.02 * _DELTA / ep)
+        torch.testing.assert_close(
+            fraction, torch.full_like(fraction, expected)
+        )
+        radiation = 4.0 * STEFAN_BOLTZMANN * 400.0**4
+        torch.testing.assert_close(ref_v, torch.full_like(ref_v, radiation))
+        assert not bool(ref_g.any())
+
+    def test_marshak_custom_sigma(self) -> None:
+        grid = make_grid()
+        _, ref_v, _ = MarshakRadiationBC().evaluate(
+            _uniform(grid, 0.0),
+            _patch(grid),
+            temperature=_uniform(grid, 2.0),
+            gamma_rad=_uniform(grid, 1.0),
+            sigma=1.0,
+        )
+        torch.testing.assert_close(ref_v, torch.full_like(ref_v, 64.0))
 
 
 def _coefficient(grid: AxisProjectedGrid) -> tuple[Tensor, ...]:

@@ -173,8 +173,6 @@ class TestNumerics:
         result = DiluPreconditioner(tracked).apply(_residual())
         assert not result.requires_grad
 
-
-class TestFactory:
     @pytest.mark.parametrize(
         ("preconditioner", "expected"),
         [
@@ -185,7 +183,7 @@ class TestFactory:
             (PreconditionerType.FDIC, FdicPreconditioner),
         ],
     )
-    def test_krylov_entry_selects_preconditioner(
+    def test_factory_krylov_entry_selects_preconditioner(
         self, preconditioner: PreconditionerType, expected: type
     ) -> None:
         matrix = _matrix(make_grid())
@@ -198,7 +196,7 @@ class TestFactory:
         )
         assert type(made) is expected
 
-    def test_gamg_entry_selects_gamg(self) -> None:
+    def test_factory_gamg_entry_selects_gamg(self) -> None:
         matrix = _matrix(make_grid())
         config = KrylovGamgConfig(solver=SolverType.PCG)
         made = PreconditionerFactory().make(

@@ -103,8 +103,8 @@ class TestErrorHandling:
             MaskRegion(grid, torch.zeros(16, dtype=torch.bool))
 
 
-class TestBoxSelection:
-    """Membership is decided by cell centers in a closed box."""
+class TestNumerics:
+    """Boxes select by cell center; selections are stable, ordered subsets."""
 
     @pytest.mark.parametrize(
         ("lower", "upper", "count"),
@@ -118,7 +118,7 @@ class TestBoxSelection:
         ],
         ids=["all", "left-half", "quarter", "upper-right", "closed", "below"],
     )
-    def test_cell_count(
+    def test_box_selects_expected_cell_count(
         self,
         grid: AxisProjectedGrid,
         lower: tuple[float, float, float],
@@ -140,7 +140,7 @@ class TestBoxSelection:
         assert bool((centers[:, 0] > 0.5).all())
         assert bool((centers[:, 1] < 0.5).all())
 
-    def test_cells_keep_their_full_volume(
+    def test_box_cells_keep_their_full_volume(
         self, grid: AxisProjectedGrid
     ) -> None:
         selection = BoxRegion((0.0, 0.0, 0.0), (0.5, 0.5, 0.1)).select(grid)
@@ -149,13 +149,13 @@ class TestBoxSelection:
         )
         assert float(selection.cell_volumes.sum()) == pytest.approx(0.025)
 
-    def test_boundary_on_a_center_is_included(
+    def test_box_boundary_on_a_center_is_included(
         self, grid: AxisProjectedGrid
     ) -> None:
         selection = BoxRegion((0.375, 0.0, 0.0), (0.625, 1.0, 0.1)).select(grid)
         assert selection.indices.numel() == 8
 
-    def test_membership_is_decided_by_center_on_refined_meshes(
+    def test_box_membership_is_decided_by_center_on_refined_meshes(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         selection = BoxRegion((0.0, 0.0, 0.0), (0.5, 0.5, 0.1)).select(
@@ -169,20 +169,18 @@ class TestBoxSelection:
         torch.testing.assert_close(selection.indices, expected)
         assert selection.indices.numel() >= 4
 
-    def test_is_a_region(self) -> None:
+    def test_box_is_a_region(self) -> None:
         assert isinstance(BoxRegion((0, 0, 0), (1, 1, 1)), IRegion)
 
-
-class TestSelection:
-    """A selection is a stable, ordered subset of one grid."""
-
-    def test_indices_follow_cell_order(self, grid: AxisProjectedGrid) -> None:
+    def test_selection_indices_follow_cell_order(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         mask = torch.zeros(16, dtype=torch.bool)
         mask[[9, 2, 5]] = True
         selection = CellSelection(grid, mask)
         assert selection.indices.tolist() == [2, 5, 9]
 
-    def test_mask_is_copied(self, grid: AxisProjectedGrid) -> None:
+    def test_selection_copies_its_mask(self, grid: AxisProjectedGrid) -> None:
         mask = torch.zeros(16, dtype=torch.bool)
         mask[3] = True
         selection = CellSelection(grid, mask)
@@ -190,7 +188,7 @@ class TestSelection:
         assert selection.indices.tolist() == [3]
         assert int(selection.mask.sum()) == 1
 
-    def test_values_are_extracted_in_order(
+    def test_selection_values_are_extracted_in_order(
         self, grid: AxisProjectedGrid
     ) -> None:
         mask = torch.zeros(16, dtype=torch.bool)
@@ -198,12 +196,16 @@ class TestSelection:
         values = CellSelection(grid, mask).values(_scalar(grid))
         assert values.tolist() == [1.0, 7.0]
 
-    def test_values_keep_component_axes(self, grid: AxisProjectedGrid) -> None:
+    def test_selection_values_keep_component_axes(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         vector = CellField.zeros(grid, dimless, (3,), name=FieldName("v"))
         selection = CellSelection(grid, torch.ones(16, dtype=torch.bool))
         assert tuple(selection.values(vector).shape) == (16, 3)
 
-    def test_values_retain_autograd(self, grid: AxisProjectedGrid) -> None:
+    def test_selection_values_retain_autograd(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         data = torch.ones(16, dtype=grid.dtype, requires_grad=True)
         field = CellField(grid, data, dimless, name=FieldName("s"))
         mask = torch.zeros(16, dtype=torch.bool)
@@ -212,11 +214,7 @@ class TestSelection:
         assert data.grad is not None
         assert data.grad.tolist() == [1.0, 1.0] + [0.0] * 14
 
-
-class TestMaskRegion:
-    """An explicit mask returns the stored selection."""
-
-    def test_select_returns_stored_selection(
+    def test_mask_region_returns_stored_selection(
         self, grid: AxisProjectedGrid
     ) -> None:
         mask = torch.zeros(16, dtype=torch.bool)
@@ -225,7 +223,9 @@ class TestMaskRegion:
         assert region.select(grid) is region.select(grid)
         assert region.select(grid).indices.tolist() == [0, 1, 2, 3]
 
-    def test_mask_combines_with_a_box(self, grid: AxisProjectedGrid) -> None:
+    def test_mask_region_combines_with_a_box(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         box = BoxRegion((0.0, 0.0, 0.0), (0.5, 1.0, 0.1)).select(grid)
         fluid = torch.ones(16, dtype=torch.bool)
         fluid[box.indices[0]] = False

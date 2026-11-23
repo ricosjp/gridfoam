@@ -109,7 +109,7 @@ class TestErrorHandling:
 
 
 class TestNumerics:
-    """Reductions agree with hand-computed weighted sums."""
+    """Reductions agree with hand-computed weighted sums and keep gradients."""
 
     def test_mean_of_constant_is_that_constant(
         self, cartesian_grid: AxisProjectedGrid
@@ -216,10 +216,6 @@ class TestNumerics:
         grid = make_grid(dtype=torch.float32)
         result = region_mean(_ramp(grid), _everything(grid))
         assert result.dtype == torch.float32
-
-
-class TestAutograd:
-    """Reductions keep gradients to the selected values."""
 
     def test_mean_gradient_is_the_volume_fraction(
         self, cartesian_grid: AxisProjectedGrid

@@ -85,10 +85,12 @@ class TestErrorHandling:
             broken.tensors()
 
 
-class TestPacking:
-    """Tensors hold cell values, boundary evaluations and fluxes."""
+class TestNumerics:
+    """Packing to tensors and rebuilding from the template."""
 
-    def test_layout(self, cavity: Cavity) -> None:
+    def test_packed_layout_has_one_tensor_per_block(
+        self, cavity: Cavity
+    ) -> None:
         packed = cavity.flow_state().tensors()
         assert len(packed) == N_BLOCKS
         assert all(isinstance(value, torch.Tensor) for value in packed)
@@ -129,11 +131,7 @@ class TestPacking:
         assert rebuilt.phi.name == state.phi.name
         assert rebuilt.phi.dimension == state.phi.dimension
 
-
-class TestRebuilding:
-    """New tensors replace values while the template keeps its conditions."""
-
-    def test_new_values_replace_the_template(self, cavity: Cavity) -> None:
+    def test_rebuilt_values_replace_the_template(self, cavity: Cavity) -> None:
         state = cavity.flow_state()
         packed = list(state.tensors())
         packed[0] = torch.full_like(packed[0], 0.25)
@@ -143,7 +141,7 @@ class TestRebuilding:
         assert bool((rebuilt.pressure.data == -3.0).all())
         assert bool((state.velocity.data == 0.0).all())
 
-    def test_boundary_conditions_come_from_the_template(
+    def test_rebuilt_boundary_conditions_come_from_the_template(
         self, cavity: Cavity
     ) -> None:
         state = cavity.flow_state()
@@ -154,7 +152,7 @@ class TestRebuilding:
             rebuilt.velocity.boundary.patches is state.velocity.boundary.patches
         )
 
-    def test_time_history_is_dropped(self, cavity: Cavity) -> None:
+    def test_rebuilding_drops_the_time_history(self, cavity: Cavity) -> None:
         state = cavity.flow_state()
         stored = FlowState(
             state.velocity.store_old_time(0.1).store_prev_iter(),

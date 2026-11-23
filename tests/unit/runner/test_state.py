@@ -55,8 +55,24 @@ def _state(
     )
 
 
-class TestAccessors:
-    """Named properties select entries from the field dictionaries."""
+class TestErrorHandling:
+    """Missing entries and assignments to a completed step are rejected."""
+
+    def test_missing_accessor_entry_raises_key_error(
+        self, grid: AxisProjectedGrid
+    ) -> None:
+        state = dataclasses.replace(_state(grid), fields={})
+        with pytest.raises(KeyError):
+            _ = state.velocity
+
+    def test_state_is_frozen(self, grid: AxisProjectedGrid) -> None:
+        state = _state(grid)
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            state.index = 2  # type: ignore[misc]
+
+
+class TestNumerics:
+    """Named properties select entries; optional diagnostics default empty."""
 
     def test_velocity_is_the_configured_field(
         self, grid: AxisProjectedGrid
@@ -87,31 +103,17 @@ class TestAccessors:
         assert state.phi is state.fluxes[PHI]
         assert float(state.phi.single[0]) == 3.0
 
-    def test_missing_entry_raises_key_error(
+    def test_optional_records_default_to_empty(
         self, grid: AxisProjectedGrid
     ) -> None:
-        state = dataclasses.replace(_state(grid), fields={})
-        with pytest.raises(KeyError):
-            _ = state.velocity
-
-
-class TestDefaults:
-    """Optional diagnostics are absent unless a step supplies them."""
-
-    def test_optional_records_are_empty(self, grid: AxisProjectedGrid) -> None:
         state = _state(grid)
         assert state.forces is None
         assert state.continuity is None
         assert state.regions == {}
 
-    def test_region_dictionaries_are_not_shared(
+    def test_default_region_dictionaries_are_not_shared(
         self, grid: AxisProjectedGrid
     ) -> None:
         first, second = _state(grid), _state(grid)
         first.regions["mean"] = torch.zeros(())
         assert second.regions == {}
-
-    def test_state_is_frozen(self, grid: AxisProjectedGrid) -> None:
-        state = _state(grid)
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            state.index = 2  # type: ignore[misc]

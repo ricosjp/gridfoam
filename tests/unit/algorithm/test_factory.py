@@ -42,7 +42,18 @@ def _solution(algorithm: dict[str, object]) -> FvSolutionConfig:
     return FvSolutionConfig.model_validate({"solvers": _SOLVERS, **algorithm})
 
 
-class TestSelection:
+class TestErrorHandling:
+    def test_no_algorithm(self) -> None:
+        config = _solution({})
+        with pytest.raises(ValueError, match="requires one of"):
+            make_flow_algorithm(_context(config), config)
+
+    def test_two_algorithms_rejected_by_config(self) -> None:
+        with pytest.raises(ValueError, match="only one of"):
+            _solution({"SIMPLE": {}, "PISO": {}})
+
+
+class TestNumerics:
     @pytest.mark.parametrize(
         ("key", "expected"),
         [("SIMPLE", Simple), ("PISO", Piso), ("PIMPLE", Pimple)],
@@ -69,14 +80,3 @@ class TestSelection:
         algorithm = make_flow_algorithm(_context(config), config)
         assert isinstance(algorithm, Pimple)
         assert algorithm.config.n_outer_correctors == 3
-
-
-class TestErrorHandling:
-    def test_no_algorithm(self) -> None:
-        config = _solution({})
-        with pytest.raises(ValueError, match="requires one of"):
-            make_flow_algorithm(_context(config), config)
-
-    def test_two_algorithms_rejected_by_config(self) -> None:
-        with pytest.raises(ValueError, match="only one of"):
-            _solution({"SIMPLE": {}, "PISO": {}})

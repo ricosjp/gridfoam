@@ -169,9 +169,7 @@ class TestNumerics:
         assert detached.graph is system.graph
         torch.testing.assert_close(detached.diag, diag.detach())
 
-
-class TestGridFaceOrder:
-    def test_orient_swaps_then_reorders(self) -> None:
+    def test_grid_face_order_orient_swaps_then_reorders(self) -> None:
         graph = LduGraph(torch.tensor([0, 1]), torch.tensor([2, 2]))
         order = GridFaceOrder(
             torch.tensor([True, False]), torch.tensor([1, 0]), graph
@@ -183,7 +181,7 @@ class TestGridFaceOrder:
         assert oriented_lower.tolist() == [4.0, 1.0]
         assert order.reorder(torch.tensor([5.0, 6.0])).tolist() == [6.0, 5.0]
 
-    def test_for_grid_is_cached(self) -> None:
+    def test_grid_face_order_for_grid_is_cached(self) -> None:
         grid = make_grid()
         first = GridFaceOrder.for_grid(grid)
         assert GridFaceOrder.for_grid(grid) is first

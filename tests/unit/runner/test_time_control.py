@@ -105,8 +105,8 @@ class TestErrorHandling:
             clock.advance(None)
 
 
-class TestValidAcceptance:
-    """Consistent schedules pass validation unchanged."""
+class TestNumerics:
+    """Valid schedules, step widths, final-step truncation and write times."""
 
     @pytest.mark.parametrize(
         ("overrides", "steady"),
@@ -126,10 +126,6 @@ class TestValidAcceptance:
         self, overrides: dict[str, object], steady: bool
     ) -> None:
         validate_time_control(_control(**overrides), steady=steady)
-
-
-class TestNumerics:
-    """Step widths, final-step truncation and write times."""
 
     def test_initial_state_copies_config(self) -> None:
         clock = TimeControl(_control(deltaT=0.2, writeInterval=3))

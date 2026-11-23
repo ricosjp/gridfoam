@@ -100,6 +100,13 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="nutkWallFunction requires k"):
             k_epsilon.lagged(state, flow.velocity(), flow.phi(), None)
 
+    def test_state_transported_fields_are_read_only(
+        self, flow: ShearFlow
+    ) -> None:
+        state = _k_epsilon_state(flow)
+        with pytest.raises(TypeError):
+            state.transported[K] = state.transported[EPSILON]  # type: ignore[index]
+
 
 class TestNumerics:
     def test_gradient_is_only_formed_when_the_model_reads_it(
@@ -221,14 +228,9 @@ class TestNumerics:
             built.nu_eff.data, built.nut.data + flow.nu().data
         )
 
-
-class TestState:
-    def test_transported_fields_are_read_only(self, flow: ShearFlow) -> None:
-        state = _k_epsilon_state(flow)
-        with pytest.raises(TypeError):
-            state.transported[K] = state.transported[EPSILON]  # type: ignore[index]
-
-    def test_with_transported_keeps_other_fields(self, flow: ShearFlow) -> None:
+    def test_state_with_transported_keeps_other_fields(
+        self, flow: ShearFlow
+    ) -> None:
         state = _k_epsilon_state(flow)
         new_k = flow.scalar("k", 1.0, dimTurbulentKineticEnergy)
         updated = state.with_transported({K: new_k})

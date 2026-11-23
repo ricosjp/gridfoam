@@ -122,10 +122,10 @@ class TestErrorHandling:
             create_fields(grid, conditions, dirichlet=overrides)
 
 
-class TestCreateFields:
-    """Uniform fields carry configured values and unevaluated conditions."""
+class TestNumerics:
+    """Fields carry configured values; initial flux and pressure follow."""
 
-    def test_fields_are_named_after_conditions(
+    def test_created_fields_are_named_after_conditions(
         self,
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
@@ -138,7 +138,7 @@ class TestCreateFields:
         ("name", "value", "shape"),
         [("U", [1.0, 0.0, 0.0], (3,)), ("p", 0.0, ())],
     )
-    def test_internal_value_is_uniform(
+    def test_created_internal_value_is_uniform(
         self,
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
@@ -152,7 +152,7 @@ class TestCreateFields:
         )
         torch.testing.assert_close(field.data, expected)
 
-    def test_dimensions_follow_the_configuration(
+    def test_created_dimensions_follow_the_configuration(
         self,
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
@@ -161,7 +161,7 @@ class TestCreateFields:
         assert fields[VELOCITY].dimension == dimVelocity
         assert fields[PRESSURE].dimension == dimKinematicPressure
 
-    def test_conditions_are_attached_but_not_evaluated(
+    def test_created_conditions_are_attached_but_not_evaluated(
         self,
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
@@ -172,16 +172,12 @@ class TestCreateFields:
         assert set(field.boundary.patches) == set(grid.patches)
         assert isinstance(field.boundary.patches[INLET], DirichletBC)
 
-    def test_dtype_follows_the_grid(
+    def test_created_dtype_follows_the_grid(
         self, conditions: dict[str, ConditionConfig]
     ) -> None:
         grid = make_grid(dtype=torch.float32)
         field = create_fields(grid, conditions)[VELOCITY]
         assert field.data.dtype == torch.float32
-
-
-class TestDirichletOverride:
-    """Overrides replace fixedValue patches and keep autograd history."""
 
     @pytest.mark.parametrize(
         "shape", [(3,), (4, 3)], ids=["uniform", "per-face"]
@@ -202,7 +198,7 @@ class TestDirichletOverride:
         assert isinstance(patch, DirichletBC)
         torch.testing.assert_close(patch.value, value)
 
-    def test_other_patches_and_fields_are_unchanged(
+    def test_override_leaves_other_patches_and_fields_unchanged(
         self,
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
@@ -242,11 +238,7 @@ class TestDirichletOverride:
         patch.value.sum().backward()
         assert value.grad is not None
 
-
-class TestInitialiseFlow:
-    """Initial flux comes from the boundary-corrected velocity."""
-
-    def test_flux_is_conservative_for_uniform_stream(
+    def test_initial_flux_is_conservative_for_uniform_stream(
         self,
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
@@ -258,7 +250,7 @@ class TestInitialiseFlow:
         assert local == pytest.approx(0.0, abs=1e-12)
         assert global_error == pytest.approx(0.0, abs=1e-12)
 
-    def test_flux_matches_corrected_velocity(
+    def test_initial_flux_matches_corrected_velocity(
         self,
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
@@ -268,7 +260,7 @@ class TestInitialiseFlow:
         expected = flux(fields[VELOCITY])
         torch.testing.assert_close(phi.single, expected.single)
 
-    def test_inlet_faces_carry_uniform_inflow(
+    def test_initial_flux_inlet_faces_carry_uniform_inflow(
         self,
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
@@ -281,7 +273,7 @@ class TestInitialiseFlow:
         assert inflow.numel() == 4
         torch.testing.assert_close(inflow, torch.full_like(inflow, -0.25 * 0.1))
 
-    def test_pressure_boundary_is_evaluated(
+    def test_initialise_flow_evaluates_pressure_boundary(
         self,
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
@@ -295,11 +287,7 @@ class TestInitialiseFlow:
         assert pressure_boundary.values is not None
         assert velocity_boundary.values is not None
 
-
-class TestInitialPressure:
-    """Pressure boundary is evaluated against a uniform flux."""
-
-    def test_cells_are_kept_and_boundary_evaluated(
+    def test_initial_pressure_keeps_cells_and_evaluates_boundary(
         self,
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],

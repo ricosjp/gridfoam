@@ -80,10 +80,10 @@ class TestErrorHandling:
             load_case(config)
 
 
-class TestLoadCase:
+class TestNumerics:
     """Acceptable cases are returned as read."""
 
-    def test_returns_validated_config(self, tmp_path: Path) -> None:
+    def test_load_case_returns_validated_config(self, tmp_path: Path) -> None:
         config = build_flow_case(tmp_path)
         assert load_case(config) is config
 

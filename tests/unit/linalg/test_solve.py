@@ -81,15 +81,50 @@ _SELECTIONS = [
 ]
 
 
-class TestMakeSolver:
+_ADJOINT = SolverGradMode.ADJOINT
+_UNROLLED = SolverGradMode.UNROLLED
+_GRADIENT_CASES = [
+    (_ADJOINT, "PCG", "DIC", 0.0),
+    (_ADJOINT, "PBiCGStab", "DILU", 0.3),
+    (_ADJOINT, "GAMG", None, 0.3),
+    (_UNROLLED, "PCG", "none", 0.0),
+    (_UNROLLED, "PBiCG", "none", 0.3),
+    (_UNROLLED, "PBiCGStab", "none", 0.3),
+    pytest.param(
+        _UNROLLED,
+        "PBiCGStab",
+        "DILU",
+        0.3,
+        marks=pytest.mark.xfail(
+            strict=True,
+            reason="the DIC/DILU sweep detaches the residual it is given, "
+            "so the unrolled recurrence loses the preconditioned step",
+        ),
+    ),
+]
+
+
+def _solution() -> FvSolutionConfig:
+    return FvSolutionConfig.model_validate(
+        {
+            "solvers": {
+                "p": {"solver": "PCG", "preconditioner": "DIC"},
+                "pFinal": {"solver": "GAMG"},
+                "(U|k)": {"solver": "smoothSolver"},
+            },
+            "relaxationFactors": {"fields": {"p": 0.3}},
+            "adjustPhi": False,
+        }
+    )
+
+
+class TestNumerics:
     @pytest.mark.parametrize(("entry", "expected"), _SELECTIONS)
     def test_entry_selects_solver_class(
         self, entry: dict[str, object], expected: type[ILinearSolver]
     ) -> None:
         assert type(make_solver(_entry(**entry))) is expected
 
-
-class TestNumerics:
     @pytest.mark.parametrize(("entry", "_kind"), _SELECTIONS)
     def test_every_solver_matches_dense(
         self, entry: dict[str, object], _kind: type[ILinearSolver]
@@ -142,31 +177,6 @@ class TestNumerics:
         psi, _ = solve(matrix, _entry(solver="PCG"), guess)
         assert not psi.requires_grad
 
-
-_ADJOINT = SolverGradMode.ADJOINT
-_UNROLLED = SolverGradMode.UNROLLED
-_GRADIENT_CASES = [
-    (_ADJOINT, "PCG", "DIC", 0.0),
-    (_ADJOINT, "PBiCGStab", "DILU", 0.3),
-    (_ADJOINT, "GAMG", None, 0.3),
-    (_UNROLLED, "PCG", "none", 0.0),
-    (_UNROLLED, "PBiCG", "none", 0.3),
-    (_UNROLLED, "PBiCGStab", "none", 0.3),
-    pytest.param(
-        _UNROLLED,
-        "PBiCGStab",
-        "DILU",
-        0.3,
-        marks=pytest.mark.xfail(
-            strict=True,
-            reason="the DIC/DILU sweep detaches the residual it is given, "
-            "so the unrolled recurrence loses the preconditioned step",
-        ),
-    ),
-]
-
-
-class TestGradient:
     @pytest.mark.parametrize(
         ("mode", "kind", "preconditioner", "skew"), _GRADIENT_CASES
     )
@@ -207,22 +217,6 @@ class TestGradient:
                 got.grad, expected.grad, rtol=1e-8, atol=atol
             )
 
-
-class TestSolverProvider:
-    @staticmethod
-    def _solution() -> FvSolutionConfig:
-        return FvSolutionConfig.model_validate(
-            {
-                "solvers": {
-                    "p": {"solver": "PCG", "preconditioner": "DIC"},
-                    "pFinal": {"solver": "GAMG"},
-                    "(U|k)": {"solver": "smoothSolver"},
-                },
-                "relaxationFactors": {"fields": {"p": 0.3}},
-                "adjustPhi": False,
-            }
-        )
-
     @pytest.mark.parametrize(
         ("name", "final", "expected"),
         [
@@ -232,15 +226,15 @@ class TestSolverProvider:
             ("k", True, SmoothSolver),
         ],
     )
-    def test_solver_lookup(
+    def test_provider_looks_up_solver_by_name(
         self, name: str, final: bool, expected: type[ILinearSolver]
     ) -> None:
-        provider = SolverProvider(self._solution())
+        provider = SolverProvider(_solution())
         assert type(provider.solver(name, final=final)) is expected
 
-    def test_injected_factory_receives_entry(self) -> None:
+    def test_provider_passes_entry_to_injected_factory(self) -> None:
         seen: list[SolverConfig] = []
-        solution = self._solution()
+        solution = _solution()
 
         def factory(config: SolverConfig) -> ILinearSolver:
             seen.append(config)
@@ -250,8 +244,8 @@ class TestSolverProvider:
         provider.solver("p", final=True)
         assert seen == [solution.solvers["pFinal"]]
 
-    def test_settings_pass_through(self) -> None:
-        provider = SolverProvider(self._solution())
+    def test_provider_passes_settings_through(self) -> None:
+        provider = SolverProvider(_solution())
         assert provider.relaxation_factors.fields == {"p": 0.3}
         assert provider.adjust_phi is False
 
@@ -282,7 +276,7 @@ class TestErrorHandling:
             )
 
     def test_missing_solver_entry(self) -> None:
-        provider = SolverProvider(TestSolverProvider._solution())
+        provider = SolverProvider(_solution())
         with pytest.raises(KeyError, match="T"):
             provider.solver("T")
 

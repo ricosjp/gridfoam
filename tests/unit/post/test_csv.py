@@ -33,7 +33,7 @@ class TestErrorHandling:
             series.append([1])
 
 
-class TestSeries:
+class TestNumerics:
     """Header and rows are on disk as soon as they are written."""
 
     def test_header_is_written_on_creation(self, tmp_path: Path) -> None:

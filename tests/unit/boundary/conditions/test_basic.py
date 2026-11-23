@@ -140,9 +140,7 @@ class TestNumerics:
         assert not bool(ref_v.any()) and not bool(ref_g.any())
         assert not bool(_face(field, NoSlipBC()).any())
 
-
-class TestSlip:
-    def test_scalar_copies_cell(self) -> None:
+    def test_slip_scalar_copies_cell(self) -> None:
         grid = make_grid()
         data = _ramp(grid)
         field = _field(grid, data)
@@ -160,7 +158,7 @@ class TestSlip:
             (DomainBoundaryPatch.Y_MINUS, 1),
         ],
     )
-    def test_vector_removes_normal_component(
+    def test_slip_vector_removes_normal_component(
         self, name: DomainBoundaryPatch, axis: int
     ) -> None:
         grid = make_grid()
@@ -176,7 +174,7 @@ class TestSlip:
         expected[:, axis] = 0.0
         torch.testing.assert_close(face, expected)
 
-    def test_tensor_mirror_zeroes_normal_shear(self) -> None:
+    def test_slip_tensor_mirror_zeroes_normal_shear(self) -> None:
         grid = make_grid()
         data = _ramp(grid, (3, 3))
         field = _field(grid, data)

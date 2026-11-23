@@ -26,6 +26,32 @@ def schemes() -> FvDiscretization:
     )
 
 
+@pytest.fixture(params=[None, 0.05], ids=["steady", "transient"])
+def dt(request: pytest.FixtureRequest) -> float | None:
+    """No time derivative, or one Euler step."""
+    return request.param
+
+
+@pytest.fixture
+def relaxed_solution() -> SolverProvider:
+    """Tight PBiCGStab solvers with relaxation 0.7 on every scalar field."""
+    names = "(T|G|k|epsilon|omega|nuTilda)"
+    return SolverProvider(
+        FvSolutionConfig.model_validate(
+            {
+                "solvers": {
+                    names: {
+                        "solver": "PBiCGStab",
+                        "tolerance": 1e-14,
+                        "relTol": 0,
+                    }
+                },
+                "relaxationFactors": {"equations": {names: 0.7}},
+            }
+        )
+    )
+
+
 @pytest.fixture
 def solution() -> SolverProvider:
     """Tight PBiCGStab solvers for every field of the small test cases."""

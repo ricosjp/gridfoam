@@ -94,134 +94,20 @@ _SIGNS = [-1.0, 2.0, -0.5, 0.0]
 _INFLOW = [True, False, True, False]
 
 
-class TestInletOutlet:
-    def test_inflow_faces_take_inlet_value(self) -> None:
-        grid = make_grid()
-        data = grid.cell_centers[:, 1].clone()
-        field = _field(grid, data)
-        patch = _patch(grid)
-        fraction, ref_v, ref_g = InletOutletBC(torch.tensor(5.0)).evaluate(
-            field, patch, phi=_phi(grid, _SIGNS)
-        )
-        assert fraction.tolist() == [float(flag) for flag in _INFLOW]
-        face = blend_boundary(field, patch, fraction, ref_v, ref_g)
-        owner = data[patch.adj_cells]
-        expected = torch.where(torch.tensor(_INFLOW), 5.0, owner)
-        torch.testing.assert_close(face, expected)
-
-    def test_vector_inlet_value(self) -> None:
-        grid = make_grid()
-        field = _field(grid, _uniform(grid, [1.0, 2.0, 3.0]))
-        inlet = torch.tensor([-1.0, 0.0, 0.0])
-        _, ref_v, _ = InletOutletBC(inlet).evaluate(
-            field, _patch(grid), phi=_phi(grid, _SIGNS)
-        )
-        assert ref_v[0].tolist() == [-1.0, 0.0, 0.0]
-        assert ref_v[1].tolist() == [0.0, 0.0, 0.0]
-
-
-class TestPressureInletOutletVelocity:
-    def test_outflow_copies_cell_velocity(self) -> None:
-        grid = make_grid()
-        field = _field(grid, _uniform(grid, [1.0, 2.0, 3.0]))
-        patch = _patch(grid)
-        fraction, ref_v, ref_g = PressureInletOutletVelocityBC().evaluate(
-            field, patch, phi=_phi(grid, [1.0] * 4)
-        )
-        assert not bool(fraction.any())
-        face = blend_boundary(field, patch, fraction, ref_v, ref_g)
-        torch.testing.assert_close(face, field.data[patch.adj_cells])
-
-    @pytest.mark.parametrize(
-        ("tangential", "expected"),
-        [
-            (None, [1.0, 0.0, 0.0]),
-            ([9.0, 2.0, 0.0], [1.0, 2.0, 0.0]),
-        ],
+def _evaluate_total_pressure(
+    dimension: PhlowerDimensionTensor,
+    **fields: CellField,
+) -> Tensor:
+    grid = make_grid()
+    pressure = _field(grid, _uniform(grid, 0.0), dimension)
+    _, ref_v, _ = TotalPressureBC(torch.tensor(10.0)).evaluate(
+        pressure,
+        _patch(grid),
+        velocity=_velocity(grid, [2.0, 0.0, 0.0]),
+        phi=_phi(grid, _SIGNS),
+        **fields,  # type: ignore[arg-type]
     )
-    def test_inflow_keeps_normal_and_reference_tangent(
-        self, tangential: list[float] | None, expected: list[float]
-    ) -> None:
-        grid = make_grid()
-        field = _field(grid, _uniform(grid, [1.0, 2.0, 3.0]))
-        patch = _patch(grid)
-        supplied = None if tangential is None else torch.tensor(tangential)
-        fraction, ref_v, ref_g = PressureInletOutletVelocityBC(
-            supplied
-        ).evaluate(field, patch, phi=_phi(grid, [-1.0] * 4))
-        torch.testing.assert_close(
-            fraction[0], torch.tensor([0.0, 1.0, 1.0], dtype=grid.dtype)
-        )
-        face = blend_boundary(field, patch, fraction, ref_v, ref_g)
-        torch.testing.assert_close(
-            face, torch.tensor(expected, dtype=grid.dtype).expand(4, 3)
-        )
-
-
-class TestTotalPressure:
-    @staticmethod
-    def _evaluate(
-        dimension: PhlowerDimensionTensor,
-        **fields: CellField,
-    ) -> Tensor:
-        grid = make_grid()
-        pressure = _field(grid, _uniform(grid, 0.0), dimension)
-        _, ref_v, _ = TotalPressureBC(torch.tensor(10.0)).evaluate(
-            pressure,
-            _patch(grid),
-            velocity=_velocity(grid, [2.0, 0.0, 0.0]),
-            phi=_phi(grid, _SIGNS),
-            **fields,  # type: ignore[arg-type]
-        )
-        return ref_v
-
-    def test_kinematic_subtracts_inflow_head(self) -> None:
-        ref_v = self._evaluate(dimKinematicPressure)
-        assert ref_v.tolist() == [8.0, 10.0, 8.0, 10.0]
-
-    def test_static_pressure_uses_density(self) -> None:
-        grid = make_grid()
-        rho = correct_boundary(_field(grid, _uniform(grid, 3.0), dimDensity))
-        ref_v = self._evaluate(dimPressure, rho=rho)
-        assert ref_v.tolist() == [4.0, 10.0, 4.0, 10.0]
-
-    def test_compressible_pressure_uses_psi(self) -> None:
-        grid = make_grid()
-        psi = correct_boundary(
-            _field(grid, _uniform(grid, 0.5), dimCompressibility)
-        )
-        ref_v = self._evaluate(dimPressure, psi=psi)
-        expected = [10.0 / 2.0, 10.0, 10.0 / 2.0, 10.0]
-        torch.testing.assert_close(
-            ref_v, torch.tensor(expected, dtype=torch.float64)
-        )
-
-
-class TestFixedFluxPressure:
-    @pytest.mark.parametrize("rho", [None, 2.0])
-    def test_gradient_matches_predicted_flux(self, rho: float | None) -> None:
-        grid = make_grid()
-        patch = _patch(grid)
-        pressure = _field(grid, _uniform(grid, 0.0), dimKinematicPressure)
-        r_at_u = correct_boundary(_field(grid, _uniform(grid, 4.0), dimTime))
-        density = (
-            None
-            if rho is None
-            else correct_boundary(_field(grid, _uniform(grid, rho)))
-        )
-        phi_hby_a = _phi(grid, [0.1, 0.0, 0.05, -0.05])
-        fraction, ref_v, ref_g = FixedFluxPressureBC().evaluate(
-            pressure,
-            patch,
-            phi_hby_a=phi_hby_a,
-            r_at_u=r_at_u,
-            velocity=_velocity(grid, [1.0, 0.0, 0.0]),
-            rho=density,
-        )
-        assert not bool(fraction.any()) and not bool(ref_v.any())
-        target = (1.0 if rho is None else rho) * 0.025
-        predicted = torch.tensor([0.1, 0.0, 0.05, -0.05], dtype=grid.dtype)
-        torch.testing.assert_close(ref_g, (predicted - target) / (0.025 * 4.0))
+    return ref_v
 
 
 class TestErrorHandling:
@@ -254,7 +140,7 @@ class TestErrorHandling:
         self, dimension: PhlowerDimensionTensor, message: str
     ) -> None:
         with pytest.raises(ValueError, match=message):
-            TestTotalPressure._evaluate(dimension)
+            _evaluate_total_pressure(dimension)
 
     def test_total_pressure_needs_evaluated_velocity(self) -> None:
         grid = make_grid()
@@ -280,6 +166,116 @@ class TestErrorHandling:
                 r_at_u=velocity,
                 velocity=velocity,
             )
+
+
+class TestNumerics:
+    def test_inlet_outlet_inflow_faces_take_inlet_value(self) -> None:
+        grid = make_grid()
+        data = grid.cell_centers[:, 1].clone()
+        field = _field(grid, data)
+        patch = _patch(grid)
+        fraction, ref_v, ref_g = InletOutletBC(torch.tensor(5.0)).evaluate(
+            field, patch, phi=_phi(grid, _SIGNS)
+        )
+        assert fraction.tolist() == [float(flag) for flag in _INFLOW]
+        face = blend_boundary(field, patch, fraction, ref_v, ref_g)
+        owner = data[patch.adj_cells]
+        expected = torch.where(torch.tensor(_INFLOW), 5.0, owner)
+        torch.testing.assert_close(face, expected)
+
+    def test_inlet_outlet_vector_inlet_value(self) -> None:
+        grid = make_grid()
+        field = _field(grid, _uniform(grid, [1.0, 2.0, 3.0]))
+        inlet = torch.tensor([-1.0, 0.0, 0.0])
+        _, ref_v, _ = InletOutletBC(inlet).evaluate(
+            field, _patch(grid), phi=_phi(grid, _SIGNS)
+        )
+        assert ref_v[0].tolist() == [-1.0, 0.0, 0.0]
+        assert ref_v[1].tolist() == [0.0, 0.0, 0.0]
+
+    def test_pressure_inlet_outlet_outflow_copies_cell_velocity(self) -> None:
+        grid = make_grid()
+        field = _field(grid, _uniform(grid, [1.0, 2.0, 3.0]))
+        patch = _patch(grid)
+        fraction, ref_v, ref_g = PressureInletOutletVelocityBC().evaluate(
+            field, patch, phi=_phi(grid, [1.0] * 4)
+        )
+        assert not bool(fraction.any())
+        face = blend_boundary(field, patch, fraction, ref_v, ref_g)
+        torch.testing.assert_close(face, field.data[patch.adj_cells])
+
+    @pytest.mark.parametrize(
+        ("tangential", "expected"),
+        [
+            (None, [1.0, 0.0, 0.0]),
+            ([9.0, 2.0, 0.0], [1.0, 2.0, 0.0]),
+        ],
+    )
+    def test_pressure_inlet_outlet_inflow_keeps_normal_and_reference_tangent(
+        self, tangential: list[float] | None, expected: list[float]
+    ) -> None:
+        grid = make_grid()
+        field = _field(grid, _uniform(grid, [1.0, 2.0, 3.0]))
+        patch = _patch(grid)
+        supplied = None if tangential is None else torch.tensor(tangential)
+        fraction, ref_v, ref_g = PressureInletOutletVelocityBC(
+            supplied
+        ).evaluate(field, patch, phi=_phi(grid, [-1.0] * 4))
+        torch.testing.assert_close(
+            fraction[0], torch.tensor([0.0, 1.0, 1.0], dtype=grid.dtype)
+        )
+        face = blend_boundary(field, patch, fraction, ref_v, ref_g)
+        torch.testing.assert_close(
+            face, torch.tensor(expected, dtype=grid.dtype).expand(4, 3)
+        )
+
+    def test_total_pressure_kinematic_subtracts_inflow_head(self) -> None:
+        ref_v = _evaluate_total_pressure(dimKinematicPressure)
+        assert ref_v.tolist() == [8.0, 10.0, 8.0, 10.0]
+
+    def test_total_pressure_static_uses_density(self) -> None:
+        grid = make_grid()
+        rho = correct_boundary(_field(grid, _uniform(grid, 3.0), dimDensity))
+        ref_v = _evaluate_total_pressure(dimPressure, rho=rho)
+        assert ref_v.tolist() == [4.0, 10.0, 4.0, 10.0]
+
+    def test_total_pressure_compressible_uses_psi(self) -> None:
+        grid = make_grid()
+        psi = correct_boundary(
+            _field(grid, _uniform(grid, 0.5), dimCompressibility)
+        )
+        ref_v = _evaluate_total_pressure(dimPressure, psi=psi)
+        expected = [10.0 / 2.0, 10.0, 10.0 / 2.0, 10.0]
+        torch.testing.assert_close(
+            ref_v, torch.tensor(expected, dtype=torch.float64)
+        )
+
+    @pytest.mark.parametrize("rho", [None, 2.0])
+    def test_fixed_flux_pressure_gradient_matches_predicted_flux(
+        self, rho: float | None
+    ) -> None:
+        grid = make_grid()
+        patch = _patch(grid)
+        pressure = _field(grid, _uniform(grid, 0.0), dimKinematicPressure)
+        r_at_u = correct_boundary(_field(grid, _uniform(grid, 4.0), dimTime))
+        density = (
+            None
+            if rho is None
+            else correct_boundary(_field(grid, _uniform(grid, rho)))
+        )
+        phi_hby_a = _phi(grid, [0.1, 0.0, 0.05, -0.05])
+        fraction, ref_v, ref_g = FixedFluxPressureBC().evaluate(
+            pressure,
+            patch,
+            phi_hby_a=phi_hby_a,
+            r_at_u=r_at_u,
+            velocity=_velocity(grid, [1.0, 0.0, 0.0]),
+            rho=density,
+        )
+        assert not bool(fraction.any()) and not bool(ref_v.any())
+        target = (1.0 if rho is None else rho) * 0.025
+        predicted = torch.tensor([0.1, 0.0, 0.05, -0.05], dtype=grid.dtype)
+        torch.testing.assert_close(ref_g, (predicted - target) / (0.025 * 4.0))
 
 
 def _inflow_velocity(grid: AxisProjectedGrid) -> Tensor:

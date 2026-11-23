@@ -86,11 +86,11 @@ def _x_plus(phi: FaceField) -> Tensor:
 _INFLOW = [-0.025] * 4
 
 
-class TestNeedsReference:
-    def test_no_boundary(self) -> None:
+class TestNumerics:
+    def test_needs_reference_without_boundary(self) -> None:
         assert needs_reference(CellField.zeros(make_grid(), dimVelocity))
 
-    def test_only_gradient_patches(self) -> None:
+    def test_needs_reference_with_only_gradient_patches(self) -> None:
         assert needs_reference(_pressure(make_grid()))
 
     @pytest.mark.parametrize(
@@ -100,14 +100,14 @@ class TestNeedsReference:
             TotalPressureBC(torch.tensor(0.0)),
         ],
     )
-    def test_fixed_value_patch(self, condition: BoundaryCondition) -> None:
+    def test_fixed_value_patch_needs_no_reference(
+        self, condition: BoundaryCondition
+    ) -> None:
         assert not needs_reference(_pressure(make_grid(), condition))
 
-    def test_velocity_inlet_fixes_value(self) -> None:
+    def test_velocity_inlet_fixes_value_and_needs_no_reference(self) -> None:
         assert not needs_reference(_velocity(make_grid()))
 
-
-class TestNumerics:
     def test_outflow_scaled_to_inflow(self) -> None:
         grid = make_grid()
         phi = _flux(grid, _INFLOW, [0.0125] * 4)

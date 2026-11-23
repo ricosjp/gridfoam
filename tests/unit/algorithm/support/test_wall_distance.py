@@ -48,8 +48,8 @@ def _field(
     )
 
 
-class TestWallPatchNames:
-    def test_union_over_fields(self) -> None:
+class TestNumerics:
+    def test_wall_patch_names_union_over_fields(self) -> None:
         grid = make_grid()
         fields: dict[FieldName, CellField] = {
             field_name("U"): _field(grid, {_P.Y_MINUS: NoSlipBC()}, (3,)),
@@ -61,13 +61,11 @@ class TestWallPatchNames:
         }
         assert wall_patch_names(fields) == frozenset({_P.Y_MINUS, _P.Y_PLUS})
 
-    def test_no_wall_conditions(self) -> None:
+    def test_no_wall_conditions_give_no_wall_patches(self) -> None:
         grid = make_grid()
         fields = {field_name("p"): _field(grid, {})}
         assert wall_patch_names(fields) == frozenset()
 
-
-class TestNumerics:
     @pytest.mark.parametrize(
         ("patches", "axis", "two_sided"),
         [

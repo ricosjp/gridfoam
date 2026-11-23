@@ -161,8 +161,8 @@ class TestErrorHandling:
             problem.step(problem.initial_state(params), params)
 
 
-class TestState:
-    """The problem exposes the packed flow state and one SIMPLE step."""
+class TestNumerics:
+    """Single SIMPLE steps and the converged cavity with its sensitivities."""
 
     def test_initial_state_is_the_packed_template(self, cavity: Cavity) -> None:
         state = cavity.problem().initial_state(_parameters(lid=2.0))
@@ -199,7 +199,9 @@ class TestState:
         for a, b in zip(first, second, strict=True):
             torch.testing.assert_close(a, b)
 
-    def test_lid_drives_the_top_row_forward(self, cavity: Cavity) -> None:
+    def test_single_step_lid_drives_the_top_row_forward(
+        self, cavity: Cavity
+    ) -> None:
         problem = cavity.problem()
         params = _parameters(lid=1.0)
         state = problem.step(problem.initial_state(params), params)
@@ -207,7 +209,9 @@ class TestState:
         top = cavity.grid.cell_centers[:, 1] > 0.75
         assert bool((velocity.data[top, 0] > 0.0).all())
 
-    def test_still_lid_leaves_the_fluid_at_rest(self, cavity: Cavity) -> None:
+    def test_single_step_still_lid_leaves_the_fluid_at_rest(
+        self, cavity: Cavity
+    ) -> None:
         problem = cavity.problem()
         params = _parameters(lid=0.0)
         state = problem.step(problem.initial_state(params), params)
@@ -237,11 +241,9 @@ class TestState:
         torch.testing.assert_close(flow.pressure.data, state[7])
         torch.testing.assert_close(flow.phi.pack(), state[-1])
 
-
-class TestFixedPoint:
-    """The converged cavity and its sensitivities."""
-
-    def test_converges_to_a_steady_state(self, cavity: Cavity) -> None:
+    def test_fixed_point_converges_to_a_steady_state(
+        self, cavity: Cavity
+    ) -> None:
         problem = cavity.problem()
         params = _parameters()
         result = FixedPointAdjoint(forward=TIGHT, backward=TIGHT).solve(
@@ -267,13 +269,15 @@ class TestFixedPoint:
     @pytest.mark.parametrize(
         ("nu", "lid"), [(0.1, 1.0), (0.05, 2.0)], ids=["viscous", "fast"]
     )
-    def test_upper_flow_follows_the_lid(
+    def test_converged_upper_flow_follows_the_lid(
         self, cavity: Cavity, nu: float, lid: float
     ) -> None:
         mean = _solve_mean(cavity, nu, lid)
         assert 0.0 < mean < lid
 
-    def test_gradient_matches_finite_differences(self, cavity: Cavity) -> None:
+    def test_fixed_point_gradient_matches_finite_differences(
+        self, cavity: Cavity
+    ) -> None:
         nu, lid = _parameters(0.1, 1.0, grad=True)
         params = (nu, lid)
         result = FixedPointAdjoint(forward=TIGHT, backward=TIGHT).solve(

@@ -76,10 +76,10 @@ class TestErrorHandling:
             IterationControl().check((_vector(1.0),), (_vector(bad),), 1)
 
 
-class TestCheck:
-    """Convergence is judged per block with absolute and relative scales."""
+class TestNumerics:
+    """Per-block convergence checks and the records they produce."""
 
-    def test_defaults(self) -> None:
+    def test_iteration_control_defaults(self) -> None:
         control = IterationControl()
         assert control.max_iterations == 1000
         assert control.atol == 1e-9
@@ -105,7 +105,7 @@ class TestCheck:
         ("delta", "converged"),
         [(0.5, True), (1.0, True), (1.5, False)],
     )
-    def test_threshold_is_the_tolerance_scale(
+    def test_convergence_threshold_is_the_tolerance_scale(
         self, delta: float, converged: bool
     ) -> None:
         control = IterationControl(atol=1.0, rtol=0.0)
@@ -148,10 +148,6 @@ class TestCheck:
         assert current.requires_grad
         current.sum().backward()
         assert leaf.grad is not None
-
-
-class TestRecords:
-    """Failure and diagnostic records carry their reports."""
 
     def test_convergence_error_names_the_stage(self) -> None:
         report = IterationReport(12, False, (0.5,), 4.25)
