@@ -1,10 +1,15 @@
-"""Laminar backward-facing step, expansion ratio 2, Re_h = 100.
+"""Laminar backward-facing step, expansion ratio 2, ``Re_H = 200``.
 
-The inlet is a parabola of mean speed 1 on a channel of height 1.
-``nu = 0.01``, so ``Re_h = U_mean h / nu = 100``.  The step occupies
-``x <= 2``.  Erturk (2008) gives a reattachment near ``2.9`` step
-heights for this laminar expansion.  The figure is the streamwise
-velocity in the cells on the downstream floor.
+Step height ``h = 1``, inlet channel height ``h`` and downstream channel
+height ``H = 2h``.  The inlet is a parabola of mean speed 1 and
+``nu = 0.01``.  The literature on this geometry (Armaly et al. 1983,
+Erturk 2008) defines the Reynolds number with the mean inlet speed and
+``H``, equal to the inlet hydraulic diameter ``2h``, so ``Re_H = 200``
+(``Re_h = 100``).  At that Reynolds number the lower-wall reattachment
+lies at ``x_r/h = 4.95`` (Katsoudas et al. 2025, Table 1).  The
+reattachment point is where the streamwise velocity in the floor cells
+turns positive behind the step; it must lie within 10 % of the
+reference.
 
 Run from the repository root:
 
@@ -27,28 +32,27 @@ from gridfoam.runner.fields import initialise_flow
 
 _STEP = 2.0
 _HEIGHT = 1.0
-_REFERENCE = 2.9
+_SPACING = 2.0 / 32.0
+_REFERENCE = 4.95
+_BAND = (0.9 * _REFERENCE, 1.1 * _REFERENCE)
 _HERE = Path(__file__).resolve().parent
 _CASE = _HERE / "case.yaml"
 _PLOT = _HERE / "plots" / "reattachment.png"
 
 
 def main() -> None:
-    """Run the step and write the floor velocity."""
+    """Run the step, plot the floor velocity and check ``x_r``."""
     state = _run()
-    x_coord, speed = _floor(state)
-    station = _reattachment(x_coord, speed)
-    length = float("nan")
-    if station is not None:
-        length = (station - _STEP) / _HEIGHT
+    x_coord, speed = _floor(state.velocity.grid, state.velocity.data)
+    length = _reattachment(x_coord, speed)
+    shown = float("nan") if length is None else length
     print(
-        f"steps {state.index}, converged {state.converged}, "
-        f"x_r/h = {length:.2f}"
+        f"steps {state.index}, converged {state.converged}, x_r/h = {shown:.2f}"
     )
-    _plot(x_coord, speed, station)
+    _plot(x_coord, speed, length)
     print(_PLOT)
-    if station is None or not 1.5 <= length <= 6.0:
-        raise SystemExit("reattachment is outside the laminar range")
+    if length is None or not _BAND[0] <= length <= _BAND[1]:
+        raise SystemExit("reattachment is outside the expected range")
 
 
 def _run() -> RunState:
@@ -70,8 +74,7 @@ def _set_inlet(case: Simulation, index: int, time: float) -> None:
 
 def _inlet(mesh: IGrid) -> Tensor:
     """``u = 6 y' (1 - y')`` on the inlet channel ``y in [1, 2]``."""
-    blocks = mesh.patches[DomainBoundaryPatch.X_MINUS]
-    patch = blocks[0]
+    patch = mesh.patches[DomainBoundaryPatch.X_MINUS][0]
     y_coord = mesh.cell_centers[patch.adj_cells, 1] + patch.d_vec[:, 1]
     height = (y_coord - _HEIGHT).clamp(0.0, _HEIGHT)
     speed = 6.0 * height * (1.0 - height)
@@ -80,58 +83,58 @@ def _inlet(mesh: IGrid) -> Tensor:
     return value
 
 
-def _floor(state: RunState) -> tuple[Tensor, Tensor]:
-    """Lowest cell in each column downstream of the step."""
-    velocity = state.velocity
-    centers = velocity.grid.cell_centers
-    dx = 16.0 / 80.0
-    dy = 2.0 / 32.0
-    index = torch.round(centers[:, 0] / dx - 0.5).to(torch.long)
-    downstream = centers[:, 0] > _STEP + dx
-    chosen_x: list[float] = []
-    chosen_u: list[float] = []
-    for column in torch.unique(index[downstream]).tolist():
-        mask = downstream & (index == column)
-        local = torch.where(mask)[0]
-        nearest = local[torch.argmin(centers[local, 1])]
-        if float(centers[nearest, 1]) > 2.0 * dy:
-            continue
-        chosen_x.append(float(centers[nearest, 0]))
-        chosen_u.append(float(velocity.data[nearest, 0]))
-    order = sorted(range(len(chosen_x)), key=chosen_x.__getitem__)
-    x_coord = torch.tensor([chosen_x[i] for i in order], dtype=torch.float64)
-    speed = torch.tensor([chosen_u[i] for i in order], dtype=torch.float64)
-    return x_coord, speed
+def _floor(grid: IGrid, velocity: Tensor) -> tuple[Tensor, Tensor]:
+    """Cells of the lowest row behind the step, ordered by ``x``.
+
+    Returns the distance behind the step over ``h`` and ``u``.
+    """
+    centres = grid.cell_centers
+    row = (centres[:, 1] < _SPACING) & (centres[:, 0] > _STEP)
+    order = torch.argsort(centres[row, 0])
+    x_coord = (centres[row, 0][order] - _STEP) / _HEIGHT
+    return x_coord.cpu(), velocity[row, 0][order].cpu()
 
 
 def _reattachment(x_coord: Tensor, speed: Tensor) -> float | None:
-    """First return to positive ``u`` after a negative sample."""
-    negative = False
-    for place, value in zip(x_coord.tolist(), speed.tolist(), strict=True):
-        if value < 0.0:
-            negative = True
-        elif negative and value >= 0.0:
-            return float(place)
-    return None
+    """Last sign change from negative to positive ``u`` behind the step.
+
+    The crossing is interpolated linearly between the two floor cells.
+    """
+    found = None
+    for index in range(1, x_coord.numel()):
+        before, after = float(speed[index - 1]), float(speed[index])
+        if before < 0.0 <= after:
+            x0, x1 = float(x_coord[index - 1]), float(x_coord[index])
+            found = x0 + (x1 - x0) * (-before) / (after - before)
+    return found
 
 
-def _plot(x_coord: Tensor, speed: Tensor, station: float | None) -> None:
-    """Floor velocity and the reference reattachment station."""
-    figure, axis = plt.subplots(figsize=(7.0, 4.5))
+def _plot(x_coord: Tensor, speed: Tensor, length: float | None) -> None:
+    """Floor velocity, the reference and the computed reattachment."""
+    figure, axis = plt.subplots(figsize=(7.5, 4.5))
     axis.axhline(0.0, color="0.5", linewidth=0.8)
-    axis.plot(x_coord.numpy(), speed.numpy(), marker="o", label="floor u")
+    axis.axvspan(
+        _BAND[0], _BAND[1], color="0.92", label="acceptance band (+-10 %)"
+    )
     axis.axvline(
-        _STEP + _REFERENCE * _HEIGHT,
+        _REFERENCE,
         color="black",
         linestyle="--",
-        label="Erturk x_r/h = 2.9",
+        label=f"literature x_r/h = {_REFERENCE:.2f}",
     )
-    if station is not None:
-        axis.axvline(station, color="C1", linestyle=":", label="numerical")
-    axis.set_xlabel("x")
-    axis.set_ylabel("u")
-    axis.set_title("Backward-facing step, Re_h = 100")
-    axis.legend(loc="best")
+    axis.plot(x_coord.numpy(), speed.numpy(), color="C0", label="gridfoam")
+    if length is not None:
+        axis.axvline(
+            length,
+            color="C0",
+            linestyle=":",
+            label=f"gridfoam x_r/h = {length:.2f}",
+        )
+    axis.set_xlim(0.0, 14.0)
+    axis.set_xlabel("x / h behind the step")
+    axis.set_ylabel("u / U_mean in the floor cells")
+    axis.set_title("Laminar backward-facing step, Re_H = 200 (Re_h = 100)")
+    axis.legend(loc="lower right")
     figure.tight_layout()
     _PLOT.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(_PLOT, dpi=120)

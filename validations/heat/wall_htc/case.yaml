@@ -110,7 +110,8 @@ simulator:
           type: externalWallHeatFluxTemperature
           patches: [domain:yPlus]
           mode: coefficient
-          h: 1.0e6
+          # h / rhoCpRef = 2 against the conductance nu/Pr / L = 1.
+          h: 2000.0
           Ta: 1.0
         frontAndBack:
           type: empty
@@ -128,7 +129,7 @@ simulator:
       TRef: 0.0
       Pr: 1.0
       Prt: 1.0
-      rhoCpRef: 1.0
+      rhoCpRef: 1000.0
       g: [0.0, -9.81, 0.0]
       hRef: 0.0
     radiation:

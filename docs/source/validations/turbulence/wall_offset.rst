@@ -47,9 +47,13 @@ centre:
   cell value :math:`U_P` is the mean of the wall law over
   :math:`[y_1, y_2]`.
 * ``epsilonWallFunction`` and ``omegaWallFunction`` fix the wall cell to
-  the mean of :math:`\varepsilon` or :math:`\omega = \varepsilon /
-  (C_\mu k)` over the same interval, so the viscous branch of
-  :math:`\omega`, which diverges as :math:`y \to 0`, never enters.
+  :math:`\varepsilon` or :math:`\omega = \varepsilon/(C_\mu k)` read at
+  the centroid :math:`(y_1 + y_2)/2` of the fluid part of the cell, the
+  cell centre on a domain wall.  The centroid lies at least a quarter cell
+  from the wall, so the values stay finite however close the centre is.
+  A mean over :math:`[y_1, y_2]` is not used: these quantities grow like
+  :math:`1/y`, and the mean over a coarse wall cell is dominated by the
+  wall and carried downstream.
 * ``alphatWallFunction`` chooses :math:`\alpha_{t,w}` so that
   :math:`(\nu/Pr + \alpha_{t,w})\,(T_w - T_P) / y_c` carries the wall heat
   flux when :math:`T_P` is the mean of the thermal law over
@@ -91,13 +95,13 @@ How to read the figure
   cut does not matter.
 
 What good looks like
-  For both closures the mean gaps on :math:`30 < y^+ < 300` stay below 2
+  For both closures the mean gaps on :math:`30 < y^+ < 300` stay below 1.25
   and the centreline :math:`u^+` and :math:`T^+` vary by less than 2
   across the sweep.  Reading the wall laws at the centre instead, the
   centreline moved by about 10 in :math:`u^+` with the centre at
   :math:`y^+ \approx 4`, and by about 6 in :math:`T^+` with the centre at
   :math:`y^+ \approx 7`.  The
-  remaining spread of about 1.5 comes from the linear flux between the
+  remaining spread of about 0.9 comes from the linear flux between the
   first two centres, which cannot follow the logarithmic profile.
 
 References

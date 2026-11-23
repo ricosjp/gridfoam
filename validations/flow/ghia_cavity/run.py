@@ -1,8 +1,7 @@
 """Lid-driven cavity at Re = 100 against Ghia, Ghia and Shin (1982).
 
-The centreline samples are Table I of that paper.  The mesh is 41x41,
-coarser than Ghia's 129x129, so the comparison is the shape of the
-two centreline profiles.
+The centreline samples are Tables I (u) and II (v) of that paper.  The
+mesh is 41x41, coarser than Ghia's 129x129.
 
 Run from the repository root:
 
@@ -78,7 +77,10 @@ def main() -> None:
     )
     _plot(y_coord, u_vel, x_coord, v_vel)
     print(_PLOT)
-    if u_error > 0.08 or v_error > 0.08:
+    if not state.converged:
+        raise SystemExit("cavity did not reach the residual control")
+    # About 3x the converged error: Re = 50 (0.018) or Stokes flow fails.
+    if u_error > 0.008 or v_error > 0.008:
         raise SystemExit("centreline left the Ghia sample")
 
 

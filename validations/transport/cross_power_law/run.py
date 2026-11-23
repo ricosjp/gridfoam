@@ -76,7 +76,8 @@ def main() -> None:
     print(f"max |u - Cross| = {error:.3e}")
     _plot(y_coord, velocity, exact)
     print(_PLOT)
-    if error > 5e-2:
+    # Observed 4e-3; constant nu or a sqrt(2) strain-rate error exceeds 0.08.
+    if error > 1e-2:
         raise SystemExit("Cross profile left the integrated channel")
 
 

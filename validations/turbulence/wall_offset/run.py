@@ -104,8 +104,8 @@ _OFFSETS = 6
 _ITERS = 300
 _TOLERANCE = 1.0e-5
 _RELAX = 0.4
-_LOG_GAP = 2.0
-# The linear flux between the first two centres still leaves ~1.5 u+.
+_LOG_GAP = 1.25
+# The linear flux between the first two centres still leaves ~0.9 u+.
 _CENTRE_SPREAD = 2.0
 _PR = 0.7
 _PRT = 0.85

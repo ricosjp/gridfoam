@@ -16,7 +16,7 @@ fluxel:
 simulator:
   control:
     deltaT: 1.0
-    endTime: 200
+    endTime: 2000
     writeControl: timeStep
     writeInterval: 1000
     precision: float64

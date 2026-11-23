@@ -52,7 +52,8 @@ def main() -> None:
         error = float((values - exact).abs().max())
         worst = max(worst, error)
         print(f"t = {time}: max |T - exact| = {error:.3e}")
-    if worst > 1e-2:
+    # About 2x the observed 1.9e-3: a 5 % diffusivity error fails.
+    if worst > 4e-3:
         raise SystemExit("diffusion left the decaying sine")
     _plot(snapshots)
     print(_PLOT)

@@ -57,6 +57,12 @@ these cases directly with ``uv run python -m gridfoam.runner PATH_TO_CASE``.
      - External flow around an Ahmed body.
    * - ``motorBike_laminar``
      - Laminar external flow around a motorbike geometry.
+   * - ``ahmed_body_rans``
+     - The Ahmed body at :math:`Re \approx 2.8\times10^6` with ``kOmegaSST``
+       and wall functions.
+   * - ``motorBike_rans``
+     - The motorbike with ``kOmegaSST`` and wall functions, as in the
+       OpenFOAM ``motorBike`` tutorial.
 
 External-flow cases use larger geometries and may take substantially longer
 than the cavity. Check the mesh resolution and run duration before starting.

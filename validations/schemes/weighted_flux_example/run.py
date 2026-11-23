@@ -62,12 +62,14 @@ def main() -> None:
     heat_flux: dict[str, tuple[Tensor, Tensor]] = {}
     errors: dict[str, float] = {}
     flux_errors: dict[str, float] = {}
+    worst: dict[str, float] = {}
     for label, scheme in _SCHEMES:
         z_coord, values, flux_z = _solve(scheme)
         temperature[label] = (z_coord, values)
         heat_flux[label] = (z_coord, flux_z)
         gap = values - _analytical_temperature(z_coord)
         errors[label] = float(gap.abs().mean())
+        worst[label] = float(gap.abs().max())
         expected = _analytical_flux()
         flux_errors[label] = float((flux_z - expected).abs().mean())
         print(
@@ -78,6 +80,13 @@ def main() -> None:
     harmonic = "harmonic interpolation"
     if errors[harmonic] >= errors[linear]:
         raise SystemExit("harmonic is not closer to the analytical temperature")
+    # The interface face lies midway between two centres, so harmonic
+    # interpolation reproduces the piecewise-linear profile; what is left
+    # is the linear-solver tolerance against the 1e6 contrast (~3e-6).
+    if worst[harmonic] > 1e-5:
+        raise SystemExit(
+            f"harmonic misses the analytical temperature: {worst[harmonic]:.2e}"
+        )
     # A Gauss linear gradient does not recover the continuous flux.
     # The tutorial's third curve, ``Gauss weightedFlux DT``, does.
     _plot_temperature(temperature)

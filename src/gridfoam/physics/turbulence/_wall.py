@@ -68,11 +68,12 @@ def wall_generation(
 ) -> Float[Tensor, " C"]:
     """Override production in wall cells with the wall-shear work.
 
-    Each wall-cell function face contributes
-    ``|Sf| (nu + nut_w) |U_t| / s * u_k Lambda / kappa``, the discrete wall
-    shear times the log-layer velocity gradient integrated over the cell.
-    The sum is divided by the same weight as the wall dissipation, so the
-    two balance in equilibrium. ``nut_w`` is the face value of ``nut``,
+    Each wall-cell function face contributes the discrete wall shear
+    ``(nu + nut_w) |U_t| / s`` times the log-law velocity gradient
+    ``u_k / (kappa y_c)`` at the centroid ``y_c`` of the fluid part of the
+    cell, weighted like the wall dissipation, so the two balance in
+    equilibrium. A centroid inside the viscous sublayer adds no
+    production, as in OpenFOAM. ``nut_w`` is the face value of ``nut``,
     ``U_t`` the tangential velocity relative to the wall and ``s`` the
     axial distance, so a grazing axis stays finite. Cells without a
     weighted face keep ``generation``.
@@ -132,7 +133,7 @@ def wall_generation(
                 on_wall, shear / safe_s, torch.zeros_like(shear)
             )
             layer = condition.face_layer(patch, nu=nu, k=k)
-            value = patch.mag_Sf * shear * condition.shear_work(layer)
+            value = layer.weight * shear * condition.log_gradient(layer)
             total = total.index_add(0, cells, value)
             weight = weight.index_add(0, cells, layer.weight)
     mean, has_wall = weighted_cell_mean(total, weight)

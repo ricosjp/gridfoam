@@ -76,6 +76,7 @@ re-run every script.
 
    turbulence/channel
    turbulence/wall_offset
+   turbulence/backward_step
 
 .. toctree::
    :maxdepth: 1

@@ -36,6 +36,10 @@ example:
      - External flow around an Ahmed body.
    * - ``motorBike_laminar``
      - Laminar flow around a motorbike geometry.
+   * - ``ahmed_body_rans``
+     - Turbulent (``kOmegaSST``) flow around the Ahmed body, in air.
+   * - ``motorBike_rans``
+     - Turbulent (``kOmegaSST``) flow around the motorbike, in air.
    * - ``conduction``
      - Steady wall conduction with buoyancy disabled.
    * - ``heated_cavity``
@@ -47,6 +51,12 @@ is present and OpenFOAM is configured, run it from the repository root:
 .. code-block:: console
 
    $ ./examples/cavity/openfoam/Allrun
+
+The ``_rans`` examples share their geometry with the laminar examples of the
+same body and use ``nu = 1.5e-5`` with ``kOmegaSST``, ``kqRWallFunction``,
+``omegaWallFunction`` and ``nutkWallFunction`` in both solvers.  Both write
+force coefficients: gridfoam to ``gridfoam/outputs/coefficients.csv`` and
+OpenFOAM to ``openfoam/postProcessing/forceCoeffs1``.
 
 For numerical comparisons with reference profiles, see :doc:`../validations/index`.
 The heat-transfer-coefficient wall case is documented under

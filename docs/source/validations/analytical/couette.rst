@@ -52,7 +52,9 @@ What good looks like
   On an orthogonal mesh the discrete Laplacian is exact for a linear
   field, so the markers should sit on the line to machine precision.
   A systematic bend means the boundary linearisation or the Laplacian
-  coefficients are wrong.
+  coefficients are wrong.  The linear profile does not depend on the
+  viscosity, so this case cannot detect a wrong viscosity; the
+  Poiseuille and Stokes cases do.
 
 Run::
 

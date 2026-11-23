@@ -8,8 +8,9 @@ Purpose
 -------
 
 Confirm that ``externalWallHeatFluxTemperature`` in ``coefficient``
-mode, with a large heat-transfer coefficient, recovers the same linear
-temperature as an isothermal hot wall.
+mode exchanges the right heat through a finite heat-transfer
+coefficient, including the ``rhoCpRef`` conversion of :math:`h` into the
+kinematic temperature equation.
 
 Benchmark origin
 ----------------
@@ -30,9 +31,16 @@ conduction inside the domain; this case additionally checks heat exchange
 across the hot boundary.  Heat enters the domain when :math:`T_w < T_a`,
 so :math:`q_{\mathrm{out}}` is negative.
 
-A very large :math:`h` drives the wall temperature to :math:`T_a`.
-Heat-transfer verification suites use that Robin condition as a
-stand-in for a prescribed wall temperature.  This page keeps the
+In the kinematic temperature equation the coefficient enters as
+:math:`h_k = h/(\rho c_p)_{\mathrm{ref}}`.  For a slab of thickness
+:math:`L` with conductivity :math:`\kappa = \nu/Pr`, the heat balance of
+this Robin condition gives a straight profile whose wall temperature
+
+.. math::
+
+   T_w = \frac{h_k}{h_k + \kappa/L}\,T_a
+
+lies between the cold wall and the ambient.  This page keeps the
 conduction slab and changes only the hot wall, so the check isolates
 that boundary condition.  It covers the single-region heat wall path.
 Axis-projected IBM has no solid-region mesh, so multi-region conjugate
@@ -47,15 +55,15 @@ Method
    :width: 100%
 
    Left: the upper wall exchanges heat with the prescribed ambient through
-   :math:`h`. Right: the large-:math:`h` limit used as the reference in
-   Results; the finite-:math:`h` solution approaches this line.
+   :math:`h`. Right: the limit of a very large :math:`h`; the finite
+   :math:`h` used in Results gives a wall temperature below the ambient.
 
 Steady SIMPLE with ``properties.boussinesq`` enabled but
 :math:`\beta = 0`, so buoyancy vanishes.  The cold wall is
 :math:`T = 0`.  The hot wall is
 
 * mode ``coefficient``
-* :math:`h = 10^{6}`
+* :math:`h = 2000` with ``rhoCpRef`` :math:`= 1000`, so :math:`h_k = 2`
 * :math:`T_a = 1`
 
 and the energy equation reduces to
@@ -66,30 +74,31 @@ and the energy equation reduces to
    \quad\text{on}\quad
    y \in [0, 1].
 
-As :math:`h` tends to infinity, the profile approaches :math:`T = y`.
-At finite :math:`h`, the wall temperature is slightly below the ambient
-temperature.  The large value used here makes the two cases look almost
-identical on a temperature plot.  Velocity should remain zero.
+With :math:`\kappa = \nu/Pr = 1` and :math:`L = 1` the exact solution is
+:math:`T = \tfrac23 y`.  Finite volumes reproduce a linear profile
+exactly, so the check is to round-off: a wrong :math:`h`, a wrong
+conductivity, or ``rhoCpRef`` applied the wrong way moves :math:`T_w`.
+Velocity should remain zero.
 Pressure uses ``fixedFluxPressure``; inactive faces are ``empty``.
 
 Results
 -------
 
 .. figure:: /_static/validations/heat/wall_htc/profile.png
-   :alt: HTC-wall temperature against T = y
+   :alt: HTC-wall temperature against the exact profile T = 2y/3
    :align: center
    :width: 70%
 
    Cell temperature against wall-normal coordinate.
 
 How to read the figure
-  Markers are :math:`T` in cells; the solid line is :math:`T = y`.
+  Markers are :math:`T` in cells; the solid line is the exact
+  :math:`T = \tfrac23 y` and the dashed line the ambient :math:`T_a = 1`.
 
 What good looks like
-  :math:`\max|T - y|` below :math:`10^{-3}` and vanishing velocity.
-  The finite :math:`h` is large, so the accepted error is that
-  tolerance.  A curved temperature means the mixed wall coefficients
-  or ``alphaEff`` are wrong.  Non-zero velocity with :math:`\beta = 0`
+  :math:`\max|T - \tfrac23 y|` below :math:`10^{-8}` and vanishing
+  velocity.  A different slope means the mixed wall coefficients, the
+  ``rhoCpRef`` conversion or ``alphaEff`` are wrong.  Non-zero velocity with :math:`\beta = 0`
   means an erroneous buoyancy source.
 
 References

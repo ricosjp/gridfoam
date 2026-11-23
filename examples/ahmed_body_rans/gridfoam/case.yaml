@@ -1,0 +1,226 @@
+# RAS (kOmegaSST) simpleFoam Ahmed body. Each comment names the OpenFOAM file
+# that block replaces. The geometry is shared with examples/ahmed_body.
+# gridfoam config file version
+version: 0.0.1
+
+# system/blockMeshDict and system/snappyHexMeshDict
+fluxel:
+  domain:
+    coordinate_system: cartesian
+    lower: [-3.0, -3.0, 0.0]
+    upper: [8.0, 3.0, 5.0]
+  # blockMesh hex (11 6 5)
+  root_resolution: [11, 6, 5]
+  # snappyHexMesh refinementSurfaces ahmed_body level (5 6)
+  target_level: 6
+  n_leaf_refinement: 0
+  refinement_regions:
+    # snappyHexMesh refinementBox, mode inside, level 4
+    - min: [-1.0, -0.7, 0.0]
+      max: [8.0, 0.7, 2.5]
+      level: 4
+  # examples/ahmed_body/data, relative to the repository root
+  mesh_path: examples/ahmed_body/data/ahmed_25deg_m.stl
+  ibm_type: axis_projected
+  motion: static
+
+simulator:
+  # system/controlDict
+  control:
+    deltaT: 1.0
+    endTime: 500
+    writeControl: timeStep
+    writeInterval: 100
+    # gridfoam; OpenFOAM selects this with WM_PRECISION_OPTION
+    precision: float64
+    # gridfoam writers; OpenFOAM writes time directories in the case
+    output:
+      output_dir: examples/ahmed_body_rans/gridfoam/outputs
+      base_name: ahmed_body_rans
+      overwrite_file: true
+
+  # system/fvSchemes
+  fvSchemes:
+    ddtSchemes:
+      default: steadyState
+    gradSchemes:
+      default: Gauss linear
+      grad(U): cellLimited Gauss linear 1
+    divSchemes:
+      default: none
+      # OpenFOAM writes "bounded Gauss upwind"
+      div(phi,U): Gauss upwind
+      div(phi,k): Gauss upwind
+      div(phi,omega): Gauss upwind
+      div((nuEff*dev2(T(grad(U))))): Gauss linear
+    laplacianSchemes:
+      default: Gauss linear corrected
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: corrected
+    wallDist:
+      method: meshWave
+
+  # system/fvSolution
+  fvSolution:
+    solvers:
+      p:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-6
+        relTol: 0.05
+      # potentialFoam reuses the p solver
+      Phi:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-6
+        relTol: 0.05
+      U:
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-5
+        relTol: 0
+      k:
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-5
+        relTol: 0
+      omega:
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-5
+        relTol: 0
+    SIMPLE:
+      nNonOrthogonalCorrectors: 2
+      consistent: true
+    potentialFlow:
+      nNonOrthogonalCorrectors: 10
+    relaxationFactors:
+      # OpenFOAM lists p under equations; pressure relaxation is a field factor
+      fields:
+        p: 0.3
+      equations:
+        U: 0.7
+        k: 0.7
+        omega: 0.7
+
+  # 0.orig/U, p, k, omega and nut
+  # The STL solid is "Fusion". OpenFOAM renames that patch to ahmed_bodyGroup.
+  conditions:
+    U:
+      dimension: "[0 1 -1 0 0 0 0]"
+      internal: [40.0, 0.0, 0.0]
+      boundary:
+        inlet:
+          type: fixedValue
+          patches: [domain:xMinus]
+          value: [40.0, 0.0, 0.0]
+        outlet:
+          type: inletOutlet
+          patches: [domain:xPlus]
+          value: [0.0, 0.0, 0.0]
+        lowerWall:
+          type: noSlip
+          patches: [domain:zMinus]
+        body:
+          type: noSlip
+          patches: [Fusion]
+        slipWalls:
+          type: slip
+          patches: [domain:yMinus, domain:yPlus, domain:zPlus]
+    p:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        inlet:
+          type: zeroGradient
+          patches: [domain:xMinus]
+        outlet:
+          type: fixedValue
+          patches: [domain:xPlus]
+          value: 0.0
+        walls:
+          type: zeroGradient
+          patches: [domain:zMinus, Fusion, domain:yMinus, domain:yPlus, domain:zPlus]
+
+    k:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 0.24
+      boundary:
+        inlet:
+          type: fixedValue
+          patches: [domain:xMinus]
+          value: 0.24
+        outlet:
+          type: inletOutlet
+          patches: [domain:xPlus]
+          value: 0.24
+        walls:
+          type: kqRWallFunction
+          patches: [domain:zMinus, Fusion]
+        slipWalls:
+          type: slip
+          patches: [domain:yMinus, domain:yPlus, domain:zPlus]
+    omega:
+      dimension: "[0 0 -1 0 0 0 0]"
+      internal: 1.78
+      boundary:
+        inlet:
+          type: fixedValue
+          patches: [domain:xMinus]
+          value: 1.78
+        outlet:
+          type: inletOutlet
+          patches: [domain:xPlus]
+          value: 1.78
+        walls:
+          type: omegaWallFunction
+          patches: [domain:zMinus, Fusion]
+        slipWalls:
+          type: slip
+          patches: [domain:yMinus, domain:yPlus, domain:zPlus]
+    nut:
+      dimension: "[0 2 -1 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        inlet:
+          type: calculated
+          patches: [domain:xMinus]
+          value: 0.0
+        outlet:
+          type: calculated
+          patches: [domain:xPlus]
+          value: 0.0
+        walls:
+          type: nutkWallFunction
+          patches: [domain:zMinus, Fusion]
+        slipWalls:
+          type: calculated
+          patches: [domain:yMinus, domain:yPlus, domain:zPlus]
+          value: 0.0
+
+  # constant/transportProperties and constant/turbulenceProperties
+  # constant/turbulenceProperties selects RAS kOmegaSST.
+  properties:
+    transport:
+      type: Newtonian
+      nu: 1.5e-05
+    turbulence:
+      simulationType: RAS
+      model: kOmegaSST
+
+  # system/forceCoeffs. OpenFOAM also sets pitchAxis (0 1 0).
+  post_processing:
+    forceCoeff:
+      patches: [Fusion]
+      rho: 1.0
+      magUInf: 40.0
+      lRef: 1.044
+      Aref: 0.112
+      local_coord:
+        drag_dir: [1.0, 0.0, 0.0]
+        lift_dir: [0.0, 0.0, 1.0]
+        center_of_rotation: [0.522, 0.0, 0.194]
+
+  device: cuda

@@ -81,9 +81,11 @@ How to read the figures
   expected order for this second-order discretisation on smooth data.
 
 What good looks like
-  On the finest mesh, :math:`48\times 64`, the velocity :math:`L^2`
-  error is at most :math:`5\times 10^{-2}`.  The order measured from
-  :math:`24\times 32` to that mesh is at least 1.  An error that stops
+  Every mesh reaches its residual control.  On the finest mesh,
+  :math:`48\times 64`, the velocity :math:`L^2` error is about
+  :math:`3\times 10^{-3}` and must be at most :math:`10^{-2}`.  The order
+  measured from :math:`24\times 32` to that mesh is about 2.1 and must
+  be at least 1.7.  An error that stops
   falling under refinement means the discrete equations disagree with
   the exact field, for example through the wrong viscosity or a missing
   convection term.

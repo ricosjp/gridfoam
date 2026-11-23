@@ -1,4 +1,5 @@
-# Laminar backward-facing step, expansion ratio 2, Re_h = 100.
+# Laminar backward-facing step, expansion ratio 2, Re_H = 200 (Re_h = 100):
+# mean inlet speed 1, channel height H = 2h = 2, nu = 0.01.
 # The step is the STL. Inlet speed is replaced by a parabola in run.py.
 version: 0.0.1
 
@@ -17,7 +18,7 @@ fluxel:
 simulator:
   control:
     deltaT: 1.0
-    endTime: 200
+    endTime: 1000
     writeControl: timeStep
     writeInterval: 1000
     precision: float64
@@ -33,7 +34,8 @@ simulator:
       default: Gauss linear
     divSchemes:
       default: none
-      div(phi,U): Gauss upwind
+      # Upwind shortens the bubble to x_r/h = 4.26 on this grid.
+      div(phi,U): bounded Gauss linearUpwind grad(U)
       div((nuEff*dev2(T(grad(U))))): Gauss linear
     laplacianSchemes:
       default: Gauss linear orthogonal

@@ -26,7 +26,6 @@ from gridfoam.boundary.conditions.wall import (
 from gridfoam.boundary.conditions.wall_law import (
     weighted_cell_mean,
     y_plus_lam,
-    y_plus_laminar,
     y_plus_thermal,
 )
 from gridfoam.core.fields.cell import CellField
@@ -135,28 +134,27 @@ class TestOmega:
         assert result is not None
         values, has_wall = result
         assert has_wall.tolist() == [True] * 4 + [False] * 12
-        # omega = epsilon / (Cmu k) of the epsilon wall-function profile.
+        # A domain wall cell's centroid is its centre, as in OpenFOAM.
         u_k = 0.09**0.25 * math.sqrt(k)
-        y_lam = float(y_plus_laminar(kappa=0.41, E=9.8, like=values))
-        y_v = _NU * y_lam / u_k
-        assert y_v < 0.25
-        log_part = u_k / (0.3 * 0.41) * math.log(0.25 / y_v)
-        sublayer_part = 2.0 * _NU / (0.09 * y_v**2) * y_v
-        mean = (log_part + sublayer_part) / 0.25
+        expected = u_k / (0.3 * 0.41 * _Y)
         torch.testing.assert_close(
-            values[:4], torch.full((4,), mean, dtype=grid.dtype)
+            values[:4], torch.full((4,), expected, dtype=grid.dtype)
         )
 
     def test_a_centre_on_the_wall_stays_finite(self) -> None:
         grid = make_grid()
         patch = _patch(grid)
-        # The wall passes through the cell centre: the layer is [0, h/2].
+        # The wall passes through the cell centre: the fluid part is
+        # [0, h/2] and its centroid sits at h/4.
         on_wall = replace(patch, mag_d=torch.zeros_like(patch.mag_d))
         integral, weight = OmegaWallFunctionBC().face_integral(
             on_wall, nu=_uniform(grid, _NU), k=_uniform(grid, 1.0)
         )
-        mean = integral / weight
-        assert bool(torch.isfinite(mean).all()) and bool((mean > 0).all())
+        u_k = 0.09**0.25
+        expected = u_k / (0.3 * 0.41 * 0.5 * _Y)
+        torch.testing.assert_close(
+            integral / weight, torch.full_like(weight, expected)
+        )
 
     @pytest.mark.parametrize("k", [1e-4, 1e-2, 1.0])
     def test_matches_the_epsilon_wall_function(self, k: float) -> None:
@@ -174,12 +172,16 @@ class TestOmega:
             values[EpsilonWallFunctionBC],
         )
 
-    def test_zero_k_has_no_specific_dissipation(self) -> None:
+    def test_viscous_sublayer_value(self) -> None:
+        # Without k the centroid lies in the sublayer: 2 nu / (Cmu y^2).
         grid = make_grid()
-        integral, _ = OmegaWallFunctionBC().face_integral(
+        integral, weight = OmegaWallFunctionBC().face_integral(
             _patch(grid), nu=_uniform(grid, _NU), k=_uniform(grid, 0.0)
         )
-        assert not bool(integral.any())
+        expected = 2.0 * _NU / (0.09 * _Y**2)
+        torch.testing.assert_close(
+            integral / weight, torch.full_like(weight, expected)
+        )
 
 
 class TestEpsilon:
@@ -208,9 +210,8 @@ class TestEpsilon:
             _patch(grid), nu=_uniform(grid, _NU), k=_uniform(grid, 0.0)
         )
         assert not bool(layer.u_k.any())
-        assert not bool(layer.log_weight.any())
         torch.testing.assert_close(
-            layer.sublayer, torch.full_like(layer.sublayer, 0.25)
+            layer.centroid, torch.full_like(layer.centroid, _Y)
         )
 
     @pytest.mark.parametrize("k", [1e-2, 1.0])
@@ -225,17 +226,25 @@ class TestEpsilon:
         assert result is not None
         values, has_wall = result
         assert has_wall.tolist() == [True] * 4 + [False] * 12
-        u_k = 0.09**0.25 * math.sqrt(k)
-        y_lam = float(y_plus_laminar(kappa=0.41, E=9.8, like=values))
-        y_v = _NU * y_lam / u_k
-        assert y_v < 0.25
-        log_part = u_k**3 / 0.41 * math.log(0.25 / y_v)
-        sublayer_part = 2.0 * k * u_k / y_lam
-        mean = (log_part + sublayer_part) / 0.25
+        # OpenFOAM's log-layer value at the centre of a domain wall cell.
+        expected = 0.09**0.75 * k**1.5 / (0.41 * _Y)
         torch.testing.assert_close(
-            values[:4], torch.full((4,), mean, dtype=grid.dtype)
+            values[:4], torch.full((4,), expected, dtype=grid.dtype)
         )
         assert not bool(values[4:].any())
+
+    def test_sublayer_cell_uses_the_low_re_value(self) -> None:
+        # y+ = 5 at the centre: OpenFOAM's 2 k nu / y^2.
+        grid = make_grid()
+        k = (5.0 * _NU / _Y) ** 2 / 0.3
+        assert _y_plus(k) < y_plus_lam(kappa=0.41, E=9.8)
+        integral, weight = EpsilonWallFunctionBC().face_integral(
+            _patch(grid), nu=_uniform(grid, _NU), k=_uniform(grid, k)
+        )
+        expected = 2.0 * k * _NU / _Y**2
+        torch.testing.assert_close(
+            integral / weight, torch.full_like(weight, expected)
+        )
 
     def test_no_epsilon_patch_returns_none(self) -> None:
         grid = make_grid()

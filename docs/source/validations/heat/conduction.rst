@@ -67,7 +67,10 @@ How to read the figure
 
 What good looks like
   Machine-precision agreement and vanishing velocity.  A curved
-  temperature means residual convection or a wrong ``alphaEff``.
+  temperature means residual convection or a non-uniform ``alphaEff``;
+  a uniform error in ``alphaEff`` keeps the line straight between two
+  fixed temperatures and is not visible here (see :doc:`wall_htc`,
+  whose finite wall coefficient is sensitive to it).
   Non-zero velocity with :math:`\beta = 0` means an erroneous buoyancy
   source.
 

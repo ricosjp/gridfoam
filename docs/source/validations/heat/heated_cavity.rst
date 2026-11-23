@@ -45,16 +45,20 @@ downward.  With :math:`Pr = 0.71`, :math:`\nu = 0.71` one has
    = \frac{|g|\beta\,\Delta T\,L^3}{\nu\alpha}
    = 10^3.
 
-Steady SIMPLE on a :math:`32\times 32` mesh (coarser than the
-:math:`81\times 81` reference mesh used for the published table) is
-compared to:
+Steady SIMPLE on a :math:`32\times 32` mesh is run to its residual
+control (about 500 iterations) and compared to the benchmark values,
+which de Vahl Davis extrapolated from meshes up to :math:`81\times 81`:
 
-* mean hot-wall Nusselt number :math:`1.118`
-* maximum horizontal velocity :math:`3.649`
-* maximum vertical velocity :math:`3.697`
+* mean Nusselt number :math:`1.118`, within :math:`5\%`
+* maximum horizontal velocity :math:`3.649` on the vertical centreline,
+  within :math:`10\%`, at :math:`y = 0.813 \pm 0.05`
+* maximum vertical velocity :math:`3.697` on the horizontal centreline,
+  within :math:`10\%`, at :math:`x = 0.178 \pm 0.05`
 
-The mean Nu is checked numerically (relative error against
-:math:`1.118`); velocity peaks are also marked on the centreline plot.
+The peak positions are checked as well as the values.  Reversing
+gravity mirrors the circulation: Nu and both peak values stay the same,
+but the peaks move to :math:`y \approx 0.19` and :math:`x \approx 0.82`.
+The run also fails when it stops before the residual control.
 
 Results
 -------
@@ -76,11 +80,12 @@ How to read the figure
   area-averaged :math:`-\partial T/\partial x` on the hot wall.
 
 What good looks like
-  On :math:`32\times 32` with upwind convection, Nu within about
-  :math:`5\%` of :math:`1.118` and velocity peaks within roughly
-  :math:`10\%` of the table are consistent with mesh truncation.  Much
-  larger errors usually mean the wrong sign of buoyancy, an incorrect
-  Rayleigh number setup, or a broken temperature boundary condition.
+  On :math:`32\times 32` with upwind convection the run gives Nu
+  :math:`\approx 1.129` (1 %) and velocity peaks about 2 % low, at
+  :math:`y = 0.83` and :math:`x = 0.17`, consistent with mesh truncation.
+  Peaks on the wrong side of the centre mean the wrong sign of buoyancy;
+  larger value errors usually mean an incorrect Rayleigh number setup
+  or a broken temperature boundary condition.
 
 References
 ----------

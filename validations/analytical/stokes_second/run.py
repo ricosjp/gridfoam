@@ -54,7 +54,8 @@ def main() -> None:
         error = float((velocity - _exact(y_coord, time)).abs().max())
         worst = max(worst, error)
         print(f"t = {time:.3f}: max |u - exact| = {error:.3e}")
-    if worst > 2e-2:
+    # About 3x the observed 1.2e-3: a 5 % viscosity error fails.
+    if worst > 4e-3:
         raise SystemExit("oscillating layer left the exact wave")
     _plot(snapshots)
     print(_PLOT)
@@ -135,7 +136,9 @@ def _advance() -> dict[float, tuple[Tensor, Tensor]]:
     )
     scheme = LaplacianScheme.GAUSS_LINEAR_ORTHOGONAL
     snapshots: dict[float, tuple[Tensor, Tensor]] = {}
-    targets = {int(round(time / _DT)): time for time in _TIMES}
+    # Each snapshot is compared at the time of its step, not the nominal
+    # phase it is closest to: k pi / 2 is not a multiple of the step.
+    targets = {int(round(time / _DT)) for time in _TIMES}
     for step in range(1, max(targets) + 1):
         time = step * _DT
         field = _walls(field, time)
@@ -148,7 +151,7 @@ def _advance() -> dict[float, tuple[Tensor, Tensor]]:
         field = correct_boundary(archived.with_data(data))
         if step in targets:
             order = torch.argsort(mesh.cell_centers[:, 1])
-            snapshots[targets[step]] = (
+            snapshots[step * _DT] = (
                 mesh.cell_centers[order, 1],
                 field.data[order],
             )

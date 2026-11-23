@@ -4,7 +4,17 @@ case:
     slice_origin: [0.5, 0.0, 1.0]
     openfoam: false
     gridfoam: true
+  - name: motorBike_rans
+    slice_modes: ["xy", "xz"]
+    slice_origin: [0.5, 0.0, 1.0]
+    openfoam: false
+    gridfoam: true
   - name: ahmed_body
+    slice_modes: ["xy", "xz"]
+    slice_origin: [0.5, 0.0, 0.2]
+    openfoam: false
+    gridfoam: true
+  - name: ahmed_body_rans
     slice_modes: ["xy", "xz"]
     slice_origin: [0.5, 0.0, 0.2]
     openfoam: false

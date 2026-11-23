@@ -61,6 +61,7 @@ _SCHEMES = (
     (DivScheme.GAUSS_SUPERBEE, 1.0),
     (DivScheme.GAUSS_VAN_LEER, 1.0),
 )
+_SHARPER = 0.6
 _BOUNDED = {
     DivScheme.GAUSS_UPWIND,
     DivScheme.GAUSS_LIMITED_LINEAR,
@@ -75,7 +76,7 @@ def main() -> None:
     profiles: dict[str, Tensor] = {}
     failures: list[str] = []
     upwind_error = 0.0
-    van_leer_error = 0.0
+    errors: dict[str, float] = {}
     for scheme, coeff in _SCHEMES:
         values = _advance(scheme, coeff)
         label = _label(scheme, coeff)
@@ -83,19 +84,23 @@ def main() -> None:
         error = float((_sample(values) - _exact_profile()).abs().mean())
         if scheme is DivScheme.GAUSS_UPWIND:
             upwind_error = error
-        if scheme is DivScheme.GAUSS_VAN_LEER:
-            van_leer_error = error
+        errors[label] = error
         print(
             f"{label}: mean |T - exact| = {error:.4f}, "
             f"range [{float(values.min()):.4f}, {float(values.max()):.4f}]"
         )
-        problem = _range_problem(values, scheme)
+        problem = _range_problem(values, scheme, coeff)
         if problem:
             failures.append(problem)
     _plot(profiles)
     print(_PLOT)
-    if van_leer_error >= upwind_error:
-        failures.append("vanLeer is not sharper than upwind")
+    # Every higher-order scheme lands well below half the upwind error.
+    failures.extend(
+        f"{label} is not sharper than upwind: {error:.4f}"
+        for label, error in errors.items()
+        if label != _label(DivScheme.GAUSS_UPWIND, 1.0)
+        and error >= _SHARPER * upwind_error
+    )
     if failures:
         raise SystemExit("\n".join(failures))
 
@@ -181,7 +186,9 @@ def _advance(scheme: DivScheme, coeff: float) -> Tensor:
     return field.data
 
 
-def _range_problem(values: Tensor, scheme: DivScheme) -> str | None:
+def _range_problem(
+    values: Tensor, scheme: DivScheme, coeff: float
+) -> str | None:
     """Return why a bounded scheme left the inlet range, if it did."""
     if not bool(torch.isfinite(values).all()):
         return f"{scheme.value} is not finite"
@@ -195,8 +202,11 @@ def _range_problem(values: Tensor, scheme: DivScheme) -> str | None:
         return None
     low = float(values.min())
     high = float(values.max())
-    # limitedLinear 0.2 undershoots by a few thousandths on this mesh.
-    if low < -5e-3 or high > 1.0 + 5e-3:
+    # limitedLinear 0.2 undershoots by a few thousandths on this mesh; the
+    # TVD limiters must stay within round-off of the inlet range.
+    loose = scheme is DivScheme.GAUSS_LIMITED_LINEAR and coeff < 1.0
+    slack = 5e-3 if loose else 1e-6
+    if low < -slack or high > 1.0 + slack:
         return f"{scheme.value} left [0, 1]: [{low:.4f}, {high:.4f}]"
     return None
 

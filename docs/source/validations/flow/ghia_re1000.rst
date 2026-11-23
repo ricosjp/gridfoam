@@ -14,8 +14,8 @@ Ghia, Ghia and Shin (1982).
 Benchmark origin
 ----------------
 
-See :doc:`ghia_cavity`.  This page uses the :math:`Re = 1000` column of
-Table I.  The near-wall peaks lie closer to the walls than at
+See :doc:`ghia_cavity`.  This page uses the :math:`Re = 1000` columns of
+Tables I and II.  The near-wall peaks lie closer to the walls than at
 :math:`Re = 100`.
 
 Method
@@ -31,9 +31,12 @@ Method
    :math:`y=0.5`.
 
 Same geometry as the Re = 100 cavity, with :math:`\nu = 0.001` so
-:math:`Re = 1000`.  The mesh is :math:`65\times 65`.  Convection uses
-``linearUpwind``.  Centreline samples are the Re = 1000 columns of
-Ghia *et al.*
+:math:`Re = 1000`.  The mesh is :math:`65\times 65`.  Convection is
+central (``Gauss linear``).  Centreline samples are the Re = 1000 columns
+of Ghia *et al.*  The run must reach its residual control (about 1050
+iterations), and the mean absolute gap must stay below :math:`0.05` for
+both components; a converged Re = 100 flow scored against this table
+gives about :math:`0.2`.
 
 Results
 -------
@@ -50,7 +53,8 @@ How to read the figure
   to the walls.  Markers are the published reference points.
 
 What good looks like
-  Peak locations and the overall S-shape should match Ghia.  Excessive
+  Peak locations and the overall S-shape should match Ghia; the mean
+  gaps are about :math:`0.014` for both components.  Excessive
   smearing of near-wall peaks usually means too much numerical
   diffusion (wrong convection scheme or too coarse a mesh).
 

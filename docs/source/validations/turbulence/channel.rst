@@ -70,9 +70,17 @@ Two uniform meshes are solved:
   High-Re wall functions are outside their range there, so the closure
   is Spalart–Allmaras, which integrates through the viscous sublayer.
 
-Both profiles are compared with Spalding's implicit wall law.  The
-script fails if the mean :math:`|u^+|` gap on :math:`30 < y^+ < 300`
-exceeds 2.
+Both closures start from a uniform velocity, not from the reference
+profile, and must converge: the largest velocity change per iteration
+must fall below :math:`10^{-5}` for :math:`k`–:math:`\varepsilon` (about
+580 iterations) and :math:`5\times 10^{-5}` for Spalart–Allmaras (about
+1100 iterations).  The wall-resolved Spalart–Allmaras column relaxes very
+slowly; run further, its log-layer gap keeps shrinking, to about 0.4
+after 6000 iterations.  Both profiles are then compared with
+Spalding's implicit wall law.  The script fails if either run does not
+converge, or if the mean :math:`|u^+|` gap on :math:`30 < y^+ < 300`
+exceeds 1.25; a 10 % error in :math:`\kappa` shifts :math:`u^+` by about
+1.5 there.
 
 Results
 -------
@@ -90,12 +98,13 @@ How to read the figure
   markers start near :math:`y^+ \approx 40`, in the log layer.  The
   Spalart–Allmaras markers start near :math:`y^+ \approx 1`, follow
   :math:`u^+ = y^+` through the viscous sublayer, and then join the
-  log layer.  The centreline sits a little below the curve because
-  Spalding's law has no wake.
+  log layer.  Towards the centreline the computed profile falls below
+  the curve: Spalding's law extends the log law across the whole
+  channel, while the RANS outer layer bends away from it.
 
 What good looks like
-  On :math:`30 < y^+ < 300` the mean gap to Spalding stays below 2 for
-  both series.  A parallel shift often means the friction velocity or
+  On :math:`30 < y^+ < 300` the mean gap to Spalding is about 0.88 for
+  :math:`k`–:math:`\varepsilon` and 0.53 for Spalart–Allmaras.  A parallel shift often means the friction velocity or
   wall distance is inconsistent; a wrong slope usually means the eddy
   viscosity or production term is wrong.
 

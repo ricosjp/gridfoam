@@ -56,7 +56,12 @@ def main() -> None:
         error = _velocity_l2(state)
         errors.append((1.5 / nx, error))
         finest = state
-        print(f"{nx}x{ny}: L2 = {error:.3e}, steps {state.index}")
+        print(
+            f"{nx}x{ny}: L2 = {error:.3e}, steps {state.index}, "
+            f"converged {state.converged}"
+        )
+        if not state.converged:
+            raise SystemExit(f"{nx}x{ny} did not reach the residual control")
     if finest is None:
         raise RuntimeError("no mesh was solved")
     orders = [
@@ -69,7 +74,8 @@ def main() -> None:
     _plot_order(errors)
     print(_PROFILE)
     print(_ORDER)
-    if errors[-1][1] > 5e-2 or orders[-1] < 1.0:
+    # Observed: 3e-3 and order 2.1 on the finest pair.
+    if errors[-1][1] > 1e-2 or orders[-1] < 1.7:
         raise SystemExit("Kovasznay error did not fall with the mesh")
 
 

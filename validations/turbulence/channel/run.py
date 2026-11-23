@@ -82,7 +82,8 @@ _G = _UTAU**2 / _HALF
 _KAPPA = 0.41
 _E_COEFF = 9.8
 _CMU = 0.09
-_ITERS = 250
+_ITERS = 1500
+_LOG_GAP = 1.25
 _RELAX = 0.4
 _HERE = Path(__file__).resolve().parent
 _PLOT = _HERE / "plots" / "law.png"
@@ -104,12 +105,16 @@ def main() -> None:
     Spalart–Allmaras.
     """
     cases = (
-        ("k-epsilon, nutk", KEpsilonTurbulence(), _N),
-        ("Spalart-Allmaras", SpalartAllmarasTurbulence(), _FINE_N),
+        # The wall-resolved SA column relaxes very slowly (change ~2e-5
+        # after 6000 iterations, log gap drifting from 0.51 to 0.41), so it
+        # stops at a looser velocity change than k-epsilon.
+        ("k-epsilon, nutk", KEpsilonTurbulence(), _N, 1.0e-5),
+        ("Spalart-Allmaras", SpalartAllmarasTurbulence(), _FINE_N, 5.0e-5),
     )
     profiles = []
-    for label, model, n_cells in cases:
-        distance, speed, steps = _run(model, n_cells)
+    unconverged = []
+    for label, model, n_cells, tolerance in cases:
+        distance, speed, steps = _run(model, n_cells, tolerance)
         y_plus = distance * _UTAU / _NU
         u_plus = speed / _UTAU
         error = _log_error(y_plus, u_plus)
@@ -119,9 +124,13 @@ def main() -> None:
             f"first y+ {first:.2f}, log-layer |u+| {error:.3f}"
         )
         profiles.append((label, n_cells, y_plus, u_plus, error))
+        if steps >= _ITERS:
+            unconverged.append(label)
     _plot(profiles)
     print(_PLOT)
-    if any(error > 2.0 for _, _, _, _, error in profiles):
+    if unconverged:
+        raise SystemExit(f"{', '.join(unconverged)} did not converge")
+    if any(error > _LOG_GAP for _, _, _, _, error in profiles):
         raise SystemExit("channel profile left Spalding's law")
 
 
@@ -134,11 +143,15 @@ def _log_error(y_plus: Tensor, u_plus: Tensor) -> float:
     return float((u_plus[band] - law).abs().mean())
 
 
-def _run(model: TurbulenceConfig, n_cells: int) -> tuple[Tensor, Tensor, int]:
+def _run(
+    model: TurbulenceConfig, n_cells: int, tolerance: float
+) -> tuple[Tensor, Tensor, int]:
     """March one uniform channel to a steady wall law."""
     mesh = _mesh(n_cells)
     distance = wall_distance(mesh, _WALLS)
-    speed = _spalding(distance * _UTAU / _NU) * _UTAU
+    # A uniform start at the Spalding bulk speed, not the reference itself.
+    reference = _spalding(distance * _UTAU / _NU) * _UTAU
+    speed = torch.full_like(reference, float(reference.mean()))
     state = _initial(model, mesh, distance)
     phi = FaceField.zeros(mesh, dimVolumetricFlux, name="phi")
     schemes = _schemes()
@@ -155,7 +168,7 @@ def _run(model: TurbulenceConfig, n_cells: int) -> tuple[Tensor, Tensor, int]:
         change = float((updated - speed).abs().max())
         speed = (1.0 - _RELAX) * speed + _RELAX * updated
         velocity = _vector(mesh, speed)
-        if change < 1.0e-5:
+        if change < tolerance:
             break
     return distance, speed, steps
 

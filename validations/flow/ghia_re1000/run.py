@@ -1,7 +1,8 @@
 """Lid-driven cavity at Re = 1000 against Ghia, Ghia and Shin (1982).
 
-The centreline samples are the Re = 1000 columns of that paper.  The
-mesh is 65x65.  Convection is ``linearUpwind``.
+The centreline samples are the Re = 1000 columns of Tables I (u) and
+II (v) of that paper.  The mesh is 65x65.  Convection is central
+(``Gauss linear``).
 
 Run from the repository root:
 
@@ -77,6 +78,8 @@ def main() -> None:
     )
     _plot(y_coord, u_vel, x_coord, v_vel)
     print(_PLOT)
+    if not state.converged:
+        raise SystemExit("cavity did not reach the residual control")
     if u_error > 0.05 or v_error > 0.05:
         raise SystemExit("centreline left the Ghia sample")
 

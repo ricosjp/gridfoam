@@ -1,0 +1,180 @@
+# Turbulent backward-facing step of Driver and Seegmiller (1985).
+# Step height H = 1, upstream channel 8H, downstream 9H (expansion 1.125),
+# Re_H = U_ref H / nu = 36000. The step is the STL and occupies x <= 4.
+# run.py replaces the inlet velocity with boundary-layer profiles and
+# derives the kEpsilon variant from this kOmegaSST case.
+version: 0.0.1
+
+fluxel:
+  domain:
+    coordinate_system: cartesian
+    lower: [0.0, 0.0, 0.0]
+    upper: [34.0, 9.0, 0.1]
+  # h = H/6: the first centre sits near y+ = 100 for the wall functions.
+  root_resolution: [204, 54, 1]
+  target_level: 0
+  n_leaf_refinement: 0
+  mesh_path: validations/turbulence/backward_step/step.stl
+  ibm_type: axis_projected
+  motion: static
+
+simulator:
+  control:
+    deltaT: 1.0
+    endTime: 600
+    writeControl: timeStep
+    writeInterval: 100000
+    precision: float64
+    output:
+      output_dir: validations/turbulence/backward_step/outputs
+      base_name: step
+      overwrite_file: true
+
+  fvSchemes:
+    ddtSchemes:
+      default: steadyState
+    gradSchemes:
+      default: Gauss linear
+    divSchemes:
+      default: none
+      div(phi,U): bounded Gauss linearUpwind grad(U)
+      div(phi,k): bounded Gauss upwind
+      div(phi,omega): bounded Gauss upwind
+      div((nuEff*dev2(T(grad(U))))): Gauss linear
+    laplacianSchemes:
+      default: Gauss linear orthogonal
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: orthogonal
+    wallDist:
+      method: meshWave
+
+  fvSolution:
+    solvers:
+      p:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-7
+        relTol: 0.05
+      "(U|k|omega)":
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-7
+        relTol: 0.1
+    SIMPLE:
+      nNonOrthogonalCorrectors: 0
+      consistent: true
+      momentumPredictor: true
+      residualControl:
+        p: 1.0e-5
+        U: 1.0e-5
+        k: 1.0e-5
+        omega: 1.0e-5
+      pRefCell: 0
+      pRefValue: 0
+    relaxationFactors:
+      equations:
+        U: 0.9
+        k: 0.7
+        omega: 0.7
+
+  conditions:
+    # The fluid starts at rest: cells inside the step form a closed region,
+    # where any initial motion has no outflow and drives the pressure.
+    U:
+      dimension: "[0 1 -1 0 0 0 0]"
+      internal: [0.0, 0.0, 0.0]
+      boundary:
+        inlet:
+          type: fixedValue
+          patches: [domain:xMinus]
+          value: [1.0, 0.0, 0.0]
+        outlet:
+          type: zeroGradient
+          patches: [domain:xPlus]
+        walls:
+          type: noSlip
+          patches: [domain:yMinus, domain:yPlus, step]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+    p:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        outlet:
+          type: fixedValue
+          patches: [domain:xPlus]
+          value: 0.0
+        walls:
+          type: zeroGradient
+          patches: [domain:xMinus, domain:yMinus, domain:yPlus, step]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+    # 1 % intensity and a mixing length of 0.1 H at the inlet.
+    k:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 1.5e-4
+      boundary:
+        inlet:
+          type: fixedValue
+          patches: [domain:xMinus]
+          value: 1.5e-4
+        outlet:
+          type: inletOutlet
+          patches: [domain:xPlus]
+          value: 1.5e-4
+        walls:
+          type: kqRWallFunction
+          patches: [domain:yMinus, domain:yPlus, step]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+    omega:
+      dimension: "[0 0 -1 0 0 0 0]"
+      internal: 0.224
+      boundary:
+        inlet:
+          type: fixedValue
+          patches: [domain:xMinus]
+          value: 0.224
+        outlet:
+          type: inletOutlet
+          patches: [domain:xPlus]
+          value: 0.224
+        walls:
+          type: omegaWallFunction
+          patches: [domain:yMinus, domain:yPlus, step]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+    nut:
+      dimension: "[0 2 -1 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        inlet:
+          type: calculated
+          patches: [domain:xMinus]
+          value: 0.0
+        outlet:
+          type: calculated
+          patches: [domain:xPlus]
+          value: 0.0
+        walls:
+          type: nutkWallFunction
+          patches: [domain:yMinus, domain:yPlus, step]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+
+  properties:
+    transport:
+      type: Newtonian
+      nu: 2.7777777777777776e-05
+    turbulence:
+      simulationType: RAS
+      model: kOmegaSST
+
+  device: cpu

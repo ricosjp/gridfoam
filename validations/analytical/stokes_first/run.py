@@ -53,7 +53,8 @@ def main() -> None:
         error = float((velocity - _exact(y_coord, time)).abs().max())
         worst = max(worst, error)
         print(f"t = {time}: max |u - erfc| = {error:.3e}")
-    if worst > 2e-2:
+    # About 1.5x the observed 4.5e-3: a 5 % viscosity error fails.
+    if worst > 7e-3:
         raise SystemExit("Stokes layer left the error function")
     _plot(snapshots)
     print(_PLOT)

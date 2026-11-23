@@ -1,8 +1,8 @@
 """Wall-law mathematics shared by the wall-function conditions.
 
-Layer integrals and the OpenFOAM viscous-sublayer edge, ``y+`` from ``k``,
-the layer means of the velocity and Jayatilleke thermal laws with the
-wall ``nut`` and ``alphat`` they imply, and Spalding's law. The
+The OpenFOAM viscous-sublayer edge, ``y+`` from ``k``, the layer means of
+the velocity and Jayatilleke thermal laws with the wall ``nut`` and
+``alphat`` they imply, and Spalding's law. The
 functions read tensors only; reading fields on a patch stays in
 :mod:`gridfoam.boundary.conditions.wall`.
 
@@ -75,69 +75,6 @@ def y_plus_laminar(*, kappa: float, E: float, like: Tensor) -> Tensor:
     return value
 
 
-def sublayer_thickness(
-    nu: Tensor, u_k: Tensor, *, kappa: float, E: float
-) -> Tensor:
-    """Viscous sublayer thickness ``y_v = nu y+_lam / u_k``.
-
-    Parameters
-    ----------
-    nu : Tensor
-        Molecular kinematic viscosity at each face.
-    u_k : Tensor
-        Velocity scale ``Cmu^(1/4) sqrt(k)`` at each face.
-    kappa : float
-        The von Karman constant.
-    E : float
-        Log-law roughness constant.
-
-    Returns
-    -------
-    Tensor
-        ``y_v``. It is ``inf`` where ``u_k`` is zero, so the whole cell
-        lies in the sublayer.
-    """
-    y_lam = y_plus_laminar(kappa=kappa, E=E, like=nu)
-    active = u_k > 0
-    safe = torch.where(active, u_k, torch.ones_like(u_k))
-    return torch.where(
-        active, nu * y_lam / safe, torch.full_like(u_k, float("inf"))
-    )
-
-
-def layer_integrals(
-    y1: Tensor, y2: Tensor, y_v: Tensor
-) -> tuple[Tensor, Tensor]:
-    """Log-layer weight and sublayer length of ``[y1, y2]``.
-
-    Parameters
-    ----------
-    y1 : Tensor
-        Near end of the wall-normal interval.
-    y2 : Tensor
-        Far end of the wall-normal interval, with ``y1 <= y2``.
-    y_v : Tensor
-        Viscous sublayer thickness.
-
-    Returns
-    -------
-    log_weight : Tensor
-        ``max(0, ln(y2 / max(y1, y_v)))``, the integral of ``1/y`` over
-        the part of the interval above the sublayer.
-    sublayer : Tensor
-        ``max(0, min(y2, y_v) - y1)``, the length inside the sublayer.
-    """
-    lower = torch.maximum(y1, y_v)
-    active = y2 > lower
-    safe_lower = torch.where(active, lower, torch.ones_like(lower))
-    gap = torch.where(active, y2 - lower, torch.zeros_like(lower))
-    log_weight = torch.where(
-        active, torch.log1p(gap / safe_lower), torch.zeros_like(lower)
-    )
-    sublayer = torch.clamp(torch.minimum(y2, y_v) - y1, min=0.0)
-    return log_weight, sublayer
-
-
 @dataclass(frozen=True)
 class WallLayer:
     """Near-wall layer quantities of each wall face.
@@ -150,10 +87,9 @@ class WallLayer:
         Nonnegative turbulent kinetic energy of the adjacent cell.
     u_k : Tensor
         Velocity scale ``Cmu^(1/4) sqrt(k)``.
-    log_weight : Tensor
-        Integral of ``1/y`` over the log-layer part of the cell.
-    sublayer : Tensor
-        Length of the cell inside the viscous sublayer.
+    centroid : Tensor
+        ``(y1 + y2)/2``, the wall distance of the centroid of the fluid
+        part of the cell.
     weight : Tensor
         ``|Sf| c (y2 - y1)``, the measure a cell average divides by.
     """
@@ -161,8 +97,7 @@ class WallLayer:
     nu: Tensor
     k: Tensor
     u_k: Tensor
-    log_weight: Tensor
-    sublayer: Tensor
+    centroid: Tensor
     weight: Tensor
 
 

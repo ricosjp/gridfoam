@@ -17,7 +17,8 @@ Benchmark origin
 Ghia, Ghia and Shin (1982) published fine-mesh centreline velocities for
 the lid-driven square cavity, including the secondary corner eddies on
 which earlier fields disagreed.  This page uses the :math:`Re = 100`
-column of their Table I.
+columns of their Table I (:math:`u` on the vertical centreline) and
+Table II (:math:`v` on the horizontal centreline).
 
 Method
 ------
@@ -34,8 +35,12 @@ Method
 A unit square has a moving lid of speed 1 and no-slip on the other
 walls.  With :math:`\nu = 0.01` the Reynolds number is
 :math:`Re = 100`.  Steady SIMPLE on a :math:`41\times 41` mesh compares
-the vertical and horizontal centreline samples with Table I.  Ghia's
-mesh for this Reynolds number is :math:`129\times 129`.
+the vertical and horizontal centreline samples with Tables I and II.
+Ghia's mesh for this Reynolds number is :math:`129\times 129`.  The run
+must reach its residual control (about 270 iterations), and the mean
+absolute gap to the tabulated points must stay below :math:`0.008` for
+both components.  That is about three times the converged gap; a run at
+:math:`Re = 50`, or Stokes flow, exceeds it.
 
 Results
 -------
@@ -54,9 +59,9 @@ How to read the figure
   the side-wall jets of vertical velocity.
 
 What good looks like
-  On :math:`41\times 41` the curves should follow Ghia's points in
-  shape and peak location; absolute peak errors of a few percent are
-  expected because the reference mesh is finer.  A missing secondary
+  On :math:`41\times 41` the curves follow Ghia's points closely: the
+  mean gaps are about :math:`0.001` for :math:`u` and :math:`0.003` for
+  :math:`v`.  A missing secondary
   recirculation or wrong peak location indicates a convection or
   boundary-condition error.
 

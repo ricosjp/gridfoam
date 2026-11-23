@@ -49,12 +49,15 @@ Results
    Numerical velocity against the integrated Cross-power-law profile.
 
 How to read the figure
-  Near the walls the shear rate is high and the viscosity approaches
-  :math:`\nu_\infty = 10`.  In the core the shear rate is low and the
-  viscosity approaches :math:`\nu_0 = 0.01`.
+  These coefficients make the fluid shear-thickening
+  (:math:`\nu_0 < \nu_\infty`).  In the core the shear rate is low and
+  the viscosity is near :math:`\nu_0 = 0.01`; it rises towards the walls
+  to about 0.5, far below :math:`\nu_\infty = 10`, because the wall
+  shear rate is only about 1.
 
 What good looks like
-  The maximum pointwise gap stays within :math:`0.05`.  Errors
+  The maximum pointwise gap is about :math:`4\times 10^{-3}` and must
+  stay within :math:`0.01`.  Errors
   concentrated near the wall usually mean the strain-rate evaluation
   or the coefficients differ from the values above.
 
