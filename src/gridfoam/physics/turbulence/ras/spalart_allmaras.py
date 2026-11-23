@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
+from functools import partial
 from typing import ClassVar, final, override
 
 import torch
@@ -58,6 +60,11 @@ from gridfoam.utils.safe import small_like
 class NuTildaSourceTerms(ISourceTerms):
     """Production, cross diffusion and wall destruction of ``nuTilda``.
 
+    The destruction term is linearised as ``a nuTilda - (a - D) nuTilda_old``
+    (see ``_newton_split``).  Both parts belong to the destruction term, so
+    a term weight scales ``D nuTilda`` as a whole and the production term
+    stays ``P``.
+
     Parameters
     ----------
     production : Tensor
@@ -65,7 +72,10 @@ class NuTildaSourceTerms(ISourceTerms):
     cross : Tensor
         ``Cb2 / sigma |grad(nuTilda)|^2`` per cell.
     destruction : Tensor
-        Implicit wall-destruction coefficient per cell.
+        Implicit wall-destruction coefficient ``a`` per cell.
+    deferred : Tensor
+        Explicit part ``(a - D) nuTilda_old`` of the destruction term per
+        cell, zero where ``a = D``.
     """
 
     TERM_NAMES: ClassVar[frozenset[TermName]] = frozenset(
@@ -81,10 +91,12 @@ class NuTildaSourceTerms(ISourceTerms):
         production: Float[Tensor, " C"],
         cross: Float[Tensor, " C"],
         destruction: Float[Tensor, " C"],
+        deferred: Float[Tensor, " C"],
     ) -> None:
         self.production = production
         self.cross = cross
         self.destruction = destruction
+        self.deferred = deferred
 
     @property
     @override
@@ -102,7 +114,9 @@ class NuTildaSourceTerms(ISourceTerms):
             cross_diffusion_name(NU_TILDA): zero.add_source(
                 volume * (self.cross)
             ),
-            destruction_name(NU_TILDA): zero.sp(self.destruction),
+            destruction_name(NU_TILDA): zero.sp(self.destruction).add_source(
+                volume * self.deferred
+            ),
         }
 
 
@@ -179,8 +193,11 @@ class SpalartAllmarasTransport(ITurbulenceModel):
 
         Forms rotation-based production and wall destruction with
         ``dTilda = y``, adds the ``Cb2`` cross-diffusion term, solves the
-        transport equation, and rebuilds eddy viscosity
-        (OpenFOAM ``SpalartAllmarasBase::correct``).
+        transport equation, and rebuilds eddy viscosity, in the order of
+        OpenFOAM ``SpalartAllmarasBase::correct``.  Unlike OpenFOAM, the
+        destruction takes its implicit coefficient from the slope of the
+        net source (``_newton_split``), which removes the two-step cycle
+        of a wall-resolved column.
 
         Parameters
         ----------
@@ -215,24 +232,14 @@ class SpalartAllmarasTransport(ITurbulenceModel):
         distance = require_distance(state.wall_distance, state.nu)
         grad_u = velocity_gradient(velocity, phi, scheme)
         nu = state.nu.data
-        cv1 = nu.new_full((), model.Cv1)
-        kappa = nu.new_full((), model.kappa)
-        cb1 = nu.new_full((), model.Cb1)
         cb2 = nu.new_full((), model.Cb2)
         sigma_nut = nu.new_full((), model.sigma_nut)
-        cs = nu.new_full((), model.Cs)
-        cw1 = cb1 / kappa**2 + (1.0 + cb2) / sigma_nut
-        chi = nu_tilda.data / torch.maximum(nu, small_like(nu))
-        chi3 = chi * chi * chi
-        fv1 = chi3 / (chi3 + cv1**3)
-        fv2 = 1.0 - chi / (1.0 + chi * fv1)
-        ft2 = _ft2(model, chi)
         rotation = math.sqrt(2.0) * torch.sqrt(mag_sqr(skew(grad_u)))
-        length = torch.square(kappa * distance)
-        stilda = torch.maximum(
-            rotation + fv2 * nu_tilda.data / length, cs * rotation
+        balance = partial(
+            _balance, model, nu=nu, rotation=rotation, distance=distance
         )
-        fw = _fw(model, nu_tilda.data, stilda, distance)
+        production, lagged = balance(nu_tilda.data)
+        destruction, deferred = _newton_split(balance, nu_tilda.data, lagged)
         gamma = extrapolated(
             nu_tilda,
             (nu_tilda.data + nu) / sigma_nut,
@@ -240,18 +247,12 @@ class SpalartAllmarasTransport(ITurbulenceModel):
         )
         grad_nu = scheme.fvc.grad(nu_tilda)
         cross = (cb2 / sigma_nut) * torch.sum(grad_nu * grad_nu, dim=-1)
-        production = cb1 * stilda * nu_tilda.data * (1.0 - ft2)
-        destruction = (
-            (cw1 * fw - cb1 / kappa**2 * ft2)
-            * nu_tilda.data
-            / torch.square(distance)
-        )
         equation = TurbulenceTransportEquation(
             EquationName.MODIFIED_VISCOSITY,
             self.context,
             phi,
             gamma,
-            NuTildaSourceTerms(production, cross, destruction),
+            NuTildaSourceTerms(production, cross, destruction, deferred),
             floor=0.0,
         )
         solved = equation.solve(
@@ -271,6 +272,110 @@ class SpalartAllmarasTransport(ITurbulenceModel):
             transported={NU_TILDA: nu_tilda},
             performances=(SolveRecord(nu_tilda.name, performance),),
         )
+
+
+def _balance(
+    model: SpalartAllmarasTurbulence,
+    nu_tilda: Float[Tensor, " C"],
+    *,
+    nu: Float[Tensor, " C"],
+    rotation: Float[Tensor, " C"],
+    distance: Float[Tensor, " C"],
+) -> tuple[Float[Tensor, " C"], Float[Tensor, " C"]]:
+    """Production and destruction coefficient of ``nuTilda``.
+
+    Every factor depends on the cell value of ``nuTilda`` only, since the
+    rotation rate and the wall distance are fixed during one correction.
+
+    Parameters
+    ----------
+    model : SpalartAllmarasTurbulence
+        Model coefficients.
+    nu_tilda : Tensor
+        Modified viscosity per cell.
+    nu : Tensor
+        Molecular viscosity per cell.
+    rotation : Tensor
+        Rotation rate ``Omega`` per cell.
+    distance : Tensor
+        Wall distance per cell.
+
+    Returns
+    -------
+    tuple of Tensor
+        ``P = Cb1 (1 - ft2) S~ nuTilda`` and
+        ``D = (Cw1 fw - Cb1/kappa^2 ft2) nuTilda / y^2``, so the
+        destruction is ``D nuTilda``.
+    """
+    cv1 = nu.new_full((), model.Cv1)
+    kappa = nu.new_full((), model.kappa)
+    cb1 = nu.new_full((), model.Cb1)
+    cb2 = nu.new_full((), model.Cb2)
+    sigma_nut = nu.new_full((), model.sigma_nut)
+    cs = nu.new_full((), model.Cs)
+    cw1 = cb1 / kappa**2 + (1.0 + cb2) / sigma_nut
+    chi = nu_tilda / torch.maximum(nu, small_like(nu))
+    chi3 = chi * chi * chi
+    fv1 = chi3 / (chi3 + cv1**3)
+    fv2 = 1.0 - chi / (1.0 + chi * fv1)
+    ft2 = _ft2(model, chi)
+    length = torch.square(kappa * distance)
+    stilda = torch.maximum(rotation + fv2 * nu_tilda / length, cs * rotation)
+    fw = _fw(model, nu_tilda, stilda, distance)
+    production = cb1 * stilda * nu_tilda * (1.0 - ft2)
+    destruction = (
+        (cw1 * fw - cb1 / kappa**2 * ft2) * nu_tilda / torch.square(distance)
+    )
+    return production, destruction
+
+
+def _newton_split(
+    balance: Callable[
+        [Float[Tensor, " C"]],
+        tuple[Float[Tensor, " C"], Float[Tensor, " C"]],
+    ],
+    nu_tilda: Float[Tensor, " C"],
+    lagged: Float[Tensor, " C"],
+) -> tuple[Float[Tensor, " C"], Float[Tensor, " C"]]:
+    """Linearise the wall destruction of ``nuTilda`` with a Newton slope.
+
+    OpenFOAM evaluates ``fw`` and ``S~`` at the old ``nuTilda`` and treats
+    only ``D nuTilda`` implicitly.  Near the wall the net source
+    ``N = P - D nuTilda`` can fall more than twice as fast as ``D``; that
+    lagged map then overshoots and settles into a two-step cycle.  Here
+    the implicit coefficient is ``a = max(D, -dN/dnuTilda)`` and the
+    destruction is written ``a nuTilda - (a - D) nuTilda_old``.  The
+    converged solution is unchanged, and ``a >= D`` keeps the explicit
+    part bounded by ``P``, so ``nuTilda`` stays non-negative.
+
+    The slope is a linearisation coefficient only, so it is computed
+    without gradient tracking.
+
+    Parameters
+    ----------
+    balance : callable
+        ``nuTilda -> (P, D)``, elementwise in the cell value.
+    nu_tilda : Tensor
+        Current ``nuTilda`` per cell.
+    lagged : Tensor
+        ``D`` at ``nu_tilda``, the OpenFOAM implicit coefficient.
+
+    Returns
+    -------
+    tuple of Tensor
+        Implicit coefficient ``a`` and explicit part ``(a - D) nuTilda``.
+    """
+
+    def net(tilde: Float[Tensor, " C"]) -> Float[Tensor, " C"]:
+        production, destruction = balance(tilde)
+        return production - destruction * tilde
+
+    with torch.no_grad():
+        _, slope = torch.func.jvp(
+            net, (nu_tilda.detach(),), (torch.ones_like(nu_tilda),)
+        )
+    implicit = torch.maximum(lagged, -slope)
+    return implicit, (implicit - lagged) * nu_tilda
 
 
 def _ft2(
