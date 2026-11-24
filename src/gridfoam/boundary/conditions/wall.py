@@ -520,7 +520,7 @@ def _evaluate_wall_cells(
 def _adjacent_cell_value(
     field: CellField, patch: PatchFaces, cell_values: Tensor
 ) -> Evaluation:
-    """Fixed value equal to the adjacent cell's entry of ``cell_values``."""
+    """Fix the face value to the adjacent cell's entry of ``cell_values``."""
     _validate_scalar(field)
     return (
         patch_fraction(field, patch, 1.0),

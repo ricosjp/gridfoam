@@ -99,11 +99,13 @@ class ZeroGradientBC(LocalBoundaryCondition):
 class EmptyBC(LocalBoundaryCondition):
     """OpenFOAM ``empty``: a patch left out of the finite-volume operators.
 
-    Fluxel still builds the faces of a one-cell direction.  ``create_grid``
-    sets their area vectors to zero, which is the discrete form of
-    ``emptyFvPatch::size`` returning zero, and this condition adds no
-    matrix coefficients.  The same patches must be ``empty`` on every
-    field.  That direction must not contain internal faces.
+    Fluxel still builds the faces of a one-cell direction, and this
+    condition adds no matrix coefficients.  ``with_empty_patches`` also
+    sets their area vectors to zero, the discrete form of
+    ``emptyFvPatch::size`` returning zero.  The same patches must be
+    ``empty`` on every field.  When refinement has split that direction,
+    ``AxisProjectedGrid.collapse_empty_axes`` merges each stack back into
+    one cell; the case runner does this for every ``empty`` pair.
     """
 
     type: ClassVar[BoundaryConditionType] = BoundaryConditionType.EMPTY

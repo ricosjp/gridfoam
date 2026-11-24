@@ -12,6 +12,7 @@ from jaxtyping import Float, Int
 from torch import Tensor
 
 from gridfoam.core.grid._cache import GridDerivedCache
+from gridfoam.core.grid._collapse import CollapseMap
 from gridfoam.core.grid._internal_faces import InternalFaces
 from gridfoam.core.grid._patch_faces import PatchFaces
 from gridfoam.meta.config.patch_name import DomainBoundaryPatch, PatchName
@@ -107,6 +108,18 @@ class IGrid(ABC):
         -------
         IGrid
             Grid with those patches marked as empty.
+        """
+        ...
+
+    @property
+    @abstractmethod
+    def collapse_map(self) -> CollapseMap | None:
+        """Map from the Fluxel mesh to this grid, or ``None``.
+
+        ``None`` when the grid cells and faces are the Fluxel ones.  A grid
+        that merges stacked cells of a one-cell-thick mesh returns where
+        each Fluxel cell and face went, so output can describe the merged
+        mesh.
         """
         ...
 

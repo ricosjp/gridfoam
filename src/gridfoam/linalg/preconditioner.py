@@ -3,9 +3,12 @@
 ``none`` copies the residual.  ``diagonal`` multiplies by the reciprocal
 diagonal.  ``DIC`` and ``FDIC`` are the symmetric incomplete Cholesky
 sweeps and read only ``upper``.  ``DILU`` is the asymmetric incomplete
-LU sweep.  A face reads its lower cell and writes its upper cell.
-Faces that share a lower cell are already contiguous, so one group is
-eliminated together, from the lowest lower cell upward.  ``GAMG`` is
+LU sweep.  A forward face reads its lower cell and writes its upper
+cell.  Faces are eliminated in the wavefront batches cached on the
+:class:`~gridfoam.linalg.ldu.LduGraph`: a batch only reads cells that
+earlier batches have finished, so it gives the same result as the
+sequential OpenFOAM loop up to the order of floating-point additions.
+``GAMG`` is
 built in :mod:`gridfoam.linalg.gamg` so this module does not import the
 multigrid solver.
 """
@@ -14,8 +17,7 @@ from __future__ import annotations
 
 from typing import override
 
-import torch
-from jaxtyping import Float, Int
+from jaxtyping import Float
 from torch import Tensor
 
 from gridfoam.linalg.interfaces import IPreconditioner
@@ -310,7 +312,7 @@ def _factor_reciprocal(
         return 1.0 / reciprocal
     lower = system.lower_addr
     upper = system.upper_addr
-    for faces in _lower_groups(lower):
+    for faces in system.graph.forward_levels:
         delta = numerator[faces] / reciprocal[lower[faces]]
         reciprocal.index_add_(0, upper[faces], -delta)
     return 1.0 / reciprocal
@@ -336,36 +338,10 @@ def _sweep(
     upper_addr = system.upper_addr
     forward_w = forward if scaled else reciprocal[upper_addr] * forward
     backward_w = backward if scaled else reciprocal[lower_addr] * backward
-    for faces in _lower_groups(lower_addr):
+    for faces in system.graph.forward_levels:
         delta = forward_w[faces] * work[lower_addr[faces]]
         work.index_add_(0, upper_addr[faces], -delta)
-    for faces in _lower_groups(lower_addr, reverse=True):
+    for faces in system.graph.backward_levels:
         delta = backward_w[faces] * work[upper_addr[faces]]
         work.index_add_(0, lower_addr[faces], -delta)
     return work
-
-
-def _lower_groups(
-    lower_addr: Int[Tensor, " F"], *, reverse: bool = False
-) -> list[slice]:
-    """Contiguous faces that share a lower cell, low to high.
-
-    ``LduGraph`` already groups those faces.  The reverse order is the
-    backward substitution, which reads the upper cell and writes the
-    lower cell.
-    """
-    n_faces = lower_addr.shape[0]
-    if n_faces == 0:
-        return []
-    change = torch.ones(n_faces, dtype=torch.bool, device=lower_addr.device)
-    if n_faces > 1:
-        change[1:] = lower_addr[1:] != lower_addr[:-1]
-    starts = torch.nonzero(change, as_tuple=False).reshape(-1).tolist()
-    bounds = [*starts, n_faces]
-    groups = [
-        slice(bounds[index], bounds[index + 1])
-        for index in range(len(bounds) - 1)
-    ]
-    if reverse:
-        groups.reverse()
-    return groups

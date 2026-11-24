@@ -7,8 +7,8 @@ The body leaves the initial refinement band. Simulation.remesh rebuilds
 AMR, maps cell fields using nearest old-cell samples, and reconstructs
 phi from U. Field histories restart; this example uses Euler. The wall
 velocity in config.yaml also determines the geometric translation.
-AMR refines z as well, so the slab uses slip/zeroGradient on its front
-and back rather than empty.
+AMR also splits the thickness; with empty front and back the runner
+merges each stack back into one cell, so the case stays 2-D.
 """
 
 from __future__ import annotations
@@ -32,7 +32,9 @@ from examples.dynamic_motions._common import (  # noqa: E402
 
 _CASE = Path("examples/dynamic_motions/remesh/config.yaml")
 # Rest-position prism (xmin, xmax, ymin, ymax, zmin, zmax).
-BODY_BOUNDS = (0.40, 0.60, 0.40, 0.60, 0.00, 0.10)
+# The prism is longer than the 0.1 slab, so its end caps lie outside the
+# domain and every layer of the empty direction sees the same surface.
+BODY_BOUNDS = (0.40, 0.60, 0.40, 0.60, -0.05, 0.15)
 
 
 def move_body(case: Simulation, translation: Float3) -> None:

@@ -14,6 +14,11 @@ from torch import Tensor
 
 from gridfoam.core.grid._array_convert import to_bool, to_float, to_index
 from gridfoam.core.grid._cache import GridDerivedCache
+from gridfoam.core.grid._collapse import (
+    CollapseMap,
+    collapse_axis,
+    has_internal_faces_along,
+)
 from gridfoam.core.grid._fluxel_geometry import FluxelGeometry
 from gridfoam.core.grid._internal_faces import InternalFaces
 from gridfoam.core.grid._patch_faces import PatchFaces
@@ -101,6 +106,28 @@ class ImmersedFaces:
             wall_normal=to_float(wall_normal, dtype=dtype, device=device),
         )
 
+    def select(self, index: Int[Tensor, " Fn"]) -> ImmersedFaces:
+        """Return the cut faces at ``index``, in that order.
+
+        Parameters
+        ----------
+        index : torch.Tensor
+            Positions in this set of cut faces, ``[Fn]``.
+
+        Returns
+        -------
+        ImmersedFaces
+            The selected cut faces.
+        """
+        return ImmersedFaces(
+            side=self.side,
+            patch_id=self.patch_id[index],
+            anchor_id=self.anchor_id[index],
+            dist=self.dist[index],
+            is_near=self.is_near[index],
+            wall_normal=self.wall_normal[index],
+        )
+
     def to(
         self, device: torch.device | str, *, non_blocking: bool = False
     ) -> ImmersedFaces:
@@ -142,8 +169,10 @@ class AxisProjectedGrid(IGrid):
         owner_side_face: ImmersedFaces,
         neighbour_side_face: ImmersedFaces,
         transformation: Transformation,
+        collapse_map: CollapseMap | None = None,
     ):
         self._geometry = geometry
+        self._collapse_map = collapse_map
         self._internal = internal
         self._patches = patches
         self._is_immersed = is_immersed
@@ -210,7 +239,27 @@ class AxisProjectedGrid(IGrid):
         geometry = FluxelGeometry.from_fluxel(
             fluxel_mesh, dtype=dtype, device=device
         )
+        return cls._assemble(
+            geometry,
+            is_immersed=is_immersed,
+            owner_side_face=owner_side_face,
+            neighbour_side_face=neighbour_side_face,
+            transformation=transformation,
+            collapse_map=None,
+        )
 
+    @classmethod
+    def _assemble(
+        cls,
+        geometry: FluxelGeometry,
+        *,
+        is_immersed: Bool[Tensor, " F"],
+        owner_side_face: ImmersedFaces,
+        neighbour_side_face: ImmersedFaces,
+        transformation: Transformation,
+        collapse_map: CollapseMap | None,
+    ) -> AxisProjectedGrid:
+        """Derive internal faces and patches from raw geometry."""
         internal = InternalFaces.from_geometry(
             geometry, is_immersed=is_immersed
         )
@@ -236,6 +285,7 @@ class AxisProjectedGrid(IGrid):
             owner_side_face=owner_side_face,
             neighbour_side_face=neighbour_side_face,
             transformation=transformation,
+            collapse_map=collapse_map,
         )
 
     @property
@@ -276,42 +326,113 @@ class AxisProjectedGrid(IGrid):
         empty_patch_set = set(empty_patches)
         if not empty_patch_set:
             return self
+        grid = self.collapse_empty_axes(empty_patch_set)
         boundary_mask = torch.zeros(
-            self._geometry.num_domain_bnd_faces,
+            grid._geometry.num_domain_bnd_faces,
             dtype=torch.bool,
-            device=self.device,
+            device=grid.device,
         )
         for patch in empty_patch_set:
             boundary_mask |= (
-                self._geometry.domain_bnd_dir_id == patch.direction_id
+                grid._geometry.domain_bnd_dir_id == patch.direction_id
             )
 
         # fill empty patches with zero area
         geometry = replace(
-            self._geometry,
-            domain_bnd_Sf=self._geometry.domain_bnd_Sf.masked_fill(
+            grid._geometry,
+            domain_bnd_Sf=grid._geometry.domain_bnd_Sf.masked_fill(
                 boundary_mask[:, None], 0
             ),
         )
-        patches = dict(self._patches)
-        for name in empty_patches:
+        patches = dict(grid._patches)
+        for name in empty_patch_set:
             patches[name] = tuple(
                 replace(
                     patch_side,
                     Sf=torch.zeros_like(patch_side.Sf),
                     mag_Sf=torch.zeros_like(patch_side.mag_Sf),
                 )
-                for patch_side in self.patches[name]
+                for patch_side in grid.patches[name]
             )
         return AxisProjectedGrid(
             geometry=geometry,
-            internal=self._internal,
+            internal=grid._internal,
             patches=patches,
-            is_immersed=self._is_immersed,
-            owner_side_face=self._owner_side_face,
-            neighbour_side_face=self._neighbour_side_face,
-            transformation=self._transformation,
+            is_immersed=grid._is_immersed,
+            owner_side_face=grid._owner_side_face,
+            neighbour_side_face=grid._neighbour_side_face,
+            transformation=grid._transformation,
+            collapse_map=grid._collapse_map,
         )
+
+    def collapse_empty_axes(
+        self, empty_patches: Iterable[DomainBoundaryPatch]
+    ) -> AxisProjectedGrid:
+        """Merge cells stacked along each fully ``empty`` axis.
+
+        An axis is collapsed when both of its domain patches are in
+        ``empty_patches`` and the mesh has internal faces normal to it,
+        which happens when a refinement region or surface refinement
+        splits a one-cell-thick 2-D mesh.  Each stack becomes one cell
+        spanning the thickness, as in an OpenFOAM 2-D mesh.  Area vectors
+        are not changed; ``with_empty_patches`` also zeroes them.
+
+        Parameters
+        ----------
+        empty_patches : Iterable[DomainBoundaryPatch]
+            Domain patches declared ``empty``.
+
+        Returns
+        -------
+        AxisProjectedGrid
+            ``self`` when nothing is stacked, otherwise the collapsed
+            grid.  ``collapse_map`` maps the Fluxel cells and faces onto it.
+
+        Raises
+        ------
+        ValueError
+            The refinement or the immersed surface is not uniform through
+            the thickness, so the mesh is not an extruded 2-D mesh.
+        """
+        empty = set(empty_patches)
+        grid = self
+        for axis, (minus, plus) in enumerate(_AXIS_PATCHES):
+            if minus not in empty or plus not in empty:
+                continue
+            if not has_internal_faces_along(grid._geometry, axis):
+                continue
+            grid = grid._collapsed(axis)
+        return grid
+
+    def _collapsed(self, axis: int) -> AxisProjectedGrid:
+        """Grid with the stacks along ``axis`` merged."""
+        result = collapse_axis(self._geometry, self._is_immersed, axis)
+        step = result.mapping
+        mapping = (
+            step
+            if self._collapse_map is None
+            else self._collapse_map.then(step)
+        )
+        return AxisProjectedGrid._assemble(
+            result.geometry,
+            is_immersed=result.is_immersed,
+            owner_side_face=self._owner_side_face.select(step.immersed_faces),
+            neighbour_side_face=self._neighbour_side_face.select(
+                step.immersed_faces
+            ),
+            transformation=self._transformation,
+            collapse_map=mapping,
+        )
+
+    @property
+    def collapse_map(self) -> CollapseMap | None:
+        """Map from the Fluxel mesh to this grid, or ``None``.
+
+        ``None`` when the cells and faces are the Fluxel ones.  After
+        ``collapse_empty_axes`` it records where every Fluxel cell and
+        face went; output uses it to save the merged mesh.
+        """
+        return self._collapse_map
 
     @property
     def num_cells(self) -> int:
@@ -367,6 +488,9 @@ class AxisProjectedGrid(IGrid):
                 device, non_blocking=non_blocking
             ),
             transformation=self._transformation,
+            collapse_map=None
+            if self._collapse_map is None
+            else self._collapse_map.to(device, non_blocking=non_blocking),
         )
 
     @property
@@ -571,6 +695,13 @@ class AxisProjectedGrid(IGrid):
     def transformation(self) -> Transformation:
         """Rigid motion of the immersed surface."""
         return self._transformation
+
+
+_AXIS_PATCHES = (
+    (DomainBoundaryPatch.X_MINUS, DomainBoundaryPatch.X_PLUS),
+    (DomainBoundaryPatch.Y_MINUS, DomainBoundaryPatch.Y_PLUS),
+    (DomainBoundaryPatch.Z_MINUS, DomainBoundaryPatch.Z_PLUS),
+)
 
 
 def _axis_projected_patches(

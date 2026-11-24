@@ -46,7 +46,12 @@ type DomainConfig = Annotated[
 
 
 class RefinementRegionConfig(BaseModel, frozen=True):
-    """Box inside the domain that requests a finer mesh level."""
+    """Box inside the domain that requests a finer mesh level.
+
+    Refinement splits every direction.  In a one-cell-thick 2-D case with
+    ``empty`` front and back patches the runner merges the split cells
+    back into one layer, so the box must span the whole thickness.
+    """
 
     name: str | None = None
     min: Float3

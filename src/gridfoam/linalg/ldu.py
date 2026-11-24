@@ -15,6 +15,7 @@ owns the graph built with :meth:`LduSystem.from_couplings`.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 
 import torch
 from jaxtyping import Bool, Float, Int
@@ -45,6 +46,59 @@ class LduGraph:
 
     lower_addr: Int[Tensor, " Fs"]
     upper_addr: Int[Tensor, " Fs"]
+
+    @cached_property
+    def forward_levels(self) -> tuple[Int[Tensor, " Fl"], ...]:
+        """Faces of the forward substitution, one batch per wavefront.
+
+        A forward sweep reads a face's lower cell and writes its upper
+        cell, so a cell is final once every face that writes it is done.
+        Batch ``k`` holds the faces whose lower cell becomes final after
+        ``k`` batches; the faces of one batch never read a cell another
+        face of the batch writes, so each batch is one vectorised update.
+        The number of batches is the longest dependency chain, about the
+        sum of the cell counts along each axis, instead of the number of
+        cells.
+        """
+        level = _wavefront(self.lower_addr, self.upper_addr)
+        return _batches(level[self.lower_addr])
+
+    @cached_property
+    def backward_levels(self) -> tuple[Int[Tensor, " Fl"], ...]:
+        """Faces of the backward substitution, one batch per wavefront.
+
+        A backward sweep reads the upper cell and writes the lower cell;
+        batches are ordered as in :attr:`forward_levels` with the two
+        ends exchanged.
+        """
+        level = _wavefront(self.upper_addr, self.lower_addr)
+        return _batches(level[self.upper_addr])
+
+
+def _wavefront(
+    source: Int[Tensor, " F"], target: Int[Tensor, " F"]
+) -> Int[Tensor, " C"]:
+    """Longest chain of faces ``source -> target`` that ends at each cell.
+
+    Cells no face writes are level ``0``.  Each pass is one vectorised
+    scatter, and the loop stops after the longest chain is found.
+    """
+    num_cells = int(torch.maximum(source.max(), target.max())) + 1
+    level = torch.zeros(num_cells, dtype=torch.long, device=source.device)
+    while True:
+        updated = level.scatter_reduce(
+            0, target, level[source] + 1, reduce="amax", include_self=True
+        )
+        if torch.equal(updated, level):
+            return level
+        level = updated
+
+
+def _batches(face_level: Int[Tensor, " F"]) -> tuple[Int[Tensor, " Fl"], ...]:
+    """Face indices grouped by level, lowest level first."""
+    order = torch.argsort(face_level, stable=True)
+    counts = torch.bincount(face_level).tolist()
+    return tuple(part for part in torch.split(order, counts) if part.numel())
 
 
 @dataclass(frozen=True)

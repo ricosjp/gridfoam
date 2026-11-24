@@ -1,9 +1,11 @@
 Validations
 ===========
 
-Scripts under ``validations/`` check discrete operators, closed-form
-profiles, laminar and turbulent flow benchmarks, non-Newtonian channel
-flow, and Boussinesq heat transfer.
+Scripts under ``validations/`` measure observed orders of accuracy,
+check the adjoint gradient against finite differences, and compare
+discrete operators, closed-form profiles, laminar and turbulent flow
+benchmarks, non-Newtonian channel flow, and Boussinesq heat transfer with
+reference results.
 
 Each page illustrates the geometry, boundary conditions, and reference
 behavior with an SVG under ``_static/validations/``. Captions explain the
@@ -33,6 +35,15 @@ Build the HTML docs (and refresh plots as needed)::
 Set ``GRIDFOAM_SKIP_VALIDATION_PLOTS=1`` to stage existing PNGs without
 re-running the solvers.  Set ``GRIDFOAM_FORCE_VALIDATION_PLOTS=1`` to
 re-run every script.
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Verification
+
+   verification/spatial_order
+   verification/temporal_order
+   verification/advection
+   verification/adjoint_gradient
 
 .. toctree::
    :maxdepth: 1

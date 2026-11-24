@@ -66,6 +66,38 @@ def _dense(system: LduSystem) -> Tensor:
     return dense
 
 
+def _refined_cube() -> AxisProjectedGrid:
+    """``6^3`` cube with a refined corner, so faces hang between levels."""
+    return make_grid(
+        (6, 6, 6),
+        upper=(1.0, 1.0, 1.0),
+        empty=(),
+        target_level=1,
+        refinement_regions=[((0.0, 0.0, 0.0), (0.5, 0.5, 0.5), 1)],
+    )
+
+
+def _sequential_ilu(
+    system: LduSystem, residual: Tensor, *, symmetric: bool
+) -> Tensor:
+    """OpenFOAM's DIC / DILU, one face at a time in address order."""
+    lower_addr = system.lower_addr.tolist()
+    upper_addr = system.upper_addr.tolist()
+    upper = system.upper.tolist()
+    lower = upper if symmetric else system.lower.tolist()
+    r_d = system.diag.tolist()
+    for face, (low, up) in enumerate(zip(lower_addr, upper_addr, strict=True)):
+        r_d[up] -= upper[face] * lower[face] / r_d[low]
+    r_d = [1.0 / value for value in r_d]
+    work = [r * value for r, value in zip(r_d, residual.tolist(), strict=True)]
+    for face, (low, up) in enumerate(zip(lower_addr, upper_addr, strict=True)):
+        work[up] -= r_d[up] * lower[face] * work[low]
+    for face in reversed(range(len(lower_addr))):
+        low, up = lower_addr[face], upper_addr[face]
+        work[low] -= r_d[low] * upper[face] * work[up]
+    return torch.tensor(work, dtype=residual.dtype)
+
+
 def _residual() -> Tensor:
     return torch.tensor([1.0, -2.0, 0.5, 3.0, -1.0], dtype=torch.float64)
 
@@ -165,6 +197,26 @@ class TestNumerics:
         step = kind(system).apply(residual)  # type: ignore[call-arg]
         remaining = residual - system.amul(step)
         assert remaining.norm() < 0.5 * residual.norm()
+
+    @pytest.mark.parametrize(
+        ("kind", "skew"),
+        [
+            (DicPreconditioner, 0.0),
+            (FdicPreconditioner, 0.0),
+            (DiluPreconditioner, 0.3),
+        ],
+    )
+    def test_wavefront_sweep_matches_the_sequential_loop(
+        self, kind: type[IPreconditioner], skew: float
+    ) -> None:
+        """Batched sweeps reproduce OpenFOAM's cell-by-cell substitution."""
+        grid = _refined_cube()
+        system = LduSystem.from_matrix(_matrix(grid, skew=skew))
+        residual = torch.sin(torch.arange(system.n_cells, dtype=torch.float64))
+        expected = _sequential_ilu(system, residual, symmetric=skew == 0.0)
+        actual = kind(system).apply(residual)  # type: ignore[call-arg]
+        torch.testing.assert_close(actual, expected, rtol=1e-12, atol=1e-12)
+        assert len(system.graph.forward_levels) < system.n_cells // 10
 
     def test_factor_is_detached_from_coefficients(self) -> None:
         system = _chain(5)

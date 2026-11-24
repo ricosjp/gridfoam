@@ -3,41 +3,61 @@
 Numerical validation
 ====================
 
-The numerical tests check specific properties on controlled problems.
-Reconstructing a linear field checks consistency; refining a mesh for a
-curved solution checks convergence. The tests below also check whether
-advection preserves mass and stays within the initial value bounds. Their
-thresholds are defined in ``tests/integration/fv/``. For runnable benchmark
-cases, concept diagrams, and reference comparisons, see
+The verification scripts check specific properties on controlled problems
+where the exact answer is known. Matching one analytical profile on one
+mesh shows that a case is set up correctly; measuring how the error falls
+as the mesh or time step is refined shows that the discretisation has the
+order it claims. Each script raises ``SystemExit`` when a threshold is
+missed. For the full list of benchmark cases, see
 :doc:`../validations/index`.
 
-Manufactured Poisson
---------------------
-
-``test_spatial_convergence.py`` solves
-:math:`-\nabla^2 q = 2\pi^2\sin(\pi x)\sin(\pi y)` on uniform and
-centrally refined octrees. The cell-value error must converge
-faster than the minimum order specified by the test. Face-flux errors must
-also decrease, including at hanging faces;
-the tests do not claim second-order interface gradients, wall shear, or
-forces.
-
-Scalar pulse advection
-----------------------
-
-``test_advection_bounds.py`` advects a compact pulse across a hanging
-interface with Euler and deferred TVD. Upwind and TVD schemes must stay
-bounded and conserve mass; linear interpolation provides a
-comparison that is expected to overshoot. These checks apply to the tested
-mesh, Courant number, and time scheme.
-
-Run the tests
+Spatial order
 -------------
+
+:doc:`../validations/verification/spatial_order` solves a manufactured 3-D
+Poisson problem on uniform meshes and on octrees with a refined box, and
+the 2-D version on a refined one-cell-thick mesh. Uniform meshes are
+second order. Where refinement levels meet, ``orthogonal`` and
+``uncorrected`` ``snGrad`` are first order and ``corrected`` with
+converged non-orthogonal correctors is second order, in 3-D and in 2-D.
+
+Temporal order
+--------------
+
+:doc:`../validations/verification/temporal_order` integrates a diffusing
+sine and compares against the exact solution of the spatially discrete
+system, so only the time error remains. ``Euler`` is first order;
+``backward`` and ``CrankNicolson`` are second order.
+
+Convection
+----------
+
+:doc:`../validations/verification/advection` advects a smooth pulse and a
+square wave on a uniform mesh. ``linear`` and ``linearUpwind`` are second
+order on the smooth pulse; ``upwind`` and the TVD schemes stay within the
+initial bounds of the square wave, and every scheme conserves the
+transported amount.
+
+Adjoint gradient
+----------------
+
+:doc:`../validations/verification/adjoint_gradient` compares the
+fixed-point SIMPLE adjoint with central finite differences on a laminar
+cavity. The mismatch falls as :math:`h^2` to below :math:`10^{-8}`.
+
+Run the checks
+--------------
 
 .. code-block:: console
 
-   $ uv run pytest tests/integration/fv/test_spatial_convergence.py tests/integration/fv/test_advection_bounds.py -q
+   $ uv run python validations/verification/spatial_order/run.py
+   $ uv run python validations/verification/temporal_order/run.py
+   $ uv run python validations/verification/advection/run.py
+   $ uv run python validations/verification/adjoint_gradient/run.py
 
-Temporal-order and harmonic-diffusion tests are separate. IBM accuracy,
-force convergence, smooth multidimensional advection, and remesh
-conservation are not covered here.
+Not covered
+-----------
+
+Immersed-boundary accuracy, force convergence, convection across hanging
+faces, pressure-velocity coupling order on refined meshes, and remesh
+conservation are not verified by these scripts.

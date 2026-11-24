@@ -19,6 +19,7 @@ import numpy as np
 from fluxel import CfdAxisProjectedMesh, ICfdMesh
 from torch import Tensor
 
+from gridfoam.core.grid._collapse import CollapseMap, collapse_mesh_arrays
 from gridfoam.io.paths import (
     field_snapshot_path,
     grid_snapshot_path,
@@ -78,12 +79,17 @@ def write_fluxel_mesh_snapshot(
     output: OutputConfig,
     fluxel_mesh: ICfdMesh,
     grid_id: int,
+    *,
+    collapse: CollapseMap | None = None,
 ) -> Path:
     """Save the ``ICfdMesh`` arrays as ``snapshots/grid_<grid_id>.npz``.
 
     Each public array is stored under its attribute name. An
     axis-projected grid also stores ``ap`` as ``ap.<attribute>``.
-    ``grid_id`` is the file name, not an entry in the archive.
+    ``grid_id`` is the file name, not an entry in the archive.  With
+    ``collapse`` the arrays describe the merged mesh of a collapsed
+    one-cell-thick grid instead, in the same layout, so the cell and face
+    fields of that grid line up with the saved geometry.
 
     Parameters
     ----------
@@ -93,6 +99,8 @@ def write_fluxel_mesh_snapshot(
         Mesh to copy. After this returns, the file does not alias it.
     grid_id : int
         Zero-based id of this geometry. A remesh uses a new id.
+    collapse : CollapseMap, optional
+        ``grid.collapse_map`` of the grid built from ``fluxel_mesh``.
 
     Returns
     -------
@@ -109,6 +117,8 @@ def write_fluxel_mesh_snapshot(
         arrays.update(
             {f"ap.{name}": np.asarray(getattr(ap, name)) for name in _AP_ARRAYS}
         )
+    if collapse is not None:
+        arrays = collapse_mesh_arrays(arrays, collapse)
     _write_npz(path, arrays, overwrite=output.overwrite_file)
     return path
 

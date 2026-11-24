@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from typing import override
 
@@ -11,13 +12,26 @@ from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.base import Float3
+from gridfoam.meta.config.fvschemes import FvSchemesConfig
 from gridfoam.meta.config.mesh import (
     CartesianDomainConfig,
     CylindricalDomainConfig,
     GhostCellFluxelConfig,
 )
-from gridfoam.meta.enums import MeshMotion
+from gridfoam.meta.enums import (
+    BoundaryConditionType,
+    DomainBoundaryPatch,
+    MeshMotion,
+    SnGradScheme,
+)
 from gridfoam.runner.interfaces import IMeshBuilder
+
+logger = logging.getLogger(__name__)
+
+_FIRST_ORDER_ON_HANGING_FACES = (
+    SnGradScheme.ORTHOGONAL,
+    SnGradScheme.UNCORRECTED,
+)
 
 
 class CaseMesh(IMeshBuilder):
@@ -39,6 +53,9 @@ class CaseMesh(IMeshBuilder):
         self._motion = fluxel_config.motion
         self._target_level = fluxel_config.target_level
         self._regions = fluxel_config.get_refinement_regions()
+        self._empty = _empty_domain_patches(config)
+        self._schemes = simulator.fv_schemes
+        self._warned_hanging = False
         mesh_path = fluxel_config.mesh_path
         self._mesh_path = None if mesh_path is None else str(mesh_path)
         self._manager = fluxel.FluxelManager(
@@ -200,8 +217,54 @@ class CaseMesh(IMeshBuilder):
     ) -> tuple[fluxel.CfdAxisProjectedMesh, IGrid]:
         grid = AxisProjectedGrid.create(
             snapshot, dtype=self._dtype, device=self._device
-        )
+        ).collapse_empty_axes(self._empty)
+        hanging = grid.internal.num_hanging_faces
+        if hanging and not self._warned_hanging:
+            entries = _uncorrected_entries(self._schemes)
+            if entries:
+                logger.warning(
+                    "the mesh has %d faces between refinement levels, "
+                    "where %s are only first-order accurate; use "
+                    "'Gauss linear corrected' / 'corrected' with "
+                    "nNonOrthogonalCorrectors for second order",
+                    hanging,
+                    ", ".join(entries),
+                )
+                self._warned_hanging = True
         return snapshot, grid
+
+
+def _uncorrected_entries(schemes: FvSchemesConfig) -> list[str]:
+    """Scheme entries that ignore the non-orthogonality of hanging faces."""
+    entries = [
+        f"laplacianSchemes.{key}"
+        for key, selection in schemes.parsed_laplacian.items()
+        if selection is not None
+        and selection.scheme.sn_grad in _FIRST_ORDER_ON_HANGING_FACES
+    ]
+    entries.extend(
+        f"snGradSchemes.{key}"
+        for key, selection in schemes.parsed_sn_grad.items()
+        if selection is not None
+        and selection.scheme in _FIRST_ORDER_ON_HANGING_FACES
+    )
+    return entries
+
+
+def _empty_domain_patches(config: GridfoamConfig) -> set[DomainBoundaryPatch]:
+    """Domain patches that some field declares ``empty``.
+
+    ``empty`` must be declared consistently on every field, as in
+    OpenFOAM, so the union over the fields is the set of 2-D directions.
+    """
+    return {
+        patch
+        for condition in config.simulator.conditions.values()
+        for boundary in condition.boundary.values()
+        if boundary.type == BoundaryConditionType.EMPTY
+        for patch in boundary.patches
+        if isinstance(patch, DomainBoundaryPatch)
+    }
 
 
 def _domain(

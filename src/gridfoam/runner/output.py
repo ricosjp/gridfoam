@@ -80,5 +80,6 @@ class SnapshotWriter(ISnapshotWriter):
             case.config.simulator.control.output,
             mesh.fluxel_mesh,
             mesh.grid_id,
+            collapse=mesh.grid.collapse_map,
         )
         self._saved_grids.add(mesh.grid_id)

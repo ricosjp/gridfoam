@@ -41,15 +41,15 @@ simulator:
       div(phi,U): Gauss upwind
       div((nuEff*dev2(T(grad(U))))): Gauss linear
     laplacianSchemes:
-      default: Gauss linear orthogonal
+      default: Gauss linear corrected
     interpolationSchemes:
       default: linear
     snGradSchemes:
-      default: orthogonal
+      default: corrected
   fvSolution:
     adjustPhi: true
     PISO:
-      nNonOrthogonalCorrectors: 0
+      nNonOrthogonalCorrectors: 1
       nCorrectors: 2
       pRefCell: 0
       pRefValue: 0.0
@@ -90,7 +90,7 @@ simulator:
           type: slip
           patches: [domain:yMinus, domain:yPlus]
         frontAndBack:
-          type: slip
+          type: empty
           patches: [domain:zMinus, domain:zPlus]
         wall:
           type: fixedValue
@@ -112,7 +112,7 @@ simulator:
           type: zeroGradient
           patches: [domain:yMinus, domain:yPlus]
         frontAndBack:
-          type: zeroGradient
+          type: empty
           patches: [domain:zMinus, domain:zPlus]
         wall:
           type: fixedFluxPressure
