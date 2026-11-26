@@ -315,10 +315,7 @@ def _cubic_correction(
     g_neighbour = gradient[internal.neighbour_s]
     g_face = broadcast_to(k_owner, g_owner) * g_owner
     g_face = g_face + broadcast_to(k_neighbour, g_neighbour) * g_neighbour
-    separation = (
-        grid.cell_centers[internal.neighbour_s]
-        - grid.cell_centers[internal.owner_s]
-    )
+    separation = internal.delta_s
     distance = torch.linalg.vector_norm(separation, dim=1)
     delta = 1.0 / distance
     extra = torch.einsum("n...j,nj->n...", g_face, internal.Sf_s)
@@ -427,7 +424,13 @@ def _upwind_correction(
     internal = grid.internal
     positive = flux >= 0
     cells = torch.where(positive, internal.owner_s, internal.neighbour_s)
-    delta = grid.face_centers[internal.single_idx] - grid.cell_centers[cells]
+    # A neighbour across a periodic seam is seen through its image.
+    image = torch.where(
+        positive[:, None],
+        grid.cell_centers[cells],
+        grid.cell_centers[cells] + internal.neighbour_shift_s,
+    )
+    delta = grid.face_centers[internal.single_idx] - image
     return torch.einsum("n...j,nj->n...", gradient[cells], delta)
 
 
@@ -496,10 +499,7 @@ def _face_ratio(
     """NVDTVD ``r``, or NVDVTVDV ``r`` for a ``V`` scheme."""
     grid = field.grid
     internal = grid.internal
-    separation = (
-        grid.cell_centers[internal.neighbour_s]
-        - grid.cell_centers[internal.owner_s]
-    )
+    separation = internal.delta_s
     if is_vector_form:
         if field.component_shape != (3,):
             raise ValueError("a V scheme needs a vector field")

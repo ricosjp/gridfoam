@@ -56,6 +56,11 @@ class FluxelGeometry:
         Domain-boundary face centers, shape ``[Fd, 3]``.
     domain_bnd_Sf : torch.Tensor
         Domain-boundary owner to neighbour area vector, shape ``[Fd, 3]``.
+    domain_extent : torch.Tensor
+        Box size along each world axis, shape ``[3]``.  A face across a
+        periodic seam joins cells a domain length apart; this is the
+        length its neighbour is shifted by.  Zero on a cylinder, whose
+        centres are world points and whose seam needs no shift.
     """
 
     dtype: torch.dtype
@@ -73,6 +78,7 @@ class FluxelGeometry:
     Sf: Float[Tensor, " F 3"]
     domain_bnd_face_centers: Float[Tensor, " Fd 3"]
     domain_bnd_Sf: Float[Tensor, " Fd 3"]
+    domain_extent: Float[Tensor, " 3"]
 
     @classmethod
     def from_fluxel(
@@ -125,6 +131,11 @@ class FluxelGeometry:
             dtype=dtype,
             device=device,
         )
+        if coordinate_system is CoordinateSystem.CARTESIAN:
+            corners = np.asarray(fluxel_mesh.cell_corners).reshape(-1, 3)
+            extent = corners.max(axis=0) - corners.min(axis=0)
+        else:
+            extent = np.zeros(3)
         return cls(
             dtype=dtype,
             device=device,
@@ -155,6 +166,7 @@ class FluxelGeometry:
             domain_bnd_Sf=to_float(
                 fluxel_mesh.domain_bnd_faces_area, dtype=dtype, device=device
             ),
+            domain_extent=to_float(extent, dtype=dtype, device=device),
         )
 
     @property
@@ -221,6 +233,9 @@ class FluxelGeometry:
                 device, non_blocking=non_blocking
             ),
             domain_bnd_Sf=self.domain_bnd_Sf.to(
+                device, non_blocking=non_blocking
+            ),
+            domain_extent=self.domain_extent.to(
                 device, non_blocking=non_blocking
             ),
         )

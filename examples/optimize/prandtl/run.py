@@ -29,6 +29,7 @@ _CASE = _HERE / "case.yaml"
 _PLOT = _HERE / "plots" / "history.png"
 _TRUTH = 1.0
 _GUESS = 0.25
+_TOLERANCE = 0.005  # relative error allowed in the recovered value
 _ITERS = 10
 _PROBE = probe("T", (0.55, 0.08, 0.0), (0.9, 0.12, 0.1))
 
@@ -56,7 +57,7 @@ def main() -> None:
     plot_history(history, _PLOT, "Pr")
     recovered = float(log_pr.detach().exp())
     print(f"recovered Pr = {recovered:.4f}  (truth {_TRUTH})")
-    if abs(recovered - _TRUTH) > 0.12:
+    if abs(recovered - _TRUTH) > _TOLERANCE * _TRUTH:
         raise SystemExit("Prandtl number did not recover the true Pr")
 
 

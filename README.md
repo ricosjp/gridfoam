@@ -12,7 +12,8 @@ case, or choose another simulation from [the examples guide](docs/source/user_gu
 
 - [`examples/`](examples/) — flow, heat transfer, moving boundaries, a hand-assembled equation and solver, sensitivity analysis, and optimization.
 - [`assets/`](assets/README.md) — YAML cases to copy and adapt.
-- [`validations/`](validations/) — comparisons with analytical solutions and reference results.
+- [`verifications/`](verifications/) — checks against exact answers: analytical and manufactured solutions, orders of accuracy, conservation, and gradients.
+- [`validations/`](validations/) — comparisons with experiments, correlations, and published benchmarks.
 - [`experiments/`](experiments/) — numerical experiments and OpenFOAM comparisons.
 - [`tests/profile/`](tests/profile/README.md) — CPU and CUDA benchmarks and profiling tools.
 

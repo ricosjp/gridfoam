@@ -121,7 +121,6 @@ markers = [
     "profile: Run test with memray / pyinstrument",
     "slow: Run slow test (10s+)",
     "gpu: Place tensors on CUDA and compare with CPU",
-    "e2e: Run geometry, flow and force-evaluation scenarios",
 ]
 addopts = [
     "--import-mode=importlib",

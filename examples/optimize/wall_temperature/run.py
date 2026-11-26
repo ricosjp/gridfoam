@@ -27,6 +27,7 @@ _CASE = _HERE / "case.yaml"
 _PLOT = _HERE / "plots" / "history.png"
 _TRUTH = 0.8
 _GUESS = 0.2
+_TOLERANCE = 0.005  # relative error allowed in the recovered value
 _ITERS = 3
 _PROBE = probe("T", (0.0, 0.45, 0.0), (0.1, 0.55, 0.1))
 
@@ -43,11 +44,11 @@ def main() -> None:
         predicted = _forward(wall)
         return (predicted - target).square()
 
-    history = fit(wall, loss_fn, steps=8, lr=1.0, label="T_hot")
+    history = fit(wall, loss_fn, steps=12, lr=1.0, label="T_hot")
     plot_history(history, _PLOT, "T_hot")
     recovered = float(wall.detach())
     print(f"recovered T_hot = {recovered:.4f}  (truth {_TRUTH})")
-    if abs(recovered - _TRUTH) > 0.08:
+    if abs(recovered - _TRUTH) > _TOLERANCE * _TRUTH:
         raise SystemExit("wall temperature did not recover the hot-wall value")
 
 

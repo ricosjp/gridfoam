@@ -12,7 +12,7 @@ One mesh uses high-Re :math:`k`–:math:`\varepsilon` with
 ``nutkWallFunction``, laid out as OpenFOAM
 ``boundaryFoam/steadyBoundaryLayer``.  gridfoam's ``nutkWallFunction``
 matches the wall law averaged over the wall cell rather than read at its
-centre (see :doc:`wall_offset`), so the numbers differ slightly from
+centre (see :doc:`../../verifications/consistency/wall_offset`), so the numbers differ slightly from
 OpenFOAM's.  A second mesh resolves the viscous sublayer with
 Spalart–Allmaras.
 

@@ -176,6 +176,8 @@ docs/source/api_reference/generated/
 # Generated validation plots are ignored; authored concept diagrams are tracked.
 docs/source/_static/validations/*
 !docs/source/_static/validations/*.svg
+docs/source/_static/verifications/*
+!docs/source/_static/verifications/*.svg
 sg_execution_times.rst
 
 # example

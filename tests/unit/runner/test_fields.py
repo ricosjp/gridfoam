@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import fluxel
 import pytest
 import torch
 from tests.helpers.cases import build_flow_case
@@ -124,6 +125,50 @@ class TestErrorHandling:
 
 class TestNumerics:
     """Fields carry configured values; initial flux and pressure follow."""
+
+    def test_patches_without_faces_need_no_condition(
+        self, conditions: dict[str, ConditionConfig]
+    ) -> None:
+        """The two sides of a periodic axis have no faces to condition."""
+        manager = fluxel.FluxelManager(
+            fluxel.BoundingBox((0.0, 0.0, 0.0), (1.0, 1.0, 0.1)),
+            (4, 4, 1),
+            0,
+            periodic=(True, False, False),
+        )
+        grid = AxisProjectedGrid.create(
+            manager.build_axis_projected_mesh(None, 0, []),
+            dtype=torch.float64,
+            device=torch.device("cpu"),
+        ).with_empty_patches(
+            (DomainBoundaryPatch.Z_MINUS, DomainBoundaryPatch.Z_PLUS)
+        )
+        seams = {DomainBoundaryPatch.X_MINUS, DomainBoundaryPatch.X_PLUS}
+        assert all(
+            side.num_faces == 0 for name in seams for side in grid.patches[name]
+        )
+        trimmed = {
+            name: _with_boundary(
+                conditions,
+                name,
+                {
+                    key: value.model_copy(
+                        update={
+                            "patches": [
+                                patch
+                                for patch in value.patches
+                                if patch not in seams
+                            ]
+                        }
+                    )
+                    for key, value in config.boundary.items()
+                    if any(patch not in seams for patch in value.patches)
+                },
+            )[name]
+            for name, config in conditions.items()
+        }
+        fields = create_fields(grid, trimmed)
+        assert set(fields[VELOCITY].boundary.patches) >= seams  # type: ignore[union-attr]
 
     def test_created_fields_are_named_after_conditions(
         self,

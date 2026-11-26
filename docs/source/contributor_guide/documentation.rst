@@ -31,10 +31,16 @@ Where content belongs
 ``docs/source/examples``
    Runnable simulation, optimization, and sensitivity workflows.
 
+``docs/source/verifications``
+   Checks against exact answers: analytical and manufactured solutions,
+   orders of accuracy, conservation, and gradients. Concept diagrams are
+   SVGs in ``_static/verifications/``; result plots are staged from
+   ``verifications/<category>/<case>/plots/`` during the build.
+
 ``docs/source/validations``
-   Verification setups, reference solutions, and numerical results. Concept
-   diagrams are SVGs in ``_static/validations/``; result plots are staged from
-   ``validations/<category>/<case>/plots/`` during the build.
+   Comparisons with experiments, correlations, and published benchmarks.
+   Concept diagrams are SVGs in ``_static/validations/``; result plots are
+   staged from ``validations/<category>/<case>/plots/`` during the build.
 
 ``docs/source/api_reference``
    Public Python API generated from explicit autosummary lists.

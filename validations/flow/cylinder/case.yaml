@@ -1,0 +1,148 @@
+# Steady laminar flow past a circular cylinder, D = 1, U = 1.
+# run.py sets nu = 1/Re and the refinement level for each run; this file
+# holds everything else. The slab is one root cell thick with empty front
+# and back; the cylinder STL is longer than the slab so its open ends lie
+# outside the domain, and the refinement it causes is merged back into
+# one layer.
+version: 0.0.1
+
+fluxel:
+  domain:
+    coordinate_system: cartesian
+    lower: [-15.0, -15.0, 0.0]
+    upper: [30.0, 15.0, 1.0]
+  root_resolution: [45, 30, 1]
+  # Surface level L gives D / 2^L at the wall; run.py sets L.
+  target_level: 4
+  n_leaf_refinement: 0
+  refinement_regions:
+    # run.py sets the levels to L - 1 and L - 2.  Cells cut by the
+    # surface therefore meet coarser cells across 2:1 faces.
+    - name: near_wake
+      min: [-2.0, -2.0, 0.0]
+      max: [6.0, 2.0, 1.0]
+      level: 3
+    - name: far_wake
+      min: [-4.0, -4.0, 0.0]
+      max: [12.0, 4.0, 1.0]
+      level: 2
+  mesh_path: validations/flow/cylinder/cylinder.stl
+  ibm_type: axis_projected
+  motion: static
+
+simulator:
+  control:
+    deltaT: 1.0
+    endTime: 5000
+    writeControl: timeStep
+    writeInterval: 100000
+    precision: float64
+    output:
+      output_dir: validations/flow/cylinder/outputs
+      base_name: cylinder
+      overwrite_file: true
+
+  fvSchemes:
+    ddtSchemes:
+      default: steadyState
+    gradSchemes:
+      default: Gauss linear
+    divSchemes:
+      default: none
+      div(phi,U): Gauss linearUpwind grad(U)
+      div((nuEff*dev2(T(grad(U))))): Gauss linear
+    laplacianSchemes:
+      default: Gauss linear corrected
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: corrected
+
+  fvSolution:
+    solvers:
+      p:
+        solver: PCG
+        preconditioner: DIC
+        tolerance: 1.0e-8
+        relTol: 0.05
+      U:
+        solver: PBiCGStab
+        preconditioner: DILU
+        tolerance: 1.0e-8
+        relTol: 0.1
+    SIMPLE:
+      nNonOrthogonalCorrectors: 0
+      consistent: true
+      residualControl:
+        p: 1.0e-6
+        U: 1.0e-7
+      pRefCell: 0
+      pRefValue: 0
+    relaxationFactors:
+      fields:
+        p: 1.0
+      equations:
+        U: 0.9
+
+  conditions:
+    U:
+      dimension: "[0 1 -1 0 0 0 0]"
+      internal: [1.0, 0.0, 0.0]
+      boundary:
+        inlet:
+          type: fixedValue
+          patches: [domain:xMinus]
+          value: [1.0, 0.0, 0.0]
+        outlet:
+          type: zeroGradient
+          patches: [domain:xPlus]
+        sides:
+          type: slip
+          patches: [domain:yMinus, domain:yPlus]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+        cylinder:
+          type: noSlip
+          patches: [_default]
+    p:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        inlet:
+          type: zeroGradient
+          patches: [domain:xMinus]
+        outlet:
+          type: fixedValue
+          patches: [domain:xPlus]
+          value: 0.0
+        walls:
+          type: zeroGradient
+          patches: [domain:yMinus, domain:yPlus, _default]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+
+  properties:
+    transport:
+      type: Newtonian
+      nu: 0.05
+    turbulence:
+      simulationType: laminar
+      model: Stokes
+
+  # Aref = D x slab thickness.
+  post_processing:
+    forceCoeff:
+      patches: [_default]
+      rho: 1.0
+      magUInf: 1.0
+      lRef: 1.0
+      Aref: 1.0
+      writeInterval: 100000
+      local_coord:
+        drag_dir: [1.0, 0.0, 0.0]
+        lift_dir: [0.0, 1.0, 0.0]
+        center_of_rotation: [0.0, 0.0, 0.0]
+
+  device: cpu

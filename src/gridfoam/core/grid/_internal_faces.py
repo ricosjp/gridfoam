@@ -26,6 +26,8 @@ class InternalFaces:
     Sf_s: Float[Tensor, " Fs 3"]
     mag_Sf_s: Float[Tensor, " Fs"]
     delta_coeffs_s: Float[Tensor, " Fs"]
+    delta_s: Float[Tensor, " Fs 3"]
+    neighbour_shift_s: Float[Tensor, " Fs 3"]
 
     hang_idx: Int[Tensor, " Fh"]
     hang_offset: Float[Tensor, " Fh 3"]
@@ -49,6 +51,17 @@ class InternalFaces:
 
         centre_O, centre_N = centers[owner_s], centers[neighbour_s]
         rows = torch.arange(single_idx.shape[0], device=device)
+        # Fluxel puts the owner on the minus side.  Only a face across a
+        # periodic seam has its neighbour behind the owner; use the
+        # neighbour's image one domain length further on.
+        behind = (centre_N - centre_O)[rows, axis_s] < 0
+        shift = torch.zeros_like(centre_N)
+        shift[rows, axis_s] = torch.where(
+            behind,
+            geo.domain_extent[axis_s],
+            torch.zeros_like(rows, dtype=shift.dtype),
+        )
+        centre_N = centre_N + shift
         d_n = torch.abs((centre_N - centre_O)[rows, axis_s])
         w_s = torch.abs((centre_N - fc_s)[rows, axis_s]) / d_n
         Sf_s = Sf[single_idx]
@@ -81,6 +94,8 @@ class InternalFaces:
             Sf_s=Sf_s,
             mag_Sf_s=mag_Sf_s,
             delta_coeffs_s=delta_coeffs_s,
+            delta_s=centre_N - centre_O,
+            neighbour_shift_s=shift,
             hang_idx=hang_idx,
             hang_offset=offset[hang_idx],
             hang_move_O=move_O,
@@ -108,6 +123,10 @@ class InternalFaces:
             Sf_s=self.Sf_s.to(device, non_blocking=non_blocking),
             mag_Sf_s=self.mag_Sf_s.to(device, non_blocking=non_blocking),
             delta_coeffs_s=self.delta_coeffs_s.to(
+                device, non_blocking=non_blocking
+            ),
+            delta_s=self.delta_s.to(device, non_blocking=non_blocking),
+            neighbour_shift_s=self.neighbour_shift_s.to(
                 device, non_blocking=non_blocking
             ),
             hang_idx=self.hang_idx.to(device, non_blocking=non_blocking),

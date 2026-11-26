@@ -1,4 +1,11 @@
-"""Laplacian of a linear field and of a quadratic profile."""
+"""Laplacian of a linear field, of a quadratic profile, and its order.
+
+The order tests solve the manufactured 2-D problem
+``-laplacian(psi) = 2 pi^2 sin(pi x) sin(pi y)``, ``psi = 0`` on the
+walls, on 16 and 32 cells per side.  The refined meshes split the
+square ``[0.25, 0.75]^2`` once, so 2:1 faces sit on a fixed curve.
+``verifications/order/spatial_order`` runs the full study.
+"""
 
 from __future__ import annotations
 
@@ -16,8 +23,15 @@ from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.fv.operators.laplacian import fvc_laplacian, laplacian
+from gridfoam.linalg.solve import solve
+from gridfoam.meta.config import KrylovSolverConfig
 from gridfoam.meta.config.patch_name import PatchName
-from gridfoam.meta.enums import LaplacianScheme
+from gridfoam.meta.enums import (
+    DomainBoundaryPatch,
+    LaplacianScheme,
+    PreconditionerType,
+    SolverType,
+)
 from gridfoam.meta.field_names import field_name
 from gridfoam.utils.dimensions import dimless
 
@@ -53,6 +67,65 @@ def _quadratic_laplacian(
     grid: AxisProjectedGrid, scheme: LaplacianScheme
 ) -> Tensor:
     return fvc_laplacian(_quadratic_field(grid), scheme)[interior_mask(grid)]
+
+
+_CENTRE = [((0.25, 0.25, 0.0), (0.75, 0.75, 0.1), 1)]
+_SPANWISE = (DomainBoundaryPatch.Z_MINUS, DomainBoundaryPatch.Z_PLUS)
+_TIGHT = KrylovSolverConfig(
+    solver=SolverType.PCG,
+    preconditioner=PreconditionerType.DIAGONAL,
+    tolerance=1e-12,
+    relTol=0.0,
+    maxIter=5000,
+)
+
+
+def _manufactured_error(
+    cells: int, scheme: LaplacianScheme, *, refined: bool
+) -> float:
+    """Volume-weighted L2 error of the converged manufactured solution.
+
+    ``corrected`` repeats the solve with the explicit hanging-face
+    correction re-evaluated until it settles, as
+    ``nNonOrthogonalCorrectors`` would.
+    """
+    grid = make_grid(
+        (cells, cells, 1),
+        target_level=1 if refined else 0,
+        refinement_regions=_CENTRE if refined else None,
+    )
+    zero = torch.zeros((), dtype=grid.dtype)
+    patches: dict[PatchName, DirichletBC | EmptyBC] = {
+        patch: EmptyBC() if patch in _SPANWISE else DirichletBC(zero)
+        for patch in grid.patches
+    }
+    field = correct_boundary(
+        CellField.zeros(
+            grid, dimless, name=field_name("psi")
+        ).with_boundary_conditions(patches)
+    )
+    exact = torch.sin(math.pi * grid.cell_centers[:, :2]).prod(dim=1)
+    source = -2.0 * math.pi**2 * exact * grid.cell_volumes
+    for _ in range(30):
+        matrix = laplacian(1.0, field, scheme).add_source(source)
+        values, performance = solve(matrix, _TIGHT)
+        assert performance.converged
+        change = float((values - field.data).abs().max())
+        field = correct_boundary(field.with_data(values))
+        if not scheme.sn_grad.is_corrected() or change < 1e-10:
+            break
+    else:
+        pytest.fail("hanging-face correction did not settle")
+    volume = grid.cell_volumes
+    error = field.data - exact
+    return float(torch.sqrt((error**2 * volume).sum() / volume.sum()))
+
+
+def _observed_order(scheme: LaplacianScheme, *, refined: bool) -> float:
+    """L2 order from 16 to 32 cells per side."""
+    coarse = _manufactured_error(16, scheme, refined=refined)
+    fine = _manufactured_error(32, scheme, refined=refined)
+    return math.log2(coarse / fine)
 
 
 class TestErrorHandling:
@@ -123,3 +196,16 @@ class TestNumerics:
         self, scheme: LaplacianScheme
     ) -> None:
         assert_matches_cuda(_quadratic_laplacian, make_grid(), scheme)
+
+    def test_uniform_mesh_is_second_order(self) -> None:
+        scheme = LaplacianScheme.GAUSS_LINEAR_ORTHOGONAL
+        assert _observed_order(scheme, refined=False) > 1.9
+
+    def test_orthogonal_is_first_order_at_hanging_faces(self) -> None:
+        """The 2:1 faces drop ``orthogonal`` to first order, not below."""
+        scheme = LaplacianScheme.GAUSS_LINEAR_ORTHOGONAL
+        assert 0.9 < _observed_order(scheme, refined=True) < 1.9
+
+    def test_corrected_is_second_order_at_hanging_faces(self) -> None:
+        scheme = LaplacianScheme.GAUSS_LINEAR_CORRECTED
+        assert _observed_order(scheme, refined=True) > 1.9

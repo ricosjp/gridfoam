@@ -15,8 +15,9 @@ help:
 	@echo "gpu-test                pytest -m gpu (CUDA agreement)"
 	@echo "coverage                pytest with branch coverage and HTML/JSON reports"
 	@echo "slow-test               pytest -m slow"
+	@echo "verification            every verifications/**/run.py"
 	@echo "validation              every validations/**/run.py"
-	@echo "document                Sphinx HTML (runs validation plots)"
+	@echo "document                Sphinx HTML (runs verification and validation plots)"
 	@echo "benchmark               pytest-benchmark OpenFOAM/CPU/CUDA sweep, CSV + plot"
 	@echo "benchmark-openfoam      force OpenFOAM resolution sweep"
 	@echo "profile-time / profile-memory  CPU/CUDA reports in outputs/{time,memory}"
@@ -98,6 +99,15 @@ experiment-re-vs-cd:
 
 .PHONY: performance_check
 performance_check: benchmark profile-time profile-memory
+
+.PHONY: verification
+verification:
+	@set -eu; \
+	scripts=$$(find verifications -name run.py | sort); \
+	for script in $$scripts; do \
+		echo "==> $$script"; \
+		MPLBACKEND=Agg uv run python "$$script"; \
+	done
 
 .PHONY: validation
 validation:

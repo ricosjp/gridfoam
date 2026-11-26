@@ -50,11 +50,7 @@ def internal_delta(grid: IGrid, scheme: SnGradScheme) -> Float[Tensor, " Fs"]:
     internal = grid.internal
     if scheme is not SnGradScheme.ORTHOGONAL:
         return internal.delta_coeffs_s
-    separation = (
-        grid.cell_centers[internal.neighbour_s]
-        - grid.cell_centers[internal.owner_s]
-    )
-    distance = torch.linalg.vector_norm(separation, dim=1)
+    distance = torch.linalg.vector_norm(internal.delta_s, dim=1)
     return 1.0 / distance
 
 

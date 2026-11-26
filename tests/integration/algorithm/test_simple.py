@@ -1,17 +1,31 @@
-"""SIMPLE on a slip channel: residual control and CPU/CUDA agreement."""
+"""SIMPLE: residual control, Kovasznay order and CPU/CUDA agreement.
+
+The ``slow`` Kovasznay test converges ``Re = 40`` with the exact
+velocity on every wall and ``linear`` convection on 12 x 16 and
+24 x 32 cells; a change that breaks the coupling, Rhie-Chow or the
+convection term shows up as a lost order even when the solve still
+converges.  ``verifications/analytical/kovasznay`` runs the full
+study.
+"""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 import torch
+from torch import Tensor
 
+from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.fv.operators.div import gauss_div
 from gridfoam.fv.operators.flux import flux
 from gridfoam.meta.config import GridfoamConfig
+from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.meta.field_names import PHI, VELOCITY
+from gridfoam.runner.fields import initialise_flow
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
 from gridfoam.runner.state import RunState
@@ -40,6 +54,163 @@ def _perturbed_run(config: GridfoamConfig) -> list[RunState]:
     case = Runner.from_config(config).prepare()
     _perturb(case)
     return list(Runner.from_config(config).iterate(case))
+
+
+_KOVASZNAY_LAMBDA = 20.0 - math.sqrt(20.0**2 + 4.0 * math.pi**2)
+_KOVASZNAY_WALLS = (
+    DomainBoundaryPatch.X_MINUS,
+    DomainBoundaryPatch.X_PLUS,
+    DomainBoundaryPatch.Y_MINUS,
+    DomainBoundaryPatch.Y_PLUS,
+)
+
+
+def _kovasznay_velocity(centers: Tensor) -> Tensor:
+    """Kovasznay's exact velocity at ``Re = 40``."""
+    x_coord, y_coord = centers[:, 0], centers[:, 1]
+    decay = torch.exp(_KOVASZNAY_LAMBDA * x_coord)
+    velocity = torch.zeros_like(centers)
+    velocity[:, 0] = 1.0 - decay * torch.cos(2.0 * math.pi * y_coord)
+    velocity[:, 1] = (
+        _KOVASZNAY_LAMBDA
+        / (2.0 * math.pi)
+        * decay
+        * torch.sin(2.0 * math.pi * y_coord)
+    )
+    return velocity
+
+
+def _kovasznay_case(directory: Path, nx: int, ny: int) -> GridfoamConfig:
+    """``[-0.5, 1] x [-0.5, 1.5]``; ``_exact_walls`` sets the wall values."""
+    walls = [patch.value for patch in _KOVASZNAY_WALLS]
+    empty = ["domain:zMinus", "domain:zPlus"]
+    solver = {"preconditioner": "diagonal", "tolerance": 1e-8, "relTol": 0.05}
+    return GridfoamConfig.model_validate(
+        {
+            "fluxel": {
+                "domain": {
+                    "coordinate_system": "cartesian",
+                    "lower": [-0.5, -0.5, 0.0],
+                    "upper": [1.0, 1.5, 0.1],
+                },
+                "root_resolution": [nx, ny, 1],
+                "target_level": 0,
+                "n_leaf_refinement": 0,
+                "ibm_type": "axis_projected",
+                "motion": "static",
+            },
+            "simulator": {
+                "control": {
+                    "deltaT": 1.0,
+                    "endTime": 2000,
+                    "writeInterval": 100000,
+                    "precision": "float64",
+                    "output": {
+                        "output_dir": str(directory / f"{nx}x{ny}"),
+                        "base_name": "kovasznay",
+                        "overwrite_file": True,
+                    },
+                },
+                "fvSchemes": {
+                    "ddtSchemes": {"default": "steadyState"},
+                    "gradSchemes": {"default": "Gauss linear"},
+                    "divSchemes": {
+                        "default": "none",
+                        "div(phi,U)": "Gauss linear",
+                        "div((nuEff*dev2(T(grad(U)))))": "Gauss linear",
+                    },
+                    "laplacianSchemes": {"default": "Gauss linear orthogonal"},
+                    "interpolationSchemes": {"default": "linear"},
+                    "snGradSchemes": {"default": "orthogonal"},
+                },
+                "fvSolution": {
+                    "solvers": {
+                        "p": {"solver": "PCG", **solver},
+                        "U": {"solver": "PBiCGStab", **solver},
+                    },
+                    "SIMPLE": {
+                        "nNonOrthogonalCorrectors": 0,
+                        "consistent": False,
+                        "momentumPredictor": True,
+                        "residualControl": {"p": 1e-6, "U": 1e-6},
+                        "pRefCell": 0,
+                        "pRefValue": 0,
+                    },
+                    "relaxationFactors": {
+                        "fields": {"p": 0.3},
+                        "equations": {"U": 0.7},
+                    },
+                },
+                "conditions": {
+                    "U": {
+                        "dimension": "[0 1 -1 0 0 0 0]",
+                        "internal": [1.0, 0.0, 0.0],
+                        "boundary": {
+                            "walls": {
+                                "type": "fixedValue",
+                                "patches": walls,
+                                "value": [1.0, 0.0, 0.0],
+                            },
+                            "frontAndBack": {
+                                "type": "empty",
+                                "patches": empty,
+                            },
+                        },
+                    },
+                    "p": {
+                        "dimension": "[0 2 -2 0 0 0 0]",
+                        "internal": 0.0,
+                        "boundary": {
+                            "walls": {
+                                "type": "zeroGradient",
+                                "patches": walls,
+                            },
+                            "frontAndBack": {
+                                "type": "empty",
+                                "patches": empty,
+                            },
+                        },
+                    },
+                },
+                "properties": {
+                    "transport": {"type": "Newtonian", "nu": 1.0 / 40.0},
+                    "turbulence": {
+                        "simulationType": "laminar",
+                        "model": "Stokes",
+                    },
+                },
+                "device": "cpu",
+            },
+        }
+    )
+
+
+def _exact_walls(case: Simulation, index: int, time: float) -> None:
+    """Replace the placeholder wall value by the exact velocity."""
+    del time
+    if index != 1:
+        return
+    grid = case.mesh.grid
+    velocity = case.fields[VELOCITY]
+    assert velocity.boundary is not None
+    patches = dict(velocity.boundary.patches)
+    for patch in _KOVASZNAY_WALLS:
+        block = grid.patches[patch][0]
+        faces = grid.cell_centers[block.adj_cells] + block.d_vec
+        patches[patch.value] = DirichletBC(_kovasznay_velocity(faces))
+    case.fields[VELOCITY] = velocity.with_boundary_conditions(patches)
+    case.fluxes[PHI] = initialise_flow(case.fields, case.pressure_name)
+
+
+def _kovasznay_error(state: RunState) -> float:
+    """Volume-weighted L2 norm of the in-plane velocity error."""
+    grid = state.velocity.grid
+    error = state.velocity.data - _kovasznay_velocity(grid.cell_centers)
+    error[:, 2] = 0.0
+    volume = grid.cell_volumes
+    return float(
+        torch.sqrt((error.square().sum(dim=1) * volume).sum() / volume.sum())
+    )
 
 
 class TestNumerics:
@@ -84,6 +255,16 @@ class TestNumerics:
         divergence = gauss_div(state.phi.grid, state.phi)
         assert torch.isfinite(divergence).all()
         assert divergence.abs().max() < 1e-4
+
+    @pytest.mark.slow
+    def test_kovasznay_error_is_second_order(self, tmp_path: Path) -> None:
+        errors = []
+        for nx, ny in ((12, 16), (24, 32)):
+            config = _kovasznay_case(tmp_path, nx, ny)
+            state = Runner(config).run(before_step=_exact_walls)
+            assert state.converged
+            errors.append(_kovasznay_error(state))
+        assert math.log2(errors[0] / errors[1]) > 1.8
 
 
 @pytest.mark.gpu

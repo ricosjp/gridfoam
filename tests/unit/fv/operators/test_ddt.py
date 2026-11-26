@@ -1,4 +1,10 @@
-"""Time derivatives against the stationary-volume coefficients."""
+"""Time derivatives against the stationary-volume coefficients.
+
+The order tests march ``dT/dt = d^2T/dx^2`` on a 16-cell rod from
+``sin(pi x)`` and compare with ``expm(t V^-1 L) T0``, the exact
+solution of the spatially discrete system, so only the time error
+remains.  ``verifications/order/temporal_order`` runs the full study.
+"""
 
 from __future__ import annotations
 
@@ -23,8 +29,17 @@ from gridfoam.fv.operators.ddt import (
     old_time_levels,
 )
 from gridfoam.fv.operators.flux import flux
+from gridfoam.fv.operators.laplacian import laplacian
+from gridfoam.linalg.solve import solve
+from gridfoam.meta.config import KrylovSolverConfig
 from gridfoam.meta.config.patch_name import PatchName
-from gridfoam.meta.enums import DdtScheme
+from gridfoam.meta.enums import (
+    DdtScheme,
+    DomainBoundaryPatch,
+    LaplacianScheme,
+    PreconditionerType,
+    SolverType,
+)
 from gridfoam.meta.field_names import field_name
 from gridfoam.utils.dimensions import (
     DimensionMismatchError,
@@ -69,6 +84,64 @@ def _correction(grid: AxisProjectedGrid) -> Tensor:
     velocity = _unit_velocity(grid).store_old_time(0.1)
     phi = flux(velocity).store_old_time(0.1)
     return ddt_corr(velocity, phi, 0.1, DdtScheme.EULER).single
+
+
+_T_END = 0.1
+_ROD_EMPTY = (
+    DomainBoundaryPatch.Y_MINUS,
+    DomainBoundaryPatch.Y_PLUS,
+    DomainBoundaryPatch.Z_MINUS,
+    DomainBoundaryPatch.Z_PLUS,
+)
+_DIFFUSION = LaplacianScheme.GAUSS_LINEAR_ORTHOGONAL
+_TIGHT = KrylovSolverConfig(
+    solver=SolverType.PCG,
+    preconditioner=PreconditionerType.DIAGONAL,
+    tolerance=1e-14,
+    relTol=0.0,
+    maxIter=500,
+)
+
+
+def _rod() -> CellField:
+    """``sin(pi x)`` on a 16-cell rod with zero ends."""
+    grid = make_grid((16, 1, 1), upper=(1.0, 0.1, 0.1), empty=_ROD_EMPTY)
+    zero = torch.zeros((), dtype=grid.dtype)
+    patches: dict[PatchName, DirichletBC | EmptyBC] = {
+        DomainBoundaryPatch.X_MINUS: DirichletBC(zero),
+        DomainBoundaryPatch.X_PLUS: DirichletBC(zero),
+        **{patch: EmptyBC() for patch in _ROD_EMPTY},
+    }
+    data = torch.sin(math.pi * grid.cell_centers[:, 0])
+    field = CellField(grid, data, dimless, name=field_name("T"))
+    return correct_boundary(field.with_boundary_conditions(patches))
+
+
+def _semi_discrete(field: CellField) -> Tensor:
+    """``expm(t_end V^-1 L) T0``; zero boundary values keep ``L`` linear."""
+    grid = field.grid
+    matrix = laplacian(1.0, field, _DIFFUSION)
+    identity = torch.eye(grid.num_cells, dtype=grid.dtype)
+    columns = [matrix.multiply(unit) - matrix.source for unit in identity]
+    operator = torch.stack(columns, dim=1) / grid.cell_volumes[:, None]
+    return torch.linalg.matrix_exp(_T_END * operator) @ field.data
+
+
+def _march(field: CellField, scheme: DdtScheme, steps: int) -> Tensor:
+    """Advance ``ddt(T) - laplacian(T) = 0`` to ``_T_END``."""
+    dt = _T_END / steps
+    memory = (
+        CrankNicolsonMemory() if scheme is DdtScheme.CRANK_NICOLSON else None
+    )
+    for _ in range(steps):
+        field = field.store_old_time(dt, levels=old_time_levels(scheme))
+        matrix = ddt(field, dt, scheme, memory=memory) - laplacian(
+            1.0, field, _DIFFUSION
+        )
+        values, performance = solve(matrix, _TIGHT)
+        assert performance.converged
+        field = correct_boundary(field.with_data(values))
+    return field.data
 
 
 class TestErrorHandling:
@@ -216,3 +289,23 @@ class TestNumerics:
     @pytest.mark.gpu
     def test_flux_correction_matches_cuda(self) -> None:
         assert_matches_cuda(_correction, make_grid())
+
+    @pytest.mark.parametrize(
+        ("scheme", "formal"),
+        [
+            (DdtScheme.EULER, 1),
+            (DdtScheme.BACKWARD, 2),
+            (DdtScheme.CRANK_NICOLSON, 2),
+        ],
+    )
+    def test_scheme_reaches_its_formal_order(
+        self, scheme: DdtScheme, formal: int
+    ) -> None:
+        """Halving ``dt`` from 0.005 divides the error by ``2 ** formal``."""
+        field = _rod()
+        reference = _semi_discrete(field)
+        coarse, fine = (
+            float((_march(field, scheme, steps) - reference).abs().max())
+            for steps in (20, 40)
+        )
+        assert math.log2(coarse / fine) > formal - 0.1

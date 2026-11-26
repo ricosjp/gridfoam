@@ -1,8 +1,9 @@
-"""Run validation scripts during the Sphinx build and stage their plots.
+"""Run verification and validation scripts during the Sphinx build.
 
-Each ``validations/**/run.py`` writes PNG files under ``plots/``.  This
-extension re-runs a script when its sources are newer than those plots
-(or when plots are missing), then copies the PNGs into
+Each ``verifications/**/run.py`` and ``validations/**/run.py`` writes PNG
+files under ``plots/``.  This extension re-runs a script when its sources
+are newer than those plots (or when plots are missing), then copies the
+PNGs into ``docs/source/_static/verifications/`` or
 ``docs/source/_static/validations/`` so the RST pages can embed them.
 
 Set ``GRIDFOAM_SKIP_VALIDATION_PLOTS=1`` to skip execution and only
@@ -34,23 +35,27 @@ def setup(app: Sphinx) -> dict[str, object]:
     }
 
 
+_ROOTS = ("verifications", "validations")
+
+
 def _refresh_plots(app: Sphinx) -> None:
-    """Run stale validations and copy PNGs into ``_static/validations``."""
+    """Run stale cases and copy PNGs into ``_static/<root>``."""
     repo = Path(app.confdir).resolve().parents[1]
-    staged = Path(app.confdir) / "_static" / "validations"
-    cases = sorted(repo.glob("validations/**/run.py"))
-    if not cases:
-        LOGGER.warning("no validations/**/run.py scripts found")
-        return
     skip = os.environ.get("GRIDFOAM_SKIP_VALIDATION_PLOTS") == "1"
     force = os.environ.get("GRIDFOAM_FORCE_VALIDATION_PLOTS") == "1"
-    for script in cases:
-        case_dir = script.parent
-        rel = case_dir.relative_to(repo / "validations")
-        if not skip and (force or _is_stale(case_dir)):
-            LOGGER.info("running validation %s", rel)
-            _run(script, repo)
-        _stage_plots(case_dir, staged / rel)
+    for root in _ROOTS:
+        staged = Path(app.confdir) / "_static" / root
+        cases = sorted(repo.glob(f"{root}/**/run.py"))
+        if not cases:
+            LOGGER.warning("no %s/**/run.py scripts found", root)
+            continue
+        for script in cases:
+            case_dir = script.parent
+            rel = case_dir.relative_to(repo)
+            if not skip and (force or _is_stale(case_dir)):
+                LOGGER.info("running %s", rel)
+                _run(script, repo)
+            _stage_plots(case_dir, staged / case_dir.relative_to(repo / root))
 
 
 def _is_stale(case_dir: Path) -> bool:

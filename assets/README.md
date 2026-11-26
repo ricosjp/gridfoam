@@ -30,4 +30,4 @@ The conduction starter uses `beta: 0` to disable buoyancy.
 
 See the [configuration guide](../docs/source/user_guide/configuration.rst) for
 the YAML structure, [`examples/`](../examples/) for complete simulations with
-OpenFOAM companions, and [`validations/`](../validations/) for numerical checks.
+OpenFOAM companions, and [`verifications/`](../verifications/) and [`validations/`](../validations/) for numerical checks.

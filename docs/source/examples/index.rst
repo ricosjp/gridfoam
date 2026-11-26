@@ -60,7 +60,7 @@ OpenFOAM to ``openfoam/postProcessing/forceCoeffs1``.
 
 For numerical comparisons with reference profiles, see :doc:`../validations/index`.
 The heat-transfer-coefficient wall case is documented under
-:doc:`../validations/heat/wall_htc`.
+:doc:`../verifications/analytical/wall_htc`.
 
 Custom equation and solver
 --------------------------
@@ -105,10 +105,18 @@ observation and adjusts one parameter to recover it. For example:
 * ``inlet_pressure`` recovers inlet pressure from channel speed.
 * ``prandtl`` recovers the Prandtl number from a temperature probe.
 
+Each script fails if the recovered value is more than 0.5 % from the value
+that produced the observation.
+
 The shared ``examples/_differentiable.py`` helper accepts boundary values,
 viscosity, Prandtl number, and equation-term weights as tensor inputs. It
 unrolls a fixed number of SIMPLE iterations and differentiates each linear
 solve with an implicit adjoint.
+The adjoint treats every linear solve as exact, so the gradient matches the
+computed result only when the linear solvers converge tightly. The example
+cases therefore use ``tolerance: 1.0e-12`` with ``relTol: 0``. With a loose
+``relTol`` such as 0.1, the gradient can be tens of percent off (see
+:doc:`../verifications/gradients/gradients`).
 
 ``examples/optimize/simple_from_yaml.py`` demonstrates viscosity estimation
 from a YAML case. ``examples/optimize/simple_fixed_point.py`` demonstrates
@@ -130,3 +138,6 @@ autograd with central finite differences at unit weights:
 channel. ``temperature`` measures a mean temperature in forced convection.
 Their ``operators`` mappings identify the momentum or energy terms being
 perturbed.
+Each script fails if autograd and the finite differences differ by more
+than :math:`10^{-5}` relative; they agree to about :math:`10^{-7}`, the
+truncation error of the differences.

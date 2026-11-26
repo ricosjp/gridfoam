@@ -58,7 +58,8 @@ def integrate_forces(
     Boundary gradients keep the cell's tangential derivatives and replace
     its normal derivative with the boundary value/gradient, subtracting
     the tangential increment along the cell-to-boundary displacement.
-    At zero-distance faces, the cell gradient supplies the derivative.
+    At zero-distance faces and faces whose cell is snapped onto the wall
+    (``near_boundary``), the cell gradient supplies the derivative.
 
     Parameters
     ----------
@@ -137,7 +138,12 @@ def integrate_forces(
         else:
             displacement = patch.d_vec[keep]
             distance = (displacement * normal).sum(-1)
-            usable = distance > 0
+            # A snapped cell holds the wall value, so its difference to the
+            # wall carries no derivative.  Its Gauss gradient is no better:
+            # it places the wall value on the cut cell face, about half a
+            # cell from the true wall.  Use the one-sided gradient from its
+            # fluid neighbours instead, as at zero distance.
+            usable = (distance > 0) & ~patch.near_boundary[keep]
             denominator = torch.where(
                 usable, distance, torch.ones_like(distance)
             )
@@ -148,6 +154,14 @@ def integrate_forces(
                 - velocity.data[cells]
                 - increment
             ) / denominator[:, None]
+            if not bool(usable.all()):
+                snapped = ~usable
+                one_sided = _neighbour_gradient(velocity, cells[snapped])
+                cell_gradient = cell_gradient.clone()
+                cell_gradient[snapped] = one_sided
+                cell_normal_derivative = torch.einsum(
+                    "fij,fj->fi", cell_gradient, normal
+                )
             derivative = torch.where(
                 usable[:, None], derivative, cell_normal_derivative
             )
@@ -175,3 +189,51 @@ def integrate_forces(
         mp = mp + torch.linalg.cross(lever, pressure_force).sum(0)
         mv = mv + torch.linalg.cross(lever, viscous_force).sum(0)
     return SurfaceForces(fp, fv, mp, mv)
+
+
+def _neighbour_gradient(velocity: CellField, cells: Tensor) -> Tensor:
+    """Least-squares gradient of ``cells`` from coupled neighbours only.
+
+    Only single-sided internal faces enter, so a cell snapped onto an
+    immersed wall is differenced against the fluid cells next to it and
+    not against the wall value it already holds.  Directions without a
+    neighbour (for example an ``empty`` axis) get no gradient.
+
+    Parameters
+    ----------
+    velocity : CellField
+        Vector field, shape ``[C, 3]``.
+    cells : Tensor
+        Cells whose gradient is needed, shape ``[K]``.
+
+    Returns
+    -------
+    Tensor
+        ``d u_i / d x_j`` of each cell, shape ``[K, 3, 3]``.
+    """
+    grid = velocity.grid
+    internal = grid.internal
+    owner, neighbour = internal.owner_s, internal.neighbour_s
+    wanted = torch.zeros(grid.num_cells, dtype=torch.bool, device=cells.device)
+    wanted[cells] = True
+    faces = torch.nonzero(wanted[owner] | wanted[neighbour], as_tuple=True)[0]
+    owner, neighbour = owner[faces], neighbour[faces]
+    delta = internal.delta_s[faces]
+    weight = 1.0 / (delta * delta).sum(-1)
+    jump = velocity.data[neighbour] - velocity.data[owner]
+    outer = weight[:, None, None] * delta[:, :, None] * delta[:, None, :]
+    rhs = weight[:, None, None] * jump[:, :, None] * delta[:, None, :]
+    shape = (grid.num_cells, 3, 3)
+    normal_matrix = (
+        velocity.data.new_zeros(shape)
+        .index_add(0, owner, outer)
+        .index_add(0, neighbour, outer)
+    )
+    moments = (
+        velocity.data.new_zeros(shape)
+        .index_add(0, owner, rhs)
+        .index_add(0, neighbour, rhs)
+    )
+    # grad @ A = sum w (du) d^T, solved with a pseudo-inverse per cell.
+    inverse = torch.linalg.pinv(normal_matrix[cells])
+    return moments[cells] @ inverse

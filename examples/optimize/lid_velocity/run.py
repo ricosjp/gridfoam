@@ -26,6 +26,7 @@ _CASE = _HERE / "case.yaml"
 _PLOT = _HERE / "plots" / "history.png"
 _TRUTH = 1.0
 _GUESS = 0.25
+_TOLERANCE = 0.005  # relative error allowed in the recovered value
 _ITERS = 8
 _PROBE = probe("U", (0.02, 0.07, 0.0), (0.08, 0.1, 0.01))
 
@@ -42,11 +43,11 @@ def main() -> None:
         predicted = _forward(speed)
         return (predicted - target).square()
 
-    history = fit(speed, loss_fn, steps=18, lr=1.0, label="U_lid")
+    history = fit(speed, loss_fn, steps=28, lr=1.0, label="U_lid")
     plot_history(history, _PLOT, "U_lid")
     recovered = float(speed.detach())
     print(f"recovered U_lid = {recovered:.4f}  (truth {_TRUTH})")
-    if abs(recovered - _TRUTH) > 0.08:
+    if abs(recovered - _TRUTH) > _TOLERANCE * _TRUTH:
         raise SystemExit("lid velocity did not recover the moving-wall speed")
 
 

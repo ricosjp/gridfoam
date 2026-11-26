@@ -53,7 +53,7 @@
     },
     {
       "title": "どのファイルをコピーするか",
-      "description": "目的に合う出発点を選びます。\n\n- `assets/laminar/` — 定常 SIMPLE、または過渡の PISO / PIMPLE\n- `assets/heat/` — 熱伝導、加熱キャビティ、熱伝達壁\n- `assets/ras/` — k-epsilon と Spalart–Allmaras\n- `examples/` — 形状付きの一式。一部は OpenFOAM の比較用がある\n- `validations/` — 解析解や参照プロファイルとの比較",
+      "description": "目的に合う出発点を選びます。\n\n- `assets/laminar/` — 定常 SIMPLE、または過渡の PISO / PIMPLE\n- `assets/heat/` — 熱伝導、加熱キャビティ、熱伝達壁\n- `assets/ras/` — k-epsilon と Spalart–Allmaras\n- `examples/` — 形状付きの一式。一部は OpenFOAM の比較用がある\n- `verifications/` — 解析解・製造解・収束次数など、厳密な答えとの比較\n- `validations/` — 実験・経験式・文献ベンチマークとの比較",
       "directory": "assets"
     }
   ],

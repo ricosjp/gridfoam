@@ -27,6 +27,15 @@ to the experiment.
 Method
 ------
 
+.. figure:: /_static/validations/turbulence_backward_step.svg
+   :alt: Channel widening behind a step, turbulent inflow layers, and the recirculation bubble ending at the reattachment length.
+   :align: center
+   :width: 100%
+
+   Horizontal distances are compressed. The flow separates at the step
+   corner and reattaches on the floor at :math:`x_r`, the quantity
+   compared with the experiment.
+
 The step height is :math:`H = 1`, :math:`U_{\mathrm{ref}} = 1` and
 :math:`\nu = 1/36\,000`.  The step is an STL box occupying
 :math:`x \le 4,\ y \le 1`; the channel runs to :math:`x = 34` with the

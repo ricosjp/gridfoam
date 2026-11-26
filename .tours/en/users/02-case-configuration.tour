@@ -53,7 +53,7 @@
     },
     {
       "title": "Which file to copy",
-      "description": "Pick the starting point for the simulation you want:\n\n- `assets/laminar/` — steady SIMPLE, or transient PISO / PIMPLE\n- `assets/heat/` — conduction, a heated cavity, and a heat-transfer wall\n- `assets/ras/` — k-epsilon and Spalart–Allmaras\n- `examples/` — complete geometries, some with an OpenFOAM companion\n- `validations/` — comparisons with analytical solutions and reference profiles",
+      "description": "Pick the starting point for the simulation you want:\n\n- `assets/laminar/` — steady SIMPLE, or transient PISO / PIMPLE\n- `assets/heat/` — conduction, a heated cavity, and a heat-transfer wall\n- `assets/ras/` — k-epsilon and Spalart–Allmaras\n- `examples/` — complete geometries, some with an OpenFOAM companion\n- `verifications/` — checks against exact answers: analytical solutions, manufactured solutions, and orders of accuracy\n- `validations/` — comparisons with experiments, correlations, and published benchmarks",
       "directory": "assets"
     }
   ],

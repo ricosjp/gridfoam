@@ -351,6 +351,51 @@ class TestNumerics:
             rtol=0,
         )
 
+    def test_snapped_cell_still_carries_wall_shear(
+        self, tmp_path: Path
+    ) -> None:
+        """A cell snapped onto the wall must not report zero wall shear.
+
+        The plane sits 0.05 cells past the owner-side centre, so that cell
+        is snapped and holds the wall value.  ``U_y = s (x - x_w)`` gives
+        the shear ``rho nu s`` on both sides of the sheet.
+        """
+        grid = immersed_plane_grid(tmp_path, 4, 0.05)
+        sides = _immersed_sides(grid)
+        snapped = [side for side in sides if bool(side.near_boundary.any())]
+        regular = [side for side in sides if not bool(side.near_boundary.any())]
+        assert len(snapped) == 1 and len(regular) == 1
+        wall = float(
+            (
+                grid.cell_centers[snapped[0].adj_cells, 0]
+                + snapped[0].d_vec[:, 0]
+            )[0]
+        )
+        data = torch.zeros(grid.num_cells, 3, dtype=grid.dtype)
+        data[:, 1] = SHEAR * (grid.cell_centers[:, 0] - wall)
+        data[snapped[0].adj_cells, 1] = (
+            0.0  # the snapped cell holds the wall value
+        )
+        conditions: dict[PatchName, DirichletBC | ZeroGradientBC] = {
+            name: ZeroGradientBC() for name in grid.patches
+        }
+        conditions["_default"] = DirichletBC(torch.zeros(3, dtype=grid.dtype))
+        velocity = correct_boundary(
+            CellField(
+                grid, data, dimVelocity, name=VELOCITY
+            ).with_boundary_conditions(conditions)
+        )
+        pressure = _zero_pressure(grid)
+        expected = RHO * NU * SHEAR * 0.01
+        for side in (*snapped, *regular):
+            loads = _integrate(grid, [], pressure, velocity, sides=[side])
+            torch.testing.assert_close(
+                loads.viscous_force[1].abs(),
+                torch.tensor(expected, dtype=grid.dtype),
+                rtol=0.1,
+                atol=0.0,
+            )
+
     def test_gradient_reaches_pressure(self, box: AxisProjectedGrid) -> None:
         values = box.cell_centers[:, 0].clone().requires_grad_()
         pressure = _pressure(box, values)

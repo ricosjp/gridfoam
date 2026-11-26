@@ -80,6 +80,13 @@ def create_fields(
                 if patch in patches:
                     raise ValueError(f"{label}: repeated boundary for {patch}")
                 patches[patch] = condition
+        # A patch without faces, such as the two sides of a periodic
+        # axis, is never evaluated; it needs no condition from the case.
+        for patch, sides in grid.patches.items():
+            if patch not in patches and all(
+                side.num_faces == 0 for side in sides
+            ):
+                patches[patch] = ZeroGradientBC()
         missing = set(grid.patches) - patches.keys()
         if missing:
             raise ValueError(

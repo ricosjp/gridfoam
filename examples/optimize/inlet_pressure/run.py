@@ -28,6 +28,7 @@ _CASE = _HERE / "case.yaml"
 _PLOT = _HERE / "plots" / "history.png"
 _TRUTH = 1.0
 _GUESS = 0.3
+_TOLERANCE = 0.005  # relative error allowed in the recovered value
 _ITERS = 12
 _PROBE = probe("U", (0.4, 0.08, 0.0), (0.7, 0.12, 0.1))
 
@@ -48,7 +49,7 @@ def main() -> None:
     plot_history(history, _PLOT, "p_inlet")
     recovered = float(pressure.detach())
     print(f"recovered p_inlet = {recovered:.4f}  (truth {_TRUTH})")
-    if abs(recovered - _TRUTH) > 0.08:
+    if abs(recovered - _TRUTH) > _TOLERANCE * _TRUTH:
         raise SystemExit("inlet pressure did not recover the true Delta p")
 
 

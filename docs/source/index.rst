@@ -14,6 +14,7 @@ solver itself, see the :doc:`contributor_guide/index`.
    :maxdepth: 2
 
    user_guide/index
+   verifications/index
    validations/index
    examples/index
    api_reference/index

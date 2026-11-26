@@ -249,7 +249,7 @@ def _least_squares_gradient(
 
     psi_f = require_boundary(field).psi
     grid, internal = field.grid, field.grid.internal
-    psi, centers = field.data, grid.cell_centers
+    psi = field.data
     atb = torch.zeros(
         (grid.num_cells, *field.component_shape, 3),
         dtype=psi.dtype,
@@ -258,9 +258,10 @@ def _least_squares_gradient(
     if hanging_cells_only:
         owner = internal.owner_s[grid.cache.lsq_face_idx]
         neighbour = internal.neighbour_s[grid.cache.lsq_face_idx]
+        d = internal.delta_s[grid.cache.lsq_face_idx]
     else:
         owner, neighbour = internal.owner_s, internal.neighbour_s
-    d = centers[neighbour] - centers[owner]
+        d = internal.delta_s
     dpsi = psi[neighbour] - psi[owner]
     weight = internal.w_s
     area = internal.mag_Sf_s
@@ -359,7 +360,7 @@ def _lsq_ata_inv(grid: IGrid) -> Float[Tensor, " C 3 3"]:
     ata = torch.zeros(
         (centers.shape[0], 3, 3), dtype=centers.dtype, device=centers.device
     )
-    separation = centers[neighbour_s] - centers[owner_s]
+    separation = grid.internal.delta_s
     ata = ata.index_add_(
         0, owner_s, _lsq_outer(separation, (1.0 - weight_s) * mag_sf_s)
     )
@@ -480,7 +481,7 @@ def _limit_extrapolations(
     limiter = _limit_faces(
         limiter,
         internal.neighbour_s,
-        faces - centers[internal.neighbour_s],
+        faces - centers[internal.neighbour_s] - internal.neighbour_shift_s,
         raw_grad,
         max_delta,
         min_delta,

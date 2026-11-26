@@ -48,17 +48,17 @@ simulator:
       p:
         solver: PCG
         preconditioner: diagonal
-        tolerance: 1.0e-8
+        tolerance: 1.0e-12
         relTol: 0.0
       U:
         solver: PBiCGStab
         preconditioner: diagonal
-        tolerance: 1.0e-8
+        tolerance: 1.0e-12
         relTol: 0.0
       T:
         solver: PBiCGStab
         preconditioner: diagonal
-        tolerance: 1.0e-8
+        tolerance: 1.0e-12
         relTol: 0.0
     SIMPLE:
       nNonOrthogonalCorrectors: 0

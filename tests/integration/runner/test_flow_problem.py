@@ -1,15 +1,26 @@
-"""FlowProblem: supported solves and the restrictions of its fixed setup."""
+"""FlowProblem: supported solves, gradients and the fixed-setup limits.
+
+The gradient tests start from uniform flow plus ``eps`` times a
+smooth bump and differentiate the mean upper-half ``u`` after the
+executed updates.  Autograd treats each linear solve as exact, so
+the solves are converged to 1e-13; with ``relTol 0.1`` the mismatch
+grows to order one.  ``verifications/gradients/gradients`` runs the
+full study.
+"""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 import torch
+from torch import Tensor
 
 from gridfoam.adjoint import IterationControl
 from gridfoam.meta.config import GridfoamConfig
+from gridfoam.post.regions import BoxRegion, region_mean
 from gridfoam.runner.flow_problem import (
     FlowConvergenceError,
     FlowProblem,
@@ -33,6 +44,57 @@ def _perturbed_velocity(problem: FlowProblem) -> torch.Tensor:
     velocity[:, 0] = 1.0 + bump
     velocity[:, 1] = 0.5 * bump
     return velocity
+
+
+_FD_STEP = 1e-4
+# Central differences with h = 1e-4 are accurate to about 1e-8 relative
+# here; the bound leaves room for the 1e-13 solver tolerance.
+_FD_TOLERANCE = 1e-6
+
+
+def _tight(config: GridfoamConfig) -> GridfoamConfig:
+    """Copy of ``config`` with every linear solve converged to 1e-13."""
+    simulator = config.simulator
+    solution = simulator.fv_solution
+    tight = {
+        name: solver.model_copy(
+            update={"tolerance": 1e-13, "rel_tol": 0.0, "max_iter": 5000}
+        )
+        for name, solver in solution.solvers.items()
+    }
+    tight |= {f"{name}Final": solver for name, solver in tight.items()}
+    solution = solution.model_copy(update={"solvers": tight})
+    simulator = simulator.model_copy(update={"fv_solution": solution})
+    return config.model_copy(update={"simulator": simulator})
+
+
+def _gradient_mismatch(config: GridfoamConfig, steps: int) -> float:
+    """Relative difference of autograd and the central difference."""
+    problem = prepare_flow_problem(_tight(config))
+    grid = problem.grid
+    x_coord, y_coord = grid.cell_centers[:, 0], grid.cell_centers[:, 1]
+    bump = torch.zeros(grid.num_cells, 3, dtype=grid.dtype)
+    bump[:, 0] = torch.sin(math.pi * x_coord) * torch.sin(math.pi * y_coord)
+    bump[:, 1] = 0.5 * torch.sin(2.0 * math.pi * x_coord)
+    start = torch.zeros(grid.num_cells, 3, dtype=grid.dtype)
+    start[:, 0] = 1.0
+    upper = BoxRegion((0.0, 0.5, 0.0), (1.0, 1.0, 0.1)).select(grid)
+
+    def objective(eps: Tensor) -> Tensor:
+        result = problem.solve(start + eps * bump, steps=steps)
+        return region_mean(result.velocity, upper, component=0)
+
+    eps = torch.tensor(0.2, dtype=torch.float64, requires_grad=True)
+    objective(eps).backward()
+    assert eps.grad is not None
+    with torch.no_grad():
+        plus, minus = (
+            float(objective(torch.tensor(value, dtype=torch.float64)))
+            for value in (0.2 + _FD_STEP, 0.2 - _FD_STEP)
+        )
+    central = (plus - minus) / (2.0 * _FD_STEP)
+    assert abs(central) > 1e-6, "objective does not depend on eps"
+    return abs(float(eps.grad) - central) / abs(central)
 
 
 class TestNumerics:
@@ -84,6 +146,24 @@ class TestNumerics:
         assert result.iterations == 1
         assert result.convergence is not None
         assert result.convergence.converged
+
+    def test_simple_gradient_matches_finite_differences(
+        self, flow_case: CaseFactory
+    ) -> None:
+        config = flow_case(resolution=(8, 8, 1), end_time=10)
+        assert _gradient_mismatch(config, steps=10) < _FD_TOLERANCE
+
+    def test_piso_gradient_matches_finite_differences(
+        self, flow_case: CaseFactory
+    ) -> None:
+        config = flow_case(
+            algorithm="PISO",
+            resolution=(8, 8, 1),
+            end_time=0.25,
+            delta_t=0.05,
+            n_correctors=2,
+        )
+        assert _gradient_mismatch(config, steps=5) < _FD_TOLERANCE
 
 
 class TestErrorHandling:

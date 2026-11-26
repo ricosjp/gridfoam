@@ -27,6 +27,7 @@ _CASE = _HERE / "case.yaml"
 _PLOT = _HERE / "plots" / "history.png"
 _TRUTH = 1.0
 _GUESS = 0.35
+_TOLERANCE = 0.005  # relative error allowed in the recovered value
 _ITERS = 8
 _PROBE = probe("U", (0.6, 0.05, 0.0), (0.95, 0.15, 0.1))
 
@@ -47,7 +48,7 @@ def main() -> None:
     plot_history(history, _PLOT, "U_inlet")
     recovered = float(speed.detach())
     print(f"recovered U_inlet = {recovered:.4f}  (truth {_TRUTH})")
-    if abs(recovered - _TRUTH) > 0.08:
+    if abs(recovered - _TRUTH) > _TOLERANCE * _TRUTH:
         raise SystemExit("inlet velocity did not recover the inlet speed")
 
 
