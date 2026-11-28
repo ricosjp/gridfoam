@@ -1,0 +1,237 @@
+# NACA 0012 at Re = 6e6 (chord c = 1, U = 1), steady kOmegaSST with wall
+# functions: the 2DN00 validation case of the NASA Turbulence Modeling
+# Resource. run.py writes the airfoil STL rotated by the angle of attack,
+# sets the refinement boxes around it and the output directory; this file
+# holds everything else.
+#
+# The slab is one root cell thick with empty front and back; the airfoil
+# STL is longer than the slab and its refinement is merged back into one
+# layer. fluxel refines in 3-D before that merge, so a cell at level L
+# exists as 2^L layers while the mesh is built: the root cells are made
+# small (c/12.8) to keep the surface level at 6. The far field therefore
+# lies only about 12 chords from the airfoil.
+version: 0.0.1
+
+fluxel:
+  domain:
+    coordinate_system: cartesian
+    lower: [-12.0, -12.5, 0.0]
+    upper: [18.0, 12.5, 0.078125]
+  # Root cells of c/12.8. Surface level 6 gives c/819 at the wall, so the
+  # first cell centres sit near y+ = 100 for the wall functions.
+  root_resolution: [384, 320, 1]
+  target_level: 6
+  n_leaf_refinement: 0
+  # Fails early instead of running out of memory while building. With the
+  # leading-edge and surface-band boxes of run.py the build peaks near
+  # this count and at about 14.6 GB of host memory.
+  max_cells: 40000000
+  # run.py adds the boxes that follow the airfoil (levels 3 to 7).
+  refinement_regions:
+    - name: wake
+      min: [-2.0, -1.5, 0.0]
+      max: [5.0, 1.5, 0.078125]
+      level: 2
+    - name: near_field
+      min: [-5.0, -4.0, 0.0]
+      max: [9.0, 4.0, 0.078125]
+      level: 1
+  mesh_path: experiments/naca0012/outputs/alpha_0/airfoil.stl
+  ibm_type: axis_projected
+  motion: static
+
+simulator:
+  control:
+    deltaT: 1.0
+    endTime: 5000
+    writeControl: timeStep
+    writeInterval: 100000
+    precision: float64
+    output:
+      output_dir: experiments/naca0012/outputs/alpha_0
+      base_name: airfoil
+      overwrite_file: true
+
+  fvSchemes:
+    ddtSchemes:
+      default: steadyState
+    gradSchemes:
+      default: Gauss linear
+      grad(U): cellLimited Gauss linear 1
+    divSchemes:
+      default: none
+      div(phi,U): bounded Gauss linearUpwind grad(U)
+      div(phi,k): bounded Gauss upwind
+      div(phi,omega): bounded Gauss upwind
+      div((nuEff*dev2(T(grad(U))))): Gauss linear
+    laplacianSchemes:
+      default: Gauss linear corrected
+    interpolationSchemes:
+      default: linear
+    snGradSchemes:
+      default: corrected
+    wallDist:
+      method: meshWave
+
+  fvSolution:
+    solvers:
+      p:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-8
+        relTol: 0.05
+        maxIter: 2000
+      Phi:
+        solver: PCG
+        preconditioner: diagonal
+        tolerance: 1.0e-8
+        relTol: 0.01
+        maxIter: 2000
+      "(U|k|omega)":
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-9
+        relTol: 0.1
+        maxIter: 1000
+    # Plain SIMPLE: with SIMPLEC (consistent) the run diverges within 40
+    # steps at this Reynolds number, where convection dominates the
+    # momentum diagonal. Relaxation 0.3 / 0.7 diverges with the inflow
+    # turbulence below; 0.2 / 0.5 is stable.
+    SIMPLE:
+      nNonOrthogonalCorrectors: 1
+      consistent: false
+      residualControl:
+        p: 1.0e-6
+        U: 1.0e-7
+        k: 1.0e-7
+        omega: 1.0e-7
+    potentialFlow:
+      nNonOrthogonalCorrectors: 10
+    relaxationFactors:
+      fields:
+        p: 0.2
+      equations:
+        U: 0.5
+        k: 0.5
+        omega: 0.5
+
+  # Free stream U = (1, 0, 0) on the inlet, top and bottom; the airfoil is
+  # rotated, not the stream, so lift is along y and drag along x.
+  # Inflow turbulence of 5 % with nut / nu = 100, as on
+  # validations/turbulence/flat_plate. It decays to about 0.3 % and
+  # nut / nu ~ 20 before the leading edge. TMR's SST runs use 0.052 % and
+  # 0.009; here that leaves the leading-edge wall cells laminar under the
+  # wall functions, though Cl and Cd hardly change (see run.py).
+  conditions:
+    U:
+      dimension: "[0 1 -1 0 0 0 0]"
+      internal: [1.0, 0.0, 0.0]
+      boundary:
+        farfield:
+          type: fixedValue
+          patches: [domain:xMinus, domain:yMinus, domain:yPlus]
+          value: [1.0, 0.0, 0.0]
+        outlet:
+          type: inletOutlet
+          patches: [domain:xPlus]
+          value: [0.0, 0.0, 0.0]
+        airfoil:
+          type: noSlip
+          patches: [airfoil]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+    p:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        outlet:
+          type: fixedValue
+          patches: [domain:xPlus]
+          value: 0.0
+        walls:
+          type: zeroGradient
+          patches: [domain:xMinus, domain:yMinus, domain:yPlus, airfoil]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+    k:
+      dimension: "[0 2 -2 0 0 0 0]"
+      internal: 3.75e-3
+      boundary:
+        farfield:
+          type: fixedValue
+          patches: [domain:xMinus]
+          value: 3.75e-3
+        open:
+          type: inletOutlet
+          patches: [domain:xPlus, domain:yMinus, domain:yPlus]
+          value: 3.75e-3
+        airfoil:
+          type: kqRWallFunction
+          patches: [airfoil]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+    # omega = k / (100 nu)
+    omega:
+      dimension: "[0 0 -1 0 0 0 0]"
+      internal: 225.0
+      boundary:
+        farfield:
+          type: fixedValue
+          patches: [domain:xMinus]
+          value: 225.0
+        open:
+          type: inletOutlet
+          patches: [domain:xPlus, domain:yMinus, domain:yPlus]
+          value: 225.0
+        airfoil:
+          type: omegaWallFunction
+          patches: [airfoil]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+    nut:
+      dimension: "[0 2 -1 0 0 0 0]"
+      internal: 0.0
+      boundary:
+        far:
+          type: calculated
+          patches: [domain:xMinus, domain:xPlus, domain:yMinus, domain:yPlus]
+          value: 0.0
+        airfoil:
+          type: nutkWallFunction
+          patches: [airfoil]
+        frontAndBack:
+          type: empty
+          patches: [domain:zMinus, domain:zPlus]
+
+  properties:
+    transport:
+      type: Newtonian
+      nu: 1.6666666666666667e-07
+    turbulence:
+      simulationType: RAS
+      model: kOmegaSST
+
+  post_processing:
+    continuityError:
+      writeInterval: 1
+    solverInfo:
+      fields: [U, p, k, omega]
+      writeInterval: 1
+    # Aref = chord x slab thickness.
+    forceCoeff:
+      patches: [airfoil]
+      rho: 1.0
+      magUInf: 1.0
+      Aref: 0.078125
+      lRef: 1.0
+      surfaceIntegration: true
+      local_coord:
+        drag_dir: [1.0, 0.0, 0.0]
+        lift_dir: [0.0, 1.0, 0.0]
+        center_of_rotation: [0.25, 0.0, 0.0]
+
+  device: cuda
