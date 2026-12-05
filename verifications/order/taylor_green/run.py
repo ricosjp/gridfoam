@@ -40,6 +40,7 @@ import torch
 from torch import Tensor
 
 from gridfoam.meta.config import GridfoamConfig
+from gridfoam.meta.field_names import PHI, VELOCITY
 from gridfoam.runner import Runner, RunState, Simulation
 from gridfoam.runner.fields import initialise_flow
 
@@ -247,13 +248,15 @@ def _start(case: Simulation, index: int, nu: float) -> None:
     if index != 1:
         return
     grid = case.mesh.grid
-    velocity = case.fields["U"]
-    case.fields["U"] = velocity.with_data(_velocity(grid.cell_centers, 0.0, nu))
+    velocity = case.fields[VELOCITY]
+    case.fields[VELOCITY] = velocity.with_data(
+        _velocity(grid.cell_centers, 0.0, nu)
+    )
     pressure = case.fields[case.pressure_name]
     case.fields[case.pressure_name] = pressure.with_data(
         _pressure(grid.cell_centers, 0.0, nu)
     )
-    case.fluxes["phi"] = initialise_flow(case.fields, case.pressure_name)
+    case.fluxes[PHI] = initialise_flow(case.fields, case.pressure_name)
 
 
 def _velocity(points: Tensor, time: float, nu: float) -> Tensor:

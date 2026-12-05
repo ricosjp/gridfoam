@@ -56,6 +56,7 @@ from gridfoam.meta.config import (
 )
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import DomainBoundaryPatch as Patch
+from gridfoam.meta.field_names import NU, PHI, PRESSURE, VELOCITY
 from gridfoam.post.regions import BoxRegion, region_mean
 from gridfoam.utils.dimensions import (
     dimKinematicPressure,
@@ -198,7 +199,7 @@ def _problem() -> SimpleProblem:
                 grid,
                 dimVelocity,
                 (3,),
-                name="U",
+                name=VELOCITY,
                 boundary_conditions=velocity_bc,
             )
         )
@@ -206,7 +207,7 @@ def _problem() -> SimpleProblem:
             CellField.zeros(
                 grid,
                 dimKinematicPressure,
-                name="p",
+                name=PRESSURE,
                 boundary_conditions=pressure_bc,
             )
         )
@@ -215,7 +216,7 @@ def _problem() -> SimpleProblem:
                 grid,
                 nu,
                 dimViscosity,
-                name="nu",
+                name=NU,
                 boundary_conditions={
                     name: ZeroGradientBC() for name in grid.patches
                 },
@@ -223,7 +224,7 @@ def _problem() -> SimpleProblem:
         )
         return SimpleInputs(
             Simple.from_config(SolverContext(schemes, solution), config),
-            FlowState(velocity, pressure, flux(velocity).with_name("phi")),
+            FlowState(velocity, pressure, flux(velocity).with_name(PHI)),
             viscosity,
         )
 

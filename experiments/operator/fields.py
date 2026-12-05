@@ -4,10 +4,13 @@ from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config import ConditionConfig
+from gridfoam.meta.field_names import FieldName
 from gridfoam.runner.fields import create_fields
 
 
-def cell_field(grid: IGrid, name: str, condition: ConditionConfig) -> CellField:
+def cell_field(
+    grid: IGrid, name: FieldName, condition: ConditionConfig
+) -> CellField:
     """Expand configured patch selectors and construct an unevaluated field."""
     return create_fields(grid, {name: condition})[name]
 

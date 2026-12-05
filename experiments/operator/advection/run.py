@@ -14,7 +14,7 @@ if _ROOT not in sys.path:
 from experiments.operator.fields import cell_field, hot_blob
 
 from gridfoam.boundary.correct import correct_boundary, correct_inlet_outlet
-from gridfoam.core.fields import FaceField
+from gridfoam.core.fields import CellField, FaceField
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.operators.flux import flux
 from gridfoam.io import (
@@ -24,6 +24,7 @@ from gridfoam.io import (
 )
 from gridfoam.linalg.solve import solve
 from gridfoam.meta.config import load_config
+from gridfoam.meta.field_names import PHI, TEMPERATURE, VELOCITY, FieldName
 from gridfoam.runner.mesh import CaseMesh
 from gridfoam.utils.dimensions import dimVolumetricFlux
 
@@ -61,16 +62,16 @@ def main() -> None:
     solver = config.simulator.fv_solution.solver("T")
     dt = control.delta_t
     temperature = hot_blob(
-        cell_field(grid, "T", config.simulator.conditions["T"])
+        cell_field(grid, TEMPERATURE, config.simulator.conditions["T"])
     )
-    velocity = cell_field(grid, "U", config.simulator.conditions["U"])
-    seed = FaceField.zeros(grid, dimVolumetricFlux, name="phi")
+    velocity = cell_field(grid, VELOCITY, config.simulator.conditions["U"])
+    seed = FaceField.zeros(grid, dimVolumetricFlux, name=PHI)
     velocity = correct_inlet_outlet(velocity, seed)
-    phi = flux(velocity).with_name("phi")
+    phi = flux(velocity).with_name(PHI)
     velocity = correct_inlet_outlet(velocity, phi)
-    phi = flux(velocity).with_name("phi")
-    fields = {"U": velocity}
-    fields["T"] = temperature
+    phi = flux(velocity).with_name(PHI)
+    fields: dict[FieldName, CellField] = {VELOCITY: velocity}
+    fields[TEMPERATURE] = temperature
     start_snapshot_series(control.output)
     write_field_snapshot(
         control.output, fields, 0, 0.0, grid_id=builder.grid_id
@@ -84,7 +85,7 @@ def main() -> None:
         if not performance.converged:
             raise RuntimeError(f"temperature solve failed at step {step}")
         temperature = correct_boundary(temperature.with_data(solved))
-        fields["T"] = temperature
+        fields[TEMPERATURE] = temperature
         if step % int(control.write_interval) == 0 or step == control.n_steps:
             write_field_snapshot(
                 control.output, fields, step, step * dt, grid_id=builder.grid_id

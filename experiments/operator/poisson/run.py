@@ -35,6 +35,7 @@ from gridfoam.io import (
 )
 from gridfoam.linalg.solve import solve
 from gridfoam.meta.config import GridfoamConfig
+from gridfoam.meta.field_names import PRESSURE, FieldName
 from gridfoam.runner.mesh import CaseMesh
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -186,7 +187,7 @@ def solve_poisson_case(
     )
     mesh = CaseMesh.from_config(config).grid
     pressure = correct_boundary(
-        cell_field(mesh, "p", config.simulator.conditions["p"])
+        cell_field(mesh, PRESSURE, config.simulator.conditions["p"])
     )
     centers = mesh.cell_centers
     x, y, z = centers.unbind(dim=-1)
@@ -207,15 +208,18 @@ def solve_poisson_case(
         write_field_snapshot(
             output,
             {
-                "p": pressure.with_data(solved),
-                "p_exact": CellField(
-                    mesh, reference, pressure.dimension, name="p_exact"
+                PRESSURE: pressure.with_data(solved),
+                FieldName("p_exact"): CellField(
+                    mesh,
+                    reference,
+                    pressure.dimension,
+                    name=FieldName("p_exact"),
                 ),
-                "diff": CellField(
+                FieldName("diff"): CellField(
                     mesh,
                     (solved - reference).abs(),
                     pressure.dimension,
-                    name="diff",
+                    name=FieldName("diff"),
                 ),
             },
             n_leaf_refinement,

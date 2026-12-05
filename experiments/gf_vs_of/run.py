@@ -78,7 +78,7 @@ class PlotItem(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     name: str
-    cmap: str | mcolors.LinearSegmentedColormap
+    cmap: str | mcolors.Colormap
 
 
 class PlotRow(BaseModel):

@@ -39,6 +39,7 @@ from gridfoam.meta.enums import (
     PreconditionerType,
     SolverType,
 )
+from gridfoam.meta.field_names import TEMPERATURE
 from gridfoam.utils.dimensions import dimTemperature
 
 _N = 32
@@ -123,7 +124,7 @@ def _initial() -> CellField:
     }
     data = torch.sin(math.pi * _GRID.cell_centers[:, 0])
     field = CellField(
-        _GRID, data, dimension=dimTemperature, name="T"
+        _GRID, data, dimension=dimTemperature, name=TEMPERATURE
     ).with_boundary_conditions(patches)
     return correct_boundary(field)
 

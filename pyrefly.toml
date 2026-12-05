@@ -3,6 +3,10 @@ preset = "default"
 project-includes = [
     "src",
     "tests",
+    "examples",
+    "experiments",
+    "validations",
+    "verifications",
 ]
 
 project-excludes = [

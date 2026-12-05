@@ -19,7 +19,7 @@ from gridfoam.meta.field_names import (
     field_name,
 )
 from gridfoam.physics.heat.buoyancy import absolute_pressure
-from gridfoam.post._csv import CsvSeries
+from gridfoam.post.csv_series import CsvSeries
 from gridfoam.post.diagnostics import DiagnosticsCollector
 from gridfoam.post.forces import ForceEvaluator
 from gridfoam.post.forces.evaluator import COEFFICIENT_COLUMNS

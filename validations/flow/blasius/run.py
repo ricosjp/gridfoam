@@ -14,21 +14,25 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import override
+from typing import ClassVar, final, override
 
 import matplotlib.pyplot as plt
 import torch
 from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import SlipBC
-from gridfoam.boundary.conditions.interfaces import Evaluation
+from gridfoam.boundary.conditions.interfaces import (
+    Evaluation,
+    LocalBoundaryCondition,
+)
 from gridfoam.core.fields import CellField
 from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.config import GridfoamConfig, load_config
 from gridfoam.meta.config.condition import ValueBoundaryConfig
 from gridfoam.meta.config.mesh import CartesianDomainConfig
 from gridfoam.meta.config.property import NewtonianTransportConfig
-from gridfoam.meta.enums import DomainBoundaryPatch
+from gridfoam.meta.enums import BoundaryConditionType, DomainBoundaryPatch
+from gridfoam.meta.field_names import PHI, VELOCITY
 from gridfoam.runner import Runner, RunState, Simulation
 from gridfoam.runner.fields import initialise_flow
 
@@ -88,18 +92,26 @@ def _run(config: GridfoamConfig) -> RunState:
     return state
 
 
-class _PlateBoundary(SlipBC):
+@final
+class _PlateBoundary(LocalBoundaryCondition):
     """Symmetry ahead of x = 0, no-slip on the plate downstream.
 
-    Both parts are impermeable. Retain SlipBC's non-assignable flag so
-    pressure correction cannot replace their prescribed normal velocity.
+    Both parts are impermeable. ``SlipBC`` is final, so this wraps one for
+    the symmetry part and copies its class flags: not assignable, so
+    pressure correction cannot replace the prescribed normal velocity.
     """
+
+    type: ClassVar[BoundaryConditionType] = SlipBC.type
+    assignable: ClassVar[bool] = SlipBC.assignable
+
+    def __init__(self) -> None:
+        self._slip = SlipBC()
 
     @override
     def evaluate(self, field: CellField, patch: PatchFaces) -> Evaluation:
         center = field.grid.cell_centers[patch.adj_cells] + patch.d_vec
         on_plate = center[:, 0, None] >= _LEADING_EDGE
-        fraction, value, gradient = super().evaluate(field, patch)
+        fraction, value, gradient = self._slip.evaluate(field, patch)
         return (
             torch.where(on_plate, torch.ones_like(fraction), fraction),
             torch.where(on_plate, torch.zeros_like(value), value),
@@ -111,12 +123,12 @@ def _set_plate(case: Simulation, index: int, time: float) -> None:
     """Install the leading edge before the first momentum/pressure solve."""
     if index != 1:
         return
-    velocity = case.fields["U"]
+    velocity = case.fields[VELOCITY]
     assert velocity.boundary is not None
     patches = dict(velocity.boundary.patches)
     patches[DomainBoundaryPatch.Y_MINUS] = _PlateBoundary()
-    case.fields["U"] = velocity.with_boundary_conditions(patches)
-    case.fluxes["phi"] = initialise_flow(case.fields, case.pressure_name)
+    case.fields[VELOCITY] = velocity.with_boundary_conditions(patches)
+    case.fluxes[PHI] = initialise_flow(case.fields, case.pressure_name)
 
 
 def _profile(

@@ -36,6 +36,7 @@ from gridfoam.core.fields import CellField, CellFieldTransfer
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.enums import DomainBoundaryPatch
+from gridfoam.meta.field_names import FieldName
 from gridfoam.utils.dimensions import dimless
 
 _MESHES = (16, 32, 64, 128)
@@ -122,7 +123,7 @@ def _exact(grid: IGrid) -> Tensor:
 
 
 def _field(grid: IGrid, data: Tensor) -> CellField:
-    return CellField(grid, data, dimless, name="q")
+    return CellField(grid, data, dimless, name=FieldName("q"))
 
 
 def _total(field: CellField) -> float:

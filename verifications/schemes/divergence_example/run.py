@@ -42,6 +42,7 @@ from gridfoam.meta.enums import (
     PreconditionerType,
     SolverType,
 )
+from gridfoam.meta.field_names import TEMPERATURE, VELOCITY
 from gridfoam.utils.dimensions import dimTemperature, dimVelocity
 
 _N = 32
@@ -136,7 +137,7 @@ def _scalar() -> CellField:
         DomainBoundaryPatch.Z_PLUS: EmptyBC(),
     }
     field = CellField(
-        mesh, data, dimension=dimTemperature, name="T"
+        mesh, data, dimension=dimTemperature, name=TEMPERATURE
     ).with_boundary_conditions(patches)
     return correct_boundary(field)
 
@@ -158,7 +159,7 @@ def _phi() -> FaceField:
     }
     velocity = correct_boundary(
         CellField(
-            mesh, data, dimension=dimVelocity, name="U"
+            mesh, data, dimension=dimVelocity, name=VELOCITY
         ).with_boundary_conditions(patches)
     )
     return flux(velocity)

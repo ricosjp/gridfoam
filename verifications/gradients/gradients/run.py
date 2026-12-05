@@ -54,6 +54,7 @@ if str(_ROOT) not in sys.path:
 from examples._differentiable import probe, solve  # noqa: E402
 
 from gridfoam.meta.config import GridfoamConfig  # noqa: E402
+from gridfoam.meta.field_names import TEMPERATURE  # noqa: E402
 from gridfoam.post.regions import BoxRegion, region_mean  # noqa: E402
 from gridfoam.runner.flow_problem import prepare_flow_problem  # noqa: E402
 
@@ -80,7 +81,7 @@ def main() -> None:
             heated,
             hot_probe,
             iterations=_SIMPLE_ITERATIONS,
-            dirichlet={"T": {"domain:xMinus": hot}},
+            dirichlet={TEMPERATURE: {"domain:xMinus": hot}},
             pr=prandtl,
         )
         return value[1]

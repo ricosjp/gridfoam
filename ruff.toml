@@ -52,6 +52,7 @@ select = [
     "UP",  # pyupgrade
     "ANN", # flake8-annotations
     "PLC0415", # Keep imports at module scope
+    "INP001", # Every package directory has __init__.py (scoped to src below)
 ]
 ignore = [
     "F722", # Forward annotation error (ignore for jaxtyping)
@@ -74,6 +75,9 @@ convention = "numpy"
 [lint.per-file-ignores]
 "__init__.py" = ["F401"] # Unused import
 "docs/source/conf.py" = ["E402"] # Module level import not at top of file
+# Only the library must be regular packages: import-linter skips namespace
+# subpackages. Tests, examples and experiments are script directories.
+"!src/**" = ["INP001"]
 
 [format]
 # Like Black, use double quotes for strings.

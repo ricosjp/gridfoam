@@ -22,6 +22,8 @@ if str(_OPTIMIZE) not in sys.path:
     sys.path.insert(0, str(_OPTIMIZE))
 from examples.optimize._common import fit, plot_history, probe, solve  # noqa: E402
 
+from gridfoam.meta.field_names import TEMPERATURE  # noqa: E402
+
 _HERE = Path(__file__).resolve().parent
 _CASE = _HERE / "case.yaml"
 _PLOT = _HERE / "plots" / "history.png"
@@ -64,7 +66,7 @@ def _forward(wall: torch.Tensor) -> torch.Tensor:
         _CASE,
         _PROBE,
         iterations=_ITERS,
-        dirichlet={"T": {"domain:yPlus": wall}},
+        dirichlet={TEMPERATURE: {"domain:yPlus": wall}},
     )
 
 

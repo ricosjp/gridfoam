@@ -53,6 +53,7 @@ from gridfoam.meta.enums import (
     PreconditionerType,
     SolverType,
 )
+from gridfoam.meta.field_names import FieldName
 from gridfoam.utils.dimensions import dimless
 
 _MESHES = (8, 16, 32, 48)
@@ -169,9 +170,9 @@ def _error(grid: IGrid, scheme: LaplacianScheme) -> tuple[float, float, int]:
         for patch in grid.patches
     }
     field = correct_boundary(
-        CellField.zeros(grid, dimless, name="psi").with_boundary_conditions(
-            patches
-        )
+        CellField.zeros(
+            grid, dimless, name=FieldName("psi")
+        ).with_boundary_conditions(patches)
     )
     dims = 2 if flat else 3
     exact = torch.sin(math.pi * grid.cell_centers[:, :dims]).prod(dim=1)

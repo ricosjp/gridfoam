@@ -61,7 +61,15 @@ from gridfoam.meta.enums import (
     PreconditionerType,
     SolverType,
 )
-from gridfoam.meta.field_names import EPSILON, NU_TILDA, K
+from gridfoam.meta.field_names import (
+    EPSILON,
+    NU,
+    NU_TILDA,
+    PHI,
+    VELOCITY,
+    FieldName,
+    K,
+)
 from gridfoam.physics.turbulence.factory import make_turbulence
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.utils.dimensions import (
@@ -153,7 +161,7 @@ def _run(
     reference = _spalding(distance * _UTAU / _NU) * _UTAU
     speed = torch.full_like(reference, float(reference.mean()))
     state = _initial(model, mesh, distance)
-    phi = FaceField.zeros(mesh, dimVolumetricFlux, name="phi")
+    phi = FaceField.zeros(mesh, dimVolumetricFlux, name=PHI)
     schemes = _schemes()
     solution = SolverProvider(_solution())
     transport = make_turbulence(model, SolverContext(schemes, solution))
@@ -184,7 +192,7 @@ def _initial(
 
 def _initial_k_epsilon(mesh: IGrid, distance: Tensor) -> TurbulenceState:
     """Equilibrium ``k`` and a log-layer dissipation."""
-    nu = CellField.uniform(mesh, _NU, dimViscosity, name="nu")
+    nu = CellField.uniform(mesh, _NU, dimViscosity, name=NU)
     k_value = _UTAU**2 / math.sqrt(_CMU)
     k_data = torch.full((mesh.num_cells,), k_value, dtype=mesh.dtype)
     k = _scalar(mesh, k_data, "k", KqRWallFunctionBC())
@@ -210,7 +218,7 @@ def _initial_spalart(mesh: IGrid, distance: Tensor) -> TurbulenceState:
     ``nut = kappa u_tau min(y, 0.2 delta)`` is the log-layer equilibrium.
     ``fv1`` then removes it inside the viscous sublayer.
     """
-    nu = CellField.uniform(mesh, _NU, dimViscosity, name="nu")
+    nu = CellField.uniform(mesh, _NU, dimViscosity, name=NU)
     mixing = torch.minimum(distance, distance.new_full((), 0.2 * _HALF))
     zero = DirichletBC(torch.zeros(()))
     nu_tilda = _scalar(mesh, _KAPPA * _UTAU * mixing, "nuTilda", zero)
@@ -226,7 +234,7 @@ def _momentum(mesh: IGrid, viscosity: CellField, speed: Tensor) -> Tensor:
     """``d/dy((nu+nut) du/dy) = -G`` with the eddy viscosity frozen."""
     unknown = correct_boundary(
         CellField(
-            mesh, speed.clone(), dimension=dimVelocity, name="u"
+            mesh, speed.clone(), dimension=dimVelocity, name=FieldName("u")
         ).with_boundary_conditions(_dirichlet_walls())
     )
     matrix = laplacian(viscosity, unknown, _SCHEME)
@@ -257,7 +265,7 @@ def _scalar(
         "nuTilda": dimViscosity,
     }[name]
     field = CellField(
-        mesh, data, dimension, name=name
+        mesh, data, dimension, name=FieldName(name)
     ).with_boundary_conditions(patches)
     # Coupled epsilon/nut wall conditions are evaluated by the transport model.
     if isinstance(wall, LocalBoundaryCondition):
@@ -277,7 +285,7 @@ def _vector(mesh: IGrid, speed: Tensor) -> CellField:
         patches[name] = EmptyBC()
     return correct_boundary(
         CellField(
-            mesh, data, dimension=dimVelocity, name="U"
+            mesh, data, dimension=dimVelocity, name=VELOCITY
         ).with_boundary_conditions(patches)
     )
 

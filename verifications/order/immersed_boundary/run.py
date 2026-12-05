@@ -69,6 +69,13 @@ from gridfoam.meta.enums import (
     SnGradScheme,
     SolverType,
 )
+from gridfoam.meta.field_names import (
+    NU_EFF,
+    PRESSURE,
+    TEMPERATURE,
+    VELOCITY,
+    FieldName,
+)
 from gridfoam.post.forces.evaluator import ForceEvaluator
 from gridfoam.post.forces.integration import integrate_forces
 from gridfoam.utils.dimensions import (
@@ -241,9 +248,9 @@ def _plane(cells: int, theta: float) -> PlaneResult:
     zero = torch.zeros(())
     patches = _patches(_SLAB_EMPTY, dict.fromkeys(walls, DirichletBC(zero)))
     speed = correct_boundary(
-        CellField.zeros(grid, dimVelocity, name="u").with_boundary_conditions(
-            patches
-        )
+        CellField.zeros(
+            grid, dimVelocity, name=FieldName("u")
+        ).with_boundary_conditions(patches)
     )
     # The drive acts in every cell: no cell is classified as solid.
     source = -_DRIVE * grid.cell_volumes
@@ -287,7 +294,9 @@ def _wall_shear(
     data = torch.zeros(grid.num_cells, 3, dtype=grid.dtype)
     data[:, 0] = speed
     velocity = correct_boundary(
-        CellField(grid, data, dimVelocity, name="U").with_boundary_conditions(
+        CellField(
+            grid, data, dimVelocity, name=VELOCITY
+        ).with_boundary_conditions(
             _patches(_SLAB_EMPTY, dict.fromkeys(walls, NoSlipBC()))
         )
     )
@@ -296,12 +305,12 @@ def _wall_shear(
     )
     pressure = correct_boundary(
         CellField.zeros(
-            grid, dimKinematicPressure, name="p"
+            grid, dimKinematicPressure, name=PRESSURE
         ).with_boundary_conditions(free)
     )
     viscosity = correct_boundary(
         CellField.uniform(
-            grid, _NU, dimViscosity, name="nuEff"
+            grid, _NU, dimViscosity, name=NU_EFF
         ).with_boundary_conditions(free)
     )
     scheme = _schemes()
@@ -394,7 +403,7 @@ def _curved(cells: int) -> CurvedResult:
     fixed["outer"] = DirichletBC(zero)
     temperature = correct_boundary(
         CellField.zeros(
-            grid, dimTemperature, name="T"
+            grid, dimTemperature, name=TEMPERATURE
         ).with_boundary_conditions(_patches(_ANNULUS_EMPTY, fixed))
     )
     values = _solve(laplacian(1.0, temperature, _SCHEME), temperature)

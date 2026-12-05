@@ -43,6 +43,7 @@ from gridfoam.meta.enums import (
     PreconditionerType,
     SolverType,
 )
+from gridfoam.meta.field_names import TEMPERATURE, FieldName
 from gridfoam.utils.dimensions import dimTemperature, dimViscosity
 
 _NZ = 100
@@ -133,7 +134,7 @@ def _diffusivity() -> CellField:
         DomainBoundaryPatch.Y_PLUS: EmptyBC(),
     }
     field = CellField(
-        mesh, data, dimension=dimViscosity, name="DT"
+        mesh, data, dimension=dimViscosity, name=FieldName("DT")
     ).with_boundary_conditions(patches)
     return correct_boundary(field)
 
@@ -153,7 +154,7 @@ def _temperature() -> CellField:
         DomainBoundaryPatch.Y_PLUS: EmptyBC(),
     }
     field = CellField(
-        mesh, data, dimension=dimTemperature, name="T"
+        mesh, data, dimension=dimTemperature, name=TEMPERATURE
     ).with_boundary_conditions(patches)
     return correct_boundary(field)
 

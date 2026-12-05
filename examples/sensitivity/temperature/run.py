@@ -24,7 +24,7 @@ from torch import Tensor
 
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import ALPHA_EFF, TEMPERATURE
-from gridfoam.meta.term_names import div_name, laplacian_name
+from gridfoam.meta.term_names import TermName, div_name, laplacian_name
 
 _ROOT = Path(__file__).resolve().parents[3]
 if str(_ROOT) not in sys.path:
@@ -70,7 +70,7 @@ def main() -> None:
     plot_comparison(rows, _PLOT, ylabel=r"$dT_{\mathrm{mid}}/dw$")
 
 
-def _eval_detached(params: Mapping[str, float]) -> float:
+def _eval_detached(params: Mapping[TermName, float]) -> float:
     """Mid-channel ``T`` with no gradient tape."""
     with torch.no_grad():
         value = _forward({name: scalar(params[name]) for name in _TERMS})

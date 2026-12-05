@@ -35,6 +35,7 @@ import torch
 import yaml
 
 from gridfoam.meta.config import GridfoamConfig
+from gridfoam.meta.field_names import PHI, VELOCITY
 from gridfoam.runner import Runner, Simulation
 from gridfoam.runner.fields import initialise_flow
 
@@ -130,14 +131,14 @@ def _disturb(case: Simulation, index: int, time: float) -> None:
     """Add an antisymmetric cross-flow bump in the near wake at the start."""
     if index != 1:
         return
-    velocity = case.fields["U"]
+    velocity = case.fields[VELOCITY]
     centers = case.mesh.grid.cell_centers
     x_coord, y_coord = centers[:, 0], centers[:, 1]
     bump = torch.exp(-((x_coord - 2.0) ** 2 + y_coord**2))
     data = velocity.data.clone()
     data[:, 1] = data[:, 1] + 0.2 * bump
-    case.fields["U"] = velocity.with_data(data)
-    case.fluxes["phi"] = initialise_flow(case.fields, case.pressure_name)
+    case.fields[VELOCITY] = velocity.with_data(data)
+    case.fluxes[PHI] = initialise_flow(case.fields, case.pressure_name)
 
 
 def _period(times: np.ndarray, lift: np.ndarray) -> tuple[float, int]:

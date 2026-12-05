@@ -81,7 +81,17 @@ from gridfoam.meta.enums import (
     PreconditionerType,
     SolverType,
 )
-from gridfoam.meta.field_names import EPSILON, OMEGA, K
+from gridfoam.meta.field_names import (
+    ALPHA_T,
+    EPSILON,
+    NU,
+    OMEGA,
+    PHI,
+    TEMPERATURE,
+    VELOCITY,
+    FieldName,
+    K,
+)
 from gridfoam.physics.heat.temperature import refresh_alphat
 from gridfoam.physics.turbulence.factory import make_turbulence
 from gridfoam.physics.turbulence.state import TurbulenceState
@@ -230,7 +240,7 @@ def _run(model: TurbulenceConfig, fraction: float) -> OffsetResult:
     distance = wall_distance(mesh, _WALLS)
     speed = _spalding(distance * _UTAU / _NU) * _UTAU
     state = _initial(model, mesh, distance)
-    phi = FaceField.zeros(mesh, dimVolumetricFlux, name="phi")
+    phi = FaceField.zeros(mesh, dimVolumetricFlux, name=PHI)
     context = SolverContext(_schemes(), SolverProvider(_solution()))
     transport = make_turbulence(model, context)
     velocity = _vector(mesh, speed)
@@ -272,7 +282,7 @@ def _temperature(mesh: IGrid, state: TurbulenceState, phi: FaceField) -> Tensor:
     heat = BoussinesqConfig.model_validate(
         {"beta": 0.0, "TRef": 0.0, "Pr": _PR, "Prt": _PRT}
     )
-    template = CellField.zeros(mesh, dimViscosity, name="alphat")
+    template = CellField.zeros(mesh, dimViscosity, name=ALPHA_T)
     alphat = refresh_alphat(
         template.with_boundary_conditions(
             _walls(AlphatWallFunctionBC(Pr=_PR, Prt=_PRT))
@@ -286,7 +296,7 @@ def _temperature(mesh: IGrid, state: TurbulenceState, phi: FaceField) -> Tensor:
     diffusivity = alphat + _NU / _PR
     unknown = correct_boundary(
         CellField.zeros(
-            mesh, dimTemperature, name="T"
+            mesh, dimTemperature, name=TEMPERATURE
         ).with_boundary_conditions(_walls(DirichletBC(torch.zeros(()))))
     )
     matrix = laplacian(diffusivity, unknown, _SCHEME)
@@ -326,7 +336,7 @@ def _initial(
     model: TurbulenceConfig, mesh: IGrid, distance: Tensor
 ) -> TurbulenceState:
     """Equilibrium ``k`` and a log-layer ``epsilon`` or ``omega``."""
-    nu = CellField.uniform(mesh, _NU, dimViscosity, name="nu")
+    nu = CellField.uniform(mesh, _NU, dimViscosity, name=NU)
     k_value = _UTAU**2 / math.sqrt(_CMU)
     k_data = torch.full((mesh.num_cells,), k_value, dtype=mesh.dtype)
     k = _scalar(mesh, k_data, "k", KqRWallFunctionBC())
@@ -357,7 +367,7 @@ def _momentum(
     """``d/dy((nu+nut) du/dy) = -G`` with the eddy viscosity frozen."""
     unknown = correct_boundary(
         CellField(
-            mesh, speed.clone(), dimension=dimVelocity, name="u"
+            mesh, speed.clone(), dimension=dimVelocity, name=FieldName("u")
         ).with_boundary_conditions(_walls(DirichletBC(torch.zeros(()))))
     )
     matrix = laplacian(viscosity, unknown, _SCHEME)
@@ -386,7 +396,7 @@ def _scalar(
         "omega": dimSpecificDissipationRate,
         "nut": dimViscosity,
     }[name]
-    field = CellField(mesh, data, dimension, name=name)
+    field = CellField(mesh, data, dimension, name=FieldName(name))
     field = field.with_boundary_conditions(_walls(wall))
     # Coupled wall functions are evaluated by the transport model.
     if isinstance(wall, LocalBoundaryCondition):
@@ -400,7 +410,7 @@ def _vector(mesh: IGrid, speed: Tensor) -> CellField:
     data[:, 0] = speed
     return correct_boundary(
         CellField(
-            mesh, data, dimension=dimVelocity, name="U"
+            mesh, data, dimension=dimVelocity, name=VELOCITY
         ).with_boundary_conditions(_walls(NoSlipBC()))
     )
 

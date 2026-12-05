@@ -37,6 +37,7 @@ from torch import Tensor
 from gridfoam.core.fields import CellField
 from gridfoam.fv.operators.sn_grad import sn_grad
 from gridfoam.meta.enums import DomainBoundaryPatch
+from gridfoam.meta.field_names import TEMPERATURE
 from gridfoam.runner import Runner, RunState
 
 _N = 32
@@ -54,7 +55,7 @@ _PLOT = _HERE / "plots" / "centrelines.png"
 def main() -> None:
     """Run SIMPLE and compare Nusselt number and centreline peaks."""
     state = _run()
-    nusselt = _hot_nusselt(state.fields["T"])
+    nusselt = _hot_nusselt(state.fields[TEMPERATURE])
     y_coord, u_vel = _band(state.velocity, along=1, component=0)
     x_coord, v_vel = _band(state.velocity, along=0, component=1)
     u_max = float(u_vel.max())

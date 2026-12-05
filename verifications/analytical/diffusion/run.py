@@ -34,6 +34,7 @@ from gridfoam.meta.enums import (
     PreconditionerType,
     SolverType,
 )
+from gridfoam.meta.field_names import TEMPERATURE
 from gridfoam.utils.dimensions import dimTemperature
 
 _N = 64
@@ -93,7 +94,7 @@ def _field() -> CellField:
         DomainBoundaryPatch.Z_PLUS: EmptyBC(),
     }
     field = CellField(
-        mesh, data, dimension=dimTemperature, name="T"
+        mesh, data, dimension=dimTemperature, name=TEMPERATURE
     ).with_boundary_conditions(patches)
     return correct_boundary(field)
 

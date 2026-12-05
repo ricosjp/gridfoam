@@ -35,6 +35,7 @@ from gridfoam.meta.enums import (
     PreconditionerType,
     SolverType,
 )
+from gridfoam.meta.field_names import FieldName
 from gridfoam.utils.dimensions import dimVelocity
 
 _N = 80
@@ -95,7 +96,7 @@ def _field() -> CellField:
         DomainBoundaryPatch.Z_PLUS: EmptyBC(),
     }
     field = CellField(
-        mesh, data, dimension=dimVelocity, name="u"
+        mesh, data, dimension=dimVelocity, name=FieldName("u")
     ).with_boundary_conditions(patches)
     return correct_boundary(field)
 

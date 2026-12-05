@@ -25,9 +25,51 @@ pressure and flux helpers. Resolve user-selected implementations at a factory
 or configuration boundary. An internal helper does not need an enum or a
 factory unless users must select it.
 
-Use existing public exports where available. Otherwise import from the owning
-module. Avoid adding eager imports that introduce cycles or load unrelated
-physical domains. Preserve import-order checks when changing package exports.
+These rules are checked by the ``gridfoam layers`` contract of
+import-linter in ``pyproject.toml``. From top to bottom the layers are::
+
+   runner
+   adjoint | post
+   algorithm
+   physics
+   equation
+   linalg
+   fv | boundary | io
+   core
+   meta
+   utils
+
+A package may import the layers below it, never those above. Packages on
+one line, separated by ``|``, must not import each other. ``make lint``
+runs ``lint-imports``. Imports inside ``if TYPE_CHECKING:`` count too: a
+type-only dependency is still a dependency, so an exception needs an
+explicit ``ignore_imports`` entry with a comment that explains it.
+
+Import from the owning module
+-----------------------------
+
+Inside ``gridfoam``, import a name from the module that defines it, not from
+a package ``__init__``. Two vocabulary packages are the exception:
+``gridfoam.core.fields`` and ``gridfoam.meta.config`` are imported through
+their package exports, because almost every module uses them.
+
+A package ``__init__`` does one of two things:
+
+* It re-exports a curated public API and lists it in ``__all__``, as
+  ``gridfoam.boundary`` and ``gridfoam.runner`` do. Scripts and users import
+  from there.
+* It re-exports nothing, as ``gridfoam.physics`` does, when importing it
+  would load an entire physical domain.
+
+Never import from your own package's ``__init__``; that creates import
+cycles. Avoid eager imports that load unrelated physical domains.
+
+A module whose name starts with ``_`` is private to its package. Import it
+only from modules in the same package. If one of its names becomes part of
+another package's API, for example as a type in an interface signature,
+the module is public: remove the underscore instead of importing it from
+outside. ``core/grid/patch_faces.py`` became public this way, because
+``IGrid`` returns ``PatchFaces``.
 
 Compose objects behind interfaces
 ---------------------------------
@@ -51,6 +93,40 @@ those objects.
 ``tests/unit/test_architecture.py`` checks that no class inherits from a base
 with concrete methods. Pydantic models, enums and exceptions are exempt
 because their frameworks rely on inheritance.
+
+Place interfaces and the data they exchange
+-------------------------------------------
+
+Every ``I``-prefixed interface of a package lives in that package's
+``interfaces.py``; a reader should find all extension points of a package
+in one file. Implementations live in their own modules.
+
+Place the value objects an interface uses by who shares them:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 60
+
+   * - The value object is
+     - Put it in
+   * - an input or output of one interface only, such as ``BoundaryInputs``
+       or ``NutInputs``
+     - that interface's ``interfaces.py``, next to the interface
+   * - state passed between interfaces or held across steps, such as
+       ``CouplingState`` or ``TensorState``
+     - the package's ``state.py``
+   * - a result one interface returns and another consumes, such as
+       ``Prediction`` and ``FlowStep``
+     - the package's ``result.py``
+   * - shared by many packages, such as ``CellField`` or ``FvMatrix``
+     - the owning module of its layer (``core/fields``, ``fv/matrix``)
+
+When an interface needs only part of a larger concrete object, declare that
+part as an interface instead of naming the concrete class. If the concrete
+class is a dataclass, make the declared part a ``typing.Protocol``, which
+the dataclass satisfies without inheriting it.
+``runner/physics_modules/interfaces.py`` declares ``IModuleCase`` this way,
+so physics modules do not depend on ``Simulation``.
 
 Preserve field and mesh contracts
 ---------------------------------
@@ -96,3 +172,36 @@ case-file setting.
 
 When a change affects a differentiable calculation, check the primal result
 and its gradient on a small deterministic problem.
+
+What the checks enforce
+-----------------------
+
+Some of these guidelines are checked mechanically; the rest rely on review.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 45 55
+
+   * - Check
+     - Rule
+   * - ``lint-imports`` (``make lint``)
+     - Layer order and independence of sibling packages.
+   * - ruff ``INP001`` (``make lint``)
+     - Every directory under ``src`` has an ``__init__.py``. import-linter
+       does not analyse namespace subpackages, so a missing file would hide
+       their imports from the layer check.
+   * - pyrefly (``make lint``)
+     - Types in ``src``, ``tests``, ``examples``, ``experiments``,
+       ``validations`` and ``verifications``.
+   * - ``tests/unit/test_architecture.py``
+     - Classes inherit only interfaces.
+   * - ``tests/unit/test_case_configs.py``
+     - Every YAML case file outside ``src`` validates against the current
+       configuration schema.
+   * - ``tests/unit/test_code_tours.py``
+     - Every CodeTour step points at an existing file, and its ``pattern``
+       matches exactly once.
+
+Review checks the rest: the owning-module import rule and private modules,
+the placement of interfaces and their data, and composition over
+inheritance outside ``src``.

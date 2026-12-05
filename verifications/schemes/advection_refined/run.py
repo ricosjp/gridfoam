@@ -62,6 +62,7 @@ from gridfoam.meta.enums import (
     PreconditionerType,
     SolverType,
 )
+from gridfoam.meta.field_names import FieldName
 from gridfoam.utils.dimensions import dimless, dimVolumetricFlux
 
 Profile = Callable[[Tensor], Tensor]
@@ -213,7 +214,7 @@ def _advect(
     }
     field = correct_boundary(
         CellField(
-            grid, profile(centers[:, 0]), dimension=dimless, name="q"
+            grid, profile(centers[:, 0]), dimension=dimless, name=FieldName("q")
         ).with_boundary_conditions(patches)
     )
     phi = _unit_flux(grid)

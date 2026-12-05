@@ -28,6 +28,7 @@ from gridfoam.io import (
 from gridfoam.io.paths import time_vtu_path
 from gridfoam.meta.config import OutputConfig, load_config
 from gridfoam.meta.enums import GradScheme
+from gridfoam.meta.field_names import PRESSURE, FieldName
 from gridfoam.runner.mesh import CaseMesh
 from gridfoam.utils.dimensions import dimLength
 
@@ -199,12 +200,16 @@ def run_case(
     write_field_snapshot(
         output,
         {
-            "p": pressure,
-            "grad_p": CellField(mesh, grad_num, dimension, name="grad_p"),
-            "grad_p_exact": CellField(
-                mesh, grad_ref, dimension, name="grad_p_exact"
+            PRESSURE: pressure,
+            FieldName("grad_p"): CellField(
+                mesh, grad_num, dimension, name=FieldName("grad_p")
             ),
-            "grad_err": CellField(mesh, grad_err, dimension, name="grad_err"),
+            FieldName("grad_p_exact"): CellField(
+                mesh, grad_ref, dimension, name=FieldName("grad_p_exact")
+            ),
+            FieldName("grad_err"): CellField(
+                mesh, grad_err, dimension, name=FieldName("grad_err")
+            ),
         },
         index,
         float(index),
@@ -229,7 +234,7 @@ def main() -> None:
     configure_run_logger(output_dir / LOG_FILE_NAME)
     config = load_config(CONFIG_PATH)
     mesh = CaseMesh.from_config(config).grid
-    base = cell_field(mesh, "p", config.simulator.conditions["p"])
+    base = cell_field(mesh, PRESSURE, config.simulator.conditions["p"])
     output = config.simulator.control.output
     start_snapshot_series(output)
     index = 0

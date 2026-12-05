@@ -31,6 +31,7 @@ from gridfoam.meta.enums import (
     PreconditionerType,
     SolverType,
 )
+from gridfoam.meta.field_names import FieldName
 from gridfoam.utils.dimensions import dimVelocity
 
 _N = 40
@@ -86,7 +87,7 @@ def _solve() -> tuple[Tensor, Tensor]:
     }
     field = correct_boundary(
         CellField(
-            mesh, data, dimension=dimVelocity, name="u"
+            mesh, data, dimension=dimVelocity, name=FieldName("u")
         ).with_boundary_conditions(patches)
     )
     matrix = laplacian(1.0, field, LaplacianScheme.GAUSS_LINEAR_ORTHOGONAL)

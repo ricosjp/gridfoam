@@ -28,6 +28,7 @@ from torch import Tensor
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import NU_EFF, VELOCITY
 from gridfoam.meta.term_names import (
+    TermName,
     div_name,
     laplacian_name,
     stress_divergence_name,
@@ -84,7 +85,7 @@ def main() -> None:
     plot_comparison(rows, _PLOT, ylabel=r"$dU_{x,\mathrm{out}}/dw$")
 
 
-def _eval_detached(params: Mapping[str, float]) -> float:
+def _eval_detached(params: Mapping[TermName, float]) -> float:
     """Outlet ``U_x`` with no gradient tape."""
     with torch.no_grad():
         value = _forward({name: scalar(params[name]) for name in _TERMS})

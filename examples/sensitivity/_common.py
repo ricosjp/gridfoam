@@ -26,10 +26,10 @@ def autograd_grads(
     return tuple(grads)
 
 
-def central_fd(
-    names: Sequence[str],
-    base: Mapping[str, float],
-    eval_fn: Callable[[Mapping[str, float]], float],
+def central_fd[K: str](
+    names: Sequence[K],
+    base: Mapping[K, float],
+    eval_fn: Callable[[Mapping[K, float]], float],
     *,
     relative_step: float = 1.0e-3,
 ) -> tuple[float, ...]:

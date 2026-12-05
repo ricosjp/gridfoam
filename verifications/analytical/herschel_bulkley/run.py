@@ -42,6 +42,7 @@ from gridfoam.meta.enums import (
     SolverType,
     TransportModelType,
 )
+from gridfoam.meta.field_names import VELOCITY, FieldName
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
 from gridfoam.utils.dimensions import dimVelocity
 
@@ -120,7 +121,7 @@ def _viscosity(
         patches[name] = EmptyBC()
     velocity = correct_boundary(
         CellField(
-            mesh, data, dimension=dimVelocity, name="U"
+            mesh, data, dimension=dimVelocity, name=VELOCITY
         ).with_boundary_conditions(patches)
     )
     nu = kinematic_viscosity(model, velocity)
@@ -134,7 +135,7 @@ def _momentum(mesh: IGrid, viscosity: CellField) -> Tensor:
         CellField.zeros(
             mesh,
             dimVelocity,
-            name="u",
+            name=FieldName("u"),
             boundary_conditions=_scalar_walls(False),
         )
     )

@@ -23,6 +23,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import matplotlib.pyplot as plt
 import torch
@@ -33,6 +34,7 @@ from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import DomainBoundaryPatch
+from gridfoam.meta.field_names import PHI, VELOCITY
 from gridfoam.runner import Runner, Simulation
 from gridfoam.runner.fields import initialise_flow
 
@@ -97,12 +99,12 @@ def main() -> None:
         raise SystemExit("reattachment is outside the expected range")
 
 
-def _sst_case() -> dict[str, object]:
+def _sst_case() -> dict[str, Any]:
     """The case file as written: ``kOmegaSST``."""
     return yaml.safe_load(_CASE.read_text())
 
 
-def _k_epsilon_case() -> dict[str, object]:
+def _k_epsilon_case() -> dict[str, Any]:
     """The SST case with ``epsilon = Cmu k omega`` and ``kEpsilon``."""
     data = copy.deepcopy(_sst_case())
     sim = data["simulator"]
@@ -149,12 +151,12 @@ def _set_inlet(case: Simulation, index: int, time: float) -> None:
     """Set the boundary-layer inlet before the first solve."""
     if index != 1:
         return
-    velocity = case.fields["U"]
+    velocity = case.fields[VELOCITY]
     assert velocity.boundary is not None
     patches = dict(velocity.boundary.patches)
     patches[DomainBoundaryPatch.X_MINUS] = DirichletBC(_inlet(case.mesh.grid))
-    case.fields["U"] = velocity.with_boundary_conditions(patches)
-    case.fluxes["phi"] = initialise_flow(case.fields, case.pressure_name)
+    case.fields[VELOCITY] = velocity.with_boundary_conditions(patches)
+    case.fluxes[PHI] = initialise_flow(case.fields, case.pressure_name)
 
 
 def _inlet(mesh: IGrid) -> Tensor:

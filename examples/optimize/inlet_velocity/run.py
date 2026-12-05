@@ -22,6 +22,8 @@ if str(_OPTIMIZE) not in sys.path:
     sys.path.insert(0, str(_OPTIMIZE))
 from examples.optimize._common import fit, plot_history, probe, solve  # noqa: E402
 
+from gridfoam.meta.field_names import VELOCITY  # noqa: E402
+
 _HERE = Path(__file__).resolve().parent
 _CASE = _HERE / "case.yaml"
 _PLOT = _HERE / "plots" / "history.png"
@@ -65,7 +67,7 @@ def _forward(speed: Tensor) -> Tensor:
         _CASE,
         _PROBE,
         iterations=_ITERS,
-        dirichlet={"U": {"domain:xMinus": velocity}},
+        dirichlet={VELOCITY: {"domain:xMinus": velocity}},
     )
     return ux[0]
 

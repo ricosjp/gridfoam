@@ -41,6 +41,7 @@ from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import DomainBoundaryPatch
+from gridfoam.meta.field_names import PHI, VELOCITY
 from gridfoam.runner import Runner, RunState, Simulation
 from gridfoam.runner.fields import initialise_flow
 
@@ -160,7 +161,7 @@ def _set_walls(case: Simulation, index: int, time: float) -> None:
     """Exact velocity on every boundary, installed before the first step."""
     if index != 1:
         return
-    velocity = case.fields["U"]
+    velocity = case.fields[VELOCITY]
     assert velocity.boundary is not None
     patches = dict(velocity.boundary.patches)
     grid = case.mesh.grid
@@ -168,8 +169,8 @@ def _set_walls(case: Simulation, index: int, time: float) -> None:
         block = grid.patches[patch][0]
         center = grid.cell_centers[block.adj_cells] + block.d_vec
         patches[patch] = DirichletBC(_velocity(center))
-    case.fields["U"] = velocity.with_boundary_conditions(patches)
-    case.fluxes["phi"] = initialise_flow(case.fields, case.pressure_name)
+    case.fields[VELOCITY] = velocity.with_boundary_conditions(patches)
+    case.fluxes[PHI] = initialise_flow(case.fields, case.pressure_name)
 
 
 def _velocity(points: Tensor) -> Tensor:

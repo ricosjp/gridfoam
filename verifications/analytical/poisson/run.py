@@ -33,6 +33,7 @@ from gridfoam.meta.enums import (
     PreconditionerType,
     SolverType,
 )
+from gridfoam.meta.field_names import FieldName
 from gridfoam.utils.dimensions import dimless
 
 _N = 33
@@ -81,7 +82,7 @@ def _solve() -> tuple[Tensor, Tensor, Tensor]:
     }
     field = correct_boundary(
         CellField(
-            mesh, data, dimension=dimless, name="psi"
+            mesh, data, dimension=dimless, name=FieldName("psi")
         ).with_boundary_conditions(patches)
     )
     centers = mesh.cell_centers

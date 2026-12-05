@@ -14,6 +14,7 @@ if _ROOT not in sys.path:
 from experiments.operator.fields import cell_field, hot_blob
 
 from gridfoam.boundary.correct import correct_boundary
+from gridfoam.core.fields import CellField
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.io import (
     export_snapshots,
@@ -22,6 +23,7 @@ from gridfoam.io import (
 )
 from gridfoam.linalg.solve import solve
 from gridfoam.meta.config import NewtonianTransportConfig, load_config
+from gridfoam.meta.field_names import TEMPERATURE, FieldName
 from gridfoam.runner.mesh import CaseMesh
 
 logger = logging.getLogger(__name__)
@@ -58,13 +60,13 @@ def main() -> None:
     solver = config.simulator.fv_solution.solver("T")
     dt = control.delta_t
     temperature = hot_blob(
-        cell_field(grid, "T", config.simulator.conditions["T"])
+        cell_field(grid, TEMPERATURE, config.simulator.conditions["T"])
     )
     transport = config.simulator.flow_properties.transport
     if not isinstance(transport, NewtonianTransportConfig):
         raise TypeError("diffusion expects Newtonian transport")
     alpha = transport.nu
-    fields = {"T": temperature}
+    fields: dict[FieldName, CellField] = {TEMPERATURE: temperature}
     start_snapshot_series(control.output)
     write_field_snapshot(
         control.output, fields, 0, 0.0, grid_id=builder.grid_id
@@ -78,7 +80,7 @@ def main() -> None:
         if not performance.converged:
             raise RuntimeError(f"temperature solve failed at step {step}")
         temperature = correct_boundary(temperature.with_data(solved))
-        fields["T"] = temperature
+        fields[TEMPERATURE] = temperature
         if step % int(control.write_interval) == 0 or step == control.n_steps:
             write_field_snapshot(
                 control.output, fields, step, step * dt, grid_id=builder.grid_id

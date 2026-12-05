@@ -20,6 +20,7 @@ import torch
 from torch import Tensor
 
 from gridfoam.core.fields import CellField
+from gridfoam.meta.field_names import TEMPERATURE
 from gridfoam.runner import Runner, RunState
 
 _HERE = Path(__file__).resolve().parent
@@ -30,7 +31,7 @@ _PLOT = _HERE / "plots" / "profile.png"
 def main() -> None:
     """Solve the slab and write the straight profile."""
     state = _run()
-    y_coord, temperature = _profile(state.fields["T"])
+    y_coord, temperature = _profile(state.fields[TEMPERATURE])
     error = float((temperature - y_coord).abs().max())
     speed = float(state.velocity.data.norm(dim=1).max())
     print(
