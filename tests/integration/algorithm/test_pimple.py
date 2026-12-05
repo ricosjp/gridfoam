@@ -79,7 +79,7 @@ class TestNumerics:
         assert steps[-1].time == pytest.approx(2 * DELTA_T)
         for step in steps:
             assert step.converged is False
-            assert len(step.performances) == n_outer_run * SOLVES_PER_OUTER
+            assert len(step.records) == n_outer_run * SOLVES_PER_OUTER
 
     def test_fields_stay_finite(self, flow_case: CaseFactory) -> None:
         config = flow_case(

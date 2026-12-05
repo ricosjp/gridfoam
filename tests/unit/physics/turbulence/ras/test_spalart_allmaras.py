@@ -267,8 +267,8 @@ class TestNumerics:
         self, flow: ShearFlow, transport: ITurbulenceModel
     ) -> None:
         out = _step(transport, flow, _state(flow, 1e-2))
-        assert [record.name for record in out.performances] == ["nuTilda"]
-        assert out.performances[0].performance.converged
+        assert [record.name for record in out.records] == ["nuTilda"]
+        assert out.records[0].performance.converged
 
     def test_irrotational_flow_only_destroys_modified_viscosity(
         self, flow: ShearFlow, transport: ITurbulenceModel

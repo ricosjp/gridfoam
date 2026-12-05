@@ -13,7 +13,7 @@ from typing import final, override
 from torch import Tensor
 
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.equation.context import SolverContext
+from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.meta.config.property import (
     GeneralizedNewtonianTurbulence,
     SigmaTurbulence,
@@ -22,7 +22,6 @@ from gridfoam.meta.config.property import (
     TurbulenceConfig,
     WALETurbulence,
 )
-from gridfoam.meta.enums import SolverGradMode
 from gridfoam.physics.turbulence.closure import TurbulenceClosure
 from gridfoam.physics.turbulence.eddy_viscosity import (
     SigmaEddyViscosity,
@@ -34,6 +33,8 @@ from gridfoam.physics.turbulence.info import TurbulenceModelInfo
 from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.physics.turbulence.updater import EddyViscosityUpdater
+
+_DEFAULT_PASS = SolvePass()
 
 
 @final
@@ -67,11 +68,10 @@ class AlgebraicTurbulence(ITurbulenceModel):
         velocity: CellField,
         phi: FaceField,
         state: TurbulenceState,
+        solve_pass: SolvePass = _DEFAULT_PASS,
         *,
         dt: float | None = None,
         r_delta_t: Tensor | CellField | None = None,
-        final: bool = False,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
     ) -> TurbulenceState:
         """Rebuild ``nut`` and ``nu_eff`` without a transport equation.
 
@@ -86,14 +86,12 @@ class AlgebraicTurbulence(ITurbulenceModel):
             Scalar volume flux used when boundaries are corrected.
         state : TurbulenceState
             Molecular viscosity and any fields the closure reads.
+        solve_pass : SolvePass, optional
+            ``Final`` entries and the differentiation of the solves.
         dt : float, optional
             Unused time step kept by the turbulence-model contract.
         r_delta_t : Tensor or CellField, optional
             Unused reciprocal time step kept by the contract.
-        final : bool, optional
-            Unused solver-entry flag kept by the contract.
-        grad_mode : SolverGradMode, optional
-            Unused differentiation mode kept by the contract.
 
         Returns
         -------

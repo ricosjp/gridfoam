@@ -10,7 +10,8 @@ differ only in their diffusivity, sources, floor and wall treatment.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
+from functools import partial
 from typing import final, override
 
 from torch import Tensor
@@ -19,20 +20,17 @@ from gridfoam.boundary.correct import (
     correct_inlet_outlet,
 )
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.equation.context import SolverContext
+from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.equation.interfaces import IEquation
-from gridfoam.equation.result import EquationResult
-from gridfoam.equation.solve import solve_relaxed, weighted_matrix, weighted_sum
+from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory
-from gridfoam.linalg.interfaces import ISolverProvider
-from gridfoam.linalg.performance import SolverPerformance
-from gridfoam.meta.enums import EquationName, SolverGradMode
+from gridfoam.linalg.performance import SolveRecord
+from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import (
     FieldName,
 )
 from gridfoam.meta.term_names import (
-    OperatorWeights,
     TermName,
     convection_diffusion_terms,
     ddt_name,
@@ -66,74 +64,6 @@ def transport_term_names(
         ``ddt``, ``div``, ``laplacian`` and the source names.
     """
     return convection_diffusion_terms(field, diffusivity) | sources
-
-
-def solve_transport(
-    field: CellField,
-    terms: Mapping[TermName, FvMatrix],
-    phi: FaceField,
-    solution: ISolverProvider,
-    operators: OperatorWeights,
-    *,
-    equation_name: EquationName,
-    final: bool,
-    floor: float,
-    correct_boundaries: Callable[[CellField], CellField] | None = None,
-    fixed: PinnedCells | None = None,
-    grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-) -> tuple[CellField, SolverPerformance]:
-    """Weight, relax, pin walls, solve and bound one scalar transport field.
-
-    ``equation_name`` selects weights; ``field.name`` selects solver settings.
-    Evaluated boundary-cell constraints and explicit wall-function values
-    are imposed after relaxation, including rows with a zero diagonal.
-
-    Parameters
-    ----------
-    field : CellField
-        Scalar unknown whose name selects the solver and relaxation.
-    terms : mapping of TermName to FvMatrix
-        Unweighted term matrices in assembly order.
-    phi : FaceField
-        Scalar volume flux used when the solved field is bounded.
-    solution : ISolverProvider
-        Solver and relaxation settings selected by ``field.name``.
-    operators : mapping of (equation name, term) to Tensor
-        Weights for ``equation_name``, leaving unbound terms at one.
-    equation_name : EquationName
-        Equation identity that selects the operator weights.
-    final : bool
-        Whether to use the ``Final`` solver and relaxation entries.
-    floor : float
-        Lower bound passed to the clamp after the solve.
-    correct_boundaries : callable, optional
-        Boundary update after the bound, or inlet and outlet correction
-        when omitted.
-    fixed : tuple of Tensor, optional
-        Extra cell indices and values imposed after relaxation.
-    grad_mode : SolverGradMode, optional
-        ``adjoint`` uses one transposed solve, and ``unrolled``
-        records a Krylov iteration.
-
-    Returns
-    -------
-    field : CellField
-        Solved scalar field after the bound and boundary correction.
-    performance : SolverPerformance
-        Report from the linear solve.
-    """
-    # The shared equation path: relax, boundary cells, wall cells, solve.
-    solved, performance = solve_relaxed(
-        weighted_sum(equation_name, terms, operators),
-        field,
-        solution,
-        final=final,
-        grad_mode=grad_mode,
-        fixed=fixed,
-    )
-    return clamp_and_correct(
-        solved, floor, phi, correct_boundaries
-    ), performance
 
 
 @final
@@ -232,75 +162,65 @@ class TurbulenceTransportEquation(IEquation):
             **self.sources.terms(field),
         }
 
-    @override
-    def matrix(
-        self,
-        field: CellField,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
-    ) -> FvMatrix:
-        return weighted_matrix(
+    def weighted(self) -> WeightedEquation:
+        """Solve path of this equation: weights, wall cells and the bound.
+
+        The solved field is clamped at ``floor`` and its boundary updated;
+        ``fixed`` cells are imposed after relaxation, including rows with
+        a zero diagonal.
+
+        Returns
+        -------
+        WeightedEquation
+            This equation with the case's term weights.
+        """
+        return WeightedEquation(
             self,
-            field,
             self.context.operators,
-            dt=dt,
-            r_delta_t=r_delta_t,
-            memory=memory,
+            fixed=self.fixed,
+            finish=partial(
+                clamp_and_correct,
+                floor=self.floor,
+                phi=self.phi,
+                correct_boundaries=self.boundary,
+            ),
         )
 
-    @override
     def solve(
         self,
         field: CellField,
-        solution: ISolverProvider,
+        solve_pass: SolvePass,
         *,
         dt: float | None = None,
-        final: bool = False,
         r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> EquationResult:
-        """Assemble, relax, pin, solve and bound the field.
+    ) -> tuple[CellField, SolveRecord]:
+        """Solve with the case's solvers and this equation's history.
 
         Parameters
         ----------
         field : CellField
-            Initial unknown; its boundary is refreshed before assembly.
-        solution : ISolverProvider
-            Solver and relaxation settings selected by ``field.name``.
+            Initial field.
+        solve_pass : SolvePass
+            ``Final`` entries and the differentiation of the solve.
         dt : float, optional
-            Time-step width, or ``None`` to omit the time derivative.
-        final : bool, optional
-            Select ``Final`` solver and relaxation entries.
+            Time-step width passed to ``ddt``, or ``None`` to omit it.
         r_delta_t : Tensor or CellField, optional
             Cell-wise inverse time steps for ``localEuler``.
-        memory : CrankNicolsonMemory, optional
-            Persistent derivative history of this equation.
-        grad_mode : SolverGradMode, optional
-            ``adjoint`` uses one transposed solve; ``unrolled`` records
-            the Krylov iteration.
 
         Returns
         -------
-        EquationResult
-            Bounded field with corrected boundary, the linear-solve
-            report and the unweighted term matrices.
+        field : CellField
+            Bounded solution with updated boundary values.
+        record : SolveRecord
+            Linear-solve report under the field's name.
         """
-        field = self.correct(field)
-        terms = self.assemble(field, dt=dt, r_delta_t=r_delta_t, memory=memory)
-        solved, performance = solve_transport(
+        context = self.context
+        solved = self.weighted().solve(
             field,
-            terms,
-            self.phi,
-            solution,
-            self.context.operators,
-            equation_name=self.name,
-            final=final,
-            floor=self.floor,
-            correct_boundaries=self.boundary,
-            fixed=self.fixed,
-            grad_mode=grad_mode,
+            context.solution,
+            solve_pass,
+            dt=dt,
+            r_delta_t=r_delta_t,
+            memory=context.memory(self.name),
         )
-        return EquationResult(solved, performance, terms)
+        return solved.field, SolveRecord(solved.field.name, solved.performance)

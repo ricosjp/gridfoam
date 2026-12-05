@@ -35,7 +35,7 @@ from gridfoam.algorithm.interfaces import (
 )
 from gridfoam.algorithm.result import AlgorithmResult, residuals_met
 from gridfoam.algorithm.state import CouplingState, StepTime
-from gridfoam.equation.context import SolverContext
+from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.config import (
     BoussinesqConfig,
@@ -174,9 +174,8 @@ class Pimple(IFlowAlgorithm):
             current = self.iteration.run(
                 state,
                 time,
-                final=final,
+                SolvePass(final=final, grad_mode=grad_mode),
                 after_pressure=after_pressure if final else None,
-                grad_mode=grad_mode,
             )
             state = current.state
             records.extend(current.records)

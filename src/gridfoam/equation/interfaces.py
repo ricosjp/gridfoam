@@ -1,7 +1,9 @@
 """Contract for one finite-volume equation.
 
-An equation assembles named, unweighted matrices and solves their weighted
-sum. Each concrete equation implements this contract itself.
+An equation corrects its unknown and assembles named, unweighted term
+matrices. :class:`~gridfoam.equation.weighted.WeightedEquation` weights,
+relaxes and solves them, so an implementation provides only these three
+members.
 """
 
 from __future__ import annotations
@@ -13,10 +15,7 @@ from typing import TYPE_CHECKING
 from torch import Tensor
 
 from gridfoam.core.fields.cell import CellField
-from gridfoam.equation.result import EquationResult
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.linalg.interfaces import ISolverProvider
-from gridfoam.meta.enums import SolverGradMode
 from gridfoam.meta.term_names import EquationKey, TermName
 
 if TYPE_CHECKING:
@@ -24,7 +23,7 @@ if TYPE_CHECKING:
 
 
 class IEquation(ABC):
-    """Assemble and solve one finite-volume unknown."""
+    """Boundary update and term matrices of one finite-volume unknown."""
 
     @property
     @abstractmethod
@@ -78,75 +77,5 @@ class IEquation(ABC):
         -------
         mapping of TermName to FvMatrix
             Unweighted, volume-integrated term matrices.
-        """
-        ...
-
-    @abstractmethod
-    def matrix(
-        self,
-        field: CellField,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
-    ) -> FvMatrix:
-        """Assemble a boundary-corrected field and apply term weights.
-
-        Parameters
-        ----------
-        field : CellField
-            Unknown corrected before the weighted assembly.
-        dt : float, optional
-            Current time-step width, or ``None`` to omit the time
-            derivative.
-        r_delta_t : Tensor or CellField, optional
-            Cell-wise inverse time steps for ``localEuler``.
-        memory : CrankNicolsonMemory, optional
-            Persistent derivative history for this equation.
-
-        Returns
-        -------
-        FvMatrix
-            Weighted matrix of the boundary-corrected field.
-        """
-        ...
-
-    @abstractmethod
-    def solve(
-        self,
-        field: CellField,
-        solution: ISolverProvider,
-        *,
-        dt: float | None = None,
-        final: bool = False,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> EquationResult:
-        """Assemble, weight, relax and solve one equation.
-
-        Parameters
-        ----------
-        field : CellField
-            Initial unknown. Boundary conditions are evaluated before
-            assembly and again on the solved field.
-        solution : ISolverProvider
-            Solver and relaxation settings selected by ``field.name``.
-        dt : float, optional
-            Current time-step width. ``None`` omits the time derivative.
-        final : bool, optional
-            Select ``Final`` solver and relaxation entries.
-        r_delta_t : Tensor or CellField, optional
-            Cell-wise inverse time steps for ``localEuler``.
-        memory : CrankNicolsonMemory, optional
-            Persistent derivative history for this equation.
-        grad_mode : SolverGradMode, optional
-            ``adjoint`` differentiates with one transposed solve.
-            ``unrolled`` records a Krylov iteration.
-
-        Returns
-        -------
-        EquationResult
-            Solved field, linear-solve report and unweighted term matrices.
         """
         ...

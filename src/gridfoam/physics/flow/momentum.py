@@ -6,16 +6,13 @@ from torch import Tensor
 
 from gridfoam.boundary.correct import correct_inlet_outlet
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.equation.interfaces import EquationResult, IEquation
-from gridfoam.equation.solve import solve_equation, weighted_matrix
+from gridfoam.equation.interfaces import IEquation
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory
-from gridfoam.linalg.interfaces import ISolverProvider
-from gridfoam.meta.enums import EquationName, SolverGradMode
+from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import NU_EFF, VELOCITY
 from gridfoam.meta.term_names import (
-    OperatorWeights,
     TermName,
     ddt_name,
     div_name,
@@ -38,14 +35,11 @@ class MomentumEquation(IEquation):
         self,
         scheme: IDiscretization,
         phi: FaceField,
-        nu_eff: CellField | float,
-        *,
-        operators: OperatorWeights | None = None,
+        nu_eff: CellField,
     ) -> None:
         self.scheme = scheme
         self.phi = phi
         self.nu_eff = nu_eff
-        self.operators = {} if operators is None else operators
 
     @property
     def name(self) -> EquationName:
@@ -100,8 +94,7 @@ class MomentumEquation(IEquation):
             raise ValueError("momentum requires the field name U")
         assert_compatible(velocity.dimension, dimVelocity, VELOCITY)
         assert_compatible(phi.dimension, dimVolumetricFlux, "momentum phi")
-        if isinstance(nu_eff, CellField):
-            assert_compatible(nu_eff.dimension, dimViscosity, NU_EFF)
+        assert_compatible(nu_eff.dimension, dimViscosity, NU_EFF)
         field = velocity
         fvm = scheme.fvm
         return {
@@ -114,88 +107,3 @@ class MomentumEquation(IEquation):
                 field, nu_eff, scheme
             ),
         }
-
-    def matrix(
-        self,
-        field: CellField,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
-    ) -> FvMatrix:
-        """Assemble a boundary-corrected field and apply term weights.
-
-        Parameters
-        ----------
-        field : CellField
-            Velocity corrected at the boundary before assembly.
-        dt : float, optional
-            Time-step width passed to ``ddt``, or ``None`` to omit it.
-        r_delta_t : Tensor or CellField, optional
-            Cell-wise inverse time steps for ``localEuler``.
-        memory : CrankNicolsonMemory, optional
-            Persistent derivative history for ``ddt``.
-
-        Returns
-        -------
-        FvMatrix
-            Weighted sum of the momentum terms.
-        """
-        return weighted_matrix(
-            self,
-            field,
-            self.operators,
-            dt=dt,
-            r_delta_t=r_delta_t,
-            memory=memory,
-        )
-
-    def solve(
-        self,
-        field: CellField,
-        solution: ISolverProvider,
-        *,
-        dt: float | None = None,
-        final: bool = False,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> EquationResult:
-        """Assemble, weight, relax and solve the momentum equation.
-
-        Parameters
-        ----------
-        field : CellField
-            Initial velocity whose boundaries are corrected before
-            assembly and again on the solved field.
-        solution : ISolverProvider
-            Solver and relaxation settings selected by ``field.name``.
-        dt : float, optional
-            Time-step width passed to ``ddt``, or ``None`` to omit it.
-        final : bool, optional
-            Select the ``Final`` solver and relaxation entries.
-        r_delta_t : Tensor or CellField, optional
-            Cell-wise inverse time steps for ``localEuler``.
-        memory : CrankNicolsonMemory, optional
-            Persistent derivative history for ``ddt``.
-        grad_mode : SolverGradMode, optional
-            ``adjoint`` uses one transposed solve, and ``unrolled``
-            records a Krylov iteration.
-
-        Returns
-        -------
-        EquationResult
-            Solved velocity, linear-solve report and unweighted term
-            matrices.
-        """
-        return solve_equation(
-            self,
-            field,
-            solution,
-            self.operators,
-            dt=dt,
-            final=final,
-            r_delta_t=r_delta_t,
-            memory=memory,
-            grad_mode=grad_mode,
-        )

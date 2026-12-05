@@ -22,9 +22,8 @@ from gridfoam.linalg._components import solve_components
 from gridfoam.linalg.interfaces import ILinearSolver
 from gridfoam.linalg.ldu import LduSystem
 from gridfoam.linalg.performance import (
-    ScalarPerformance,
+    ResidualMonitor,
     SolverPerformance,
-    converged,
     norm_factor,
     normalised_residual,
 )
@@ -91,11 +90,15 @@ class PyamgSolver(ILinearSolver):
         residual = source - product
         norm = config.norm_type
         factor = norm_factor(system, psi, source, product, norm)
-        initial = normalised_residual(residual, factor, norm)
-        done = converged(initial, initial, config.tolerance, config.rel_tol)
-        record = ScalarPerformance(initial, initial, converged=done)
+        monitor = ResidualMonitor(
+            normalised_residual(residual, factor, norm),
+            config.tolerance,
+            config.rel_tol,
+            config.min_iter,
+        )
+        record = monitor.start()
         name = config.solver.value
-        if config.min_iter == 0 and done:
+        if monitor.done_at_start:
             return psi, SolverPerformance.from_scalar(name, record)
         iterations = 0
 
@@ -115,11 +118,7 @@ class PyamgSolver(ILinearSolver):
         )
         psi = torch.tensor(solved, dtype=psi.dtype, device=psi.device)
         final = normalised_residual(source - system.amul(psi), factor, norm)
-        record.final_residual = final
-        record.n_iterations = iterations
-        record.converged = converged(
-            final, initial, config.tolerance, config.rel_tol
-        )
+        record = monitor.update(final, iterations)
         return psi, SolverPerformance.from_scalar(name, record)
 
 

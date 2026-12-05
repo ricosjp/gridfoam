@@ -5,8 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from gridfoam.equation.scalar import ScalarTransportEquation
+from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.operators.ddt import old_time_levels
-from gridfoam.linalg.performance import SolveRecord
+from gridfoam.linalg.performance import SolveRecord, SolveRecords
 from gridfoam.meta.config.user_defined_eq import (
     FieldDiffusivity,
     ScalarTransportConfig,
@@ -38,12 +39,13 @@ def solve_equations(
     case: Simulation,
     stage: EquationStage,
     dt: float,
-    records: list[SolveRecord],
-) -> None:
-    """Solve the stage's scalar equations in YAML order and record solves.
+) -> SolveRecords:
+    """Solve the stage's scalar equations in YAML order.
 
     SIMPLE omits ``ddt``. Transient equations read ``rDeltaT`` when defined.
+    Returns one solve record per equation, in order.
     """
+    records: list[SolveRecord] = []
     steady = case.steady
     for spec in case.config.simulator.equations:
         if spec.stage is not stage:
@@ -52,7 +54,7 @@ def solve_equations(
             spec = spec.model_copy(update={"is_transient": False})
         equation = _scalar_equation(case, spec)
         label = field_name(spec.field)
-        result = equation.solve(
+        result = WeightedEquation(equation).solve(
             case.fields[label],
             case.solution,
             dt=None if steady or not spec.is_transient else dt,
@@ -61,6 +63,7 @@ def solve_equations(
         )
         case.fields[label] = result.field
         records.append(SolveRecord(result.field.name, result.performance))
+    return tuple(records)
 
 
 def _scalar_equation(

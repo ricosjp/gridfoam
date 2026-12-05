@@ -15,6 +15,7 @@ from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.equation.scalar import ScalarTransportEquation
+from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.fvschemes import FvSchemesConfig
@@ -150,9 +151,9 @@ class TestNumerics:
             (UserEquationName("passive"), ddt_name(label)): weight
         }
         equation = ScalarTransportEquation(
-            _scheme(), _config(source=0.0), None, 0.0, operators=operators
+            _scheme(), _config(source=0.0), None, 0.0
         )
-        matrix = equation.matrix(field, dt=0.1)
+        matrix = WeightedEquation(equation, operators).matrix(field, dt=0.1)
         torch.testing.assert_close(matrix.diag, 2.0 * grid.cell_volumes / 0.1)
 
     def test_zero_diffusion_solve_restores_the_old_field(self) -> None:
@@ -174,7 +175,9 @@ class TestNumerics:
         equation = ScalarTransportEquation(
             _scheme(), _config(source=0.0), None, 0.0
         )
-        result = equation.solve(unknown, SolverProvider(solution), dt=0.1)
+        result = WeightedEquation(equation).solve(
+            unknown, SolverProvider(solution), dt=0.1
+        )
         torch.testing.assert_close(
             result.field.data, torch.full_like(field.data, 1.5)
         )

@@ -22,11 +22,15 @@ from gridfoam.algorithm.coupling.iteration import (
     make_turbulence_model,
 )
 from gridfoam.algorithm.interfaces import IAfterPressureCorrection
-from gridfoam.equation.context import SolverContext
+from gridfoam.algorithm.result import StageResult
+from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.fv.operators.div import gauss_div
-from gridfoam.linalg.performance import SolveRecord
+from gridfoam.linalg.performance import (
+    ScalarPerformance,
+    SolveRecord,
+    SolverPerformance,
+)
 from gridfoam.meta.config import GridfoamConfig
-from gridfoam.meta.enums import SolverGradMode
 from gridfoam.meta.field_names import PHI, PRESSURE, VELOCITY, FieldName
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
@@ -94,16 +98,13 @@ class _Marker(ICoupledStage):
         self,
         state: CouplingState,
         time: StepTime,
-        records: list[SolveRecord],
-        *,
-        final: bool,
-        grad_mode: SolverGradMode,
-    ) -> CouplingState:
+        solve_pass: SolvePass,
+    ) -> StageResult:
         self.log.append(f"solve {self.name} sees {sorted(state.fields)}")
         marker = state.pressure.with_data(
             torch.ones_like(state.pressure.data)
         ).with_name(self.name)
-        return state.with_fields({self.name: marker})
+        return StageResult(state.with_fields({self.name: marker}))
 
 
 class TestErrorHandling:
@@ -169,15 +170,33 @@ class TestNumerics:
         seen: list[float] = []
 
         class _Hook(IAfterPressureCorrection):
-            def __call__(
-                self, corrected: CouplingState, records: list[SolveRecord]
-            ) -> None:
+            def __call__(self, corrected: CouplingState) -> StageResult:
                 divergence = gauss_div(corrected.phi.grid, corrected.phi)
                 seen.append(float(divergence.abs().max()))
+                return StageResult(corrected)
 
         iteration.run(state, StepTime.steady(), after_pressure=_Hook())
         assert len(seen) == 1
         assert seen[0] < 1e-6
+
+    def test_hook_records_follow_the_pressure_solve(
+        self, iteration: CouplingIteration, state: CouplingState
+    ) -> None:
+        extra = SolveRecord(
+            FieldName("s"),
+            SolverPerformance.from_scalar("PCG", ScalarPerformance(1.0, 0.0)),
+        )
+
+        class _Hook(IAfterPressureCorrection):
+            def __call__(self, corrected: CouplingState) -> StageResult:
+                return StageResult(corrected, (extra,))
+
+        result = iteration.run(state, StepTime.steady(), after_pressure=_Hook())
+        assert [record.name for record in result.records] == [
+            VELOCITY,
+            PRESSURE,
+            FieldName("s"),
+        ]
 
     def test_coupled_stages_run_in_order_and_hand_on_their_fields(
         self, iteration: CouplingIteration, state: CouplingState
@@ -204,11 +223,11 @@ class TestNumerics:
         self, iteration: CouplingIteration, state: CouplingState
     ) -> None:
         class _Hook(IAfterPressureCorrection):
-            def __call__(
-                self, corrected: CouplingState, records: list[SolveRecord]
-            ) -> CouplingState:
+            def __call__(self, corrected: CouplingState) -> StageResult:
                 extra = corrected.pressure.with_name(FieldName("s"))
-                return corrected.with_fields({FieldName("s"): extra})
+                return StageResult(
+                    corrected.with_fields({FieldName("s"): extra})
+                )
 
         result = iteration.run(state, StepTime.steady(), after_pressure=_Hook())
         assert FieldName("s") in result.state.fields

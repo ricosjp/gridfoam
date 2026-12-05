@@ -6,9 +6,9 @@ from collections.abc import Callable
 
 import pytest
 import torch
+from tests.helpers.fields import uniform_viscosity
 from tests.helpers.grids import make_grid
 from tests.helpers.term_weights import (
-    Weights,
     assert_weights_partition,
     unit_weights,
 )
@@ -23,6 +23,7 @@ from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.interfaces import IEquation
+from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.patch_name import PatchName
@@ -48,7 +49,7 @@ HEAT = BoussinesqConfig.model_validate(
 )
 
 type Build = Callable[
-    [FvDiscretization, IGrid, CellField, Weights],
+    [FvDiscretization, IGrid, CellField],
     tuple[IEquation, CellField],
 ]
 
@@ -90,16 +91,14 @@ def _temperature_equation(
     schemes: FvDiscretization,
     grid: IGrid,
     temperature: CellField,
-    weights: Weights,
 ) -> tuple[IEquation, CellField]:
     """Convection, turbulent diffusion and the P1 radiation source."""
     equation = TemperatureEquation(
         schemes,
         _phi(grid, 0.05),
-        1e-2,
+        uniform_viscosity(grid, 1e-2),
         CellField.uniform(grid, 1e-3, dimViscosity, name=FieldName("nut")),
         HEAT,
-        operators=weights,
         radiation=create_radiation_state(grid, RADIATION),
     )
     return equation, temperature
@@ -109,11 +108,10 @@ def _radiation_equation(
     schemes: FvDiscretization,
     grid: IGrid,
     temperature: CellField,
-    weights: Weights,
 ) -> tuple[IEquation, CellField]:
     """P1 incident radiation driven by ``T``."""
     equation = RadiationEquation(
-        RADIATION, temperature, _phi(grid, 0.0), schemes, operators=weights
+        RADIATION, temperature, _phi(grid, 0.0), schemes
     )
     state = create_radiation_state(grid, RADIATION)
     assert state is not None
@@ -135,11 +133,16 @@ class TestNumerics:
         build: Build,
         dt: float | None,
     ) -> None:
-        probe, field = build(schemes, grid, temperature, {})
-        names = probe.assemble(probe.correct(field.store_old_time(1.0)), dt=1.0)
-        weights = unit_weights(probe.name, names)
-        equation, field = build(schemes, grid, temperature, weights)
+        equation, field = build(schemes, grid, temperature)
+        names = equation.assemble(
+            equation.correct(field.store_old_time(1.0)), dt=1.0
+        )
+        weights = unit_weights(equation.name, names)
         if dt is not None:
             field = field.store_old_time(dt)
-        solved = equation.solve(field, relaxed_solution, dt=dt).field
+        solved = (
+            WeightedEquation(equation, weights)
+            .solve(field, relaxed_solution, dt=dt)
+            .field
+        )
         assert_weights_partition(weights, [solved.data])

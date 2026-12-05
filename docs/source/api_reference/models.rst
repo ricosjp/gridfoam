@@ -106,6 +106,24 @@ Turbulence interface
 
    TurbulenceTransportEquation
 
+.. currentmodule:: gridfoam.physics.turbulence.ras.two_equation
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   TwoEquationTransport
+
+.. currentmodule:: gridfoam.physics.turbulence.ras.interfaces
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   ISecondEquation
+   TwoEquationInputs
+   TwoEquationTerms
+
 .. currentmodule:: gridfoam.physics.turbulence.updater
 
 .. autosummary::

@@ -139,7 +139,7 @@ class EddyViscosityUpdater:
             velocity,
             phi,
             gradient=self.gradient(velocity, phi),
-            performances=state.performances,
+            records=state.records,
         )
 
     def rebuild(
@@ -150,7 +150,7 @@ class EddyViscosityUpdater:
         *,
         transported: Mapping[FieldName, CellField] | None = None,
         gradient: Float[Tensor, " C 3 3"] | None = None,
-        performances: tuple[SolveRecord, ...] = (),
+        records: tuple[SolveRecord, ...] = (),
     ) -> TurbulenceState:
         """Store ``transported``, then rebuild ``nut`` and ``nuEff``.
 
@@ -168,7 +168,7 @@ class EddyViscosityUpdater:
             Updated transported fields; others keep their stored value.
         gradient : Tensor, optional
             Velocity gradient of shape ``(cells, 3, 3)`` for the closure.
-        performances : tuple of SolveRecord, optional
+        records : tuple of SolveRecord, optional
             Linear-solve records stored on the returned state.
 
         Returns
@@ -191,7 +191,7 @@ class EddyViscosityUpdater:
         )
         molecular = extrapolated(molecular, molecular.data, NU_MOLECULAR)
         nu_eff = (molecular + nut).with_name(NU_EFF)
-        return replace(state, nut=nut, nu_eff=nu_eff, performances=performances)
+        return replace(state, nut=nut, nu_eff=nu_eff, records=records)
 
     def lagged(
         self,

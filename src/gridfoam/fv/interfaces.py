@@ -149,18 +149,18 @@ class ILaplacianOperator(ABC):
     """Implicit and explicit Laplacian."""
 
     @abstractmethod
-    def assemble(self, gamma: CellField | float, psi: CellField) -> FvMatrix:
+    def assemble(self, gamma: CellField, psi: CellField) -> FvMatrix:
         """Assemble volume-integrated ``laplacian(gamma, psi)``.
 
-        ``psi`` and a field-valued ``gamma`` require corrected boundaries.
-        A numeric ``gamma`` is dimensionless. Matrix sources have units
-        ``[gamma] * [psi] * length``.
+        ``psi`` and ``gamma`` require corrected boundaries. Matrix sources
+        have units ``[gamma] * [psi] * length``. Callers holding a number
+        promote it with
+        :func:`~gridfoam.fv.operators.laplacian.uniform_diffusivity`.
 
         Parameters
         ----------
-        gamma : CellField or float
-            Diffusivity; a number is dimensionless and a field needs
-            corrected boundaries.
+        gamma : CellField
+            Scalar diffusivity with corrected boundaries.
         psi : CellField
             Unknown with corrected boundaries.
 

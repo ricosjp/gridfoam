@@ -26,7 +26,7 @@ from gridfoam.utils.dimensions import dimKinematicPressure
 
 
 def viscous_stress_divergence(
-    velocity: CellField, nu_eff: CellField | float, scheme: IDiscretization
+    velocity: CellField, nu_eff: CellField, scheme: IDiscretization
 ) -> FvMatrix:
     """Positive ``div(nuEff * dev2(T(grad(U))))`` on the equation's left.
 
@@ -38,9 +38,8 @@ def viscous_stress_divergence(
     ----------
     velocity : CellField
         Velocity whose gradient forms the viscous stress.
-    nu_eff : CellField or float
-        Effective viscosity multiplying that stress, scalar when it is
-        a field.
+    nu_eff : CellField
+        Scalar effective viscosity multiplying that stress.
     scheme : IDiscretization
         Gradient and divergence schemes used to form the stress.
 
@@ -56,12 +55,9 @@ def viscous_stress_divergence(
     """
     gradient = scheme.fvc.grad(velocity)
     stress = _dev2_transpose(gradient)
-    if isinstance(nu_eff, CellField):
-        if nu_eff.component_shape != ():
-            raise ValueError("nuEff must be a scalar field")
-        stress = nu_eff.data.reshape(-1, 1, 1) * stress
-    else:
-        stress = stress * nu_eff
+    if nu_eff.component_shape != ():
+        raise ValueError("nuEff must be a scalar field")
+    stress = nu_eff.data.reshape(-1, 1, 1) * stress
     explicit = _explicit_divergence(velocity, stress, scheme)
     volume = broadcast_to(velocity.grid.cell_volumes, explicit)
     return FvMatrix.zeros(velocity.grid, (3,)).add_source(-volume * explicit)

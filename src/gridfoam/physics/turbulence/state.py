@@ -39,7 +39,7 @@ class TurbulenceState:
         Turbulent viscosity with its patch conditions.
     nu_eff : CellField or None
         ``nu + nut`` used by the momentum equation.
-    performances : tuple of SolveRecord
+    records : tuple of SolveRecord
         Linear solves of the last correction.
     """
 
@@ -50,7 +50,7 @@ class TurbulenceState:
     wall_distance: Float[Tensor, " C"] | None = None
     nut: CellField | None = None
     nu_eff: CellField | None = None
-    performances: tuple[SolveRecord, ...] = ()
+    records: tuple[SolveRecord, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(

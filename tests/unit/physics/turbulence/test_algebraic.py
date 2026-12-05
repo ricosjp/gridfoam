@@ -14,7 +14,7 @@ from tests.helpers.grids import make_grid
 from torch import Tensor
 
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.equation.context import SolverContext
+from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.property import (
@@ -55,7 +55,7 @@ class TestNumerics:
             state.nut.data, torch.zeros_like(state.nut.data)
         )
         torch.testing.assert_close(state.nu_eff.data, flow.nu().data)
-        assert state.performances == ()
+        assert state.records == ()
 
     @pytest.mark.parametrize("rate", [1.0, 4.0])
     def test_smagorinsky_follows_the_shear_rate(
@@ -85,7 +85,7 @@ class TestNumerics:
         velocity, phi, state = flow.velocity(), flow.phi(), flow.state()
         plain = model.correct(velocity, phi, state)
         stepped = model.correct(
-            velocity, phi, state, dt=0.1, final=True, r_delta_t=None
+            velocity, phi, state, SolvePass(final=True), dt=0.1
         )
         assert plain.nut is not None
         assert stepped.nut is not None

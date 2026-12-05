@@ -29,7 +29,7 @@ from gridfoam.algorithm.interfaces import (
 )
 from gridfoam.algorithm.result import AlgorithmResult
 from gridfoam.algorithm.state import CouplingState, StepTime
-from gridfoam.equation.context import SolverContext
+from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.meta.config import (
     BoussinesqConfig,
     PISOAlgorithm,
@@ -144,6 +144,9 @@ class Piso(IFlowAlgorithm):
         # One archive, then the same iteration SIMPLE runs once.
         state = self.archive.archive(state, time)
         result = self.iteration.run(
-            state, time, after_pressure=after_pressure, grad_mode=grad_mode
+            state,
+            time,
+            SolvePass(grad_mode=grad_mode),
+            after_pressure=after_pressure,
         )
-        return AlgorithmResult(result.state, tuple(result.records), False, 1)
+        return AlgorithmResult(result.state, result.records, False, 1)

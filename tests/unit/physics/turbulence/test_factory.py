@@ -30,8 +30,8 @@ from gridfoam.physics.turbulence.interfaces import (
     ITurbulenceModel,
 )
 from gridfoam.physics.turbulence.ras.k_epsilon import (
+    EpsilonEquation,
     KEpsilonEddyViscosity,
-    KEpsilonTransport,
     RealizableEddyViscosity,
     RealizableEpsilonSources,
     StandardEpsilonSources,
@@ -40,6 +40,7 @@ from gridfoam.physics.turbulence.ras.spalart_allmaras import (
     SpalartAllmarasEddyViscosity,
     SpalartAllmarasTransport,
 )
+from gridfoam.physics.turbulence.ras.two_equation import TwoEquationTransport
 from gridfoam.physics.turbulence.registry import closure_of
 
 ADAPTER: TypeAdapter[TurbulenceConfig] = TypeAdapter(TurbulenceConfig)
@@ -86,8 +87,8 @@ class TestNumerics:
             (SMAGORINSKY, AlgebraicTurbulence, SmagorinskyEddyViscosity),
             (WALE, AlgebraicTurbulence, WaleEddyViscosity),
             (SIGMA, AlgebraicTurbulence, SigmaEddyViscosity),
-            (K_EPSILON, KEpsilonTransport, KEpsilonEddyViscosity),
-            (REALIZABLE, KEpsilonTransport, RealizableEddyViscosity),
+            (K_EPSILON, TwoEquationTransport, KEpsilonEddyViscosity),
+            (REALIZABLE, TwoEquationTransport, RealizableEddyViscosity),
             (SPALART, SpalartAllmarasTransport, SpalartAllmarasEddyViscosity),
         ],
     )
@@ -113,8 +114,9 @@ class TestNumerics:
         self, context: SolverContext, config: TurbulenceConfig, sources: type
     ) -> None:
         built = make_turbulence(config, context)
-        assert isinstance(built, KEpsilonTransport)
-        factory = built.epsilon_sources
+        assert isinstance(built, TwoEquationTransport)
+        assert isinstance(built.second, EpsilonEquation)
+        factory = built.second.epsilon_sources
         assert isinstance(factory, partial)
         assert factory.func is sources
 

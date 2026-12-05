@@ -165,7 +165,7 @@ class PostProcessor:
             time=state.time,
             delta_t=state.delta_t,
             phi=state.fluxes.get(PHI),
-            performances=state.performances,
+            records=state.records,
             final=final,
         )
         force_result = None

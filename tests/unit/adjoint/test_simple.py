@@ -222,18 +222,6 @@ class TestNumerics:
             velocity.data, torch.zeros_like(velocity.data), atol=1e-12, rtol=0
         )
 
-    def test_scalar_viscosity_is_accepted(self, cavity: Cavity) -> None:
-        def setup(parameters: TensorState) -> SimpleInputs:
-            bound = cavity.inputs(parameters)
-            return dataclasses.replace(bound, nu_eff=0.1)
-
-        problem = cavity.problem(setup)
-        params = _parameters()
-        reference = cavity.problem()
-        got = problem.step(problem.initial_state(params), params)
-        want = reference.step(reference.initial_state(params), params)
-        torch.testing.assert_close(got[0], want[0], rtol=1e-8, atol=1e-10)
-
     def test_reconstruct_unpacks_the_state(self, cavity: Cavity) -> None:
         problem = cavity.problem()
         params = _parameters()

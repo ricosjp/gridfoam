@@ -27,6 +27,7 @@ from gridfoam.fv.interfaces import (
 )
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory
+from gridfoam.fv.operators.laplacian import uniform_diffusivity
 from gridfoam.meta.config.fvschemes import FvSchemesConfig, select_scheme
 from gridfoam.meta.config.scheme_lines import (
     DdtSelection,
@@ -293,7 +294,7 @@ class Fvm(IImplicitOperators):
             key = (_require_name(psi),)
         selected = self._discretization.laplacian_scheme(*key)
         return self._discretization.operators.laplacian(selected).assemble(
-            gamma, psi
+            uniform_diffusivity(gamma, psi.grid), psi
         )
 
     @override

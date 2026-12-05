@@ -80,13 +80,20 @@ Equation assembly and solving
 
    SolverContext
 
+.. currentmodule:: gridfoam.equation.weighted
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   WeightedEquation
+
 .. currentmodule:: gridfoam.equation.solve
 
 .. autosummary::
    :toctree: generated
    :template: autosummary/function.rst
 
-   solve_equation
    solve_relaxed
 
 Scalar transport

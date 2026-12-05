@@ -1,0 +1,126 @@
+"""Extension point of the two-equation RAS closures.
+
+:class:`~gridfoam.physics.turbulence.ras.two_equation.TwoEquationTransport`
+runs the shared sequence; an :class:`ISecondEquation` supplies the second
+field, both diffusivities and both source sets.
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from jaxtyping import Float
+from torch import Tensor
+
+from gridfoam.core.fields import CellField
+from gridfoam.meta.enums import EquationName
+from gridfoam.meta.field_names import FieldName
+from gridfoam.physics.turbulence.interfaces import ISourceTerms
+from gridfoam.physics.turbulence.state import TurbulenceState
+
+
+@dataclass(frozen=True)
+class TwoEquationInputs:
+    """Fields fixed before the second-field solve.
+
+    Attributes
+    ----------
+    state : TurbulenceState
+        State before the correction, for the molecular viscosity and
+        the wall distance.
+    gradient : Tensor
+        Velocity gradient, shape ``(C, 3, 3)``.
+    divergence : Tensor
+        Cell velocity divergence from the flux.
+    k : CellField
+        Bounded turbulent kinetic energy.
+    second : CellField
+        Bounded second field with evaluated wall cells.
+    nut : CellField
+        Lagged eddy viscosity.
+    generation : Tensor
+        Production with the wall-function cells replaced.
+    """
+
+    state: TurbulenceState
+    gradient: Float[Tensor, "C 3 3"]
+    divergence: Float[Tensor, " C"]
+    k: CellField
+    second: CellField
+    nut: CellField
+    generation: Float[Tensor, " C"]
+
+
+@dataclass(frozen=True)
+class TwoEquationTerms:
+    """Diffusivities and sources one closure adds to the sequence.
+
+    Attributes
+    ----------
+    second_diffusivity : Tensor
+        Turbulent part of the second field's diffusivity; the molecular
+        viscosity is added by the sequence.
+    k_diffusivity : Tensor
+        Turbulent part of the ``k`` diffusivity.
+    second_sources : ISourceTerms
+        Sources of the second field.
+    k_sources : callable
+        Builds the ``k`` sources from the solved second field.
+    """
+
+    second_diffusivity: Float[Tensor, " C"]
+    k_diffusivity: Float[Tensor, " C"]
+    second_sources: ISourceTerms
+    k_sources: Callable[[CellField], ISourceTerms]
+
+
+class ISecondEquation(ABC):
+    """The closure-specific part of a two-equation RAS model."""
+
+    @property
+    @abstractmethod
+    def field(self) -> FieldName:
+        """Name of the second transported field."""
+        ...
+
+    @property
+    @abstractmethod
+    def equation(self) -> EquationName:
+        """Identity of the second equation, for weights and history."""
+        ...
+
+    @property
+    @abstractmethod
+    def diffusivity(self) -> FieldName:
+        """Name of the second field's effective diffusivity."""
+        ...
+
+    @property
+    @abstractmethod
+    def floor(self) -> float:
+        """Lower bound of the second field."""
+        ...
+
+    @property
+    @abstractmethod
+    def k_floor(self) -> float:
+        """Lower bound of ``k``."""
+        ...
+
+    @abstractmethod
+    def terms(self, inputs: TwoEquationInputs) -> TwoEquationTerms:
+        """Diffusivities and sources from the fields fixed before the solve.
+
+        Parameters
+        ----------
+        inputs : TwoEquationInputs
+            Bounded fields, lagged ``nut`` and the production.
+
+        Returns
+        -------
+        TwoEquationTerms
+            Turbulent diffusivities and both source sets.
+        """
+        ...

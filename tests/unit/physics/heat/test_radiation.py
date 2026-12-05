@@ -17,6 +17,7 @@ from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
+from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.patch_name import PatchName
@@ -258,10 +259,9 @@ class TestNumerics:
         state, performance = correct_radiation(
             _state(grid, config, 0.0),
             temperature,
-            schemes,
-            solution,
             _phi(grid),
-            final=False,
+            SolverContext(schemes, solution),
+            SolvePass(),
         )
         expected = (4.0 * 1.5 * 1e-3 * 3.0**4 + 0.5) / 2.0
         torch.testing.assert_close(
@@ -291,10 +291,9 @@ class TestNumerics:
         state, _ = correct_radiation(
             create_radiation_state(grid, config, start),  # type: ignore[arg-type]
             _temperature(grid, 300.0),
-            schemes,
-            solution,
             _phi(grid),
-            final=False,
+            SolverContext(schemes, solution),
+            SolvePass(),
         )
         torch.testing.assert_close(
             state.G.data, grid.cell_centers[:, 0], rtol=1e-9, atol=1e-9
@@ -327,11 +326,9 @@ class TestNumerics:
         state, _ = correct_radiation(
             _state(grid, config, 5.0),
             _temperature(grid, 3.0),
-            schemes,
-            solution,
             _phi(grid),
-            final=False,
-            operators=weights,
+            SolverContext(schemes, solution, operators=weights),
+            SolvePass(),
         )
         torch.testing.assert_close(
             state.G.data, torch.zeros_like(state.G.data), atol=1e-12, rtol=0

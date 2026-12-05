@@ -9,6 +9,7 @@ from torch import Tensor
 
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.equation.context import SolvePass
 from gridfoam.equation.solve import (
     find_relaxation_factor,
     solve_relaxed,
@@ -61,7 +62,7 @@ def _solved(grid: AxisProjectedGrid) -> Tensor:
     matrix = matrix.add_source(grid.cell_volumes * old)
     field = CellField.zeros(grid, dimless, name=field_name("T"))
     solved, _performance = solve_relaxed(
-        matrix, field, _provider(), final=False
+        matrix, field, _provider(), SolvePass()
     )
     return solved.data
 

@@ -29,7 +29,7 @@ from gridfoam.boundary.correct import (
     zero_gradient_field,
 )
 from gridfoam.core.fields import CellField, FaceField, require_boundary
-from gridfoam.equation.context import SolverContext
+from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.equation.solve import find_relaxation_factor
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.interpolate import interpolate
@@ -39,7 +39,7 @@ from gridfoam.fv.operators.div import gauss_div
 from gridfoam.fv.operators.flux import flux
 from gridfoam.fv.operators.laplacian import boundary_flux
 from gridfoam.fv.operators.reconstruct import reconstruct
-from gridfoam.linalg.performance import SolveRecord
+from gridfoam.linalg.performance import SolveRecord, SolveRecords
 from gridfoam.linalg.solve import solve
 from gridfoam.meta.config import (
     BoussinesqConfig,
@@ -48,7 +48,7 @@ from gridfoam.meta.config import (
     RelaxationFactorsConfig,
     SIMPLEAlgorithm,
 )
-from gridfoam.meta.enums import EquationName, SolverGradMode
+from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import (
     PHI,
     PHI_HBY_A,
@@ -59,7 +59,7 @@ from gridfoam.meta.field_names import (
     VELOCITY,
     FieldName,
 )
-from gridfoam.meta.term_names import OperatorWeights, buoyancy_name
+from gridfoam.meta.term_names import buoyancy_name
 from gridfoam.physics.heat.buoyancy import hydrostatic_flux, pressure_flux
 from gridfoam.utils.broadcast import broadcast_to
 from gridfoam.utils.dimensions import assert_compatible, dimTime
@@ -233,12 +233,12 @@ class PressureCorrector(IPressureCorrector):
         state: CouplingState,
         matrix: FvMatrix,
         time: StepTime,
-        *,
-        final: bool,
-        grad_mode: SolverGradMode,
+        solve_pass: SolvePass,
     ) -> FlowStep:
         options = self.options
-        final = final or options.always_final
+        if options.always_final:
+            solve_pass = solve_pass.as_final()
+        final = solve_pass.final
         velocity, pressure, phi = state.velocity, state.pressure, state.phi
         if options.relax_pressure:
             factor = find_relaxation_factor(
@@ -261,15 +261,14 @@ class PressureCorrector(IPressureCorrector):
                 phi,
                 matrix,
                 predicted,
-                final=final,
+                solve_pass,
                 final_inner=corrector + 1 == options.n_correctors,
-                grad_mode=grad_mode,
             )
             velocity = self._correct_velocity(
                 velocity, pressure, phi, predicted
             )
             records.extend(solves)
-        return FlowStep(velocity, pressure, phi, records)
+        return FlowStep(velocity, pressure, phi, tuple(records))
 
     def _predict_flux(
         self,
@@ -325,8 +324,7 @@ class PressureCorrector(IPressureCorrector):
             r_at_u,
             temperature,
             self.heat,
-            context.scheme,
-            context.operators,
+            context,
         )
         if body is not None:
             phi_hby_a, body_force = body
@@ -339,18 +337,17 @@ class PressureCorrector(IPressureCorrector):
         phi: FaceField,
         matrix: FvMatrix,
         predicted: _PredictedFlux,
+        solve_pass: SolvePass,
         *,
-        final: bool,
         final_inner: bool,
-        grad_mode: SolverGradMode,
-    ) -> tuple[CellField, FaceField, list[SolveRecord]]:
+    ) -> tuple[CellField, FaceField, SolveRecords]:
         """Solve ``laplacian(rAtU, p) = div(phiHbyA)`` and correct ``phi``.
 
         The final pressure solver is used only on the last inner and
         non-orthogonal pass of a final outer iteration. ``phi`` takes the
         unrelaxed pressure; the returned pressure is relaxed afterwards.
         """
-        context = self.context
+        context, final = self.context, solve_pass.final
         phi_hby_a, r_at_u = predicted.phi_hby_a, predicted.r_at_u
         name = pressure.name or PRESSURE
         # Right-hand side of the pressure Poisson, fixed across the loop.
@@ -380,7 +377,10 @@ class PressureCorrector(IPressureCorrector):
             label = f"{name}, corrector {correction + 1}" if last else name
             logger.info("Solving for %s", label)
             pressure_values, performance = solve(
-                solve_matrix, solver, pressure.data, grad_mode=grad_mode
+                solve_matrix,
+                solver,
+                pressure.data,
+                grad_mode=solve_pass.grad_mode,
             )
             performance.log(label)
             records.append(SolveRecord(name, performance))
@@ -399,7 +399,7 @@ class PressureCorrector(IPressureCorrector):
             pressure = _relax_pressure(
                 pressure, context.solution.relaxation_factors, final
             )
-        return apply_fixed_cells(pressure), phi, records
+        return apply_fixed_cells(pressure), phi, tuple(records)
 
     def _correct_velocity(
         self,
@@ -506,18 +506,14 @@ def _buoyancy_flux(
     r_at_u: CellField,
     temperature: CellField | None,
     heat: BoussinesqConfig | None,
-    scheme: IDiscretization,
-    operators: OperatorWeights | None,
+    context: SolverContext,
 ) -> tuple[FaceField, Float[Tensor, "C 3"]] | None:
     """``phiHbyA += phig`` and the reconstructed buoyancy force."""
     if heat is None or temperature is None:
         return None
+    scheme = context.scheme
     hydrostatic = hydrostatic_flux(temperature, heat, scheme)
-    weight = (
-        None
-        if operators is None
-        else operators.get((EquationName.MOMENTUM, buoyancy_name()))
-    )
+    weight = context.operators.get((EquationName.MOMENTUM, buoyancy_name()))
     if weight is not None:
         hydrostatic = hydrostatic.map(lambda block: block * weight)
     face = scheme.fvc.interpolate(r_at_u)

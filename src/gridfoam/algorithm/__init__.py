@@ -38,7 +38,7 @@ from gridfoam.algorithm.interfaces import (
 from gridfoam.algorithm.pimple import Pimple
 from gridfoam.algorithm.piso import Piso
 from gridfoam.algorithm.potential import PotentialFlowSolver, potential_flow
-from gridfoam.algorithm.result import AlgorithmResult
+from gridfoam.algorithm.result import AlgorithmResult, StageResult
 from gridfoam.algorithm.simple import Simple
 from gridfoam.algorithm.state import CouplingState, StepTime
 
@@ -53,6 +53,7 @@ __all__ = [
     "Pimple",
     "PotentialFlowSolver",
     "AlgorithmResult",
+    "StageResult",
     "make_flow_algorithm",
     "potential_flow",
 ]

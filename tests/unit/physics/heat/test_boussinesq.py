@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
+from tests.helpers.fields import uniform_viscosity
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
@@ -19,6 +20,7 @@ from gridfoam.boundary.conditions.wall import AlphatWallFunctionBC
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
+from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.patch_name import PatchName
@@ -44,7 +46,6 @@ from gridfoam.physics.heat.buoyancy import (
 from gridfoam.physics.heat.radiation import create_radiation_state
 from gridfoam.physics.heat.temperature import (
     TemperatureEquation,
-    as_cell_viscosity,
     refresh_alphat,
 )
 from gridfoam.utils.dimensions import (
@@ -179,17 +180,21 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="viscosity must be a scalar"):
             equation.assemble(_uniform_t(grid))
 
-    def test_viscosity_dimension_is_checked(self) -> None:
+    def test_viscosity_dimension_is_checked(
+        self, schemes: FvDiscretization
+    ) -> None:
         grid = make_grid()
         nu = CellField.uniform(grid, 1.0, dimless, name=FieldName("nu"))
         with pytest.raises(DimensionMismatchError):
-            as_cell_viscosity(nu, grid)
+            TemperatureEquation(schemes, _phi(grid), nu, None, _heat())
 
     def test_temperature_must_be_named_t(
         self, schemes: FvDiscretization
     ) -> None:
         grid = make_grid()
-        equation = TemperatureEquation(schemes, _phi(grid), 1.0, None, _heat())
+        equation = TemperatureEquation(
+            schemes, _phi(grid), uniform_viscosity(grid, 1.0), None, _heat()
+        )
         field = _uniform_t(grid).with_name(FieldName("theta"))
         with pytest.raises(ValueError, match="requires the field name T"):
             equation.assemble(field)
@@ -198,14 +203,18 @@ class TestErrorHandling:
         self, schemes: FvDiscretization
     ) -> None:
         grid = make_grid()
-        equation = TemperatureEquation(schemes, _phi(grid), 1.0, None, _heat())
+        equation = TemperatureEquation(
+            schemes, _phi(grid), uniform_viscosity(grid, 1.0), None, _heat()
+        )
         with pytest.raises(DimensionMismatchError):
             equation.assemble(_uniform_t(grid).with_dimension(dimless))
 
     def test_flux_dimension_is_checked(self, schemes: FvDiscretization) -> None:
         grid = make_grid()
         phi = _phi(grid).with_dimension(dimless)
-        equation = TemperatureEquation(schemes, phi, 1.0, None, _heat())
+        equation = TemperatureEquation(
+            schemes, phi, uniform_viscosity(grid, 1.0), None, _heat()
+        )
         with pytest.raises(DimensionMismatchError):
             equation.assemble(_uniform_t(grid))
 
@@ -216,7 +225,12 @@ class TestErrorHandling:
         )
         with pytest.raises(ValueError, match="alphatWallFunction requires k"):
             refresh_alphat(
-                alphat, _phi(grid), 1e-3, _viscosity(grid, 1.0), None, _heat()
+                alphat,
+                _phi(grid),
+                uniform_viscosity(grid, 1e-3),
+                _viscosity(grid, 1.0),
+                None,
+                _heat(),
             )
 
 
@@ -340,23 +354,6 @@ class TestNumerics:
 
         assert_matches_cuda(run, make_grid())
 
-    def test_as_cell_viscosity_wraps_a_number(self) -> None:
-        grid = make_grid()
-        nu = as_cell_viscosity(0.25, grid)
-        torch.testing.assert_close(
-            nu.data, torch.full((grid.num_cells,), 0.25, dtype=DTYPE)
-        )
-        assert nu.dimension == dimViscosity
-        assert nu.boundary is not None
-        assert nu.boundary.values is not None
-        for values, _, _ in _domain_block_values(nu.boundary.values.psi, grid):
-            torch.testing.assert_close(values, torch.full_like(values, 0.25))
-
-    def test_as_cell_viscosity_keeps_a_field(self) -> None:
-        grid = make_grid()
-        nu = _viscosity(grid, 0.4)
-        assert as_cell_viscosity(nu, grid) is nu
-
     def test_refresh_alphat_divides_the_eddy_viscosity_by_prt(self) -> None:
         grid = make_grid()
         alphat = _viscosity(grid, 9.0, "alphat").with_boundary_conditions(
@@ -364,7 +361,12 @@ class TestNumerics:
         )
         eddy = _viscosity(grid, 1.7)
         updated = refresh_alphat(
-            alphat, _phi(grid), 1e-3, eddy, None, _heat(Prt=0.85)
+            alphat,
+            _phi(grid),
+            uniform_viscosity(grid, 1e-3),
+            eddy,
+            None,
+            _heat(Prt=0.85),
         )
         torch.testing.assert_close(
             updated.data, torch.full_like(updated.data, 2.0)
@@ -377,7 +379,14 @@ class TestNumerics:
         alphat = _viscosity(grid, 9.0, "alphat").with_boundary_conditions(
             _conditions(grid)
         )
-        updated = refresh_alphat(alphat, _phi(grid), 1e-3, None, None, _heat())
+        updated = refresh_alphat(
+            alphat,
+            _phi(grid),
+            uniform_viscosity(grid, 1e-3),
+            None,
+            None,
+            _heat(),
+        )
         torch.testing.assert_close(updated.data, torch.zeros_like(updated.data))
 
     def test_refresh_alphat_wall_function_vanishes_without_turbulence(
@@ -389,7 +398,12 @@ class TestNumerics:
         )
         k = _viscosity(grid, 0.0, "k")
         updated = refresh_alphat(
-            alphat, _phi(grid), 1e-3, _viscosity(grid, 1.0), k, _heat()
+            alphat,
+            _phi(grid),
+            uniform_viscosity(grid, 1e-3),
+            _viscosity(grid, 1.0),
+            k,
+            _heat(),
         )
         assert updated.boundary is not None
         assert updated.boundary.values is not None
@@ -403,7 +417,9 @@ class TestNumerics:
         self, schemes: FvDiscretization
     ) -> None:
         grid = make_grid()
-        equation = TemperatureEquation(schemes, _phi(grid), 1.0, None, _heat())
+        equation = TemperatureEquation(
+            schemes, _phi(grid), uniform_viscosity(grid, 1.0), None, _heat()
+        )
         terms = equation.assemble(_uniform_t(grid).store_old_time(0.1), dt=0.1)
         assert equation.name is EquationName.TEMPERATURE
         assert set(terms) == {
@@ -438,7 +454,7 @@ class TestNumerics:
             equation = TemperatureEquation(
                 schemes,
                 _phi(grid),
-                nu,
+                uniform_viscosity(grid, nu),
                 None if nut is None else _viscosity(grid, nut),
                 _heat(),
                 alphat=None if at is None else _viscosity(grid, at, "alphat"),
@@ -454,7 +470,9 @@ class TestNumerics:
         self, schemes: FvDiscretization
     ) -> None:
         grid = make_grid()
-        equation = TemperatureEquation(schemes, _phi(grid), 1.0, None, _heat())
+        equation = TemperatureEquation(
+            schemes, _phi(grid), uniform_viscosity(grid, 1.0), None, _heat()
+        )
         source = equation.assemble(_uniform_t(grid))[
             source_name(FieldName("T"))
         ]
@@ -474,7 +492,12 @@ class TestNumerics:
             ),
         )
         equation = TemperatureEquation(
-            schemes, _phi(grid), 1.0, None, _heat(), radiation=state
+            schemes,
+            _phi(grid),
+            uniform_viscosity(grid, 1.0),
+            None,
+            _heat(),
+            radiation=state,
         )
         source = equation.assemble(_uniform_t(grid, 2.0))[
             source_name(FieldName("T"))
@@ -492,7 +515,11 @@ class TestNumerics:
             corrected=False,
         )
         equation = TemperatureEquation(
-            schemes, _phi(grid, -1.0), 1.0, None, _heat()
+            schemes,
+            _phi(grid, -1.0),
+            uniform_viscosity(grid, 1.0),
+            None,
+            _heat(),
         )
         corrected = equation.correct(field)
         assert corrected.boundary is not None
@@ -514,7 +541,11 @@ class TestNumerics:
             corrected=False,
         )
         equation = TemperatureEquation(
-            schemes, _phi(grid, 1.0), 1.0, None, _heat()
+            schemes,
+            _phi(grid, 1.0),
+            uniform_viscosity(grid, 1.0),
+            None,
+            _heat(),
         )
         corrected = equation.correct(field)
         assert corrected.boundary is not None
@@ -536,8 +567,11 @@ class TestNumerics:
                 laplacian_name(FieldName("T"), FieldName("alphaEff")),
             ): (torch.tensor(0.0)),
         }
-        weighted = TemperatureEquation(
-            schemes, _phi(grid), 1.0, None, _heat(), operators=weights
+        weighted = WeightedEquation(
+            TemperatureEquation(
+                schemes, _phi(grid), uniform_viscosity(grid, 1.0), None, _heat()
+            ),
+            weights,
         ).matrix(field, dt=0.2)
         torch.testing.assert_close(weighted.D(), grid.cell_volumes / 0.2)
 
@@ -550,8 +584,10 @@ class TestNumerics:
                 torch.full((grid.num_cells,), T_COLD, dtype=DTYPE)
             )
         )
-        result = TemperatureEquation(
-            schemes, _phi(grid), 0.7, None, _heat()
+        result = WeightedEquation(
+            TemperatureEquation(
+                schemes, _phi(grid), uniform_viscosity(grid, 0.7), None, _heat()
+            )
         ).solve(guess, solution)
         torch.testing.assert_close(
             result.field.data, _ramp(grid).data, rtol=1e-9, atol=1e-9
@@ -562,8 +598,10 @@ class TestNumerics:
     ) -> None:
         grid = make_grid()
         field = _uniform_t(grid, 321.0).store_old_time(0.1)
-        result = TemperatureEquation(
-            schemes, _phi(grid), 0.7, None, _heat()
+        result = WeightedEquation(
+            TemperatureEquation(
+                schemes, _phi(grid), uniform_viscosity(grid, 0.7), None, _heat()
+            )
         ).solve(field, solution, dt=0.1)
         torch.testing.assert_close(
             result.field.data, torch.full_like(result.field.data, 321.0)

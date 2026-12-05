@@ -12,13 +12,12 @@ from jaxtyping import Float
 from torch import Tensor
 
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.equation.context import SolverContext
+from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.config.property import (
     SpalartAllmarasTurbulence,
 )
-from gridfoam.meta.enums import EquationName, SolverGradMode
+from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import (
     DNU_TILDA_EFF,
     NU_TILDA,
@@ -56,6 +55,8 @@ from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.physics.turbulence.updater import EddyViscosityUpdater
 from gridfoam.utils.dimensions import dimViscosity
 from gridfoam.utils.safe import small_like
+
+_DEFAULT_PASS = SolvePass()
 
 
 @final
@@ -185,11 +186,10 @@ class SpalartAllmarasTransport(ITurbulenceModel):
         velocity: CellField,
         phi: FaceField,
         state: TurbulenceState,
+        solve_pass: SolvePass = _DEFAULT_PASS,
         *,
         dt: float | None = None,
         r_delta_t: Tensor | CellField | None = None,
-        final: bool = False,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
     ) -> TurbulenceState:
         """Advance Spalart–Allmaras ``nuTilda`` and refresh ``nut``.
 
@@ -210,15 +210,12 @@ class SpalartAllmarasTransport(ITurbulenceModel):
             Scalar volume flux for convection and inlet/outlet correction.
         state : TurbulenceState
             ``nuTilda``, the molecular viscosity and the wall distance.
+        solve_pass : SolvePass, optional
+            ``Final`` entries and the differentiation of the solves.
         dt : float, optional
             Time-step width passed to ``ddt``, or ``None`` to omit it.
         r_delta_t : Tensor or CellField, optional
             Cell-wise inverse time steps for ``localEuler``.
-        final : bool, optional
-            Select the ``Final`` solver and relaxation entries.
-        grad_mode : SolverGradMode, optional
-            ``adjoint`` uses one transposed solve, and ``unrolled``
-            records a Krylov iteration.
 
         Returns
         -------
@@ -257,22 +254,15 @@ class SpalartAllmarasTransport(ITurbulenceModel):
             NuTildaSourceTerms(production, cross, destruction, deferred),
             floor=0.0,
         )
-        solved = equation.solve(
-            nu_tilda,
-            self.context.solution,
-            dt=dt,
-            final=final,
-            r_delta_t=r_delta_t,
-            memory=self.context.memory(EquationName.MODIFIED_VISCOSITY),
-            grad_mode=grad_mode,
+        nu_tilda, record = equation.solve(
+            nu_tilda, solve_pass, dt=dt, r_delta_t=r_delta_t
         )
-        nu_tilda, performance = solved.field, solved.performance
         return self.updater.rebuild(
             state,
             velocity,
             phi,
             transported={NU_TILDA: nu_tilda},
-            performances=(SolveRecord(nu_tilda.name, performance),),
+            records=(record,),
         )
 
 

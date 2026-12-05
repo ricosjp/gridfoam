@@ -49,7 +49,7 @@ def _state(
         delta_t=0.5,
         fields=fields,
         fluxes=fluxes,
-        performances=(),
+        records=(),
         converged=False,
         pressure_name=pressure_name,
     )

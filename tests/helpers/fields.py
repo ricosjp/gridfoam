@@ -8,11 +8,12 @@ from torch import Tensor
 from gridfoam.boundary.conditions.basic import DirichletBC, EmptyBC
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields.cell import CellField
+from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import BoundaryKind
 from gridfoam.meta.field_names import field_name
-from gridfoam.utils.dimensions import dimless
+from gridfoam.utils.dimensions import dimless, dimViscosity
 
 
 def linear_scalar_field(grid: IGrid, *, slope: float = 1.0) -> CellField:
@@ -68,3 +69,30 @@ def _dirichlet_scalar(grid: IGrid, data: Tensor, *, name: str) -> CellField:
         face_value = data[blocks[0].adj_cells]
         patches[name_key] = DirichletBC(face_value)
     return correct_boundary(field.with_boundary_conditions(patches))
+
+
+def uniform_viscosity(grid: IGrid, value: float, name: str = "nu") -> CellField:
+    """Kinematic viscosity with ``value`` on every cell and face.
+
+    Parameters
+    ----------
+    grid : IGrid
+        Grid that owns the cells.
+    value : float
+        Uniform viscosity.
+    name : str, optional
+        Field name.
+
+    Returns
+    -------
+    CellField
+        Calculated field whose face values equal the cell values.
+    """
+    label = field_name(name)
+    data = torch.full(
+        (grid.num_cells,), value, dtype=grid.dtype, device=grid.device
+    )
+    faces = FaceField.filled(grid, dimViscosity, value, name=label)
+    return CellField.zeros(grid, dimViscosity, name=label).as_calculated(
+        data, faces, dimViscosity
+    )

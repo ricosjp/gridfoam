@@ -29,7 +29,7 @@ from gridfoam.algorithm.interfaces import (
 )
 from gridfoam.algorithm.result import AlgorithmResult, residuals_met
 from gridfoam.algorithm.state import CouplingState, StepTime
-from gridfoam.equation.context import SolverContext
+from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.meta.config import (
     BoussinesqConfig,
     SIMPLEAlgorithm,
@@ -140,10 +140,8 @@ class Simple(IFlowAlgorithm):
         result = self.iteration.run(
             state,
             StepTime.steady(),
+            SolvePass(grad_mode=grad_mode),
             after_pressure=after_pressure,
-            grad_mode=grad_mode,
         )
         converged = residuals_met(result.records, self.config.residual_control)
-        return AlgorithmResult(
-            result.state, tuple(result.records), converged, 1
-        )
+        return AlgorithmResult(result.state, result.records, converged, 1)

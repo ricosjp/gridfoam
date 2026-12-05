@@ -26,12 +26,12 @@ from gridfoam.boundary.correct import (
 )
 from gridfoam.core.fields import CellField, FaceField, require_boundary
 from gridfoam.core.grid.interfaces import IGrid
-from gridfoam.equation.interfaces import EquationResult, IEquation
-from gridfoam.equation.solve import solve_equation, weighted_matrix
+from gridfoam.equation.context import SolvePass, SolverContext
+from gridfoam.equation.interfaces import IEquation
+from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory
-from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.linalg.performance import SolverPerformance
 from gridfoam.meta.config.property import (
     BoussinesqConfig,
@@ -40,7 +40,6 @@ from gridfoam.meta.config.property import (
 from gridfoam.meta.enums import (
     EquationName,
     RadiationModelType,
-    SolverGradMode,
 )
 from gridfoam.meta.field_names import (
     GAMMA_RAD,
@@ -49,7 +48,6 @@ from gridfoam.meta.field_names import (
     FieldName,
 )
 from gridfoam.meta.term_names import (
-    OperatorWeights,
     TermName,
     dissipation_name,
     laplacian_name,
@@ -141,12 +139,9 @@ class RadiationEquation(IEquation):
         temperature: CellField,
         phi: FaceField,
         scheme: IDiscretization,
-        *,
-        operators: OperatorWeights | None = None,
     ) -> None:
         assert_compatible(temperature.dimension, dimTemperature, "radiation T")
         self.temperature, self.phi, self.scheme = temperature, phi, scheme
-        self.operators = {} if operators is None else operators
         like = temperature.data
         a = like.new_full((), cfg.absorptivity)
         e = like.new_full((), cfg.emissivity)
@@ -209,108 +204,13 @@ class RadiationEquation(IEquation):
         }
         return terms
 
-    def matrix(
-        self,
-        field: CellField,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
-    ) -> FvMatrix:
-        """Assemble a boundary-corrected field and apply term weights.
-
-        Parameters
-        ----------
-        field : CellField
-            Incident radiation ``G`` corrected before assembly.
-        dt : float, optional
-            Unused time-step width, because this equation has no time
-            derivative.
-        r_delta_t : Tensor or CellField, optional
-            Unused reciprocal local step, because this equation has no
-            time derivative.
-        memory : CrankNicolsonMemory, optional
-            Unused derivative history, because this equation has no
-            time derivative.
-
-        Returns
-        -------
-        FvMatrix
-            Weighted sum of the P1 terms.
-        """
-        return weighted_matrix(
-            self,
-            field,
-            self.operators,
-            dt=dt,
-            r_delta_t=r_delta_t,
-            memory=memory,
-        )
-
-    def solve(
-        self,
-        field: CellField,
-        solution: ISolverProvider,
-        *,
-        dt: float | None = None,
-        final: bool = False,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> EquationResult:
-        """Assemble, weight, relax and solve the P1 equation.
-
-        Parameters
-        ----------
-        field : CellField
-            Initial incident radiation whose boundaries are corrected
-            before assembly and again on the solved field.
-        solution : ISolverProvider
-            Solver and relaxation settings selected by ``field.name``.
-        dt : float, optional
-            Unused time-step width, because this equation has no time
-            derivative.
-        final : bool, optional
-            Select the ``Final`` solver and relaxation entries.
-        r_delta_t : Tensor or CellField, optional
-            Unused reciprocal local step, because this equation has no
-            time derivative.
-        memory : CrankNicolsonMemory, optional
-            Unused derivative history, because this equation has no
-            time derivative.
-        grad_mode : SolverGradMode, optional
-            ``adjoint`` uses one transposed solve, and ``unrolled``
-            records a Krylov iteration.
-
-        Returns
-        -------
-        EquationResult
-            Solved incident radiation, linear-solve report and
-            unweighted term matrices.
-        """
-        return solve_equation(
-            self,
-            field,
-            solution,
-            self.operators,
-            dt=dt,
-            final=final,
-            r_delta_t=r_delta_t,
-            memory=memory,
-            grad_mode=grad_mode,
-        )
-
 
 def correct_radiation(
     state: RadiationState,
     temperature: CellField,
-    scheme: IDiscretization,
-    solution: ISolverProvider,
     phi: FaceField,
-    *,
-    final: bool,
-    operators: OperatorWeights | None = None,
-    grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
+    context: SolverContext,
+    solve_pass: SolvePass,
 ) -> tuple[RadiationState, SolverPerformance]:
     """Solve P1 and refresh ``qr``, selecting weights by ``RADIATION``.
 
@@ -323,19 +223,13 @@ def correct_radiation(
         Previous ``G`` and the P1 coefficients.
     temperature : CellField
         Temperature that drives emission in the P1 equation.
-    scheme : IDiscretization
-        ``fvSchemes`` used by the ``G`` Laplacian.
-    solution : ISolverProvider
-        Solver and relaxation settings for ``G``.
     phi : FaceField
         Scalar volume flux used by ``inletOutlet`` boundaries.
-    final : bool
-        Select the ``Final`` solver and relaxation entries.
-    operators : mapping of (equation name, term) to Tensor, optional
-        Weights for the radiation terms, leaving unbound terms at one.
-    grad_mode : SolverGradMode, optional
-        ``adjoint`` uses one transposed solve, and ``unrolled``
-        records a Krylov iteration.
+    context : SolverContext
+        ``G`` discretisation, solver and relaxation, and the weights of
+        the radiation terms.
+    solve_pass : SolvePass
+        ``Final`` entries and the differentiation of the solve.
 
     Returns
     -------
@@ -344,14 +238,10 @@ def correct_radiation(
     performance : SolverPerformance
         Linear solve for ``G``.
     """
-    equation = RadiationEquation(
-        state.config,
-        temperature,
-        phi,
-        scheme,
-        operators=operators,
+    equation = RadiationEquation(state.config, temperature, phi, context.scheme)
+    result = WeightedEquation(equation, context.operators).solve(
+        state.G, context.solution, solve_pass
     )
-    result = equation.solve(state.G, solution, final=final, grad_mode=grad_mode)
     qr = _boundary_qr(temperature.grid, equation.gamma_value, result.field)
     return replace(
         state, G=result.field, qr=qr, gamma=equation.gamma

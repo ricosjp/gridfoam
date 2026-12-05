@@ -65,8 +65,6 @@ class TestNumerics:
     def test_step_records_pressure_solve(self, flow_case: CaseFactory) -> None:
         case = Runner.from_config(flow_case()).prepare()
         state = case.step(1, 1.0, 1.0, 1.0)
-        names = [record.name for record in state.performances]
+        names = [record.name for record in state.records]
         assert names == [VELOCITY, PRESSURE]
-        assert all(
-            record.performance.converged for record in state.performances
-        )
+        assert all(record.performance.converged for record in state.records)

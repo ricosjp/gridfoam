@@ -8,19 +8,20 @@ and ``fluxes`` (``qr``).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import final, override
 
 from gridfoam.algorithm.coupling.interfaces import ICoupledStage
+from gridfoam.algorithm.result import StageResult
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.equation.context import SolverContext
+from gridfoam.equation.context import SolvePass, SolverContext
+from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.operators.ddt import old_time_levels
-from gridfoam.linalg.performance import SolveRecord
+from gridfoam.linalg.performance import SolveRecord, SolveRecords
 from gridfoam.meta.config import BoussinesqConfig
 from gridfoam.meta.config.property import RadiationConfig
-from gridfoam.meta.enums import EquationName, SolverGradMode
+from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import (
     ALPHA_T,
     INCIDENT_RADIATION,
@@ -40,7 +41,6 @@ from gridfoam.physics.heat.temperature import (
     TemperatureEquation,
     refresh_alphat,
 )
-from gridfoam.physics.turbulence.state import TurbulenceState
 
 
 @dataclass(frozen=True)
@@ -55,40 +55,34 @@ class HeatResult:
         Updated P1 state, or ``None`` without radiation.
     alphat : CellField or None
         Refreshed turbulent thermal diffusivity, when the case has one.
+    records : tuple of SolveRecord
+        Temperature solve, then the radiation solve when present.
     """
 
     temperature: CellField
     radiation: RadiationState | None
     alphat: CellField | None
+    records: SolveRecords
 
 
 def solve_heat(
-    temperature: CellField,
-    phi: FaceField,
-    nu_eff: CellField | float,
-    turbulence_state: TurbulenceState | None,
+    state: CouplingState,
     heat: BoussinesqConfig,
     radiation: RadiationState | None,
     context: SolverContext,
     time: StepTime,
-    fields: Mapping[FieldName, CellField] | None,
-    records: list[SolveRecord],
-    *,
-    final: bool,
-    grad_mode: SolverGradMode,
+    solve_pass: SolvePass,
 ) -> HeatResult:
     """Solve temperature, then radiation, on the predicted flux.
 
     Parameters
     ----------
-    temperature : CellField
-        Temperature unknown.
-    phi : FaceField
-        Convecting flux.
-    nu_eff : CellField or float
-        Momentum viscosity. Laminar flow uses it as the molecular value.
-    turbulence_state : TurbulenceState or None
-        Supplies molecular viscosity, ``nut`` and ``k`` when present.
+    state : CouplingState
+        Temperature ``T`` in ``fields``, the convecting flux, and the
+        viscosities: the turbulence state supplies molecular viscosity,
+        ``nut`` and ``k`` when present, else laminar flow uses
+        ``nu_eff`` as the molecular value. ``alphat`` and ``k`` are also
+        read from ``fields`` when present.
     heat : BoussinesqConfig
         Temperature-equation settings.
     radiation : RadiationState or None
@@ -97,68 +91,49 @@ def solve_heat(
         Discretisation, solvers, term weights and the temperature history.
     time : StepTime
         Step widths; a steady driver passes ``dt=None``.
-    fields : mapping of FieldName to CellField, or None
-        Other fields; ``alphat`` and ``k`` are read from it when present.
-    records : list of SolveRecord
-        Linear solves are appended here.
-    final : bool
-        Select ``Final`` solver and relaxation entries.
-    grad_mode : SolverGradMode
-        Adjoint or unrolled linear solve.
+    solve_pass : SolvePass
+        ``Final`` entries and the differentiation of the solves.
 
     Returns
     -------
     HeatResult
-        Temperature, radiation and ``alphat`` after the solve.
+        Temperature, radiation, ``alphat`` and the solve records.
     """
-    molecular = nu_eff if turbulence_state is None else turbulence_state.nu
-    eddy = None if turbulence_state is None else turbulence_state.nut
-    alphat = None if fields is None else fields.get(ALPHA_T)
-    k = turbulence_state.get(K) if turbulence_state is not None else None
-    if k is None and fields is not None:
+    phi, fields, turbulence = state.phi, state.fields, state.turbulence_state
+    molecular = state.nu_eff if turbulence is None else turbulence.nu
+    eddy = None if turbulence is None else turbulence.nut
+    alphat = fields.get(ALPHA_T)
+    k = turbulence.get(K) if turbulence is not None else None
+    if k is None:
         k = fields.get(K)
     # Wall alphat from nu, nut and k, using the flux of this stage.
     if alphat is not None:
         alphat = refresh_alphat(alphat, phi, molecular, eddy, k, heat)
-    scheme, solution, operators = (
-        context.scheme,
-        context.solution,
-        context.operators,
-    )
     equation = TemperatureEquation(
-        scheme,
+        context.scheme,
         phi,
         molecular,
         eddy,
         heat,
-        operators=operators,
         alphat=alphat,
         radiation=radiation,
     )
-    solved = equation.solve(
-        temperature,
-        solution,
+    solved = WeightedEquation(equation, context.operators).solve(
+        fields[TEMPERATURE],
+        context.solution,
+        solve_pass,
         dt=time.dt,
         r_delta_t=time.r_delta_t,
         memory=context.memory(EquationName.TEMPERATURE),
-        final=final,
-        grad_mode=grad_mode,
     )
     temperature = solved.field
-    records.append(SolveRecord(TEMPERATURE, solved.performance))
+    records = [SolveRecord(TEMPERATURE, solved.performance)]
     if radiation is not None:
         radiation, performance_g = correct_radiation(
-            radiation,
-            temperature,
-            scheme,
-            solution,
-            phi,
-            final=final,
-            operators=operators,
-            grad_mode=grad_mode,
+            radiation, temperature, phi, context, solve_pass
         )
         records.append(SolveRecord(INCIDENT_RADIATION, performance_g))
-    return HeatResult(temperature, radiation, alphat)
+    return HeatResult(temperature, radiation, alphat, tuple(records))
 
 
 @final
@@ -205,27 +180,18 @@ class BoussinesqEnergy(ICoupledStage):
         self,
         state: CouplingState,
         time: StepTime,
-        records: list[SolveRecord],
-        *,
-        final: bool,
-        grad_mode: SolverGradMode,
-    ) -> CouplingState:
+        solve_pass: SolvePass,
+    ) -> StageResult:
         temperature = state.fields.get(TEMPERATURE)
         if temperature is None:
-            return state
+            return StageResult(state)
         result = solve_heat(
-            temperature,
-            state.phi,
-            state.nu_eff,
-            state.turbulence_state,
+            state,
             self.heat,
             self._radiation_state(state, temperature),
             self.context,
             time,
-            state.fields,
-            records,
-            final=final,
-            grad_mode=grad_mode,
+            solve_pass,
         )
         temperature = result.temperature
         fields: dict[FieldName, CellField] = {
@@ -238,7 +204,9 @@ class BoussinesqEnergy(ICoupledStage):
         if result.radiation is not None:
             fields[INCIDENT_RADIATION] = result.radiation.G
             fluxes[QR] = result.radiation.qr
-        return state.with_fields(fields).with_fluxes(fluxes)
+        return StageResult(
+            state.with_fields(fields).with_fluxes(fluxes), result.records
+        )
 
     def _radiation_state(
         self, state: CouplingState, temperature: CellField

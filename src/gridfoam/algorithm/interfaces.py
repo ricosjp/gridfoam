@@ -12,37 +12,31 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-from gridfoam.algorithm.result import AlgorithmResult
+from gridfoam.algorithm.result import AlgorithmResult, StageResult
 from gridfoam.algorithm.state import CouplingState, StepTime
-from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.enums import SolverGradMode
 
 
 class IAfterPressureCorrection(ABC):
     """Called after one pressure–velocity correction.
 
-    The hook receives the corrected state and the linear-solve records
-    accumulated in the current iteration. That record list is mutable.
+    The hook receives the corrected state and returns the state the
+    iteration continues with, together with the solves it performed.
     """
 
     @abstractmethod
-    def __call__(
-        self, state: CouplingState, records: list[SolveRecord]
-    ) -> CouplingState | None:
+    def __call__(self, state: CouplingState) -> StageResult:
         """Receive the flow immediately after the pressure correction.
 
         Parameters
         ----------
         state : CouplingState
             Fields after this correction. Turbulence is not yet corrected.
-        records : list of SolveRecord
-            Momentum predictor, heat and pressure solves so far, in order.
 
         Returns
         -------
-        CouplingState or None
-            State carrying fields the hook solved, which the iteration
-            continues with, or ``None`` to keep ``state``.
+        StageResult
+            State carrying fields the hook solved, and its solve records.
         """
 
 
@@ -81,7 +75,7 @@ class IFlowAlgorithm(ABC):
             SIMPLE ignores them.
         after_pressure : IAfterPressureCorrection, optional
             Called after a pressure–velocity correction with the corrected
-            state and the mutable list of linear-solve records.
+            state; its solve records join the step's records.
         grad_mode : SolverGradMode, optional
             ``adjoint`` differentiates with one transposed solve.
             ``unrolled`` records a Krylov iteration.

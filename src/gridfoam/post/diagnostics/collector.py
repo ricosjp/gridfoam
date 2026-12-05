@@ -151,7 +151,7 @@ class DiagnosticsCollector:
         time: float,
         delta_t: float,
         phi: FaceField | None,
-        performances: Sequence[SolveRecord],
+        records: Sequence[SolveRecord],
         final: bool = False,
     ) -> None:
         """Accumulate every step using actual simulation time and delta_t.
@@ -167,7 +167,7 @@ class DiagnosticsCollector:
         phi : FaceField or None
             Volumetric flux, required when continuity errors are
             configured.
-        performances : sequence of SolveRecord
+        records : sequence of SolveRecord
             Linear solves recorded for this step.
         final : bool, optional
             Write this step even when it is off the CSV interval.
@@ -199,7 +199,7 @@ class DiagnosticsCollector:
         if solvers is not None and (
             final or step % solvers.write_interval == 0
         ):
-            grouped = aggregate_performances(performances)
+            grouped = aggregate_performances(records)
             row: list[object] = [time]
             for name, index in self._columns:
                 record = grouped.get(name)

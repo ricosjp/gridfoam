@@ -22,13 +22,12 @@ import torch
 from jaxtyping import Float
 from torch import Tensor
 
-from gridfoam.core.fields import CellField, FaceField
-from gridfoam.equation.context import SolverContext
+from gridfoam.core.fields import CellField
+from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.config.property import KOmegaSSTTurbulence
-from gridfoam.meta.enums import EquationName, SolverGradMode
-from gridfoam.meta.field_names import DK_EFF, DOMEGA_EFF, OMEGA, K
+from gridfoam.meta.enums import EquationName
+from gridfoam.meta.field_names import DK_EFF, DOMEGA_EFF, OMEGA, FieldName, K
 from gridfoam.meta.term_names import (
     TermName,
     cross_diffusion_name,
@@ -37,37 +36,27 @@ from gridfoam.meta.term_names import (
     production_name,
 )
 from gridfoam.physics.flow.viscosity import strain_rate
-from gridfoam.physics.turbulence._fields import (
-    clamp_and_correct,
-    extrapolated,
-    require_scalar,
-)
 from gridfoam.physics.turbulence._kinematics import (
     strain_production,
-    velocity_divergence,
-    velocity_gradient,
-)
-from gridfoam.physics.turbulence._wall import (
-    correct_wall_cells,
-    pin_wall_cells,
-    wall_generation,
 )
 from gridfoam.physics.turbulence.closure import TurbulenceClosure
 from gridfoam.physics.turbulence.delta import cube_root_vol_delta
 from gridfoam.physics.turbulence.eddy_viscosity import require_distance
 from gridfoam.physics.turbulence.equation import (
-    TurbulenceTransportEquation,
     transport_term_names,
 )
 from gridfoam.physics.turbulence.info import TurbulenceModelInfo
 from gridfoam.physics.turbulence.interfaces import (
     IEddyViscosity,
     ISourceTerms,
-    ITurbulenceModel,
     NutInputs,
 )
-from gridfoam.physics.turbulence.state import TurbulenceState
-from gridfoam.physics.turbulence.updater import EddyViscosityUpdater
+from gridfoam.physics.turbulence.ras.interfaces import (
+    ISecondEquation,
+    TwoEquationInputs,
+    TwoEquationTerms,
+)
+from gridfoam.physics.turbulence.ras.two_equation import TwoEquationTransport
 from gridfoam.utils.dimensions import (
     dimSpecificDissipationRate,
     dimTurbulentKineticEnergy,
@@ -394,162 +383,75 @@ class KOmegaSSTEddyViscosity(IEddyViscosity):
 
 
 @final
-class KOmegaSSTTransport(ITurbulenceModel):
-    """Omega then k transport of the SST closure.
+class OmegaEquation(ISecondEquation):
+    """Omega as the second field of the SST closure.
+
+    The diffusivities and both source sets use the ``F1`` blend, which
+    needs the bounded ``k`` and ``omega``, the wall distance and the
+    ``CDkOmega`` cross diffusion.
 
     Parameters
     ----------
     config : KOmegaSSTTurbulence
         Model coefficients and bounds.
-    context : SolverContext
-        Discretisation, solvers, term weights and time histories.
-    updater : EddyViscosityUpdater
-        ``nut`` refresh of the closure.
+    scheme : IDiscretization
+        Gradient scheme of the cross-diffusion term.
     """
 
     def __init__(
-        self,
-        config: KOmegaSSTTurbulence,
-        context: SolverContext,
-        updater: EddyViscosityUpdater,
+        self, config: KOmegaSSTTurbulence, scheme: IDiscretization
     ) -> None:
         self.config = config
-        self.context = context
-        self.updater = updater
+        self.scheme = scheme
+
+    @property
+    @override
+    def field(self) -> FieldName:
+        return OMEGA
+
+    @property
+    @override
+    def equation(self) -> EquationName:
+        return EquationName.SPECIFIC_DISSIPATION_RATE
+
+    @property
+    @override
+    def diffusivity(self) -> FieldName:
+        return DOMEGA_EFF
+
+    @property
+    @override
+    def floor(self) -> float:
+        return self.config.omega_min
+
+    @property
+    @override
+    def k_floor(self) -> float:
+        return self.config.k_min
 
     @override
-    def momentum_viscosity(
-        self,
-        state: TurbulenceState,
-        velocity: CellField,
-        phi: FaceField,
-    ) -> TurbulenceState:
-        return self.updater.momentum_viscosity(state, velocity, phi)
-
-    @override
-    def correct(
-        self,
-        velocity: CellField,
-        phi: FaceField,
-        state: TurbulenceState,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
-        final: bool = False,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> TurbulenceState:
-        """Advance k-omega SST and refresh the eddy viscosity.
-
-        Parameters
-        ----------
-        velocity : CellField
-            Velocity after the pressure correction, used to form the
-            strain.
-        phi : FaceField
-            Scalar volume flux for convection and inlet/outlet correction.
-        state : TurbulenceState
-            Previous ``k``, ``omega``, ``nut``, the molecular viscosity
-            and the wall distance.
-        dt : float, optional
-            Time-step width passed to ``ddt``, or ``None`` to omit it.
-        r_delta_t : Tensor or CellField, optional
-            Cell-wise inverse time steps for ``localEuler``.
-        final : bool, optional
-            Select the ``Final`` solver and relaxation entries.
-        grad_mode : SolverGradMode, optional
-            ``adjoint`` uses one transposed solve, and ``unrolled``
-            records a Krylov iteration.
-
-        Returns
-        -------
-        TurbulenceState
-            Updated ``k`` and ``omega``, rebuilt ``nut`` and ``nu_eff``,
-            and the linear-solve records.
-        """
-        model, context = self.config, self.context
-        scheme = context.scheme
-        grad_u = velocity_gradient(velocity, phi, scheme)
-        k = clamp_and_correct(require_scalar(state.get(K), K), model.k_min, phi)
-        walls = partial(correct_wall_cells, phi=phi, nu=state.nu, k=k)
-        omega = clamp_and_correct(
-            require_scalar(state.get(OMEGA), OMEGA), model.omega_min, phi, walls
-        )
-        bounded = state.with_transported({K: k, OMEGA: omega})
-        nut = self.updater.lagged(bounded, velocity, phi, grad_u)
-        nu = state.nu.data
-        divergence = velocity_divergence(phi)
-        generation = wall_generation(
-            nut.data * strain_production(grad_u),
-            velocity,
-            state.nu,
-            nut,
-            k,
-            omega,
-        )
+    def terms(self, inputs: TwoEquationInputs) -> TwoEquationTerms:
+        model, scheme = self.config, self.scheme
+        state, k, omega = inputs.state, inputs.k, inputs.second
+        nut = inputs.nut.data
         dot = torch.sum(scheme.fvc.grad(k) * scheme.fvc.grad(omega), dim=-1)
         cross = 2.0 * model.alpha_omega2 * dot / omega.data
         blend = SSTBlend(
             model,
             k=k.data,
             omega=omega.data,
-            nu=nu,
+            nu=state.nu.data,
             distance=floored_distance(state.wall_distance, state.nu),
             cross=cross,
-            gradient=grad_u,
-            divergence=divergence,
+            gradient=inputs.gradient,
+            divergence=inputs.divergence,
         )
-        omega_gamma = extrapolated(
-            omega, nu + blend.alpha_omega * nut.data, DOMEGA_EFF
-        )
-        k_gamma = extrapolated(k, nu + blend.alpha_k * nut.data, DK_EFF)
-        omega, fixed = pin_wall_cells(omega, phi, nu=state.nu, k=k)
-        omega_equation = TurbulenceTransportEquation(
-            EquationName.SPECIFIC_DISSIPATION_RATE,
-            context,
-            phi,
-            omega_gamma,
-            OmegaSourceTerms(model, blend),
-            floor=model.omega_min,
-            boundary=walls,
-            fixed=fixed,
-        )
-        solved_omega = omega_equation.solve(
-            omega,
-            context.solution,
-            dt=dt,
-            final=final,
-            r_delta_t=r_delta_t,
-            memory=context.memory(EquationName.SPECIFIC_DISSIPATION_RATE),
-            grad_mode=grad_mode,
-        )
-        omega, omega_perf = solved_omega.field, solved_omega.performance
-        k_equation = TurbulenceTransportEquation(
-            EquationName.TURBULENT_KINETIC_ENERGY,
-            context,
-            phi,
-            k_gamma,
-            SSTKSourceTerms(model, generation, divergence, omega),
-            floor=model.k_min,
-        )
-        solved_k = k_equation.solve(
-            k,
-            context.solution,
-            dt=dt,
-            final=final,
-            r_delta_t=r_delta_t,
-            memory=context.memory(EquationName.TURBULENT_KINETIC_ENERGY),
-            grad_mode=grad_mode,
-        )
-        k, k_perf = solved_k.field, solved_k.performance
-        return self.updater.rebuild(
-            state,
-            velocity,
-            phi,
-            transported={K: k, OMEGA: omega},
-            gradient=grad_u,
-            performances=(
-                SolveRecord(omega.name, omega_perf),
-                SolveRecord(k.name, k_perf),
+        return TwoEquationTerms(
+            second_diffusivity=blend.alpha_omega * nut,
+            k_diffusivity=blend.alpha_k * nut,
+            second_sources=OmegaSourceTerms(model, blend),
+            k_sources=partial(
+                SSTKSourceTerms, model, inputs.generation, inputs.divergence
             ),
         )
 
@@ -574,5 +476,7 @@ K_OMEGA_SST = TurbulenceClosure(
         },
     ),
     KOmegaSSTEddyViscosity,
-    KOmegaSSTTransport,
+    lambda config, context, updater: TwoEquationTransport(
+        OmegaEquation(config, context.scheme), context, updater
+    ),
 )

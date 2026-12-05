@@ -137,9 +137,7 @@ def solve(
             fields={n: f for n, f in fields.items() if n not in flow},
         )
         result = algorithm.step(state, StepTime.steady())
-        if any(
-            not record.performance.converged for record in result.performances
-        ):
+        if any(not record.performance.converged for record in result.records):
             raise RuntimeError("SIMPLE linear solve did not converge")
         state = result.state
         fields.update(state.fields)

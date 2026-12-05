@@ -18,13 +18,15 @@ from phlower_tensor import PhlowerDimensionTensor
 from torch import Tensor
 
 from gridfoam.core.fields import CellField, FaceField
+from gridfoam.equation.context import SolvePass
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.meta.enums import SolverGradMode
 from gridfoam.meta.field_names import FieldName
 from gridfoam.meta.term_names import TermName
 from gridfoam.physics.turbulence.delta import cube_root_vol_delta
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.utils.dimensions import assert_compatible
+
+_DEFAULT_PASS = SolvePass()
 
 
 class ITurbulenceModel(ABC):
@@ -71,11 +73,10 @@ class ITurbulenceModel(ABC):
         velocity: CellField,
         phi: FaceField,
         state: TurbulenceState,
+        solve_pass: SolvePass = _DEFAULT_PASS,
         *,
         dt: float | None = None,
         r_delta_t: Tensor | CellField | None = None,
-        final: bool = False,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
     ) -> TurbulenceState:
         """Correct the turbulence state after the pressure equation.
 
@@ -92,16 +93,13 @@ class ITurbulenceModel(ABC):
             Scalar volume flux used to correct inlet/outlet boundaries.
         state : TurbulenceState
             Transported fields and the molecular viscosity.
+        solve_pass : SolvePass, optional
+            ``Final`` entries and the differentiation of the solves.
         dt : float, optional
             Time step. Omitted for steady SIMPLE, which then has no
             ``fvm::ddt``.
         r_delta_t : Tensor or CellField, optional
             Reciprocal local time step for ``localEuler``.
-        final : bool, optional
-            Use the ``Final`` solver and relaxation entries.
-        grad_mode : SolverGradMode, optional
-            ``adjoint`` differentiates with one transposed solve.
-            ``unrolled`` records a Krylov iteration.
 
         Returns
         -------

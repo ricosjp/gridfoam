@@ -79,7 +79,7 @@ def _step(
         time=float(step),
         delta_t=1.0,
         phi=phi,
-        performances=[] if records is None else records,
+        records=[] if records is None else records,
         final=final,
     )
 

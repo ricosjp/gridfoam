@@ -181,8 +181,8 @@ class TestNumerics:
         model: ITurbulenceModel,
     ) -> None:
         out = _step(model, flow, k=K0, omega=OMEGA0, distance=FAR)
-        assert [record.name for record in out.performances] == ["omega", "k"]
-        assert all(record.performance.converged for record in out.performances)
+        assert [record.name for record in out.records] == ["omega", "k"]
+        assert all(record.performance.converged for record in out.records)
 
     def test_nonpositive_values_are_bounded_before_the_solve(
         self,

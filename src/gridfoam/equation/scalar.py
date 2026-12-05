@@ -11,17 +11,12 @@ from gridfoam.boundary.correct import (
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
 from gridfoam.equation.interfaces import IEquation
-from gridfoam.equation.result import EquationResult
-from gridfoam.equation.solve import solve_equation, weighted_matrix
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory
-from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.meta.config.user_defined_eq import ScalarTransportConfig
-from gridfoam.meta.enums import SolverGradMode
 from gridfoam.meta.field_names import field_name
 from gridfoam.meta.term_names import (
-    OperatorWeights,
     TermName,
     UserEquationName,
     ddt_name,
@@ -46,8 +41,6 @@ class ScalarTransportEquation(IEquation):
         config: ScalarTransportConfig,
         flux: FaceField | None,
         diffusivity: CellField | float,
-        *,
-        operators: OperatorWeights | None = None,
     ) -> None:
         if config.flux is None and flux is not None:
             raise ValueError(f"{config.name}: flux was not configured")
@@ -57,7 +50,6 @@ class ScalarTransportEquation(IEquation):
         self.config = config
         self.flux = flux
         self.diffusivity = diffusivity
-        self.operators = {} if operators is None else operators
 
     @property
     def name(self) -> UserEquationName:
@@ -148,87 +140,3 @@ class ScalarTransportEquation(IEquation):
             )
         terms[source_name(label)] = source
         return terms
-
-    def matrix(
-        self,
-        field: CellField,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
-    ) -> FvMatrix:
-        """Assemble a boundary-corrected field and apply term weights.
-
-        Parameters
-        ----------
-        field : CellField
-            Unknown corrected before the weighted assembly.
-        dt : float, optional
-            Time-step width forwarded to assembly.
-        r_delta_t : Tensor or CellField, optional
-            Cell-wise inverse time steps forwarded to assembly.
-        memory : CrankNicolsonMemory, optional
-            Derivative history forwarded to assembly.
-
-        Returns
-        -------
-        FvMatrix
-            Boundary-corrected, weighted sum of the term matrices.
-        """
-        return weighted_matrix(
-            self,
-            field,
-            self.operators,
-            dt=dt,
-            r_delta_t=r_delta_t,
-            memory=memory,
-        )
-
-    def solve(
-        self,
-        field: CellField,
-        solution: ISolverProvider,
-        *,
-        dt: float | None = None,
-        final: bool = False,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> EquationResult:
-        """Assemble, weight, relax and solve this scalar equation.
-
-        Parameters
-        ----------
-        field : CellField
-            Initial unknown, corrected before assembly and after the solve.
-        solution : ISolverProvider
-            Solver and relaxation settings selected by ``field.name``.
-        dt : float, optional
-            Current time-step width, or ``None`` to omit the time
-            derivative.
-        final : bool, optional
-            Select ``Final`` solver and relaxation entries.
-        r_delta_t : Tensor or CellField, optional
-            Cell-wise inverse time steps for ``localEuler``.
-        memory : CrankNicolsonMemory, optional
-            Persistent derivative history for this equation.
-        grad_mode : SolverGradMode, optional
-            ``adjoint`` uses one transposed solve; ``unrolled`` records
-            the Krylov iteration.
-
-        Returns
-        -------
-        EquationResult
-            Solved field, linear-solve report and unweighted term matrices.
-        """
-        return solve_equation(
-            self,
-            field,
-            solution,
-            self.operators,
-            dt=dt,
-            final=final,
-            r_delta_t=r_delta_t,
-            memory=memory,
-            grad_mode=grad_mode,
-        )

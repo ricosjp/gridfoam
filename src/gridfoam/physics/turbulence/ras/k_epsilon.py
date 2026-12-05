@@ -1,8 +1,10 @@
 """Standard and realizable k-epsilon closures.
 
 Both models solve epsilon then k with the same convection, diffusion,
-wall treatment and k equation. :class:`KEpsilonTransport` runs that
-sequence; each closure injects its epsilon sources and ``nut`` formula.
+wall treatment and k equation.
+:class:`~gridfoam.physics.turbulence.ras.two_equation.TwoEquationTransport`
+runs that sequence with :class:`EpsilonEquation`; each closure injects its
+epsilon sources and ``nut`` formula.
 """
 
 from __future__ import annotations
@@ -17,19 +19,18 @@ import torch
 from jaxtyping import Float
 from torch import Tensor
 
-from gridfoam.core.fields import CellField, FaceField
-from gridfoam.equation.context import SolverContext
+from gridfoam.core.fields import CellField
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.config.property import (
     KEpsilonTurbulence,
     RealizableKETurbulence,
 )
-from gridfoam.meta.enums import EquationName, SolverGradMode
+from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import (
     DEPSILON_EFF,
     DK_EFF,
     EPSILON,
+    FieldName,
     K,
 )
 from gridfoam.meta.term_names import (
@@ -38,42 +39,29 @@ from gridfoam.meta.term_names import (
     dissipation_name,
     production_name,
 )
-from gridfoam.physics.turbulence._fields import (
-    clamp_and_correct,
-    extrapolated,
-    require_scalar,
-)
-from gridfoam.physics.turbulence._kinematics import (
-    strain_production,
-    velocity_divergence,
-    velocity_gradient,
-)
 from gridfoam.physics.turbulence._tensor import (
     dev_symm,
     double_dot,
     mag_sqr,
     skew,
 )
-from gridfoam.physics.turbulence._wall import (
-    correct_wall_cells,
-    pin_wall_cells,
-    wall_generation,
-)
 from gridfoam.physics.turbulence.closure import TurbulenceClosure
 from gridfoam.physics.turbulence.eddy_viscosity import like_scalar
 from gridfoam.physics.turbulence.equation import (
-    TurbulenceTransportEquation,
     transport_term_names,
 )
 from gridfoam.physics.turbulence.info import TurbulenceModelInfo
 from gridfoam.physics.turbulence.interfaces import (
     IEddyViscosity,
     ISourceTerms,
-    ITurbulenceModel,
     NutInputs,
 )
-from gridfoam.physics.turbulence.state import TurbulenceState
-from gridfoam.physics.turbulence.updater import EddyViscosityUpdater
+from gridfoam.physics.turbulence.ras.interfaces import (
+    ISecondEquation,
+    TwoEquationInputs,
+    TwoEquationTerms,
+)
+from gridfoam.physics.turbulence.ras.two_equation import TwoEquationTransport
 from gridfoam.utils.dimensions import (
     dimTurbulentDissipationRate,
     dimTurbulentKineticEnergy,
@@ -307,24 +295,17 @@ class RealizableEddyViscosity(IEddyViscosity):
 
 
 @final
-class KEpsilonTransport(ITurbulenceModel):
-    """Epsilon then k transport of the k-epsilon closures.
+class EpsilonEquation(ISecondEquation):
+    """Epsilon as the second field of the k-epsilon closures.
 
-    The sequence follows OpenFOAM ``kEpsilon::correct``: bound the
-    fields, form ``G`` from the lagged ``nut`` and the wall law, pin the
-    epsilon wall cells, solve epsilon, solve k, then rebuild ``nut``.
-    Standard and realizable k-epsilon differ only in ``epsilon_sources``
-    and in the ``nut`` formula of ``updater``. Both fields are solved as
-    :class:`TurbulenceTransportEquation` instances.
+    The sequence follows OpenFOAM ``kEpsilon::correct``. Standard and
+    realizable k-epsilon differ only in ``epsilon_sources`` and in the
+    ``nut`` formula of the updater.
 
     Parameters
     ----------
     config : KEpsilonTurbulence or RealizableKETurbulence
         Bounds and diffusion coefficients shared by both closures.
-    context : SolverContext
-        Discretisation, solvers, term weights and time histories.
-    updater : EddyViscosityUpdater
-        ``nut`` refresh of the closure.
     epsilon_sources : callable
         Builds the epsilon sources from the fields fixed before the
         epsilon solve.
@@ -333,143 +314,53 @@ class KEpsilonTransport(ITurbulenceModel):
     def __init__(
         self,
         config: KEpsilonTurbulence | RealizableKETurbulence,
-        context: SolverContext,
-        updater: EddyViscosityUpdater,
         epsilon_sources: EpsilonSourcesFactory,
     ) -> None:
         self.config = config
-        self.context = context
-        self.updater = updater
         self.epsilon_sources = epsilon_sources
 
+    @property
     @override
-    def momentum_viscosity(
-        self,
-        state: TurbulenceState,
-        velocity: CellField,
-        phi: FaceField,
-    ) -> TurbulenceState:
-        return self.updater.momentum_viscosity(state, velocity, phi)
+    def field(self) -> FieldName:
+        return EPSILON
+
+    @property
+    @override
+    def equation(self) -> EquationName:
+        return EquationName.DISSIPATION_RATE
+
+    @property
+    @override
+    def diffusivity(self) -> FieldName:
+        return DEPSILON_EFF
+
+    @property
+    @override
+    def floor(self) -> float:
+        return self.config.epsilon_min
+
+    @property
+    @override
+    def k_floor(self) -> float:
+        return self.config.k_min
 
     @override
-    def correct(
-        self,
-        velocity: CellField,
-        phi: FaceField,
-        state: TurbulenceState,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
-        final: bool = False,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> TurbulenceState:
-        """Advance k-epsilon and refresh the eddy viscosity.
-
-        Parameters
-        ----------
-        velocity : CellField
-            Velocity after the pressure correction, used to form the
-            strain.
-        phi : FaceField
-            Scalar volume flux for convection and inlet/outlet correction.
-        state : TurbulenceState
-            Previous ``k``, ``epsilon``, ``nut`` and molecular viscosity.
-        dt : float, optional
-            Time-step width passed to ``ddt``, or ``None`` to omit it.
-        r_delta_t : Tensor or CellField, optional
-            Cell-wise inverse time steps for ``localEuler``.
-        final : bool, optional
-            Select the ``Final`` solver and relaxation entries.
-        grad_mode : SolverGradMode, optional
-            ``adjoint`` uses one transposed solve, and ``unrolled``
-            records a Krylov iteration.
-
-        Returns
-        -------
-        TurbulenceState
-            Updated ``k`` and ``epsilon``, rebuilt ``nut`` and
-            ``nu_eff``, and the linear-solve records.
-        """
+    def terms(self, inputs: TwoEquationInputs) -> TwoEquationTerms:
         model = self.config
-        grad_u = velocity_gradient(velocity, phi, self.context.scheme)
-        # Bound k, evaluate the epsilon walls with that k, and lag nut.
-        k = clamp_and_correct(require_scalar(state.get(K), K), model.k_min, phi)
-        epsilon = clamp_and_correct(
-            require_scalar(state.get(EPSILON), EPSILON),
-            model.epsilon_min,
-            phi,
-            partial(correct_wall_cells, phi=phi, nu=state.nu, k=k),
-        )
-        bounded = state.with_transported({K: k, EPSILON: epsilon})
-        nut = self.updater.lagged(bounded, velocity, phi, grad_u)
-        generation = wall_generation(
-            nut.data * strain_production(grad_u),
-            velocity,
-            state.nu,
-            nut,
-            k,
-            epsilon,
-        )
-        nu = state.nu.data
+        nu = inputs.state.nu.data
+        nut = inputs.nut.data
         sigmak = nu.new_full((), model.sigmak)
         sigma_eps = nu.new_full((), model.sigma_eps)
-        epsilon_gamma = extrapolated(
-            epsilon, nu + nut.data / sigma_eps, DEPSILON_EFF
-        )
-        k_gamma = extrapolated(k, nu + nut.data / sigmak, DK_EFF)
-        epsilon, fixed = pin_wall_cells(epsilon, phi, nu=state.nu, k=k)
-        div_u = velocity_divergence(phi)
-        context = self.context
-        epsilon_equation = TurbulenceTransportEquation(
-            EquationName.DISSIPATION_RATE,
-            context,
-            phi,
-            epsilon_gamma,
-            self.epsilon_sources(
-                EpsilonSourceInputs(grad_u, div_u, k, generation, nu)
+        generation, divergence = inputs.generation, inputs.divergence
+        return TwoEquationTerms(
+            second_diffusivity=nut / sigma_eps,
+            k_diffusivity=nut / sigmak,
+            second_sources=self.epsilon_sources(
+                EpsilonSourceInputs(
+                    inputs.gradient, divergence, inputs.k, generation, nu
+                )
             ),
-            floor=model.epsilon_min,
-            boundary=partial(correct_wall_cells, phi=phi, nu=state.nu, k=k),
-            fixed=fixed,
-        )
-        solved_epsilon = epsilon_equation.solve(
-            epsilon,
-            context.solution,
-            dt=dt,
-            final=final,
-            r_delta_t=r_delta_t,
-            memory=context.memory(EquationName.DISSIPATION_RATE),
-            grad_mode=grad_mode,
-        )
-        epsilon, epsilon_perf = solved_epsilon.field, solved_epsilon.performance
-        k_equation = TurbulenceTransportEquation(
-            EquationName.TURBULENT_KINETIC_ENERGY,
-            context,
-            phi,
-            k_gamma,
-            KSourceTerms(generation, div_u, epsilon),
-            floor=model.k_min,
-        )
-        solved_k = k_equation.solve(
-            k,
-            context.solution,
-            dt=dt,
-            final=final,
-            r_delta_t=r_delta_t,
-            memory=context.memory(EquationName.TURBULENT_KINETIC_ENERGY),
-            grad_mode=grad_mode,
-        )
-        k, k_perf = solved_k.field, solved_k.performance
-        return self.updater.rebuild(
-            state,
-            velocity,
-            phi,
-            transported={K: k, EPSILON: epsilon},
-            gradient=grad_u,
-            performances=(
-                SolveRecord(epsilon.name, epsilon_perf),
-                SolveRecord(k.name, k_perf),
-            ),
+            k_sources=partial(KSourceTerms, generation, divergence),
         )
 
 
@@ -491,8 +382,10 @@ K_EPSILON = TurbulenceClosure(
         },
     ),
     KEpsilonEddyViscosity,
-    lambda config, context, updater: KEpsilonTransport(
-        config, context, updater, partial(StandardEpsilonSources, config)
+    lambda config, context, updater: TwoEquationTransport(
+        EpsilonEquation(config, partial(StandardEpsilonSources, config)),
+        context,
+        updater,
     ),
 )
 
@@ -515,7 +408,9 @@ REALIZABLE_KE = TurbulenceClosure(
         },
     ),
     RealizableEddyViscosity,
-    lambda config, context, updater: KEpsilonTransport(
-        config, context, updater, partial(RealizableEpsilonSources, config)
+    lambda config, context, updater: TwoEquationTransport(
+        EpsilonEquation(config, partial(RealizableEpsilonSources, config)),
+        context,
+        updater,
     ),
 )

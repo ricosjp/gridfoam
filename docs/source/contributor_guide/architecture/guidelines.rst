@@ -90,6 +90,40 @@ depends on interfaces. Immutable state such as ``CouplingState``,
 ``SolverContext`` and ``BoundaryInputs`` stays a value object passed between
 those objects.
 
+A stage returns what it produced, its fields and its solve records, in a
+result object such as ``StageResult``; it does not append to a list that
+the caller passes in. One caller, such as ``CouplingIteration.run``,
+collects the records in order. A tuple of ``SolveRecord`` is called
+``records`` (type ``SolveRecords``); ``performances`` names
+``SolverPerformance`` values.
+
+Arguments that always travel together are one value object. ``SolvePass``
+carries the ``Final`` selection and the gradient mode through every stage,
+model and equation solve; ``SolverContext`` carries the discretisation,
+solvers and term weights, so a function takes ``context`` instead of
+``scheme``, ``solution`` and ``operators``. A stage function that reads
+several fields of ``CouplingState`` takes the state, not each field.
+Replace a value with ``as_final()`` or ``dataclasses.replace`` instead of
+adding a keyword next to it.
+
+Accept convenience types only at a public boundary and narrow them there.
+``fvm.laplacian``, ``laplacian`` and ``solve_poisson`` accept a numeric
+diffusivity and promote it with ``uniform_diffusivity`` after choosing the
+``laplacian(<psi>)`` scheme key; the assembly and every internal viscosity,
+such as ``CouplingState.nu_eff``, are ``CellField`` only, so no
+``isinstance`` branch for a number remains inside.
+
+Iteration state is replaced, not mutated. A linear solver keeps its
+tolerances in a frozen ``ResidualMonitor`` and builds a new frozen
+``ScalarPerformance`` on each iteration with ``update``; ``stops`` decides
+when the loop ends.
+
+When two classes run the same sequence, keep one class for the sequence
+and inject what differs. ``WeightedEquation`` weights, relaxes and solves
+any ``IEquation``, so an equation only corrects and assembles.
+``TwoEquationTransport`` runs the k-epsilon and SST order once with an
+``ISecondEquation`` for the second field.
+
 Branch on such a class attribute, not on the concrete class: write
 ``condition.evaluated`` instead of ``isinstance(condition, EmptyBC)``, so a
 new class declares its behavior in one place. A user switch that turns a
@@ -229,8 +263,8 @@ boundary that explicitly supports that conversion.
 Linear solvers default to an implicit adjoint: the primal iteration runs
 without gradient tracking, and ``linalg.adjoint.attach_adjoint`` supplies the
 backward path. Supported Krylov solvers can instead receive
-``grad_mode="unrolled"`` on the solve call. This is a Python argument, not a
-case-file setting.
+``grad_mode="unrolled"`` on the solve call, or ``SolvePass.grad_mode``
+above ``linalg``. This is a Python argument, not a case-file setting.
 
 When a change affects a differentiable calculation, check the primal result
 and its gradient on a small deterministic problem.

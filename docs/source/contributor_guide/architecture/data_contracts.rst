@@ -54,8 +54,8 @@ Matrices and equations
 
 ``FvMatrix`` stores LDU coefficients, boundary contributions, a source tensor,
 and an optional explicit face-flux correction. Matrix arithmetic combines
-equation terms. Implementations of ``IEquation`` assemble those terms and use
-shared helpers for weighting, relaxation, and solving.
+equation terms. Implementations of ``IEquation`` assemble those terms;
+``WeightedEquation`` weights, relaxes and solves them.
 
 ``solve_relaxed`` applies immersed fixed-cell constraints after the full
 equation has been assembled and relaxed. Retain the original matrix when

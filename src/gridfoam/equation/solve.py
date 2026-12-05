@@ -1,9 +1,9 @@
 """Matrix weighting and linear solves for finite-volume equations.
 
-These procedures are for development. A user equation implements
-:class:`IEquation` and calls them. It does not subclass a shared equation
-base. Term matrices are already assembled. Input and binding validation
-belongs to case preparation, not repeated matrix addition.
+:class:`~gridfoam.equation.weighted.WeightedEquation` uses these on the
+terms an :class:`~gridfoam.equation.interfaces.IEquation` assembles.
+Input and binding validation belongs to case preparation, not repeated
+matrix addition.
 """
 
 from __future__ import annotations
@@ -15,14 +15,11 @@ from jaxtyping import Float, Int
 from torch import Tensor
 
 from gridfoam.core.fields.cell import CellField
-from gridfoam.equation.interfaces import IEquation
-from gridfoam.equation.result import EquationResult
+from gridfoam.equation.context import SolvePass
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.linalg.performance import SolverPerformance
 from gridfoam.linalg.solve import solve
-from gridfoam.meta.enums import SolverGradMode
 from gridfoam.meta.term_names import (
     EquationKey,
     OperatorWeights,
@@ -95,9 +92,8 @@ def solve_relaxed(
     matrix: FvMatrix,
     field: CellField,
     solution: ISolverProvider,
+    solve_pass: SolvePass,
     *,
-    final: bool,
-    grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
     fixed: tuple[Int[Tensor, " K"], Float[Tensor, " K *s"]] | None = None,
 ) -> tuple[CellField, SolverPerformance]:
     """Relax, impose fixed cells and solve by the unknown's field name.
@@ -114,11 +110,8 @@ def solve_relaxed(
         Unknown. Its name selects the solver and relaxation.
     solution : ISolverProvider
         Solver and relaxation lookup.
-    final : bool
-        Use the ``Final`` entries.
-    grad_mode : SolverGradMode, optional
-        ``adjoint`` differentiates with one transposed solve.
-        ``unrolled`` records a Krylov iteration.
+    solve_pass : SolvePass
+        ``Final`` entries and the differentiation of the solve.
     fixed : tuple of Tensor, optional
         Further cell indices and values imposed after the boundary's own
         fixed cells, such as wall-function cells.
@@ -130,6 +123,7 @@ def solve_relaxed(
     performance : SolverPerformance
         The linear solve.
     """
+    final = solve_pass.final
     factor = find_relaxation_factor(
         solution.relaxation_factors.equations, field.name, final=final
     )
@@ -147,100 +141,10 @@ def solve_relaxed(
     logger.info("Solving for %s", name)
     try:
         values, performance = solve(
-            matrix, config, field.data, grad_mode=grad_mode
+            matrix, config, field.data, grad_mode=solve_pass.grad_mode
         )
     except Exception as exc:
         exc.add_note(f"while solving {name}")
         raise
     performance.log(name)
     return field.with_data(values), performance
-
-
-def weighted_matrix(
-    equation: IEquation,
-    field: CellField,
-    operators: OperatorWeights,
-    *,
-    dt: float | None = None,
-    r_delta_t: Tensor | CellField | None = None,
-    memory: CrankNicolsonMemory | None = None,
-) -> FvMatrix:
-    """Correct ``field``, assemble ``equation``, and apply term weights.
-
-    Parameters
-    ----------
-    equation : IEquation
-        Equation whose boundary update and term matrices are used.
-    field : CellField
-        Unknown corrected before assembly.
-    operators : mapping of (equation name, term) to Tensor
-        Weights for ``equation.name``, with unbound terms left at one.
-    dt : float, optional
-        Current time-step width, or ``None`` to omit the time derivative.
-    r_delta_t : Tensor or CellField, optional
-        Cell-wise inverse time steps for ``localEuler``.
-    memory : CrankNicolsonMemory, optional
-        Persistent derivative history for this equation.
-
-    Returns
-    -------
-    FvMatrix
-        Weighted sum of the assembled term matrices.
-    """
-    field = equation.correct(field)
-    return weighted_sum(
-        equation.name,
-        equation.assemble(field, dt=dt, r_delta_t=r_delta_t, memory=memory),
-        operators,
-    )
-
-
-def solve_equation(
-    equation: IEquation,
-    field: CellField,
-    solution: ISolverProvider,
-    operators: OperatorWeights,
-    *,
-    dt: float | None = None,
-    final: bool = False,
-    r_delta_t: Tensor | CellField | None = None,
-    memory: CrankNicolsonMemory | None = None,
-    grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-) -> EquationResult:
-    """Assemble, weight, relax and solve ``equation``.
-
-    Parameters
-    ----------
-    equation : IEquation
-        Equation whose boundary update and term matrices are used.
-    field : CellField
-        Initial unknown. Boundary conditions are evaluated before
-        assembly and again on the solved field.
-    solution : ISolverProvider
-        Solver and relaxation settings selected by ``field.name``.
-    operators : mapping of (equation name, term) to Tensor
-        Weights for ``equation.name``. Unbound terms keep weight one.
-    dt : float, optional
-        Current time-step width. ``None`` omits the time derivative.
-    final : bool, optional
-        Select ``Final`` solver and relaxation entries.
-    r_delta_t : Tensor or CellField, optional
-        Cell-wise inverse time steps for ``localEuler``.
-    memory : CrankNicolsonMemory, optional
-        Persistent derivative history for this equation.
-    grad_mode : SolverGradMode, optional
-        ``adjoint`` differentiates with one transposed solve.
-        ``unrolled`` records a Krylov iteration.
-
-    Returns
-    -------
-    EquationResult
-        Solved field, linear-solve report and unweighted term matrices.
-    """
-    field = equation.correct(field)
-    terms = equation.assemble(field, dt=dt, r_delta_t=r_delta_t, memory=memory)
-    matrix = weighted_sum(equation.name, terms, operators)
-    solved, performance = solve_relaxed(
-        matrix, field, solution, final=final, grad_mode=grad_mode
-    )
-    return EquationResult(equation.correct(solved), performance, terms)

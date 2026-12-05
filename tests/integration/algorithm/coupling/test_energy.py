@@ -65,7 +65,7 @@ class TestNumerics:
         # The caller's state and the case dictionary are unchanged.
         assert state.fields[TEMPERATURE] is before
         assert case.fields[TEMPERATURE] is before
-        assert [r.name for r in result.performances][:2] == ["U", "T"]
+        assert [r.name for r in result.records][:2] == ["U", "T"]
 
     @pytest.mark.parametrize("transient", [True])
     def test_transient_step_archives_temperature(

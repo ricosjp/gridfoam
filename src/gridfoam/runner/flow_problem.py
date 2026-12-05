@@ -27,7 +27,7 @@ from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
-from gridfoam.linalg.performance import Performances
+from gridfoam.linalg.performance import SolveRecords
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.property import (
@@ -64,7 +64,7 @@ class FlowResult:
     nu_eff: CellField
     iterations: int
     time: float
-    performances: Performances
+    records: SolveRecords
     convergence: IterationReport | None = None
     forces: ForceResult | None = None
 
@@ -185,7 +185,7 @@ class FlowProblem:
         dt = None if sim.fv_solution.steady else sim.control.delta_t
         step_time = StepTime.steady() if dt is None else StepTime.transient(dt)
         report = None
-        performances: Performances = ()
+        records: SolveRecords = ()
         for iteration in range(1, limit + 1):
             previous = (
                 FlowState(velocity, pressure, phi).tensors()
@@ -195,10 +195,10 @@ class FlowProblem:
             result = algorithm.step(
                 CouplingState(velocity, pressure, phi, viscosity), step_time
             )
-            performances = result.performances
+            records = result.records
             failed = [
                 record.name
-                for record in performances
+                for record in records
                 if not record.performance.converged
             ]
             if failed:
@@ -236,7 +236,7 @@ class FlowProblem:
             viscosity,
             iteration,
             time,
-            performances,
+            records,
             report,
             forces,
         )

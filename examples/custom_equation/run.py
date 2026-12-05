@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import cast
 
 import matplotlib.pyplot as plt
 import torch
@@ -29,8 +28,7 @@ from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.interfaces import IEquation
-from gridfoam.equation.result import EquationResult
-from gridfoam.equation.solve import solve_equation, weighted_matrix
+from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv import FvDiscretization
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix
@@ -41,7 +39,7 @@ from gridfoam.io import (
     write_field_snapshot,
     write_fluxel_mesh_snapshot,
 )
-from gridfoam.linalg.interfaces import ILinearSolver, ISolverProvider
+from gridfoam.linalg.interfaces import ILinearSolver
 from gridfoam.linalg.solve import make_solver
 from gridfoam.meta.config import (
     ConstantDiffusivity,
@@ -51,11 +49,14 @@ from gridfoam.meta.config import (
 )
 from gridfoam.meta.enums import (
     DomainBoundaryPatch,
-    EquationName,
-    SolverGradMode,
 )
 from gridfoam.meta.field_names import field_name
-from gridfoam.meta.term_names import TermName, laplacian_name, source_name
+from gridfoam.meta.term_names import (
+    TermName,
+    UserEquationName,
+    laplacian_name,
+    source_name,
+)
 from gridfoam.runner import CaseMesh
 from gridfoam.runner.fields import create_fields
 
@@ -88,9 +89,9 @@ class PoissonEquation(IEquation):
         self.diffusivity = diffusivity.value
 
     @property
-    def name(self) -> EquationName:
+    def name(self) -> UserEquationName:
         """Configuration name used to select operator weights."""
-        return cast(EquationName, self.spec.name)
+        return UserEquationName(self.spec.name)
 
     def correct(self, field: CellField) -> CellField:
         """Evaluate local boundary conditions.
@@ -162,88 +163,6 @@ class PoissonEquation(IEquation):
             ),
             source_name(label): source,
         }
-
-    def matrix(
-        self,
-        field: CellField,
-        *,
-        dt: float | None = None,
-        r_delta_t: torch.Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
-    ) -> FvMatrix:
-        """Correct ``field`` and sum the assembled terms.
-
-        Parameters
-        ----------
-        field : CellField
-            Unknown corrected before assembly.
-        dt : float, optional
-            Forwarded to assembly. Must stay ``None``.
-        r_delta_t : Tensor or CellField, optional
-            Forwarded to assembly. Must stay ``None``.
-        memory : CrankNicolsonMemory, optional
-            Forwarded to assembly. Must stay ``None``.
-
-        Returns
-        -------
-        FvMatrix
-            Weighted equation. This example leaves every weight at one.
-        """
-        return weighted_matrix(
-            self,
-            field,
-            {},
-            dt=dt,
-            r_delta_t=r_delta_t,
-            memory=memory,
-        )
-
-    def solve(
-        self,
-        field: CellField,
-        solution: ISolverProvider,
-        *,
-        dt: float | None = None,
-        final: bool = False,
-        r_delta_t: torch.Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> EquationResult:
-        """Assemble, relax and solve with a supplied solver provider.
-
-        Parameters
-        ----------
-        field : CellField
-            Initial unknown.
-        solution : ISolverProvider
-            Solver and relaxation selected by ``field.name``.
-        dt : float, optional
-            Forwarded to assembly. Must stay ``None``.
-        final : bool, optional
-            Select ``Final`` solver and relaxation entries.
-        r_delta_t : Tensor or CellField, optional
-            Forwarded to assembly. Must stay ``None``.
-        memory : CrankNicolsonMemory, optional
-            Forwarded to assembly. Must stay ``None``.
-        grad_mode : SolverGradMode, optional
-            Differentiation mode of the linear solve.
-
-        Returns
-        -------
-        EquationResult
-            Solved field, linear-solve report and term matrices.
-        """
-        return solve_equation(
-            self,
-            field,
-            solution,
-            {},
-            dt=dt,
-            final=final,
-            r_delta_t=r_delta_t,
-            memory=memory,
-            grad_mode=grad_mode,
-        )
 
 
 def assemble_solver(config: GridfoamConfig, field: str) -> ILinearSolver:
@@ -428,7 +347,7 @@ def main() -> None:
     equation = PoissonEquation(
         FvDiscretization(config.simulator.fv_schemes), spec
     )
-    matrix = equation.matrix(psi)
+    matrix = WeightedEquation(equation).matrix(psi)
     solver = assemble_solver(config, spec.field)
     values, performance = solver.solve(matrix, psi.data)
     if not performance.converged:

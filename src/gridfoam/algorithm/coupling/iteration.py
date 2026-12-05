@@ -27,13 +27,14 @@ from gridfoam.algorithm.coupling.predictor import (
 )
 from gridfoam.algorithm.interfaces import IAfterPressureCorrection
 from gridfoam.algorithm.state import CouplingState, StepTime
-from gridfoam.equation.context import SolverContext
-from gridfoam.linalg.performance import SolveRecord
+from gridfoam.equation.context import SolvePass, SolverContext
+from gridfoam.linalg.performance import SolveRecords
 from gridfoam.meta.config import BoussinesqConfig, TurbulenceConfig
 from gridfoam.meta.config.property import RadiationConfig
-from gridfoam.meta.enums import SolverGradMode
 from gridfoam.physics.turbulence.factory import make_turbulence
 from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
+
+_DEFAULT_PASS = SolvePass()
 
 
 @dataclass(frozen=True)
@@ -44,12 +45,12 @@ class IterationResult:
     ----------
     state : CouplingState
         Fields after the iteration.
-    records : list of SolveRecord
+    records : tuple of SolveRecord
         Linear solves of this iteration, in order.
     """
 
     state: CouplingState
-    records: list[SolveRecord]
+    records: SolveRecords
 
 
 @dataclass(frozen=True)
@@ -87,10 +88,9 @@ class CouplingIteration:
         self,
         state: CouplingState,
         time: StepTime,
+        solve_pass: SolvePass = _DEFAULT_PASS,
         *,
-        final: bool = False,
         after_pressure: IAfterPressureCorrection | None = None,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
     ) -> IterationResult:
         """Run every stage once on already archived fields.
 
@@ -100,13 +100,11 @@ class CouplingIteration:
             Fields at the start of the iteration.
         time : StepTime
             Step widths; ``dt=None`` omits time derivatives.
-        final : bool, optional
-            Select ``Final`` solvers and relaxation in every stage.
+        solve_pass : SolvePass, optional
+            ``Final`` solvers and relaxation in every stage, and the
+            differentiation of the linear solves.
         after_pressure : IAfterPressureCorrection, optional
             Called with the corrected state before turbulence.
-        grad_mode : SolverGradMode, optional
-            ``adjoint`` uses one transposed solve; ``unrolled`` records
-            the Krylov iteration.
 
         Returns
         -------
@@ -117,21 +115,19 @@ class CouplingIteration:
         state = self.viscosity.apply(state)
 
         # Momentum predictor. The matrix keeps A and H without grad(p).
-        prediction = self.predictor.predict(
-            state, time, final=final, grad_mode=grad_mode
-        )
+        prediction = self.predictor.predict(state, time, solve_pass)
         state = replace(state, velocity=prediction.velocity)
-        records = prediction.records
+        records = list(prediction.records)
 
         # Temperature, radiation and other fields on the predicted flow.
         for stage in self.coupled:
-            state = stage.solve(
-                state, time, records, final=final, grad_mode=grad_mode
-            )
+            solved = stage.solve(state, time, solve_pass)
+            state = solved.state
+            records.extend(solved.records)
 
         # rAU, HbyA, phiHbyA, the pressure equation, then phi and U.
         corrected = self.pressure.correct(
-            state, prediction.matrix, time, final=final, grad_mode=grad_mode
+            state, prediction.matrix, time, solve_pass
         )
         state = replace(
             state,
@@ -139,33 +135,33 @@ class CouplingIteration:
             pressure=corrected.pressure,
             phi=corrected.phi,
         )
-        records.extend(corrected.performances)
+        records.extend(corrected.records)
 
         # The hook sees the corrected flow before turbulence changes it.
         if after_pressure is not None:
-            updated = after_pressure(state, records)
-            if updated is not None:
-                state = updated
+            hooked = after_pressure(state)
+            state = hooked.state
+            records.extend(hooked.records)
 
         # Turbulence transport on the corrected velocity and flux.
         model = self.turbulence
         turbulence_state = state.turbulence_state
         runs = (
-            final or self.turbulence_policy is TurbulencePolicy.EVERY_ITERATION
+            solve_pass.final
+            or self.turbulence_policy is TurbulencePolicy.EVERY_ITERATION
         )
         if model is not None and turbulence_state is not None and runs:
             turbulence_state = model.correct(
                 state.velocity,
                 state.phi,
                 turbulence_state,
+                solve_pass,
                 dt=time.dt,
                 r_delta_t=time.r_delta_t,
-                final=final,
-                grad_mode=grad_mode,
             )
-            records.extend(turbulence_state.performances)
+            records.extend(turbulence_state.records)
             state = replace(state, turbulence_state=turbulence_state)
-        return IterationResult(state, records)
+        return IterationResult(state, tuple(records))
 
 
 def coupling_iteration(

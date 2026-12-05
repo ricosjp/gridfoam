@@ -23,7 +23,7 @@ from gridfoam.algorithm import (
     IFlowAlgorithm,
     StepTime,
 )
-from gridfoam.algorithm.result import residuals_met
+from gridfoam.algorithm.result import StageResult, residuals_met
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.discretization import FvDiscretization
@@ -66,22 +66,20 @@ class _AfterPressureEquations(IAfterPressureCorrection):
         self._dt = dt
 
     @override
-    def __call__(
-        self, state: CouplingState, records: list[SolveRecord]
-    ) -> CouplingState:
+    def __call__(self, state: CouplingState) -> StageResult:
         """Store the corrected flow and return the equations solved on it."""
         simulation = self._simulation
         simulation.store_coupling_state(state)
         before = dict(simulation.fields)
-        solve_equations(
-            simulation, EquationStage.AFTER_PRESSURE, self._dt, records
+        records = solve_equations(
+            simulation, EquationStage.AFTER_PRESSURE, self._dt
         )
         solved = {
             name: value
             for name, value in simulation.fields.items()
             if before.get(name) is not value
         }
-        return state.with_fields(solved)
+        return StageResult(state.with_fields(solved), records)
 
 
 @dataclass
@@ -311,13 +309,12 @@ class Simulation(ICase):
             Fields, fluxes and solve records after this step.
         """
         archive_equations(self, dt0)
-        records: list[SolveRecord] = []
-        solve_equations(self, EquationStage.BEFORE_MOMENTUM, dt, records)
+        records = solve_equations(self, EquationStage.BEFORE_MOMENTUM, dt)
         if self.algorithm is None:
-            solve_equations(self, EquationStage.AFTER_PRESSURE, dt, records)
+            records += solve_equations(self, EquationStage.AFTER_PRESSURE, dt)
         else:
-            records.extend(self._advance_flow(dt, dt0))
-        solve_equations(self, EquationStage.AFTER_TURBULENCE, dt, records)
+            records += self._advance_flow(dt, dt0)
+        records += solve_equations(self, EquationStage.AFTER_TURBULENCE, dt)
         converged = False
         simple = self.config.simulator.fv_solution.SIMPLE
         if simple is not None:
@@ -337,7 +334,7 @@ class Simulation(ICase):
             dt,
             dict(self.fields),
             dict(self.fluxes),
-            tuple(records),
+            records,
             converged,
             self.pressure_name,
         )
@@ -367,7 +364,7 @@ class Simulation(ICase):
         self.store_coupling_state(result.state)
         self.turbulence_state = result.state.turbulence_state
         self.sync_models()
-        return result.performances
+        return result.records
 
     def store_coupling_state(self, state: CouplingState) -> None:
         """Copy the flow and every named field of ``state`` onto the case.

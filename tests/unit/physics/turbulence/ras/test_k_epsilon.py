@@ -160,13 +160,11 @@ class TestNumerics:
             out = model.correct(
                 flow.velocity(RATE), flow.phi(), flow.state(k=K0, epsilon=EPS0)
             )
-            assert [record.name for record in out.performances] == [
+            assert [record.name for record in out.records] == [
                 "epsilon",
                 "k",
             ]
-            assert all(
-                record.performance.converged for record in out.performances
-            )
+            assert all(record.performance.converged for record in out.records)
 
     def test_the_stored_eddy_viscosity_drives_both_productions(
         self,

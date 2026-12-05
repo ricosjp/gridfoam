@@ -82,12 +82,12 @@ class GaussLaplacian(ILaplacianOperator):
         self.coeff = coeff
 
     @override
-    def assemble(self, gamma: CellField | float, psi: CellField) -> FvMatrix:
+    def assemble(self, gamma: CellField, psi: CellField) -> FvMatrix:
         scheme, coeff = self.scheme, self.coeff
         grid = psi.grid
         internal = grid.internal
         normal = scheme.sn_grad
-        gamma = _validated_diffusivity(gamma)
+        _validate_diffusivity(gamma)
         gamma_f = _internal_gamma(grid, gamma, scheme.is_harmonic())
         delta = internal_delta(
             grid,
@@ -152,7 +152,45 @@ def laplacian(
     coeff : float, optional
         Coefficient of a ``limited`` surface-normal scheme, in ``[0, 1]``.
     """
-    return GaussLaplacian(scheme, coeff=coeff).assemble(gamma, psi)
+    return GaussLaplacian(scheme, coeff=coeff).assemble(
+        uniform_diffusivity(gamma, psi.grid), psi
+    )
+
+
+def uniform_diffusivity(gamma: CellField | float, grid: IGrid) -> CellField:
+    """Promote a numeric diffusivity to a uniform calculated field.
+
+    Public operators accept a number for convenience; the assembly works
+    on fields only. A field is returned unchanged.
+
+    Parameters
+    ----------
+    gamma : CellField or float
+        Diffusivity. A number becomes a dimensionless field with the
+        same value on every cell and boundary face.
+    grid : IGrid
+        Mesh of the promoted field.
+
+    Returns
+    -------
+    CellField
+        ``gamma`` itself, or the uniform field built from the number.
+
+    Raises
+    ------
+    ValueError
+        The number is not finite.
+    """
+    if isinstance(gamma, CellField):
+        return gamma
+    value = float(gamma)
+    if not math.isfinite(value):
+        raise ValueError("laplacian diffusivity must be finite")
+    data = torch.full(
+        (grid.num_cells,), value, dtype=grid.dtype, device=grid.device
+    )
+    faces = FaceField.filled(grid, dimless, value=value)
+    return CellField.zeros(grid, dimless).as_calculated(data, faces, dimless)
 
 
 def boundary_flux(
@@ -186,13 +224,10 @@ def boundary_flux(
     """
     corrected = require_implicit_boundary(field)
     values = field.data if psi is None else psi
-    gamma = _validated_diffusivity(gamma)
     grid = field.grid
-    dimension = (
-        field.dimension
-        * dimLength
-        * (gamma.dimension if isinstance(gamma, CellField) else dimless)
-    )
+    gamma = uniform_diffusivity(gamma, grid)
+    _validate_diffusivity(gamma)
+    dimension = field.dimension * dimLength * gamma.dimension
     flux = FaceField.zeros(grid, dimension, tuple(values.shape[1:]))
     for kind, side in grid.boundary_keys:
         cells = grid.boundary_cells(kind, side)
@@ -205,7 +240,7 @@ def boundary_flux(
             explicit, owner
         )
         area = torch.linalg.vector_norm(grid.boundary_Sf(kind, side), dim=1)
-        scale = _side_gamma(gamma, grid, kind, side) * area
+        scale = _side_gamma(gamma, kind, side) * area
         flux = flux.with_boundary_side(
             kind, side, broadcast_to(scale, gradient) * gradient
         )
@@ -213,17 +248,10 @@ def boundary_flux(
 
 
 def _internal_gamma(
-    grid: IGrid, gamma: CellField | float, is_harmonic: bool
+    grid: IGrid, gamma: CellField, is_harmonic: bool
 ) -> Float[Tensor, " Fs"]:
     """Internal-face diffusivity.  ``gamma`` must already be validated."""
     internal = grid.internal
-    if not isinstance(gamma, CellField):
-        return torch.full(
-            (internal.num_single_faces,),
-            float(gamma),
-            dtype=grid.dtype,
-            device=grid.device,
-        )
     owner = gamma.data[internal.owner_s]
     neighbour = gamma.data[internal.neighbour_s]
     weight = internal.w_s
@@ -247,7 +275,7 @@ def _internal_gamma(
 
 
 def _add_boundary_laplacian(
-    matrix: FvMatrix, psi: CellField, gamma: CellField | float
+    matrix: FvMatrix, psi: CellField, gamma: CellField
 ) -> FvMatrix:
     corrected = require_implicit_boundary(psi)
     grid = psi.grid
@@ -255,7 +283,7 @@ def _add_boundary_laplacian(
         area = torch.linalg.vector_norm(grid.boundary_Sf(kind, side), dim=1)
         matrix = matrix.with_patch(
             grid.boundary_cells(kind, side),
-            _side_gamma(gamma, grid, kind, side) * area,
+            _side_gamma(gamma, kind, side) * area,
             corrected.gradient_internal.boundary_side(kind, side),
             corrected.gradient_boundary.boundary_side(kind, side),
         )
@@ -263,38 +291,19 @@ def _add_boundary_laplacian(
 
 
 def _side_gamma(
-    gamma: CellField | float,
-    grid: IGrid,
-    kind: BoundaryKind,
-    side: FaceSide,
+    gamma: CellField, kind: BoundaryKind, side: FaceSide
 ) -> Float[Tensor, " Fb"]:
     """Diffusivity on one boundary side. ``gamma`` is validated."""
-    if isinstance(gamma, CellField):
-        return require_boundary(gamma).psi.boundary_side(kind, side)
-    area = grid.boundary_Sf(kind, side)
-    return torch.full(
-        (area.shape[0],),
-        float(gamma),
-        dtype=area.dtype,
-        device=area.device,
-    )
+    return require_boundary(gamma).psi.boundary_side(kind, side)
 
 
-def _validated_diffusivity(
-    gamma: CellField | float,
-) -> CellField | float:
+def _validate_diffusivity(gamma: CellField) -> None:
     """Accept finite scalar coefficients, including signed Laplacians."""
-    if isinstance(gamma, CellField):
-        if gamma.component_shape != ():
-            raise ValueError(
-                "laplacian diffusivity must be a scalar, "
-                + f"got component shape {gamma.component_shape}"
-            )
-        values = (gamma.data, *require_boundary(gamma).psi.boundary_sides())
-        if any(not torch.isfinite(side).all() for side in values):
-            raise ValueError("laplacian diffusivity must be finite")
-        return gamma
-    value = float(gamma)
-    if not math.isfinite(value):
+    if gamma.component_shape != ():
+        raise ValueError(
+            "laplacian diffusivity must be a scalar, "
+            + f"got component shape {gamma.component_shape}"
+        )
+    values = (gamma.data, *require_boundary(gamma).psi.boundary_sides())
+    if any(not torch.isfinite(side).all() for side in values):
         raise ValueError("laplacian diffusivity must be finite")
-    return value

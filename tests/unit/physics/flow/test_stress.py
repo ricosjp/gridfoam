@@ -66,6 +66,21 @@ def _quadratic_velocity(grid: IGrid) -> CellField:
     )
 
 
+def _nu(grid: IGrid, value: float) -> CellField:
+    """Uniform viscosity with zero-gradient patches."""
+    return correct_boundary(
+        CellField.uniform(
+            grid,
+            value,
+            dimViscosity,
+            name=FieldName("nu"),
+            boundary_conditions={
+                name: ZeroGradientBC() for name in grid.patches
+            },
+        )
+    )
+
+
 def _core_mask(grid: IGrid) -> Tensor:
     """Cells two layers away from every x and y wall of the 8x8 grid."""
     x, y = grid.cell_centers[:, 0], grid.cell_centers[:, 1]
@@ -114,7 +129,9 @@ class TestNumerics:
                 Patch.Y_PLUS: _vector(2.0),
             },
         )
-        matrix = viscous_stress_divergence(velocity, 0.7, schemes)
+        matrix = viscous_stress_divergence(
+            velocity, _nu(velocity.grid, 0.7), schemes
+        )
         torch.testing.assert_close(
             matrix.source, torch.zeros_like(matrix.source)
         )
@@ -122,8 +139,9 @@ class TestNumerics:
     def test_matrix_has_no_implicit_part(
         self, schemes: FvDiscretization
     ) -> None:
+        grid = make_grid()
         matrix = viscous_stress_divergence(
-            _quadratic_velocity(make_grid()), 1.0, schemes
+            _quadratic_velocity(grid), _nu(grid, 1.0), schemes
         )
         torch.testing.assert_close(matrix.D(), torch.zeros_like(matrix.D()))
 
@@ -134,23 +152,12 @@ class TestNumerics:
         # div(nu*dev2(T(grad U))) for U = (x^2, 0, 0) is (2/3) nu x-hat.
         grid = make_grid((8, 8, 1))
         matrix = viscous_stress_divergence(
-            _quadratic_velocity(grid), nu, schemes
+            _quadratic_velocity(grid), _nu(grid, nu), schemes
         )
         mask = _core_mask(grid)
         expected = torch.zeros(int(mask.sum()), 3, dtype=DTYPE)
         expected[:, 0] = -grid.cell_volumes[mask] * (2.0 / 3.0) * nu
         torch.testing.assert_close(matrix.source[mask], expected)
-
-    def test_uniform_field_matches_the_float_viscosity(
-        self, schemes: FvDiscretization
-    ) -> None:
-        grid = make_grid((8, 8, 1))
-        velocity = _quadratic_velocity(grid)
-        nu = CellField.uniform(grid, 2.5, dimViscosity, name=FieldName("nu"))
-        torch.testing.assert_close(
-            viscous_stress_divergence(velocity, nu, schemes).source,
-            viscous_stress_divergence(velocity, 2.5, schemes).source,
-        )
 
     def test_viscosity_field_scales_the_stress_cell_by_cell(
         self, schemes: FvDiscretization
@@ -179,7 +186,9 @@ class TestNumerics:
         data = torch.zeros(grid.num_cells, 3, dtype=DTYPE)
         data[:, 0], data[:, 1] = -y, x
         velocity = _velocity(grid, data)
-        matrix = viscous_stress_divergence(velocity, 1.0, schemes)
+        matrix = viscous_stress_divergence(
+            velocity, _nu(velocity.grid, 1.0), schemes
+        )
         mask = _core_mask(grid)
         torch.testing.assert_close(
             matrix.source[mask], torch.zeros_like(matrix.source[mask])
@@ -191,7 +200,7 @@ class TestNumerics:
     ) -> None:
         def run(grid: IGrid) -> Tensor:
             return viscous_stress_divergence(
-                _quadratic_velocity(grid), 1.3, schemes
+                _quadratic_velocity(grid), _nu(grid, 1.3), schemes
             ).source
 
         assert_matches_cuda(run, make_grid((8, 8, 1)))
@@ -221,7 +230,9 @@ class TestNumerics:
         stress = gradient.transpose(-1, -2) - (2.0 / 3.0) * trace[
             :, None, None
         ] * torch.eye(3, dtype=DTYPE)
-        viscous = viscous_stress_divergence(velocity, 1.0, schemes).source
+        viscous = viscous_stress_divergence(
+            velocity, _nu(velocity.grid, 1.0), schemes
+        ).source
         reynolds = reynolds_divergence(velocity, stress, schemes).source
         mask = _core_mask(grid)
         torch.testing.assert_close(reynolds[mask], -viscous[mask])

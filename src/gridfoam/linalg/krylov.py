@@ -19,6 +19,7 @@ classes.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import override
 
 import torch
@@ -34,9 +35,8 @@ from gridfoam.linalg.interfaces import (
 )
 from gridfoam.linalg.ldu import LduSystem
 from gridfoam.linalg.performance import (
-    ScalarPerformance,
+    ResidualMonitor,
     SolverPerformance,
-    converged,
     is_singular,
     iteration_limit,
     norm_factor,
@@ -158,11 +158,15 @@ class PcgSolver(ILinearSolver):
         residual = source - ax
         norm = config.norm_type
         factor = norm_factor(system, psi, source, ax, norm)
-        initial = normalised_residual(residual, factor, norm)
-        done = converged(initial, initial, config.tolerance, config.rel_tol)
-        record = ScalarPerformance(initial, initial, converged=done)
+        monitor = ResidualMonitor(
+            normalised_residual(residual, factor, norm),
+            config.tolerance,
+            config.rel_tol,
+            config.min_iter,
+        )
+        record = monitor.start()
         name = config.solver.value
-        if config.min_iter == 0 and done:
+        if monitor.done_at_start:
             return psi, SolverPerformance.from_scalar(name, record)
         rho = psi.new_zeros(())
         direction = torch.zeros_like(psi)
@@ -180,19 +184,15 @@ class PcgSolver(ILinearSolver):
             product = system.amul(direction)
             denominator = torch.dot(product, direction)
             if is_singular((denominator.abs() / factor).item(), psi.dtype):
-                record.singular = True
+                record = record.as_singular()
                 break
             alpha = rho / denominator
             psi = psi + alpha * direction
             residual = residual - alpha * product
             count = n_iterations + 1
             final = normalised_residual(residual, factor, norm)
-            record.final_residual = final
-            record.n_iterations = count
-            record.converged = converged(
-                final, initial, config.tolerance, config.rel_tol
-            )
-            if record.converged and count >= config.min_iter:
+            record = monitor.update(final, count)
+            if monitor.stops(record):
                 break
         return psi, SolverPerformance.from_scalar(name, record)
 
@@ -298,11 +298,15 @@ class PBiCgSolver(ILinearSolver):
         residual = source - ax
         norm = config.norm_type
         factor = norm_factor(system, psi, source, ax, norm)
-        initial = normalised_residual(residual, factor, norm)
-        done = converged(initial, initial, config.tolerance, config.rel_tol)
-        record = ScalarPerformance(initial, initial, converged=done)
+        monitor = ResidualMonitor(
+            normalised_residual(residual, factor, norm),
+            config.tolerance,
+            config.rel_tol,
+            config.min_iter,
+        )
+        record = monitor.start()
         name = config.solver.value
-        if config.min_iter == 0 and done:
+        if monitor.done_at_start:
             return psi, SolverPerformance.from_scalar(name, record)
         transpose_residual = source - system.tmul(psi)
         rho = psi.new_zeros(())
@@ -328,7 +332,7 @@ class PBiCgSolver(ILinearSolver):
             transpose_product = system.tmul(transpose_direction)
             denominator = torch.dot(product, transpose_direction)
             if is_singular((denominator.abs() / factor).item(), psi.dtype):
-                record.singular = True
+                record = record.as_singular()
                 break
             alpha = rho / denominator
             psi = psi + alpha * direction
@@ -336,12 +340,8 @@ class PBiCgSolver(ILinearSolver):
             transpose_residual = transpose_residual - alpha * transpose_product
             count = n_iterations + 1
             final = normalised_residual(residual, factor, norm)
-            record.final_residual = final
-            record.n_iterations = count
-            record.converged = converged(
-                final, initial, config.tolerance, config.rel_tol
-            )
-            if record.converged and count >= config.min_iter:
+            record = monitor.update(final, count)
+            if monitor.stops(record):
                 break
         return psi, SolverPerformance.from_scalar(name, record)
 
@@ -446,11 +446,15 @@ class PBiCgStabSolver(ILinearSolver):
         residual = source - ax
         norm = config.norm_type
         factor = norm_factor(system, psi, source, ax, norm)
-        initial = normalised_residual(residual, factor, norm)
-        done = converged(initial, initial, config.tolerance, config.rel_tol)
-        record = ScalarPerformance(initial, initial, converged=done)
+        monitor = ResidualMonitor(
+            normalised_residual(residual, factor, norm),
+            config.tolerance,
+            config.rel_tol,
+            config.min_iter,
+        )
+        record = monitor.start()
         name = config.solver.value
-        if config.min_iter == 0 and done:
+        if monitor.done_at_start:
             return psi, SolverPerformance.from_scalar(name, record)
         initial_residual = residual.clone()
         direction = torch.zeros_like(psi)
@@ -464,13 +468,13 @@ class PBiCgStabSolver(ILinearSolver):
             rho_old = rho
             rho = torch.dot(initial_residual, residual)
             if is_singular(rho.abs().item(), psi.dtype):
-                record.singular = True
+                record = record.as_singular()
                 break
             if n_iterations == 0:
                 direction = residual
             else:
                 if is_singular(omega.abs().item(), psi.dtype):
-                    record.singular = True
+                    record = record.as_singular()
                     break
                 beta = (rho / rho_old) * (alpha / omega)
                 direction = residual + beta * (direction - omega * product)
@@ -478,7 +482,7 @@ class PBiCgStabSolver(ILinearSolver):
             product = system.amul(preconditioned)
             denominator = torch.dot(initial_residual, product)
             if is_singular((denominator.abs() / factor).item(), psi.dtype):
-                record.singular = True
+                record = record.as_singular()
                 break
             alpha = rho / denominator
             intermediate = residual - alpha * product
@@ -486,33 +490,28 @@ class PBiCgStabSolver(ILinearSolver):
             # An exact solution has no remaining search direction, even when
             # minIter asks for more iterations. Never divide by its zero norm.
             early = n_iterations + 1 >= config.min_iter or final == 0.0
-            if early and converged(
-                final, initial, config.tolerance, config.rel_tol
-            ):
+            if early and monitor.met(final):
                 psi = psi + alpha * preconditioned
-                record.final_residual = final
-                record.n_iterations = n_iterations + 1
-                record.converged = True
+                record = monitor.update(final, n_iterations + 1)
                 return psi, SolverPerformance.from_scalar(name, record)
             correction = preconditioner.apply(intermediate)
             search = system.amul(correction)
             search_norm = torch.dot(search, search)
             if is_singular(search_norm.item(), psi.dtype):
                 psi = psi + alpha * preconditioned
-                record.final_residual = final
-                record.n_iterations = n_iterations + 1
-                record.singular = True
+                record = replace(
+                    record,
+                    final_residual=final,
+                    n_iterations=n_iterations + 1,
+                    singular=True,
+                )
                 break
             omega = torch.dot(search, intermediate) / search_norm
             psi = psi + alpha * preconditioned + omega * correction
             residual = intermediate - omega * search
             count = n_iterations + 1
             final = normalised_residual(residual, factor, norm)
-            record.final_residual = final
-            record.n_iterations = count
-            record.converged = converged(
-                final, initial, config.tolerance, config.rel_tol
-            )
-            if record.converged and count >= config.min_iter:
+            record = monitor.update(final, count)
+            if monitor.stops(record):
                 break
         return psi, SolverPerformance.from_scalar(name, record)

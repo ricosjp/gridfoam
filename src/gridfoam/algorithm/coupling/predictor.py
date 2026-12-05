@@ -22,16 +22,16 @@ from gridfoam.algorithm.coupling.interfaces import (
 from gridfoam.algorithm.result import Prediction
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.core.fields import CellField, FaceField, require_boundary
-from gridfoam.equation.context import SolverContext
+from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.equation.solve import find_relaxation_factor
-from gridfoam.fv.interfaces import IDiscretization
+from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.linalg.performance import SolveRecord
+from gridfoam.linalg.performance import SolveRecord, SolveRecords
 from gridfoam.linalg.solve import solve
 from gridfoam.meta.config import BoussinesqConfig
-from gridfoam.meta.enums import EquationName, SolverGradMode
+from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import TEMPERATURE, VELOCITY
-from gridfoam.meta.term_names import OperatorWeights, buoyancy_name
+from gridfoam.meta.term_names import buoyancy_name
 from gridfoam.physics.flow.momentum import MomentumEquation
 from gridfoam.physics.heat.buoyancy import buoyancy_source
 from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
@@ -42,12 +42,12 @@ logger = logging.getLogger(__name__)
 
 
 def viscosity_for_momentum(
-    nu_eff: CellField | float,
+    nu_eff: CellField,
     turbulence_model: ITurbulenceModel | None,
     turbulence_state: TurbulenceState | None,
     velocity: CellField,
     phi: FaceField,
-) -> tuple[TurbulenceState | None, CellField | float]:
+) -> tuple[TurbulenceState | None, CellField]:
     """Return the viscosity the momentum equation should use.
 
     A turbulence model replaces ``nu_eff`` with the state's effective
@@ -55,7 +55,7 @@ def viscosity_for_momentum(
 
     Parameters
     ----------
-    nu_eff : CellField or float
+    nu_eff : CellField
         Viscosity supplied by the caller.
     turbulence_model : ITurbulenceModel or None
         Model stored on the driver.
@@ -70,7 +70,7 @@ def viscosity_for_momentum(
     -------
     turbulence_state : TurbulenceState or None
         State after ``momentum_viscosity``, or the state that was passed.
-    nu_eff : CellField or float
+    nu_eff : CellField
         Viscosity for the momentum predictor.
     """
     if turbulence_model is None or turbulence_state is None:
@@ -85,8 +85,7 @@ def viscosity_for_momentum(
 def momentum_buoyancy(
     temperature: CellField | None,
     heat: BoussinesqConfig | None,
-    scheme: IDiscretization,
-    operators: OperatorWeights,
+    context: SolverContext,
 ) -> Tensor | None:
     """Reconstruct buoyancy and apply its momentum operator weight.
 
@@ -96,10 +95,9 @@ def momentum_buoyancy(
         Temperature. Omitted buoyancy stays absent.
     heat : BoussinesqConfig or None
         Gravity and reference height.
-    scheme : IDiscretization
-        Surface-normal gradient for the density ratio.
-    operators : mapping
-        Weights keyed by ``(equation name, term name)``.
+    context : SolverContext
+        Surface-normal gradient for the density ratio and the momentum
+        operator weights.
 
     Returns
     -------
@@ -108,21 +106,18 @@ def momentum_buoyancy(
     """
     if heat is None or temperature is None:
         return None
-    buoyancy = buoyancy_source(temperature, heat, scheme)
-    weight = operators.get((EquationName.MOMENTUM, buoyancy_name()))
+    buoyancy = buoyancy_source(temperature, heat, context.scheme)
+    weight = context.operators.get((EquationName.MOMENTUM, buoyancy_name()))
     if weight is None:
         return buoyancy
     return weight * buoyancy
 
 
 def assemble_momentum(
-    velocity: CellField,
-    phi: FaceField,
-    nu_eff: CellField | float,
+    state: CouplingState,
     context: SolverContext,
     time: StepTime,
-    *,
-    final: bool,
+    solve_pass: SolvePass,
 ) -> tuple[MomentumEquation, CellField, FvMatrix]:
     """Relaxed momentum matrix without the pressure gradient or buoyancy.
 
@@ -132,19 +127,16 @@ def assemble_momentum(
 
     Parameters
     ----------
-    velocity : CellField
-        Momentum unknown whose boundaries are corrected before assembly.
-    phi : FaceField
-        Convecting flux used to assemble momentum.
-    nu_eff : CellField or float
-        Effective kinematic viscosity of the momentum equation.
+    state : CouplingState
+        Velocity, whose boundaries are corrected before assembly, the
+        convecting flux and the effective viscosity.
     context : SolverContext
         Discretisation, relaxation, term weights under the fixed
         ``MOMENTUM`` name and the momentum history.
     time : StepTime
         Step widths; ``dt=None`` omits the time derivative.
-    final : bool
-        Select the ``Final`` relaxation entry.
+    solve_pass : SolvePass
+        Selects the ``Final`` relaxation entry.
 
     Returns
     -------
@@ -155,13 +147,11 @@ def assemble_momentum(
     matrix : FvMatrix
         Relaxed operator.
     """
-    equation = MomentumEquation(
-        context.scheme, phi, nu_eff, operators=context.operators
-    )
+    equation = MomentumEquation(context.scheme, state.phi, state.nu_eff)
     # Boundary values must match the matrix coefficients.
-    velocity = equation.correct(velocity)
+    velocity = equation.correct(state.velocity)
     # Convection, diffusion and ddt. Pressure and buoyancy are not in it.
-    matrix = equation.matrix(
+    matrix = WeightedEquation(equation, context.operators).matrix(
         velocity,
         dt=time.dt,
         r_delta_t=time.r_delta_t,
@@ -171,7 +161,7 @@ def assemble_momentum(
     factor = find_relaxation_factor(
         context.solution.relaxation_factors.equations,
         velocity.name or VELOCITY,
-        final=final,
+        final=solve_pass.final,
     )
     if factor is not None:
         matrix = matrix.relaxed(factor, velocity.data)
@@ -179,17 +169,13 @@ def assemble_momentum(
 
 
 def solve_momentum_predictor(
-    velocity: CellField,
-    pressure: CellField,
-    phi: FaceField,
-    nu_eff: CellField | float,
+    state: CouplingState,
     context: SolverContext,
     time: StepTime,
+    solve_pass: SolvePass,
     *,
-    final: bool,
     buoyancy: Float[Tensor, "C 3"] | None = None,
-    grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-) -> tuple[CellField, FvMatrix, list[SolveRecord]]:
+) -> tuple[CellField, FvMatrix, SolveRecords]:
     """Solve the momentum predictor on the relaxed momentum matrix.
 
     The pressure gradient and the Boussinesq body force are added only
@@ -198,26 +184,18 @@ def solve_momentum_predictor(
 
     Parameters
     ----------
-    velocity : CellField
-        Momentum unknown whose boundaries are corrected before assembly.
-    pressure : CellField
-        Pressure whose gradient is a source of the predictor only.
-    phi : FaceField
-        Convecting flux used to assemble momentum.
-    nu_eff : CellField or float
-        Effective kinematic viscosity of the momentum equation.
+    state : CouplingState
+        Velocity, pressure, convecting flux and effective viscosity. The
+        pressure gradient is a source of the predictor only.
     context : SolverContext
         Discretisation, velocity solver and relaxation, term weights
         under the fixed ``MOMENTUM`` name and the momentum history.
     time : StepTime
         Step widths; ``dt=None`` omits the time derivative.
-    final : bool
-        Select the ``Final`` solver and relaxation entries.
+    solve_pass : SolvePass
+        ``Final`` entries and the differentiation of the solve.
     buoyancy : Tensor, optional
         Cell body force added only on the matrix that is solved.
-    grad_mode : SolverGradMode, optional
-        ``adjoint`` uses one transposed solve; ``unrolled`` records the
-        Krylov iteration.
 
     Returns
     -------
@@ -225,14 +203,14 @@ def solve_momentum_predictor(
         Solved, boundary-corrected velocity.
     matrix : FvMatrix
         Relaxed operator without the pressure gradient or buoyancy.
-    records : list of SolveRecord
+    records : tuple of SolveRecord
         The predictor solve.
     """
     equation, velocity, momentum_matrix = assemble_momentum(
-        velocity, phi, nu_eff, context, time, final=final
+        state, context, time, solve_pass
     )
     # A U = H(U) - grad(p) + buoyancy. Sources are integrated over V.
-    gradient = context.scheme.fvc.grad(pressure)
+    gradient = context.scheme.fvc.grad(state.pressure)
     volume = broadcast_to(velocity.grid.cell_volumes, gradient)
     source = -volume * gradient
     if buoyancy is not None:
@@ -246,13 +224,13 @@ def solve_momentum_predictor(
     logger.info("Solving for %s", name)
     values, performance = solve(
         predictor_matrix,
-        context.solution.solver(name, final=final),
+        context.solution.solver(name, final=solve_pass.final),
         velocity.data,
-        grad_mode=grad_mode,
+        grad_mode=solve_pass.grad_mode,
     )
     performance.log(name)
     velocity = equation.correct(velocity.with_data(values))
-    return velocity, momentum_matrix, [SolveRecord(name, performance)]
+    return velocity, momentum_matrix, (SolveRecord(name, performance),)
 
 
 class TurbulentViscosity(IViscosityStage):
@@ -297,22 +275,12 @@ class MomentumAssembler(IMomentumPredictor):
 
     @override
     def predict(
-        self,
-        state: CouplingState,
-        time: StepTime,
-        *,
-        final: bool,
-        grad_mode: SolverGradMode,
+        self, state: CouplingState, time: StepTime, solve_pass: SolvePass
     ) -> Prediction:
         _, velocity, matrix = assemble_momentum(
-            state.velocity,
-            state.phi,
-            state.nu_eff,
-            self.context,
-            time,
-            final=final,
+            state, self.context, time, solve_pass
         )
-        return Prediction(velocity, matrix, [])
+        return Prediction(velocity, matrix, ())
 
 
 class MomentumPredictor(IMomentumPredictor):
@@ -337,29 +305,13 @@ class MomentumPredictor(IMomentumPredictor):
 
     @override
     def predict(
-        self,
-        state: CouplingState,
-        time: StepTime,
-        *,
-        final: bool,
-        grad_mode: SolverGradMode,
+        self, state: CouplingState, time: StepTime, solve_pass: SolvePass
     ) -> Prediction:
         context = self.context
         buoyancy = momentum_buoyancy(
-            state.fields.get(TEMPERATURE),
-            self.heat,
-            context.scheme,
-            context.operators,
+            state.fields.get(TEMPERATURE), self.heat, context
         )
         velocity, matrix, records = solve_momentum_predictor(
-            state.velocity,
-            state.pressure,
-            state.phi,
-            state.nu_eff,
-            context,
-            time,
-            final=final,
-            buoyancy=buoyancy,
-            grad_mode=grad_mode,
+            state, context, time, solve_pass, buoyancy=buoyancy
         )
         return Prediction(velocity, matrix, records)

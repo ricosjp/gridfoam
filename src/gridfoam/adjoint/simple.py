@@ -30,7 +30,7 @@ class SimpleInputs:
 
     algorithm: IFlowAlgorithm
     state: FlowState
-    nu_eff: CellField | float
+    nu_eff: CellField
 
 
 class SimpleProblem(IFixedPointProblem):
@@ -67,10 +67,7 @@ class SimpleProblem(IFixedPointProblem):
             raise ValueError(
                 "SimpleProblem requires a fixed grid; setup changed it"
             )
-        if (
-            isinstance(inputs.nu_eff, CellField)
-            and inputs.nu_eff.grid is not self.grid
-        ):
+        if inputs.nu_eff.grid is not self.grid:
             raise ValueError("viscosity and flow state must share one grid")
         return inputs
 
@@ -103,7 +100,7 @@ class SimpleProblem(IFixedPointProblem):
                 )
         failed = [
             record.name
-            for record in result.performances
+            for record in result.records
             if not record.performance.converged
         ]
         if failed:

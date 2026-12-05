@@ -13,6 +13,7 @@ from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.fv.discretization import FvDiscretization
+from gridfoam.fv.operators.laplacian import laplacian
 from gridfoam.meta.config.fvschemes import FvSchemesConfig
 from gridfoam.meta.enums import (
     DdtScheme,
@@ -124,6 +125,26 @@ class TestNumerics:
         method = getattr(discretization, reader)
         args = (key,) if isinstance(key, str) else key
         assert method(*args).scheme is expected
+
+    def test_numeric_diffusivity_selects_the_unknown_only_entry(
+        self,
+    ) -> None:
+        # Only laplacian(T) is usable, so any other key raises. A number
+        # must keep that key after it is promoted to a field.
+        schemes = FvSchemesConfig.model_validate(
+            {
+                "laplacianSchemes": {
+                    "default": "none",
+                    "laplacian(T)": "Gauss linear corrected",
+                }
+            }
+        )
+        grid = make_grid((4, 4, 1))
+        field = linear_scalar_field(grid).with_name(field_name("T"))
+        matrix = FvDiscretization(schemes).fvm.laplacian(2.0, field)
+        expected = laplacian(2.0, field, LaplacianScheme.GAUSS_LINEAR_CORRECTED)
+        torch.testing.assert_close(matrix.D(), expected.D())
+        torch.testing.assert_close(matrix.source, expected.source)
 
     def test_linear_interpolation_is_accepted(self) -> None:
         assert FvDiscretization(_config()).interpolation_scheme("T") is None

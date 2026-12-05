@@ -23,6 +23,7 @@ Drivers and state
    CouplingState
    StepTime
    AlgorithmResult
+   StageResult
    IFlowAlgorithm
    CouplingIteration
 

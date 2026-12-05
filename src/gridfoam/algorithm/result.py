@@ -9,8 +9,8 @@ from gridfoam.algorithm.state import CouplingState
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.performance import (
-    Performances,
     SolveRecord,
+    SolveRecords,
     SolverPerformance,
 )
 from gridfoam.meta.config import ResidualControlMap
@@ -27,13 +27,13 @@ class Prediction:
         predictor solve is off.
     matrix : FvMatrix
         Relaxed momentum operator without pressure gradient or buoyancy.
-    records : list of SolveRecord
-        The predictor solve, or an empty list. Later stages append to it.
+    records : tuple of SolveRecord
+        The predictor solve, or nothing when the solve is off.
     """
 
     velocity: CellField
     matrix: FvMatrix
-    records: list[SolveRecord]
+    records: SolveRecords
 
 
 @dataclass(frozen=True)
@@ -46,14 +46,30 @@ class FlowStep:
         Fields after this correction.
     phi : FaceField
         Corrected scalar volume flux.
-    performances : list of SolveRecord
+    records : tuple of SolveRecord
         Linear solves performed by this correction, in order.
     """
 
     velocity: CellField
     pressure: CellField
     phi: FaceField
-    performances: list[SolveRecord]
+    records: SolveRecords
+
+
+@dataclass(frozen=True)
+class StageResult:
+    """State and solve records returned by one stage of an iteration.
+
+    Attributes
+    ----------
+    state : CouplingState
+        Fields after the stage.
+    records : tuple of SolveRecord
+        Linear solves of this stage, in order; empty when it solved none.
+    """
+
+    state: CouplingState
+    records: SolveRecords = ()
 
 
 @dataclass(frozen=True)
@@ -65,7 +81,7 @@ class AlgorithmResult:
     state : CouplingState
         Velocity, pressure, flux and model fields after the step. With
         Boussinesq heat the pressure is ``p_rgh``.
-    performances : tuple of SolveRecord
+    records : tuple of SolveRecord
         Momentum predictor, heat, each pressure solve and turbulence, in
         order. The pressure name is repeated once per linear solve.
     converged : bool
@@ -76,7 +92,7 @@ class AlgorithmResult:
     """
 
     state: CouplingState
-    performances: Performances
+    records: SolveRecords
     converged: bool
     n_iterations: int
 

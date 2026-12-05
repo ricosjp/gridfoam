@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import torch
 from jaxtyping import Float
@@ -34,12 +34,12 @@ NORM_SMALL = 1e-20
 _VECTOR_SUFFIXES = ("x", "y", "z")
 
 
-@dataclass
+@dataclass(frozen=True)
 class ScalarPerformance:
-    """Residual of one scalar unknown while it is being solved.
+    """Residual record of one scalar unknown.
 
-    Update ``final_residual``, ``n_iterations``, ``converged``, and
-    ``singular`` in the iteration loop. The initial residual stays fixed.
+    An iteration loop replaces the record through
+    :class:`ResidualMonitor`; the initial residual stays fixed.
     """
 
     initial_residual: float
@@ -47,6 +47,104 @@ class ScalarPerformance:
     n_iterations: int = 0
     converged: bool = False
     singular: bool = False
+
+    def as_singular(self) -> ScalarPerformance:
+        """Return this record marked as stopped on a singular pivot.
+
+        Returns
+        -------
+        ScalarPerformance
+            The same residuals and count with ``singular`` set.
+        """
+        return replace(self, singular=True)
+
+
+@dataclass(frozen=True)
+class ResidualMonitor:
+    """Convergence test of one scalar solve against its initial residual.
+
+    Attributes
+    ----------
+    initial : float
+        Normalised residual before the first iteration.
+    tolerance : float
+        Absolute limit of the normalised residual.
+    rel_tol : float
+        Limit relative to ``initial``, active above ``NORM_SMALL``.
+    min_iter : int, optional
+        Iterations performed before a converged residual may stop.
+    """
+
+    initial: float
+    tolerance: float
+    rel_tol: float
+    min_iter: int = 0
+
+    def met(self, final: float) -> bool:
+        """Whether ``final`` meets either tolerance.
+
+        Parameters
+        ----------
+        final : float
+            Normalised residual to test.
+
+        Returns
+        -------
+        bool
+            Result of :func:`converged` against ``initial``.
+        """
+        return converged(final, self.initial, self.tolerance, self.rel_tol)
+
+    def start(self) -> ScalarPerformance:
+        """Record before the first iteration.
+
+        Returns
+        -------
+        ScalarPerformance
+            Initial and final residual ``initial``, zero iterations.
+        """
+        return ScalarPerformance(
+            self.initial, self.initial, converged=self.met(self.initial)
+        )
+
+    @property
+    def done_at_start(self) -> bool:
+        """Whether the solve may return before any iteration."""
+        return self.min_iter == 0 and self.met(self.initial)
+
+    def update(self, final: float, n_iterations: int) -> ScalarPerformance:
+        """Record after ``n_iterations`` with residual ``final``.
+
+        Parameters
+        ----------
+        final : float
+            Normalised residual after the iteration.
+        n_iterations : int
+            Iterations performed so far.
+
+        Returns
+        -------
+        ScalarPerformance
+            Record whose ``converged`` is :meth:`met` of ``final``.
+        """
+        return ScalarPerformance(
+            self.initial, final, n_iterations, converged=self.met(final)
+        )
+
+    def stops(self, record: ScalarPerformance) -> bool:
+        """Whether the loop ends after ``record``.
+
+        Parameters
+        ----------
+        record : ScalarPerformance
+            Latest record of this solve.
+
+        Returns
+        -------
+        bool
+            True once converged after at least ``min_iter`` iterations.
+        """
+        return record.converged and record.n_iterations >= self.min_iter
 
 
 @dataclass(frozen=True)
@@ -190,7 +288,7 @@ class SolveRecord:
     performance: SolverPerformance
 
 
-type Performances = tuple[SolveRecord, ...]
+type SolveRecords = tuple[SolveRecord, ...]
 
 
 def component_field_names(field: str, n_components: int) -> tuple[str, ...]:

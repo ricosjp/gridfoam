@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from functools import partial
+from typing import TYPE_CHECKING, override
 
 import pytest
 import torch
@@ -18,9 +19,13 @@ from gridfoam.boundary.conditions.wall import (
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
+from gridfoam.equation.interfaces import IEquation
+from gridfoam.equation.weighted import FixedCells, WeightedEquation
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.matrix import FvMatrix
+from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.fv.operators.flux import flux
+from gridfoam.linalg.performance import SolverPerformance
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import FvSolutionConfig
 from gridfoam.meta.enums import DomainBoundaryPatch as Patch
@@ -28,6 +33,7 @@ from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import FieldName
 from gridfoam.meta.term_names import (
     EquationKey,
+    OperatorWeights,
     TermName,
 )
 from gridfoam.physics.turbulence._fields import (
@@ -45,7 +51,6 @@ from gridfoam.physics.turbulence._wall import (
     pin_wall_cells,
     wall_generation,
 )
-from gridfoam.physics.turbulence.equation import solve_transport
 from gridfoam.utils.dimensions import (
     dimless,
     dimTurbulentDissipationRate,
@@ -94,6 +99,53 @@ def _decay_terms(
         SINK: zero.sp(torch.full_like(volume, coefficient)),
         SOURCE: zero.add_source(volume * source),
     }
+
+
+class _Terms(IEquation):
+    """Fixed term matrices of the k equation."""
+
+    def __init__(self, terms: dict[TermName, FvMatrix]) -> None:
+        self.terms = terms
+
+    @property
+    @override
+    def name(self) -> EquationName:
+        return EquationName.TURBULENT_KINETIC_ENERGY
+
+    @override
+    def correct(self, field: CellField) -> CellField:
+        return field
+
+    @override
+    def assemble(
+        self,
+        field: CellField,
+        *,
+        dt: float | None = None,
+        r_delta_t: Tensor | CellField | None = None,
+        memory: CrankNicolsonMemory | None = None,
+    ) -> dict[TermName, FvMatrix]:
+        return self.terms
+
+
+def _solve_bounded(
+    flow: ShearFlow,
+    field: CellField,
+    provider: SolverProvider,
+    weights: OperatorWeights,
+    *,
+    floor: float,
+    fixed: FixedCells | None = None,
+) -> tuple[CellField, SolverPerformance]:
+    """Solve the decay terms the way a turbulence field is solved."""
+    equation = WeightedEquation(
+        _Terms(_decay_terms(flow, 2.0, 3.0)),
+        weights,
+        fixed=fixed,
+        finish=partial(clamp_and_correct, floor=floor, phi=flow.phi()),
+    )
+    result = equation.solve(field, provider)
+    return result.field, result.performance
 
 
 def _provider(relaxation: float | None = None) -> SolverProvider:
@@ -408,15 +460,8 @@ class TestNumerics:
     ) -> None:
         # 2 phi = 3 gives 1.5 in every cell.
         field = flow.scalar("k", 1.0, dimTurbulentKineticEnergy)
-        solved, performance = solve_transport(
-            field,
-            _decay_terms(flow, 2.0, 3.0),
-            flow.phi(),
-            _provider(),
-            {},
-            equation_name=EquationName.TURBULENT_KINETIC_ENERGY,
-            final=False,
-            floor=floor,
+        solved, performance = _solve_bounded(
+            flow, field, _provider(), {}, floor=floor
         )
         torch.testing.assert_close(
             solved.data, torch.full((flow.grid.num_cells,), 1.5, dtype=DTYPE)
@@ -431,16 +476,7 @@ class TestNumerics:
             (EquationName.TURBULENT_KINETIC_ENERGY, SOURCE): torch.tensor(2.0),
             (EquationName.DISSIPATION_RATE, SINK): torch.tensor(100.0),
         }
-        solved, _ = solve_transport(
-            field,
-            _decay_terms(flow, 2.0, 3.0),
-            flow.phi(),
-            _provider(),
-            weights,
-            equation_name=EquationName.TURBULENT_KINETIC_ENERGY,
-            final=False,
-            floor=0.0,
-        )
+        solved, _ = _solve_bounded(flow, field, _provider(), weights, floor=0.0)
         torch.testing.assert_close(
             solved.data, torch.full((flow.grid.num_cells,), 3.0, dtype=DTYPE)
         )
@@ -450,16 +486,7 @@ class TestNumerics:
     ) -> None:
         # alpha = 0.5: phi = alpha * 1.5 + (1 - alpha) * phi_old.
         field = flow.scalar("k", 1.0, dimTurbulentKineticEnergy)
-        solved, _ = solve_transport(
-            field,
-            _decay_terms(flow, 2.0, 3.0),
-            flow.phi(),
-            _provider(0.5),
-            {},
-            equation_name=EquationName.TURBULENT_KINETIC_ENERGY,
-            final=False,
-            floor=0.0,
-        )
+        solved, _ = _solve_bounded(flow, field, _provider(0.5), {}, floor=0.0)
         torch.testing.assert_close(
             solved.data,
             torch.full(
@@ -471,16 +498,8 @@ class TestNumerics:
         field = flow.scalar("k", 1.0, dimTurbulentKineticEnergy)
         cells = torch.tensor([0, 7], dtype=torch.long)
         values = torch.tensor([7.0, 9.0], dtype=DTYPE)
-        solved, _ = solve_transport(
-            field,
-            _decay_terms(flow, 2.0, 3.0),
-            flow.phi(),
-            _provider(),
-            {},
-            equation_name=EquationName.TURBULENT_KINETIC_ENERGY,
-            final=False,
-            floor=0.0,
-            fixed=(cells, values),
+        solved, _ = _solve_bounded(
+            flow, field, _provider(), {}, floor=0.0, fixed=(cells, values)
         )
         torch.testing.assert_close(solved.data[cells], values)
         others = torch.ones(flow.grid.num_cells, dtype=torch.bool)

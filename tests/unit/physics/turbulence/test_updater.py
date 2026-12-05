@@ -138,7 +138,7 @@ class TestNumerics:
             _k_epsilon_state(flow),
             flow.velocity(),
             flow.phi(),
-            performances=records,
+            records=records,
         )
         nut = CMU * 2.0**2 / 0.5
         assert rebuilt.nut is not None
@@ -149,7 +149,7 @@ class TestNumerics:
         )
         assert rebuilt.nut.name == "nut"
         assert rebuilt.nu_eff.name == "nuEff"
-        assert rebuilt.performances == records
+        assert rebuilt.records == records
         assert rebuilt.nu_eff.boundary is not None
         assert rebuilt.nu_eff.boundary.values is not None
 

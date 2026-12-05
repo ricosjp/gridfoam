@@ -50,7 +50,7 @@ class CouplingState:
     velocity: CellField
     pressure: CellField
     phi: FaceField
-    nu_eff: CellField | float
+    nu_eff: CellField
     turbulence_state: TurbulenceState | None = None
     fields: Mapping[FieldName, CellField] = field(
         default_factory=lambda: MappingProxyType({})

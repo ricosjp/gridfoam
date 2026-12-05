@@ -21,29 +21,24 @@ from gridfoam.boundary.correct import (
 )
 from gridfoam.core.fields import CellField, FaceField, require_boundary
 from gridfoam.core.grid.interfaces import IGrid
-from gridfoam.equation.interfaces import EquationResult, IEquation
-from gridfoam.equation.solve import solve_equation, weighted_matrix
+from gridfoam.equation.interfaces import IEquation
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.interpolate.weights import linear_face_values
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory
-from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.meta.config.property import BoussinesqConfig
 from gridfoam.meta.enums import (
     BoundaryKind,
     EquationName,
     FaceSide,
-    SolverGradMode,
 )
 from gridfoam.meta.field_names import (
     ALPHA_EFF,
     ALPHA_T,
-    NU,
     TEMPERATURE,
     VISCOSITY,
 )
 from gridfoam.meta.term_names import (
-    OperatorWeights,
     TermName,
     ddt_name,
     div_name,
@@ -68,7 +63,7 @@ from gridfoam.utils.dimensions import (
 def refresh_alphat(
     alphat: CellField,
     phi: FaceField,
-    molecular: CellField | float,
+    molecular: CellField,
     eddy: CellField | None,
     k: CellField | None,
     heat: BoussinesqConfig,
@@ -81,7 +76,7 @@ def refresh_alphat(
         Turbulent thermal diffusivity whose cell values are replaced.
     phi : FaceField
         Volumetric flux used by ``inletOutlet`` boundaries.
-    molecular : CellField or float
+    molecular : CellField
         Laminar kinematic viscosity supplied to the wall function.
     eddy : CellField or None
         Turbulent viscosity ``nut``, or ``None`` to set ``alphat`` to zero.
@@ -109,7 +104,7 @@ def refresh_alphat(
         alphat,
         BoundaryInputs(
             phi=phi,
-            nu=as_cell_viscosity(molecular, alphat.grid),
+            nu=_checked_viscosity(molecular),
             k=k,
             pr=pr,
             prt=prt,
@@ -124,19 +119,17 @@ class TemperatureEquation(IEquation):
         self,
         scheme: IDiscretization,
         phi: FaceField,
-        molecular: CellField | float,
+        molecular: CellField,
         eddy: CellField | None,
         heat: BoussinesqConfig,
         *,
-        operators: OperatorWeights | None = None,
         alphat: CellField | None = None,
         radiation: RadiationState | None = None,
     ) -> None:
         self.scheme, self.phi = scheme, phi
         self.molecular, self.eddy, self.heat = molecular, eddy, heat
-        self.operators = {} if operators is None else operators
         self.alphat, self.radiation = alphat, radiation
-        self.nu = as_cell_viscosity(molecular, phi.grid)
+        self.nu = _checked_viscosity(molecular)
         self.pr = self.nu.data.new_full((), heat.pr)
         self.prt = self.nu.data.new_full((), heat.prt)
         self.rho_cp = self.nu.data.new_full((), heat.rho_cp_ref)
@@ -202,94 +195,9 @@ class TemperatureEquation(IEquation):
         }
         return terms
 
-    def matrix(
-        self,
-        field: CellField,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
-    ) -> FvMatrix:
-        """Assemble a boundary-corrected field and apply term weights.
-
-        Parameters
-        ----------
-        field : CellField
-            Temperature corrected at the boundary before assembly.
-        dt : float, optional
-            Time-step width passed to ``ddt``, or ``None`` to omit it.
-        r_delta_t : Tensor or CellField, optional
-            Cell-wise inverse time steps for ``localEuler``.
-        memory : CrankNicolsonMemory, optional
-            Persistent derivative history for ``ddt``.
-
-        Returns
-        -------
-        FvMatrix
-            Weighted sum of the temperature terms.
-        """
-        return weighted_matrix(
-            self,
-            field,
-            self.operators,
-            dt=dt,
-            r_delta_t=r_delta_t,
-            memory=memory,
-        )
-
-    def solve(
-        self,
-        field: CellField,
-        solution: ISolverProvider,
-        *,
-        dt: float | None = None,
-        final: bool = False,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> EquationResult:
-        """Assemble, weight, relax and solve the temperature equation.
-
-        Parameters
-        ----------
-        field : CellField
-            Initial temperature whose boundaries are corrected before
-            assembly and again on the solved field.
-        solution : ISolverProvider
-            Solver and relaxation settings selected by ``field.name``.
-        dt : float, optional
-            Time-step width passed to ``ddt``, or ``None`` to omit it.
-        final : bool, optional
-            Select the ``Final`` solver and relaxation entries.
-        r_delta_t : Tensor or CellField, optional
-            Cell-wise inverse time steps for ``localEuler``.
-        memory : CrankNicolsonMemory, optional
-            Persistent derivative history for ``ddt``.
-        grad_mode : SolverGradMode, optional
-            ``adjoint`` uses one transposed solve, and ``unrolled``
-            records a Krylov iteration.
-
-        Returns
-        -------
-        EquationResult
-            Solved temperature, linear-solve report and unweighted term
-            matrices.
-        """
-        return solve_equation(
-            self,
-            field,
-            solution,
-            self.operators,
-            dt=dt,
-            final=final,
-            r_delta_t=r_delta_t,
-            memory=memory,
-            grad_mode=grad_mode,
-        )
-
 
 def _alpha_eff(
-    molecular: CellField | float,
+    molecular: CellField,
     eddy: CellField | None,
     heat: BoussinesqConfig,
     grid: IGrid,
@@ -301,10 +209,10 @@ def _alpha_eff(
     Forms ``nu/Pr + alphat`` (laminar plus turbulent) with a calculated
     boundary so face values stay consistent with the cells.
     """
-    nu, nu_b = _cell_and_face_viscosity(molecular, grid)
+    nu, nu_b = _cell_and_face_viscosity(molecular)
     pr = nu.new_full((), heat.pr)
     if alphat is not None:
-        turb, turb_b = _cell_and_face_viscosity(alphat, grid)
+        turb, turb_b = _cell_and_face_viscosity(alphat)
     elif eddy is None:
         turb = torch.zeros_like(nu)
         turb_b = FaceField.filled(
@@ -312,7 +220,7 @@ def _alpha_eff(
         )
     else:
         prt = nu.new_full((), heat.prt)
-        nut, nut_b = _cell_and_face_viscosity(eddy, grid)
+        nut, nut_b = _cell_and_face_viscosity(eddy)
         turb = nut / prt
         # A wall nut may be negative to match the momentum wall shear;
         # it carries no heat, so the wall diffusivity stays molecular.
@@ -324,45 +232,15 @@ def _alpha_eff(
     ).as_calculated(data, psi, dimThermalDiffusivity)
 
 
-def as_cell_viscosity(molecular: CellField | float, grid: IGrid) -> CellField:
-    """Molecular viscosity as a cell field for heat boundary evaluation.
-
-    Parameters
-    ----------
-    molecular : CellField or float
-        Laminar kinematic viscosity, as a field or a single number.
-    grid : IGrid
-        Mesh used to build a uniform field from a number.
-
-    Returns
-    -------
-    CellField
-        Cell viscosity, uniform on cells and faces when built from a
-        number.
-    """
-    if isinstance(molecular, CellField):
-        assert_compatible(
-            molecular.dimension, dimViscosity, "molecular viscosity"
-        )
-        return molecular
-    data = grid.cell_volumes.new_full((grid.num_cells,), float(molecular))
-    faces = FaceField.filled(
-        grid, dimViscosity, value=float(molecular), name=NU
-    )
-    return CellField.zeros(grid, dimension=dimViscosity, name=NU).as_calculated(
-        data, faces, dimViscosity
-    )
+def _checked_viscosity(molecular: CellField) -> CellField:
+    """Return ``molecular`` after checking it is a kinematic viscosity."""
+    assert_compatible(molecular.dimension, dimViscosity, "molecular viscosity")
+    return molecular
 
 
 def _cell_and_face_viscosity(
-    value: CellField | float, grid: IGrid
+    value: CellField,
 ) -> tuple[Float[Tensor, " C"], FaceField]:
-    if not isinstance(value, CellField):
-        number = float(value)
-        return (
-            grid.cell_volumes.new_full((grid.num_cells,), number),
-            FaceField.filled(grid, dimViscosity, value=number, name=VISCOSITY),
-        )
     assert_compatible(value.dimension, dimViscosity, value.name or VISCOSITY)
     if value.boundary is None:
         if not value.is_scalar:

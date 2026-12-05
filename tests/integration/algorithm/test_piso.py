@@ -66,7 +66,7 @@ class TestNumerics:
         assert state.time == pytest.approx(DELTA_T)
         assert state.converged is False
         pressure_solves = [
-            record for record in state.performances if record.name == PRESSURE
+            record for record in state.records if record.name == PRESSURE
         ]
         assert len(pressure_solves) == n_correctors
 

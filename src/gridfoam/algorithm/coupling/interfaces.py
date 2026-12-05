@@ -22,11 +22,10 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from enum import StrEnum
 
-from gridfoam.algorithm.result import FlowStep, Prediction
+from gridfoam.algorithm.result import FlowStep, Prediction, StageResult
 from gridfoam.algorithm.state import CouplingState, StepTime
+from gridfoam.equation.context import SolvePass
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.linalg.performance import SolveRecord
-from gridfoam.meta.enums import SolverGradMode
 
 
 class TurbulencePolicy(StrEnum):
@@ -86,9 +85,7 @@ class IMomentumPredictor(ABC):
         self,
         state: CouplingState,
         time: StepTime,
-        *,
-        final: bool,
-        grad_mode: SolverGradMode,
+        solve_pass: SolvePass,
     ) -> Prediction:
         """Assemble momentum on the current flux and predict velocity.
 
@@ -98,10 +95,8 @@ class IMomentumPredictor(ABC):
             Fields after the viscosity stage.
         time : StepTime
             Step widths; ``dt=None`` omits the time derivative.
-        final : bool
-            Select ``Final`` solvers and relaxation.
-        grad_mode : SolverGradMode
-            Adjoint or unrolled linear solve.
+        solve_pass : SolvePass
+            ``Final`` entries and the differentiation of the solves.
 
         Returns
         -------
@@ -145,11 +140,8 @@ class ICoupledStage(ABC):
         self,
         state: CouplingState,
         time: StepTime,
-        records: list[SolveRecord],
-        *,
-        final: bool,
-        grad_mode: SolverGradMode,
-    ) -> CouplingState:
+        solve_pass: SolvePass,
+    ) -> StageResult:
         """Return the state with this stage's fields solved.
 
         Parameters
@@ -158,17 +150,13 @@ class ICoupledStage(ABC):
             Fields after the momentum predictor and earlier stages.
         time : StepTime
             Step widths; ``dt=None`` omits the time derivative.
-        records : list of SolveRecord
-            Linear solves of this iteration. New records are appended.
-        final : bool
-            Select ``Final`` solvers and relaxation.
-        grad_mode : SolverGradMode
-            Adjoint or unrolled linear solve.
+        solve_pass : SolvePass
+            ``Final`` entries and the differentiation of the solves.
 
         Returns
         -------
-        CouplingState
-            State with the solved fields.
+        StageResult
+            State with the solved fields, and this stage's solve records.
         """
 
 
@@ -181,9 +169,7 @@ class IPressureCorrector(ABC):
         state: CouplingState,
         matrix: FvMatrix,
         time: StepTime,
-        *,
-        final: bool,
-        grad_mode: SolverGradMode,
+        solve_pass: SolvePass,
     ) -> FlowStep:
         """Correct pressure, flux and velocity.
 
@@ -195,10 +181,8 @@ class IPressureCorrector(ABC):
             Relaxed momentum operator from the predictor.
         time : StepTime
             Step widths used by ``ddtCorr``.
-        final : bool
-            Select ``Final`` solvers and relaxation.
-        grad_mode : SolverGradMode
-            Adjoint or unrolled linear solve.
+        solve_pass : SolvePass
+            ``Final`` entries and the differentiation of the solves.
 
         Returns
         -------

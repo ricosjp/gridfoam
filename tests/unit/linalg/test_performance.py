@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 
 import pytest
@@ -12,6 +13,7 @@ from torch import Tensor
 from gridfoam.linalg.ldu import LduSystem
 from gridfoam.linalg.performance import (
     NORM_SMALL,
+    ResidualMonitor,
     ScalarPerformance,
     SolverPerformance,
     component_field_names,
@@ -186,7 +188,45 @@ class TestNumerics:
         assert any(message in text for text in warnings)
 
 
+class TestResidualMonitor:
+    def test_start_records_the_initial_residual(self) -> None:
+        record = ResidualMonitor(1.0, 1e-6, 0.1).start()
+        assert record == ScalarPerformance(1.0, 1.0, 0, False)
+
+    @pytest.mark.parametrize(("min_iter", "expected"), [(0, True), (1, False)])
+    def test_converged_start_returns_only_without_min_iter(
+        self, min_iter: int, expected: bool
+    ) -> None:
+        monitor = ResidualMonitor(1e-8, 1e-6, 0.0, min_iter)
+        assert monitor.start().converged
+        assert monitor.done_at_start is expected
+
+    def test_update_tests_the_relative_tolerance_against_initial(
+        self,
+    ) -> None:
+        monitor = ResidualMonitor(2.0, 1e-12, 0.1)
+        assert not monitor.update(0.3, 1).converged
+        record = monitor.update(0.1, 2)
+        assert record == ScalarPerformance(2.0, 0.1, 2, True)
+
+    def test_stops_waits_for_min_iter(self) -> None:
+        monitor = ResidualMonitor(1.0, 0.5, 0.0, min_iter=3)
+        assert not monitor.stops(monitor.update(0.1, 2))
+        assert monitor.stops(monitor.update(0.1, 3))
+
+    def test_as_singular_keeps_the_residuals(self) -> None:
+        record = ScalarPerformance(1.0, 0.5, 4, False)
+        assert record.as_singular() == ScalarPerformance(
+            1.0, 0.5, 4, False, True
+        )
+
+
 class TestErrorHandling:
+    def test_scalar_performance_is_immutable(self) -> None:
+        record = ScalarPerformance(1.0, 1.0)
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            record.final_residual = 0.0  # type: ignore[misc]
+
     def test_record_needs_component(self) -> None:
         with pytest.raises(ValueError, match="at least one component"):
             SolverPerformance("PCG", ())

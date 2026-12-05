@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from torch import Tensor
 
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.linalg.performance import Performances
+from gridfoam.linalg.performance import SolveRecords
 from gridfoam.meta.field_names import PHI, PRESSURE, VELOCITY, FieldName
 from gridfoam.post.diagnostics import ContinuityError
 from gridfoam.post.forces import ForceResult
@@ -38,7 +38,7 @@ class RunState:
         Cell fields after the step.
     fluxes : dict of FieldName to FaceField
         Face fluxes after the step.
-    performances : tuple of SolveRecord
+    records : tuple of SolveRecord
         Linear solves of the step, in order.
     converged : bool
         Whether a steady run met its residual control.
@@ -57,7 +57,7 @@ class RunState:
     delta_t: float
     fields: dict[FieldName, CellField]
     fluxes: dict[FieldName, FaceField]
-    performances: Performances
+    records: SolveRecords
     converged: bool
     pressure_name: FieldName = PRESSURE
     forces: ForceResult | None = None
