@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from jaxtyping import Float, Int
+from jaxtyping import Float
 from torch import Tensor
 
 if TYPE_CHECKING:
@@ -14,25 +14,9 @@ class GridDerivedCache:
     """Mutable caches derived from a Grid."""
 
     def __init__(self) -> None:
-        self._lsq_face_idx: Int[Tensor, " Flsq"] | None = None
         self._lsq_ata_inv: Float[Tensor, " C 3 3"] | None = None
         self._gamg_agglomeration: CachedAgglomeration | None = None
         self._ldu_face_order: GridFaceOrder | None = None
-
-    @property
-    def lsq_face_idx(self) -> Int[Tensor, " Flsq"] | None:
-        """Cached least-squares face indices with shape ``[Flsq]``."""
-        return self._lsq_face_idx
-
-    def cache_lsq_face_idx(self, value: Int[Tensor, " Flsq"]) -> None:
-        """Cache least-squares face indices with shape ``[Flsq]``.
-
-        Parameters
-        ----------
-        value : torch.Tensor
-            Least-squares face indices with shape ``[Flsq]``.
-        """
-        self._lsq_face_idx = value
 
     @property
     def lsq_ata_inv(self) -> Float[Tensor, " C 3 3"] | None:

@@ -14,8 +14,7 @@ from dataclasses import replace
 from jaxtyping import Float
 from torch import Tensor
 
-from gridfoam.boundary.conditions.basic import ZeroGradientBC
-from gridfoam.boundary.correct import correct_boundary
+from gridfoam.boundary.correct import zero_gradient_field
 from gridfoam.core.fields import CellField, require_boundary
 from gridfoam.meta.field_names import HBY_A, VELOCITY
 from gridfoam.utils.dimensions import dimVelocity
@@ -48,11 +47,7 @@ def constrain_hby_a(
         )
     velocity_boundary = require_boundary(velocity)
     grid = velocity.grid
-    patches = {name: ZeroGradientBC() for name in grid.patches}
-    field = CellField.zeros(
-        grid, dimVelocity, (3,), boundary_conditions=patches, name=HBY_A
-    )
-    field = correct_boundary(field.with_data(hby_a))
+    field = zero_gradient_field(grid, hby_a, dimVelocity, name=HBY_A)
     boundary = require_boundary(field)
     psi = boundary.psi
     velocity_psi = velocity_boundary.psi

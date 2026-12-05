@@ -265,7 +265,6 @@ def _config() -> GridfoamConfig:
                     "simulationType": "RAS",
                     "model": "kOmegaSST",
                     "turbulence": True,
-                    "printCoeffs": False,
                 },
             },
             "device": "cpu",

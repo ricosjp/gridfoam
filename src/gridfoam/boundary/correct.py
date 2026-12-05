@@ -16,7 +16,11 @@ import torch
 from jaxtyping import Float
 from torch import Tensor
 
-from gridfoam.boundary.conditions.basic import CalculatedBC, EmptyBC
+from gridfoam.boundary.conditions.basic import (
+    CalculatedBC,
+    EmptyBC,
+    ZeroGradientBC,
+)
 from gridfoam.boundary.conditions.interfaces import (
     BoundaryCondition,
     BoundaryInputs,
@@ -31,7 +35,9 @@ from gridfoam.core.fields.boundary import (
 )
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.enums import BoundaryKind
+from gridfoam.meta.field_names import FieldName
 from gridfoam.utils.broadcast import broadcast_to
 from gridfoam.utils.dimensions import PhlowerDimensionTensor, dimLength, dimless
 
@@ -306,6 +312,44 @@ def correct_boundary(
         implicit,
     )
     return replace(field, boundary=BoundaryField(conditions, evaluated))
+
+
+def zero_gradient_field(
+    grid: IGrid,
+    data: Float[Tensor, " C *s"],
+    dimension: PhlowerDimensionTensor,
+    *,
+    name: FieldName,
+) -> CellField:
+    """Field holding ``data`` with ``zeroGradient`` on every patch.
+
+    The boundary is evaluated, so each face takes its adjacent cell value.
+
+    Parameters
+    ----------
+    grid : IGrid
+        Mesh of the field.
+    data : Tensor
+        Cell values; trailing axes set the component shape.
+    dimension : PhlowerDimensionTensor
+        Physical dimension of the field.
+    name : FieldName
+        Name stored on the field.
+
+    Returns
+    -------
+    CellField
+        Field with zero-gradient boundaries already evaluated.
+    """
+    patches = {patch: ZeroGradientBC() for patch in grid.patches}
+    field = CellField.zeros(
+        grid,
+        dimension,
+        tuple(data.shape[1:]),
+        boundary_conditions=patches,
+        name=name,
+    )
+    return correct_boundary(field.with_data(data))
 
 
 def apply_fixed_cells(field: CellField) -> CellField:

@@ -15,7 +15,7 @@ import torch
 from jaxtyping import Float
 from torch import Tensor
 
-from gridfoam.algorithm.support.phi import adjust_phi, needs_reference
+from gridfoam.algorithm.support.phi import adjust_phi, reference_cell
 from gridfoam.algorithm.support.poisson import PoissonSolution, solve_poisson
 from gridfoam.boundary.conditions.basic import DirichletBC, ZeroGradientBC
 from gridfoam.boundary.conditions.flow import (
@@ -29,9 +29,9 @@ from gridfoam.boundary.conditions.interfaces import (
 )
 from gridfoam.boundary.correct import (
     apply_fixed_cells,
-    correct_boundary,
     correct_coupled_boundary,
     correct_inlet_outlet,
+    zero_gradient_field,
 )
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
@@ -180,7 +180,7 @@ class PotentialFlowSolver:
             solver,
             n_non_orthogonal=config.n_non_orthogonal_correctors,
             rhs=gauss_div(flow.grid, phi),
-            reference=_reference(
+            reference=reference_cell(
                 phi_field,
                 config.phi_ref_cell,
                 config.phi_ref_value,
@@ -352,25 +352,6 @@ def _inverted(
     return conditions
 
 
-def _reference(
-    field: CellField, cell: int | None, value: float | None, label: str
-) -> tuple[int, float] | None:
-    """``setRefCell`` when the field has no fixed-value patch."""
-    if not needs_reference(field):
-        return None
-    if cell is None or value is None:
-        raise ValueError(
-            f"{label} needs a reference cell and value "
-            + f"({label}RefCell, {label}RefValue)"
-        )
-    if not 0 <= cell < field.grid.num_cells:
-        raise ValueError(
-            f"{label} reference cell {cell} is outside "
-            + f"0..{field.grid.num_cells - 1}"
-        )
-    return cell, float(value)
-
-
 def _euler_pressure(
     velocity: CellField,
     phi: FaceField,
@@ -400,16 +381,11 @@ def _euler_pressure(
     # Convective acceleration, then its component along the local velocity.
     convected = scheme.fvc.div(phi, velocity)
     filtered = torch.einsum("cij,cj->ci", direction, convected)
-    names = {} if pressure.boundary is None else pressure.boundary.patches
-    carrier = CellField.zeros(
-        grid,
-        dimension=dimAcceleration,
-        component_shape=(3,),
-        boundary_conditions={name: ZeroGradientBC() for name in names},
-        name=div_field_name(VELOCITY),
-    ).with_data(filtered)
+    carrier = zero_gradient_field(
+        grid, filtered, dimAcceleration, name=div_field_name(VELOCITY)
+    )
     # Right-hand side of laplacian(p) = -div(filtered).
-    divergence = scheme.fvc.div(correct_boundary(carrier))
+    divergence = scheme.fvc.div(carrier)
 
     def correct_pressure(current: CellField) -> CellField:
         # The momentum flux constraint is not available during
@@ -427,7 +403,7 @@ def _euler_pressure(
         solver,
         n_non_orthogonal=config.n_non_orthogonal_correctors,
         rhs=-divergence,
-        reference=_reference(
+        reference=reference_cell(
             pressure, config.p_ref_cell, config.p_ref_value, "p"
         ),
         correct_boundaries=correct_pressure,

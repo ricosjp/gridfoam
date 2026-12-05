@@ -1,6 +1,6 @@
 """Wall-law mathematics shared by the wall-function conditions.
 
-The OpenFOAM viscous-sublayer edge, ``y+`` from ``k``, the layer means of
+The OpenFOAM viscous-sublayer edge, the layer means of
 the velocity and Jayatilleke thermal laws with the wall ``nut`` and
 ``alphat`` they imply, and Spalding's law. The
 functions read tensors only; reading fields on a patch stays in
@@ -13,43 +13,12 @@ cells are read, so thin bodies and narrow gaps need no special handling.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 import torch
 from torch import Tensor
 
-from gridfoam.utils.safe import rootvsmall_like, small_like
-
-
-def y_plus_lam(*, kappa: float, E: float) -> float:
-    """OpenFOAM ``nutWallFunction::yPlusLam``.
-
-    Iterates ``y = ln(E y) / kappa`` from 12. When that exceeds 12, the
-    iteration restarts from 13 so the threshold sits above the intersection
-    of ``u+ = y+`` and the log law, and the log-law ``nut`` stays positive.
-
-    Parameters
-    ----------
-    kappa : float
-        The von Karman constant.
-    E : float
-        Log-law roughness constant.
-
-    Returns
-    -------
-    float
-        Dimensionless sublayer edge. About 11.53 for ``kappa = 0.41`` and
-        ``E = 9.8``.
-    """
-    value = 12.0
-    for _ in range(10):
-        value = math.log(max(E * value, 1.0)) / kappa
-    if value > 12.0:
-        value += 1.0
-        for _ in range(10):
-            value = math.log(max(E * value, 1.0)) / kappa
-    return value
+from gridfoam.utils.safe import rootvsmall_like
 
 
 def y_plus_laminar(*, kappa: float, E: float, like: Tensor) -> Tensor:
@@ -120,15 +89,6 @@ def weighted_cell_mean(total: Tensor, weight: Tensor) -> tuple[Tensor, Tensor]:
     safe = torch.where(has_wall, weight, torch.ones_like(weight))
     mean = torch.where(has_wall, total / safe, torch.zeros_like(total))
     return mean, has_wall
-
-
-def y_plus_from_k(
-    nu: Tensor, k: Tensor, distance: Tensor, cmu: float
-) -> Tensor:
-    """Dimensionless wall distance: Cmu^(1/4) sqrt(k) y / nu."""
-    return (
-        cmu**0.25 * distance * torch.sqrt(k) / torch.maximum(nu, small_like(nu))
-    )
 
 
 def mean_u_plus(

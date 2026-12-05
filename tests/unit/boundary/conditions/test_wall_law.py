@@ -17,7 +17,6 @@ from gridfoam.boundary.conditions.wall_law import (
     layer_nut,
     mean_t_plus,
     mean_u_plus,
-    y_plus_lam,
     y_plus_laminar,
     y_plus_thermal,
 )
@@ -69,19 +68,11 @@ type _Law = Callable[[Tensor], Tensor]
 
 class TestNumerics:
     @pytest.mark.parametrize(("kappa", "e"), [(0.41, 9.8), (0.4, 9.0)])
-    def test_y_plus_lam_is_log_law_fixed_point(
+    def test_y_plus_laminar_is_log_law_fixed_point(
         self, kappa: float, e: float
     ) -> None:
-        value = y_plus_lam(kappa=kappa, E=e)
+        value = float(y_plus_laminar(kappa=kappa, E=e, like=_ZERO))
         assert value == pytest.approx(math.log(e * value) / kappa, rel=1e-3)
-
-    def test_y_plus_lam_default_constants(self) -> None:
-        assert y_plus_lam(kappa=0.41, E=9.8) == pytest.approx(11.53, abs=0.01)
-
-    def test_y_plus_lam_restart_stays_above_the_intersection(self) -> None:
-        value = y_plus_lam(kappa=0.2, E=9.8)
-        assert value > 12.0
-        assert value == pytest.approx(math.log(9.8 * value) / 0.2, rel=1e-3)
 
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     def test_y_plus_laminar_follows_like(self, dtype: torch.dtype) -> None:
@@ -89,9 +80,7 @@ class TestNumerics:
         value = y_plus_laminar(kappa=0.41, E=9.8, like=like)
         assert value.dtype == dtype
         assert value.shape == ()
-        assert float(value) == pytest.approx(
-            y_plus_lam(kappa=0.41, E=9.8), rel=1e-4
-        )
+        assert float(value) == pytest.approx(11.53, abs=0.01)
 
     @pytest.mark.parametrize(("mean", "law"), _LAWS)
     @pytest.mark.parametrize(

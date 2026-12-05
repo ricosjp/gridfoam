@@ -24,6 +24,7 @@ from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.interfaces import EquationResult, IEquation
 from gridfoam.equation.solve import solve_equation, weighted_matrix
 from gridfoam.fv.interfaces import IDiscretization
+from gridfoam.fv.interpolate.weights import linear_face_values
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.linalg.interfaces import ISolverProvider
@@ -398,11 +399,7 @@ def _faces_from_cells(
     FaceField
         Face values of ``data``.
     """
-    internal = grid.internal
-    single = (
-        internal.w_s * data[internal.owner_s]
-        + (1.0 - internal.w_s) * data[internal.neighbour_s]
-    )
+    single = linear_face_values(grid, data)
     domain = data[grid.boundary_cells(BoundaryKind.DOMAIN, FaceSide.OWNER)]
     upper = data[grid.boundary_cells(BoundaryKind.IMMERSED, FaceSide.OWNER)]
     lower = data[grid.boundary_cells(BoundaryKind.IMMERSED, FaceSide.NEIGHBOUR)]

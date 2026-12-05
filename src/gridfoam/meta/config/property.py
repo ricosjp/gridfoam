@@ -254,7 +254,6 @@ class LaminarTurbulence(OpenFoamModel, frozen=True):
     type: Literal[TurbulenceType.LAMINAR] = Field(
         default=TurbulenceType.LAMINAR, alias="simulationType"
     )
-    print_coeffs: bool = Field(default=False, alias="printCoeffs")
 
 
 class _RASTurbulence(OpenFoamModel, frozen=True):
@@ -262,13 +261,9 @@ class _RASTurbulence(OpenFoamModel, frozen=True):
         default=TurbulenceType.RAS, alias="simulationType"
     )
     turbulence: bool = True
-    print_coeffs: bool = Field(default=False, alias="printCoeffs")
     k_min: Annotated[float, NotBindable()] = Field(default=1e-15, alias="kMin")
     epsilon_min: Annotated[float, NotBindable()] = Field(
         default=1e-15, alias="epsilonMin"
-    )
-    tau_min: Annotated[float, NotBindable()] = Field(
-        default=1e-15, alias="tauMin"
     )
 
 
@@ -277,7 +272,6 @@ class _LESTurbulence(OpenFoamModel, frozen=True):
         default=TurbulenceType.LES, alias="simulationType"
     )
     turbulence: bool = True
-    print_coeffs: bool = Field(default=False, alias="printCoeffs")
     ce: float = Field(default=_LES_CE, alias="Ce")
 
 

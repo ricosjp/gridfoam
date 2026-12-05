@@ -214,13 +214,10 @@ class TestNumerics:
             _channel(grid),
             _scheme(),
             _solver(),
-            _solver("PBiCGStab", "DILU"),
             n_non_orthogonal=n_non_orthogonal,
         )
         solvers = [record.solver for record in result.performances]
-        assert len(solvers) == n_non_orthogonal + 1
-        assert solvers[-1] == "PBiCGStab"
-        assert set(solvers[:-1]) <= {"PCG"}
+        assert solvers == ["PCG"] * (n_non_orthogonal + 1)
 
     def test_boundary_value_gradient(self) -> None:
         grid = make_grid()

@@ -17,8 +17,6 @@ from torch import Tensor
 
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import (
-    GAMMA_RAD,
-    INCIDENT_RADIATION,
     PHI,
     VELOCITY,
     FieldName,
@@ -241,16 +239,5 @@ def convection_diffusion_terms(
             ddt_name(field),
             div_name(field, flux),
             laplacian_name(field, diffusivity),
-        }
-    )
-
-
-def radiation_term_names() -> frozenset[TermName]:
-    """Diffusion, absorption and emission terms in the P1 equation."""
-    return frozenset(
-        {
-            laplacian_name(INCIDENT_RADIATION, GAMMA_RAD),
-            dissipation_name(INCIDENT_RADIATION),
-            source_name(INCIDENT_RADIATION),
         }
     )

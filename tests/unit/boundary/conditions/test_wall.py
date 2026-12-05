@@ -28,7 +28,7 @@ from gridfoam.boundary.conditions.wall import (
 )
 from gridfoam.boundary.conditions.wall_law import (
     weighted_cell_mean,
-    y_plus_lam,
+    y_plus_laminar,
     y_plus_thermal,
 )
 from gridfoam.core.fields.cell import CellField
@@ -44,6 +44,9 @@ _NU = 1e-5
 _Y = 0.125
 # k whose wall cell centre sits at y+ = 5, inside the viscous sublayer.
 _K_SUBLAYER = (5.0 * _NU / _Y) ** 2 / 0.3
+_Y_PLUS_LAM = float(
+    y_plus_laminar(kappa=0.41, E=9.8, like=torch.zeros((), dtype=torch.float64))
+)
 
 
 @pytest.fixture
@@ -167,7 +170,7 @@ class TestNumerics:
     def test_nutk_in_the_laminar_layer_is_zero(
         self, grid: AxisProjectedGrid
     ) -> None:
-        assert _y_plus(_K_SUBLAYER) < y_plus_lam(kappa=0.41, E=9.8)
+        assert _y_plus(_K_SUBLAYER) < _Y_PLUS_LAM
         fraction, value, _ = NutKWallFunctionBC().evaluate(
             _uniform(grid, 0.0),
             _patch(grid),
@@ -190,7 +193,7 @@ class TestNumerics:
         # A domain wall cell spans [0, 2 y]; its value is the mean of the
         # two-layer law there, which the wall flux must turn into u_k^2.
         y_plus = _y_plus(k)
-        y_v = y_plus_lam(kappa=0.41, E=9.8)
+        y_v = _Y_PLUS_LAM
         top = 2.0 * y_plus
 
         def primitive(y: float) -> float:
@@ -306,7 +309,7 @@ class TestNumerics:
         self, grid: AxisProjectedGrid
     ) -> None:
         # y+ = 5 at the centre: OpenFOAM's 2 k nu / y^2.
-        assert _y_plus(_K_SUBLAYER) < y_plus_lam(kappa=0.41, E=9.8)
+        assert _y_plus(_K_SUBLAYER) < _Y_PLUS_LAM
         value = _cell_value(EpsilonWallFunctionBC(), grid, _K_SUBLAYER)
         expected = 2.0 * _K_SUBLAYER * _NU / _Y**2
         torch.testing.assert_close(value, torch.full_like(value, expected))

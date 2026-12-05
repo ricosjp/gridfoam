@@ -36,6 +36,7 @@ from gridfoam.meta.term_names import (
     dissipation_name,
     production_name,
 )
+from gridfoam.physics.flow.viscosity import strain_rate
 from gridfoam.physics.turbulence._fields import (
     clamp_and_correct,
     extrapolated,
@@ -46,7 +47,6 @@ from gridfoam.physics.turbulence._kinematics import (
     velocity_divergence,
     velocity_gradient,
 )
-from gridfoam.physics.turbulence._tensor import mag_sqr, symm
 from gridfoam.physics.turbulence._wall import (
     correct_wall_cells,
     pin_wall_cells,
@@ -331,26 +331,6 @@ def blending_f23(
         return f2
     argument3 = torch.clamp(150.0 * nu / (omega * y2), max=10.0)
     return f2 * (1.0 - torch.tanh(argument3**4))
-
-
-def strain_rate(gradient: Float[Tensor, " C 3 3"]) -> Float[Tensor, " C"]:
-    """``S = sqrt(2 |symm(grad(U))|^2)``, zero without strain.
-
-    Parameters
-    ----------
-    gradient : Tensor
-        ``grad(U)`` of shape ``(cells, 3, 3)``.
-
-    Returns
-    -------
-    Tensor
-        Strain-rate magnitude per cell.
-    """
-    s2 = 2.0 * mag_sqr(symm(gradient))
-    # sqrt has an infinite slope at zero; keep the gradient finite there.
-    positive = s2 > 0
-    safe = torch.where(positive, s2, torch.ones_like(s2))
-    return torch.where(positive, torch.sqrt(safe), torch.zeros_like(s2))
 
 
 def floored_distance(

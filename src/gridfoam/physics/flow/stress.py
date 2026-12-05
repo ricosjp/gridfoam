@@ -12,8 +12,7 @@ import torch
 from jaxtyping import Float
 from torch import Tensor
 
-from gridfoam.boundary.conditions.basic import ZeroGradientBC
-from gridfoam.boundary.correct import correct_boundary
+from gridfoam.boundary.correct import zero_gradient_field
 from gridfoam.core.fields import CellField
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix
@@ -95,15 +94,10 @@ def reynolds_divergence(
             + f"({velocity.grid.num_cells}, 3, 3), got {tuple(stress.shape)}"
         )
     aligned = stress.to(dtype=velocity.data.dtype, device=velocity.data.device)
-    patches = {patch: ZeroGradientBC() for patch in velocity.grid.patches}
-    field = CellField.zeros(
-        velocity.grid,
-        dimension=dimKinematicPressure,
-        component_shape=(3, 3),
-        boundary_conditions=patches,
-        name=REYNOLDS_STRESS,
+    field = zero_gradient_field(
+        velocity.grid, aligned, dimKinematicPressure, name=REYNOLDS_STRESS
     )
-    divergence = scheme.fvc.div(correct_boundary(field.with_data(aligned)))
+    divergence = scheme.fvc.div(field)
     volume = broadcast_to(velocity.grid.cell_volumes, divergence)
     return FvMatrix.zeros(velocity.grid, (3,)).add_source(volume * divergence)
 
@@ -133,12 +127,7 @@ def _explicit_divergence(
     ``(nuEff*dev2(T(grad(U))))``.
     """
     name = viscous_stress_name(velocity.name or VELOCITY)
-    patches = {patch: ZeroGradientBC() for patch in velocity.grid.patches}
-    field = CellField.zeros(
-        velocity.grid,
-        dimension=dimKinematicPressure,
-        component_shape=(3, 3),
-        boundary_conditions=patches,
-        name=name,
+    field = zero_gradient_field(
+        velocity.grid, stress, dimKinematicPressure, name=name
     )
-    return scheme.fvc.div(correct_boundary(field.with_data(stress)))
+    return scheme.fvc.div(field)

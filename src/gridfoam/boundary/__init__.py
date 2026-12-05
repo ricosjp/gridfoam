@@ -43,6 +43,7 @@ from gridfoam.boundary.correct import (
     correct_coupled_boundary,
     evaluate_boundaries,
     evaluate_local_boundaries,
+    zero_gradient_field,
 )
 
 __all__ = [
@@ -76,4 +77,5 @@ __all__ = [
     "evaluate_boundaries",
     "evaluate_local_boundaries",
     "create_boundary_condition",
+    "zero_gradient_field",
 ]

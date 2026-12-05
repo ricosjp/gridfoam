@@ -215,35 +215,21 @@ def _gauss_linear_faces(field: CellField) -> FaceField:
 # ---------------------------------------------------------------------------
 # Least-squares gradient
 # ---------------------------------------------------------------------------
-def _least_squares_gradient(
-    field: CellField, *, hanging_cells_only: bool = False
-) -> Float[Tensor, " C *s 3"]:
+def _least_squares_gradient(field: CellField) -> Float[Tensor, " C *s 3"]:
     """Least-squares cell gradient from face increments.
 
     An internal face of area ``|Sf|`` and owner weight ``w`` adds
     ``(1 - w) |Sf| / |d|^2`` to the owner and ``w |Sf| / |d|^2`` to the
     neighbour.  An uncoupled boundary face uses ``|Sf| / |d|^2``.
     ``d`` points from owner to neighbour, or from the cell to the
-    boundary face.  With ``hanging_cells_only`` the result is valid
-    only on cells adjacent to hanging faces
-    (OpenFOAM ``leastSquares``).
+    boundary face (OpenFOAM ``leastSquares``).
 
     Parameters
     ----------
     field : CellField
         Cell values whose boundary has been corrected.
-    hanging_cells_only : bool
-        Assemble the right-hand side only on faces that touch a hanging
-        cell.  Read the gradient only on those cells.
     """
     grid = field.grid
-    if grid.cache.lsq_face_idx is None:
-        lsq_face_idx = torch.nonzero(
-            grid.internal.hang_cell_mask[grid.internal.owner_s]
-            | grid.internal.hang_cell_mask[grid.internal.neighbour_s],
-            as_tuple=True,
-        )[0]
-        grid.cache.cache_lsq_face_idx(lsq_face_idx)
     if grid.cache.lsq_ata_inv is None:
         grid.cache.cache_lsq_ata_inv(_lsq_ata_inv(grid))
 
@@ -255,33 +241,23 @@ def _least_squares_gradient(
         dtype=psi.dtype,
         device=psi.device,
     )
-    if hanging_cells_only:
-        owner = internal.owner_s[grid.cache.lsq_face_idx]
-        neighbour = internal.neighbour_s[grid.cache.lsq_face_idx]
-        d = internal.delta_s[grid.cache.lsq_face_idx]
-    else:
-        owner, neighbour = internal.owner_s, internal.neighbour_s
-        d = internal.delta_s
+    owner, neighbour = internal.owner_s, internal.neighbour_s
+    d = internal.delta_s
     dpsi = psi[neighbour] - psi[owner]
     weight = internal.w_s
     area = internal.mag_Sf_s
-    if hanging_cells_only:
-        weight = weight[grid.cache.lsq_face_idx]
-        area = area[grid.cache.lsq_face_idx]
     atb = _lsq_rhs(atb, owner, d, dpsi, (1.0 - weight) * area)
     atb = _lsq_rhs(atb, neighbour, d, dpsi, weight * area)
 
     for kind, side in grid.boundary_keys:
         cells = grid.boundary_cells(kind, side)
         area = grid.boundary_Sf(kind, side)
-        atb = _lsq_boundary(
+        atb = _lsq_rhs(
             atb,
             cells,
             grid.boundary_delta(kind, side),
             psi_f.boundary_side(kind, side) - psi[cells],
             torch.linalg.vector_norm(area, dim=1),
-            internal.hang_cell_mask,
-            hanging_cells_only,
         )
     return torch.einsum("nij,n...j->n...i", grid.cache.lsq_ata_inv, atb)
 
@@ -304,26 +280,6 @@ def _lsq_rhs(
     scale = _lsq_scale(d, weight)
     contrib = torch.einsum("n...,nj->n...j", dpsi, scale[:, None] * d)
     return atb.index_add(0, cells, contrib)
-
-
-def _lsq_boundary(
-    atb: Float[Tensor, " C *s 3"],
-    cells: Int[Tensor, " Fb"],
-    distance: Float[Tensor, " Fb 3"],
-    dpsi: Float[Tensor, " Fb *s"],
-    weight: Float[Tensor, " Fb"],
-    hang: Tensor,
-    hanging_cells_only: bool,
-) -> Float[Tensor, " C *s 3"]:
-    if hanging_cells_only:
-        select = hang[cells]
-        if not bool(torch.any(select)):
-            return atb
-        cells = cells[select]
-        distance = distance[select]
-        dpsi = dpsi[select]
-        weight = weight[select]
-    return _lsq_rhs(atb, cells, distance, dpsi, weight)
 
 
 def _lsq_outer(

@@ -21,7 +21,6 @@ from gridfoam.physics.turbulence.ras.k_omega_sst import (
     blending_f1,
     blending_f23,
     floored_distance,
-    strain_rate,
 )
 from gridfoam.physics.turbulence.state import TurbulenceState
 
@@ -139,12 +138,6 @@ class TestNumerics:
         assert k.grad is not None and omega.grad is not None
         assert bool(torch.isfinite(k.grad).all())
         assert bool(torch.isfinite(omega.grad).all())
-
-    def test_strain_rate_has_a_finite_slope_at_rest(self) -> None:
-        gradient = torch.zeros(1, 3, 3, dtype=DTYPE, requires_grad=True)
-        strain_rate(gradient).sum().backward()
-        assert gradient.grad is not None
-        assert bool(torch.isfinite(gradient.grad).all())
 
     def test_far_from_walls_in_homogeneous_shear(
         self,

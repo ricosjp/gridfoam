@@ -20,13 +20,12 @@ from gridfoam.algorithm.coupling.interfaces import IPressureCorrector
 from gridfoam.algorithm.result import FlowStep
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.algorithm.support.hby_a import constrain_hby_a
-from gridfoam.algorithm.support.phi import adjust_phi, needs_reference
+from gridfoam.algorithm.support.phi import adjust_phi, reference_cell
 from gridfoam.algorithm.support.pressure import constrain_pressure
-from gridfoam.boundary.conditions.basic import ZeroGradientBC
 from gridfoam.boundary.correct import (
     apply_fixed_cells,
-    correct_boundary,
     correct_inlet_outlet,
+    zero_gradient_field,
 )
 from gridfoam.core.fields import CellField, FaceField, require_boundary
 from gridfoam.equation.context import SolverContext
@@ -342,7 +341,12 @@ class PressureCorrector(IPressureCorrector):
         name = pressure.name or PRESSURE
         # Right-hand side of the pressure Poisson, fixed across the loop.
         predicted_divergence = gauss_div(pressure.grid, phi_hby_a)
-        reference = _reference(self.algorithm, pressure)
+        reference = reference_cell(
+            pressure,
+            self.algorithm.p_ref_cell,
+            self.algorithm.p_ref_value,
+            "p",
+        )
         records: list[SolveRecord] = []
         last = self.algorithm.n_non_orthogonal_correctors
         for correction in range(last + 1):
@@ -517,30 +521,7 @@ def _reciprocal_field(
     dimension of ``template`` is not reused because the template is the
     pressure.
     """
-    patches = {patch: ZeroGradientBC() for patch in template.grid.patches}
-    field = CellField.zeros(
-        template.grid, dimTime, boundary_conditions=patches, name=name
-    )
-    return correct_boundary(field.with_data(values))
-
-
-def _reference(
-    algorithm: SIMPLEAlgorithm | PISOAlgorithm | PIMPLEAlgorithm,
-    pressure: CellField,
-) -> tuple[int, float] | None:
-    """``(pRefCell, pRefValue)`` when the pressure equation needs a pin."""
-    if not needs_reference(pressure):
-        return None
-    cell, value = algorithm.p_ref_cell, algorithm.p_ref_value
-    if cell is None and value is None:
-        raise ValueError(
-            "pressure has no fixed value; set pRefCell and pRefValue"
-        )
-    if cell is None or value is None:
-        raise ValueError("pRefCell and pRefValue are set together")
-    if not 0 <= cell < pressure.grid.num_cells:
-        raise ValueError(f"pressure reference cell {cell} is outside the grid")
-    return cell, value
+    return zero_gradient_field(template.grid, values, dimTime, name=name)
 
 
 def _relax_pressure(

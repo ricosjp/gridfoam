@@ -42,6 +42,51 @@ def needs_reference(field: CellField) -> bool:
     )
 
 
+def reference_cell(
+    field: CellField, cell: int | None, value: float | None, label: str
+) -> tuple[int, float] | None:
+    """``(cell, value)`` for ``setReference`` when the field needs a pin.
+
+    Parameters
+    ----------
+    field : CellField
+        Field whose patch conditions decide whether a pin is needed.
+    cell : int or None
+        Configured reference cell, such as ``pRefCell``.
+    value : float or None
+        Configured reference value, such as ``pRefValue``.
+    label : str
+        Field label in the setting names, such as ``p`` or ``Phi``.
+
+    Returns
+    -------
+    tuple of int and float or None
+        The reference, or None when a patch fixes the value.
+
+    Raises
+    ------
+    ValueError
+        The field needs a pin and the cell or value is missing, or the
+        cell lies outside the grid.
+    """
+    if not needs_reference(field):
+        return None
+    if cell is None and value is None:
+        raise ValueError(
+            f"{label} has no fixed value; "
+            + f"set {label}RefCell and {label}RefValue"
+        )
+    if cell is None or value is None:
+        raise ValueError(f"{label}RefCell and {label}RefValue are set together")
+    num_cells = field.grid.num_cells
+    if not 0 <= cell < num_cells:
+        raise ValueError(
+            f"{label} reference cell {cell} is outside the grid "
+            + f"0..{num_cells - 1}"
+        )
+    return cell, float(value)
+
+
 def adjust_phi(
     phi: FaceField, velocity: CellField, pressure: CellField
 ) -> tuple[FaceField, bool]:

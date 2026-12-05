@@ -182,6 +182,12 @@ class TestNumerics:
             strain_rate(gradient), torch.zeros(2, dtype=DTYPE)
         )
 
+    def test_strain_rate_has_a_finite_slope_at_rest(self) -> None:
+        gradient = torch.zeros(1, 3, 3, dtype=DTYPE, requires_grad=True)
+        strain_rate(gradient).sum().backward()
+        assert gradient.grad is not None
+        assert bool(torch.isfinite(gradient.grad).all())
+
     def test_strain_rate_of_isotropic_expansion(self) -> None:
         gradient = 2.0 * torch.eye(3, dtype=DTYPE).expand(1, 3, 3)
         torch.testing.assert_close(

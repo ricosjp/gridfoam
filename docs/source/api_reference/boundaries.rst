@@ -23,6 +23,7 @@ Construction and evaluation
    evaluate_local_boundaries
    correct_boundary
    apply_fixed_cells
+   zero_gradient_field
 
 Interfaces
 ----------

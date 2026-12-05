@@ -10,8 +10,6 @@ viscosity first, then multiply the factor once.
 
 from __future__ import annotations
 
-import math
-
 import torch
 from jaxtyping import Float
 from torch import Tensor
@@ -60,13 +58,14 @@ def strain_rate(gradient: Float[Tensor, " C 3 3"]) -> Float[Tensor, " C"]:
     Returns
     -------
     Tensor
-        Strain rate at each cell, shape ``(cells,)``.
+        Strain rate at each cell, shape ``(cells,)``; zero without strain.
     """
     symmetric = 0.5 * (gradient + gradient.transpose(-1, -2))
-    magnitude = torch.linalg.vector_norm(
-        symmetric.reshape(symmetric.shape[0], 9), dim=1
-    )
-    return math.sqrt(2.0) * magnitude
+    s2 = 2.0 * torch.sum(symmetric * symmetric, dim=(-2, -1))
+    # sqrt has an infinite slope at zero; keep the gradient finite there.
+    positive = s2 > 0
+    safe = torch.where(positive, s2, torch.ones_like(s2))
+    return torch.where(positive, torch.sqrt(safe), torch.zeros_like(s2))
 
 
 def kinematic_viscosity(

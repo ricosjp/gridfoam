@@ -58,7 +58,6 @@ def solve_poisson(
     unknown: CellField,
     scheme: IDiscretization,
     solver: SolverConfig | ILinearSolver,
-    final_solver: SolverConfig | ILinearSolver | None = None,
     *,
     n_non_orthogonal: int,
     gamma: CellField | float = 1.0,
@@ -78,10 +77,7 @@ def solve_poisson(
     scheme : IDiscretization
         ``fvSchemes`` lookup.
     solver : SolverConfig or ILinearSolver
-        Linear solver used before the final non-orthogonal correction.
-    final_solver : SolverConfig or ILinearSolver, optional
-        Solver for the last correction, such as ``pFinal``. Defaults to
-        ``solver`` when omitted.
+        Linear solver for every non-orthogonal correction.
     n_non_orthogonal : int
         Extra iterations after the first solve.  Zero is one solve.
     gamma : CellField or float, optional
@@ -132,13 +128,12 @@ def solve_poisson(
         if reference is not None:
             cell, value = reference
             solve_matrix = solve_matrix.with_reference(cell, value)
-        chosen = final_solver if correction == last and final_solver else solver
         label = current.name or "psi"
         if last:
             label = f"{label}, corrector {correction + 1}"
         logger.info("Solving for %s", label)
         solution, performance = solve(
-            solve_matrix, chosen, current.data, grad_mode=grad_mode
+            solve_matrix, solver, current.data, grad_mode=grad_mode
         )
         performance.log(label)
         records.append(performance)

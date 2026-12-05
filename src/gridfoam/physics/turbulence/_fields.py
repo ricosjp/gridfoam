@@ -9,13 +9,13 @@ from jaxtyping import Float
 from phlower_tensor import PhlowerDimensionTensor
 from torch import Tensor
 
-from gridfoam.boundary.conditions.basic import ZeroGradientBC
 from gridfoam.boundary.correct import (
-    correct_boundary,
     correct_inlet_outlet,
+    zero_gradient_field,
 )
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
+from gridfoam.fv.interpolate.weights import linear_face_values
 from gridfoam.meta.field_names import (
     FieldName,
 )
@@ -70,8 +70,7 @@ def _face_average(grid: IGrid, values: Float[Tensor, " C"]) -> Tensor:
     """
     internal = grid.internal
     owner, neighbour = internal.owner_s, internal.neighbour_s
-    weight = internal.w_s
-    face = weight * values[owner] + (1.0 - weight) * values[neighbour]
+    face = linear_face_values(grid, values)
     area = internal.mag_Sf_s
     total = torch.zeros_like(values)
     total = total.index_add(0, owner, area * face)
@@ -108,14 +107,7 @@ def extrapolated(
     CellField
         New scalar field holding ``data`` and zero-gradient boundaries.
     """
-    patches = {patch: ZeroGradientBC() for patch in like.grid.patches}
-    field = CellField.zeros(
-        like.grid,
-        boundary_conditions=patches,
-        name=name,
-        dimension=dimension,
-    )
-    return correct_boundary(field.with_data(data))
+    return zero_gradient_field(like.grid, data, dimension, name=name)
 
 
 def require_scalar(field: CellField | None, name: FieldName) -> CellField:
