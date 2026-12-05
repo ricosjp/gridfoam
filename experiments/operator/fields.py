@@ -2,7 +2,7 @@
 
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config import ConditionConfig
 from gridfoam.runner.fields import create_fields
 

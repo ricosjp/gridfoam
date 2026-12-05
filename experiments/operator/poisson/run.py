@@ -25,7 +25,7 @@ from pydantic import BaseModel
 
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.io import (
     export_snapshots,

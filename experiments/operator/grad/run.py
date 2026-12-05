@@ -18,7 +18,7 @@ from experiments.operator.fields import cell_field
 
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
-from gridfoam.core.grid.interface import IGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.operators.grad import grad
 from gridfoam.io import (
     export_snapshots,

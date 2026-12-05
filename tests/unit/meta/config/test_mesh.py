@@ -55,10 +55,13 @@ class TestErrorHandling:
             RefinementRegionConfig.model_validate({**bounds, "level": 1})
 
     def test_negative_refinement_level(self) -> None:
+        data: dict[str, object] = {
+            "min": [0.0, 0.0, 0.0],
+            "max": [1.0, 1.0, 1.0],
+            "level": -1,
+        }
         with pytest.raises(ValueError, match="greater than or equal to 0"):
-            RefinementRegionConfig.model_validate(
-                {"min": [0.0, 0.0, 0.0], "max": [1.0, 1.0, 1.0], "level": -1}
-            )
+            RefinementRegionConfig.model_validate(data)
 
     def test_ghost_cell_requires_a_seed(self) -> None:
         with pytest.raises(ValueError, match="fluid_seed_point"):

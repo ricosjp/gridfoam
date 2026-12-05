@@ -13,8 +13,7 @@ if _ROOT not in sys.path:
 
 from experiments.operator.fields import cell_field, hot_blob
 
-from gridfoam.boundary.correct import correct_boundary
-from gridfoam.boundary.flow import correct_inlet_outlet
+from gridfoam.boundary.correct import correct_boundary, correct_inlet_outlet
 from gridfoam.core.fields import FaceField
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.operators.flux import flux

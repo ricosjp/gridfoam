@@ -186,6 +186,7 @@ class FlowProblem:
         dt = None if sim.fv_solution.steady else sim.control.delta_t
         step_time = StepTime.steady() if dt is None else StepTime.transient(dt)
         report = None
+        performances: Performances = ()
         for iteration in range(1, limit + 1):
             previous = (
                 FlowState(velocity, pressure, phi).tensors()
@@ -195,9 +196,10 @@ class FlowProblem:
             result = algorithm.step(
                 CouplingState(velocity, pressure, phi, viscosity), step_time
             )
+            performances = result.performances
             failed = [
                 record.name
-                for record in result.performances
+                for record in performances
                 if not record.performance.converged
             ]
             if failed:
@@ -235,7 +237,7 @@ class FlowProblem:
             viscosity,
             iteration,
             time,
-            result.performances,
+            performances,
             report,
             forces,
         )
