@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 import torch
@@ -321,8 +320,7 @@ def prepare_flow_problem(source: CaseSource) -> FlowProblem:
     Raises
     ------
     ValueError
-        Newtonian ``nu`` is not finite and positive, or ``validate_case``
-        rejects the case.
+        ``validate_case`` rejects the case.
     """
     config = read_config(source).model_copy(deep=True)
     sim = config.simulator
@@ -366,21 +364,14 @@ def _validate_flow_case(
         raise NotImplementedError(
             "flow problems do not support potential-flow initialisation"
         )
-    if (
-        not math.isfinite(properties.transport.nu)
-        or properties.transport.nu <= 0
-    ):
-        raise ValueError("Newtonian nu must be finite and positive")
     if not sim.fv_solution.steady:
         if scheme.ddt_scheme(VELOCITY).scheme is not DdtScheme.EULER:
             raise NotImplementedError(
                 "transient flow problems require Euler ddt"
             )
-        if sim.control.adjust_time_step or not math.isfinite(
-            sim.control.delta_t
-        ):
+        if sim.control.adjust_time_step:
             raise NotImplementedError(
-                "transient flow problems require fixed finite deltaT"
+                "transient flow problems require a fixed deltaT"
             )
         if (
             sim.fv_solution.PIMPLE is not None

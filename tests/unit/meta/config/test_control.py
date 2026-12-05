@@ -22,7 +22,7 @@ def _control(**overrides: object) -> dict[str, object]:
 
 
 class TestErrorHandling:
-    """Non-positive steps and Courant control without ``maxCo``."""
+    """Invalid times, write schedules and Courant control."""
 
     @pytest.mark.parametrize(
         ("overrides", "match"),
@@ -32,6 +32,14 @@ class TestErrorHandling:
             ({"writeInterval": 0.0}, "greater than 0"),
             ({"maxCo": 0.0}, "greater than 0"),
             ({"adjustTimeStep": True}, "adjustTimeStep requires maxCo"),
+            ({"endTime": 0.0}, "greater than 0"),
+            ({"endTime": -1.0}, "greater than 0"),
+            ({"endTime": float("inf")}, "finite"),
+            ({"endTime": float("nan")}, "finite"),
+            ({"deltaT": float("inf")}, "finite"),
+            ({"maxCo": float("inf")}, "finite"),
+            ({"writeInterval": 1.5}, "timeStep writeInterval must be an int"),
+            ({"writeControl": "clockTime"}, "writeControl"),
         ],
     )
     def test_rejects_control(
@@ -46,7 +54,7 @@ class TestNumerics:
 
     @pytest.mark.parametrize(
         ("end_time", "delta_t", "steps"),
-        [(1.5, 0.4, 3), (1.0, 1.0, 1), (0.0, 1.0, 0)],
+        [(1.5, 0.4, 3), (1.0, 1.0, 1), (0.5, 1.0, 0)],
     )
     def test_n_steps_truncates_toward_zero(
         self, end_time: float, delta_t: float, steps: int

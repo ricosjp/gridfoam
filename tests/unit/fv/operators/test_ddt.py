@@ -186,13 +186,6 @@ class TestErrorHandling:
                 memory=CrankNicolsonMemory(),
             )
 
-    def test_unknown_scheme_is_rejected(
-        self, cartesian_grid: AxisProjectedGrid
-    ) -> None:
-        field = _archived(cartesian_grid, 1.0, 2.0)
-        with pytest.raises(ValueError, match="Unknown ddt scheme"):
-            ddt(field, 0.1, "missing")  # type: ignore[arg-type]
-
     def test_flux_correction_checks_history_and_rank(self) -> None:
         grid = make_grid()
         velocity = _unit_velocity(grid)

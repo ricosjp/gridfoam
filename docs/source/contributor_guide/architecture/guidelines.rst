@@ -176,6 +176,37 @@ behavior as well. For example, a time scheme must use compatible weights in
 both the time derivative and the flux correction. The pages under
 :doc:`../extending/index` describe common extension points.
 
+Validate input where it is decided
+----------------------------------
+
+Check each value once, at the point where it can first be decided:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 60
+
+   * - The check needs
+     - Put it in
+   * - only the case file: ranges, finiteness, combinations of settings
+     - the configuration schema, as ``Field(gt=0, allow_inf_nan=False)``
+       or a ``model_validator``
+   * - the grid, fields or other runtime objects
+     - the runner, for example ``validate_case``
+   * - the arguments of a class that Python code can build directly
+     - that class's ``__init__``, even if the schema also checks them
+
+``read_config`` validates a ``GridfoamConfig`` object again, because
+``model_copy(update=...)`` skips validation. A runner therefore does not
+repeat schema checks.
+
+Do not branch on a value the schema or the type already rules out. Remove
+an enum member the code does not support instead of rejecting it later. End
+a ``match`` over every member of an enum with ``case _: assert_never(x)``,
+so pyrefly reports a member added without a branch. Keep a ``raise`` only
+when the default branch is reachable, for example when the matched type
+comes from another library or the configuration allows more members than
+the ``match`` handles.
+
 Preserve differentiability
 --------------------------
 
@@ -211,7 +242,8 @@ Some of these guidelines are checked mechanically; the rest rely on review.
        their imports from the layer check.
    * - pyrefly (``make lint``)
      - Types in ``src``, ``tests``, ``examples``, ``experiments``,
-       ``validations`` and ``verifications``.
+       ``validations`` and ``verifications``, including exhaustive
+       ``match`` statements that end in ``assert_never``.
    * - ``tests/unit/test_architecture.py``
      - Classes inherit only interfaces.
    * - ``tests/unit/test_case_configs.py``
@@ -222,5 +254,5 @@ Some of these guidelines are checked mechanically; the rest rely on review.
        matches exactly once.
 
 Review checks the rest: the owning-module import rule and private modules,
-the placement of interfaces, their data and enumerations, and composition
-over inheritance outside ``src``.
+the placement of interfaces, their data and enumerations, where input is
+validated, and composition over inheritance outside ``src``.

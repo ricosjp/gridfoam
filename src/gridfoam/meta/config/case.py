@@ -89,6 +89,14 @@ class SimulatorConfig(OpenFoamModel, frozen=True):
                 "a steady algorithm (SIMPLE) requires deltaT=1.0 and "
                 "integer endTime"
             )
+        if solution.steady and self.control.adjust_time_step:
+            raise ValueError(
+                "SIMPLE uses iteration counts and cannot adjust deltaT"
+            )
+        if solution.steady and not self.control.write_interval.is_integer():
+            raise ValueError(
+                "SIMPLE writeInterval must be an integer iteration count"
+            )
         if self.properties.boussinesq is not None:
             if TEMPERATURE not in self.conditions:
                 raise ValueError("boussinesq requires a scalar cell field T")

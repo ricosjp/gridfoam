@@ -26,14 +26,18 @@ class OutputConfig(BaseModel, frozen=True):
 class ControlConfig(OpenFoamModel, frozen=True):
     """``controlDict`` time stepping, write schedule, and output settings."""
 
-    delta_t: float = Field(alias="deltaT", gt=0)
-    end_time: float = Field(alias="endTime")
+    delta_t: float = Field(alias="deltaT", gt=0, allow_inf_nan=False)
+    end_time: float = Field(alias="endTime", gt=0, allow_inf_nan=False)
     write_control: WriteControl = Field(
         default=WriteControl.TIME_STEP, alias="writeControl"
     )
-    write_interval: float = Field(alias="writeInterval", gt=0)
+    write_interval: float = Field(
+        alias="writeInterval", gt=0, allow_inf_nan=False
+    )
     adjust_time_step: bool = Field(default=False, alias="adjustTimeStep")
-    max_co: float | None = Field(default=None, gt=0, alias="maxCo")
+    max_co: float | None = Field(
+        default=None, gt=0, allow_inf_nan=False, alias="maxCo"
+    )
     output: OutputConfig
     precision: PrecisionType
 
@@ -41,6 +45,11 @@ class ControlConfig(OpenFoamModel, frozen=True):
     def _require_time_step(self) -> ControlConfig:
         if self.adjust_time_step and self.max_co is None:
             raise ValueError("adjustTimeStep requires maxCo")
+        if (
+            self.write_control is WriteControl.TIME_STEP
+            and not self.write_interval.is_integer()
+        ):
+            raise ValueError("timeStep writeInterval must be an integer")
         return self
 
     @property

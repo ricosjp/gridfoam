@@ -56,6 +56,21 @@ class TestErrorHandling:
         ):
             _TRANSPORT.validate_python(payload)
 
+    @pytest.mark.parametrize(
+        ("nu", "match"),
+        [
+            (0.0, "greater than 0"),
+            (-1.0e-5, "greater than 0"),
+            (float("inf"), "finite"),
+            (float("nan"), "finite"),
+        ],
+    )
+    def test_newtonian_nu_must_be_finite_and_positive(
+        self, nu: float, match: str
+    ) -> None:
+        with pytest.raises(ValueError, match=match):
+            _TRANSPORT.validate_python({"type": "Newtonian", "nu": nu})
+
     def test_ras_without_a_model(self) -> None:
         with pytest.raises(ValueError, match="model"):
             _TURBULENCE.validate_python({"simulationType": "RAS"})

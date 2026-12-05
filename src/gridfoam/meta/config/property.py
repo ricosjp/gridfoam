@@ -25,7 +25,7 @@ class NewtonianCoeffs(OpenFoamModel, frozen=True):
     """Coefficients of a constant kinematic viscosity."""
 
     needs_rate: ClassVar[bool] = False
-    nu: float
+    nu: float = Field(gt=0, allow_inf_nan=False)
 
 
 class NewtonianTransportConfig(NewtonianCoeffs, frozen=True):

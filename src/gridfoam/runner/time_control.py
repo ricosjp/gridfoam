@@ -11,58 +11,6 @@ from gridfoam.meta.config.control import ControlConfig
 from gridfoam.meta.enums import WriteControl
 
 
-def validate_time_control(control: ControlConfig, *, steady: bool) -> None:
-    """Reject ambiguous schedules before constructing a mesh or output.
-
-    Parameters
-    ----------
-    control : ControlConfig
-        End time, step width and write schedule to check.
-    steady : bool
-        Whether the case advances by SIMPLE iteration counts.
-
-    Raises
-    ------
-    ValueError
-        A time or write setting is nonpositive, nonfinite, or
-        incompatible with ``steady``.
-    """
-    for name, value in (
-        ("endTime", control.end_time),
-        ("deltaT", control.delta_t),
-        ("writeInterval", control.write_interval),
-    ):
-        if not math.isfinite(value) or value <= 0:
-            raise ValueError(f"{name} must be finite and positive")
-    if control.write_control not in (
-        WriteControl.TIME_STEP,
-        WriteControl.RUN_TIME,
-        WriteControl.ADJUSTABLE_RUN_TIME,
-    ):
-        raise ValueError(
-            f"writeControl={control.write_control} is not supported"
-        )
-    if (
-        control.write_control is WriteControl.TIME_STEP
-        and not control.write_interval.is_integer()
-    ):
-        raise ValueError("timeStep writeInterval must be an integer")
-    if steady and control.adjust_time_step:
-        raise ValueError(
-            "SIMPLE uses iteration counts and cannot adjust deltaT"
-        )
-    if (
-        steady
-        and control.write_control is not WriteControl.TIME_STEP
-        and not control.write_interval.is_integer()
-    ):
-        raise ValueError(
-            "SIMPLE writeInterval must be an integer iteration count"
-        )
-    if control.max_co is not None and not math.isfinite(control.max_co):
-        raise ValueError("maxCo must be finite")
-
-
 @dataclass
 class TimeControl:
     """Advance to ``endTime`` and include a shortened final time step.

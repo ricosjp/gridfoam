@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import assert_never
 
 import numpy as np
 import torch
@@ -266,4 +267,4 @@ def _face_centers(
             y_m = r_m * torch.sin(t_m)
             return torch.stack([x_m, y_m, z_m], dim=-1)
         case _:
-            raise ValueError(f"Invalid coordinate system: {coordinate_system}")
+            assert_never(coordinate_system)

@@ -76,7 +76,7 @@ class TotalPressureBoundaryConfig(_BoundaryPatches, frozen=True):
 
     type: Literal[BoundaryConditionType.TOTAL_PRESSURE]
     value: TensorValue
-    gamma: float = 1.0
+    gamma: float = Field(default=1.0, gt=0)
 
 
 class NutKWallFunctionConfig(_BoundaryPatches, frozen=True):

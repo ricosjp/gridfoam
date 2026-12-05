@@ -140,9 +140,9 @@ class TestNumerics:
     def test_local_euler_ignored_for_steady_run(self, tmp_path: Path) -> None:
         _check(build_flow_case(tmp_path, algorithm="SIMPLE", ddt="localEuler"))
 
-    def test_read_config_returns_config_unchanged(self, tmp_path: Path) -> None:
+    def test_read_config_revalidates_config(self, tmp_path: Path) -> None:
         config = build_flow_case(tmp_path)
-        assert read_config(config) is config
+        assert read_config(config) == config
 
     @pytest.mark.parametrize("kind", [str, Path], ids=["str", "Path"])
     def test_read_config_loads_yaml_path(self, kind: type) -> None:

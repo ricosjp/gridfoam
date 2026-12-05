@@ -160,15 +160,13 @@ class WriteControl(StrEnum):
 
     ``timeStep`` counts completed steps; ``runTime`` / ``adjustableRunTime``
     use simulation time (the latter may shorten ``deltaT`` to land on
-    write times). ``clockTime`` and ``cpuTime`` are not write controls
-    here.
+    write times). OpenFOAM's ``clockTime`` and ``cpuTime`` are not
+    supported.
     """
 
     TIME_STEP = "timeStep"
     RUN_TIME = "runTime"
     ADJUSTABLE_RUN_TIME = "adjustableRunTime"
-    CLOCK_TIME = "clockTime"
-    CPU_TIME = "cpuTime"
 
 
 # ---------------------------------------------------------------------------

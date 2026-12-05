@@ -198,6 +198,24 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="deltaT=1.0 and integer endTime"):
             GridfoamConfig.model_validate(case)
 
+    @pytest.mark.parametrize(
+        ("overrides", "match"),
+        [
+            ({"adjustTimeStep": True, "maxCo": 0.5}, "cannot adjust deltaT"),
+            ({"writeInterval": 2.5, "writeControl": "runTime"}, "integer it"),
+        ],
+        ids=["adjust", "fractional-write"],
+    )
+    def test_simple_counts_iterations(
+        self, overrides: dict[str, object], match: str
+    ) -> None:
+        """SIMPLE steps and writes are whole iteration counts."""
+        case = _laminar_dict()
+        for key, value in overrides.items():
+            case = _put(case, "simulator", "control", key, value=value)
+        with pytest.raises(ValueError, match=match):
+            GridfoamConfig.model_validate(case)
+
     def test_boussinesq_requires_temperature(self) -> None:
         case = _put(
             _laminar_dict(),

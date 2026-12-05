@@ -25,12 +25,16 @@ type CaseSource = str | Path | GridfoamConfig
 
 
 def read_config(source: CaseSource) -> GridfoamConfig:
-    """Read YAML or accept a config; embedded paths stay relative to cwd.
+    """Read YAML or revalidate a config; embedded paths stay relative to cwd.
+
+    A config object is validated again because ``model_copy(update=...)``
+    skips pydantic validation, and the schema holds every check that the
+    case file alone decides.
 
     Parameters
     ----------
     source : str or Path or GridfoamConfig
-        YAML path, or a configuration returned unchanged.
+        YAML path, or a configuration to validate again.
 
     Returns
     -------
@@ -38,7 +42,9 @@ def read_config(source: CaseSource) -> GridfoamConfig:
         Loaded case, with embedded paths kept relative to the working
         directory.
     """
-    return source if isinstance(source, GridfoamConfig) else load_config(source)
+    if isinstance(source, GridfoamConfig):
+        return GridfoamConfig.model_validate(source.model_dump(by_alias=True))
+    return load_config(source)
 
 
 def validate_case(config: GridfoamConfig, scheme: IDiscretization) -> None:

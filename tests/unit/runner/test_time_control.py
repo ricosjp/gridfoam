@@ -10,7 +10,7 @@ from tests.helpers.grids import make_grid
 from gridfoam.algorithm.support.courant import courant_number
 from gridfoam.core.fields import FaceField
 from gridfoam.meta.config.control import ControlConfig
-from gridfoam.runner.time_control import TimeControl, validate_time_control
+from gridfoam.runner.time_control import TimeControl
 from gridfoam.utils.dimensions import dimVolumetricFlux
 
 
@@ -27,59 +27,7 @@ def _control(**overrides: object) -> ControlConfig:
 
 
 class TestErrorHandling:
-    """Invalid schedules are rejected before a mesh is built."""
-
-    @pytest.mark.parametrize(
-        ("overrides", "steady", "message"),
-        [
-            ({"endTime": 0.0}, False, "endTime"),
-            ({"endTime": -1.0}, False, "endTime"),
-            ({"endTime": float("inf")}, False, "endTime"),
-            ({"endTime": float("nan")}, False, "endTime"),
-            ({"writeInterval": 1.5}, False, "integer"),
-            ({"writeInterval": 2.5}, True, "integer"),
-            (
-                {"writeControl": "runTime", "writeInterval": 2.5},
-                True,
-                "integer iteration",
-            ),
-            (
-                {"adjustTimeStep": True, "maxCo": 0.5},
-                True,
-                "cannot adjust",
-            ),
-            (
-                {"writeControl": "clockTime"},
-                False,
-                "not supported",
-            ),
-        ],
-        ids=[
-            "zero-end",
-            "negative-end",
-            "inf-end",
-            "nan-end",
-            "fractional-interval",
-            "steady-fractional-interval",
-            "steady-run-time-fractional",
-            "steady-adjust",
-            "unsupported-control",
-        ],
-    )
-    def test_validation_rejects(
-        self,
-        overrides: dict[str, object],
-        steady: bool,
-        message: str,
-    ) -> None:
-        control = _control(**overrides)
-        with pytest.raises(ValueError, match=message):
-            validate_time_control(control, steady=steady)
-
-    def test_nonfinite_max_co_is_rejected(self) -> None:
-        control = _control(adjustTimeStep=True, maxCo=float("inf"))
-        with pytest.raises(ValueError, match="maxCo must be finite"):
-            validate_time_control(control, steady=False)
+    """Steps that need a flux or cannot move time are rejected."""
 
     @pytest.mark.parametrize("flux", [False, True], ids=["no-flux", "no-maxco"])
     def test_adjustable_step_needs_flux_and_max_co(self, flux: bool) -> None:
@@ -107,25 +55,6 @@ class TestErrorHandling:
 
 class TestNumerics:
     """Valid schedules, step widths, final-step truncation and write times."""
-
-    @pytest.mark.parametrize(
-        ("overrides", "steady"),
-        [
-            ({}, False),
-            ({}, True),
-            ({"writeControl": "runTime", "writeInterval": 0.25}, False),
-            (
-                {"writeControl": "adjustableRunTime", "writeInterval": 0.3},
-                False,
-            ),
-            ({"adjustTimeStep": True, "maxCo": 0.5}, False),
-        ],
-        ids=["transient", "steady", "run-time", "adjustable", "courant"],
-    )
-    def test_validation_accepts(
-        self, overrides: dict[str, object], steady: bool
-    ) -> None:
-        validate_time_control(_control(**overrides), steady=steady)
 
     def test_initial_state_copies_config(self) -> None:
         clock = TimeControl(_control(deltaT=0.2, writeInterval=3))

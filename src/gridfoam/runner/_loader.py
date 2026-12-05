@@ -11,18 +11,16 @@ from gridfoam.io.paths import (
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.runner._validation import CaseSource, read_config, validate_case
 from gridfoam.runner.postprocess import output_paths
-from gridfoam.runner.time_control import validate_time_control
 
 
 def load_case(source: CaseSource) -> GridfoamConfig:
-    """Read YAML and validate time control, fields, solvers and output.
+    """Read YAML and validate fields, solvers and output.
 
     Without ``overwrite_file``, existing snapshots, VTK files or reports
     in the output directory are rejected before any mesh is built.
     """
     config = read_config(source)
     sim = config.simulator
-    validate_time_control(sim.control, steady=sim.fv_solution.steady)
     validate_case(config, FvDiscretization(sim.fv_schemes))
     output = sim.control.output
     if not output.overwrite_file:

@@ -21,6 +21,18 @@ from gridfoam.utils.dimensions import dimVelocity, dimViscosity
 class TestErrorHandling:
     """Missing fields and inconsistent wall-layer lists."""
 
+    @pytest.mark.parametrize("gamma", [0.0, -1.0])
+    def test_total_pressure_gamma_must_be_positive(self, gamma: float) -> None:
+        with pytest.raises(ValueError, match="greater than 0"):
+            TotalPressureBoundaryConfig.model_validate(
+                {
+                    "type": "totalPressure",
+                    "patches": ["inlet"],
+                    "value": 12.5,
+                    "gamma": gamma,
+                }
+            )
+
     def test_fixed_value_requires_value(self) -> None:
         with pytest.raises(ValueError, match="Field required"):
             ConditionConfig.model_validate(

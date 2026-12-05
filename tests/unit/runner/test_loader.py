@@ -85,11 +85,11 @@ class TestNumerics:
 
     def test_load_case_returns_validated_config(self, tmp_path: Path) -> None:
         config = build_flow_case(tmp_path)
-        assert load_case(config) is config
+        assert load_case(config) == config
 
     def test_empty_output_directory_is_accepted(self, tmp_path: Path) -> None:
         config = _protect(build_flow_case(tmp_path))
-        assert load_case(config) is config
+        assert load_case(config) == config
 
     def test_existing_output_is_ignored_when_overwriting(
         self, tmp_path: Path
@@ -97,7 +97,7 @@ class TestNumerics:
         config = build_flow_case(tmp_path)
         output = config.simulator.control.output
         _touch(grid_snapshot_path(output, 0))
-        assert load_case(config) is config
+        assert load_case(config) == config
 
     def test_overwrite_check_ignores_other_base_names(
         self, tmp_path: Path
@@ -105,4 +105,4 @@ class TestNumerics:
         config = _protect(build_flow_case(tmp_path))
         output = config.simulator.control.output
         _touch(output.output_dir / "other_000001.vtu")
-        assert load_case(config) is config
+        assert load_case(config) == config
