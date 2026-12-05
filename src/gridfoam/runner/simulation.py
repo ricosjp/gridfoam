@@ -32,7 +32,7 @@ from gridfoam.linalg.performance import SolveRecord
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.base import Float3
-from gridfoam.meta.config.property import ArrheniusFactor
+from gridfoam.meta.config.property import ArrheniusTransportConfig
 from gridfoam.meta.enums import EquationStage
 from gridfoam.meta.field_names import (
     NU,
@@ -268,8 +268,8 @@ class Simulation(ICase):
         transport = self.config.simulator.flow_properties.transport
         velocity = self.fields[VELOCITY]
         temperature = None
-        if isinstance(transport, ArrheniusFactor):
-            temperature = self.fields.get(field_name(transport.field))
+        if isinstance(transport, ArrheniusTransportConfig):
+            temperature = self.fields.get(field_name(transport.arrhenius.field))
         return kinematic_viscosity(
             transport,
             velocity,

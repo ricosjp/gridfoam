@@ -44,6 +44,12 @@ class BoundaryCondition:
     assignable: ClassVar[bool] = True
     # True marks the patch as a wall for the wall distance ``y``.
     marks_wall: ClassVar[bool] = False
+    # False for a patch without face values; its coefficients are zero.
+    evaluated: ClassVar[bool] = True
+    # False when the condition cannot give implicit matrix coefficients.
+    implicit: ClassVar[bool] = True
+    # True when a face-value tensor may be bound to the patch from Python.
+    binds_value: ClassVar[bool] = False
 
 
 class LocalBoundaryCondition(BoundaryCondition, ABC):

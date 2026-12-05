@@ -37,6 +37,7 @@ Pressure correction
 
    PressureCorrector
    PressureOptions
+   Consistency
 
 Coupled stages
 --------------

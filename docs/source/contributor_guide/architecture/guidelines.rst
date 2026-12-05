@@ -90,9 +90,21 @@ depends on interfaces. Immutable state such as ``CouplingState``,
 ``SolverContext`` and ``BoundaryInputs`` stays a value object passed between
 those objects.
 
+Branch on such a class attribute, not on the concrete class: write
+``condition.evaluated`` instead of ``isinstance(condition, EmptyBC)``, so a
+new class declares its behavior in one place. A user switch that turns a
+stage on or off selects one of two implementations at the factory, as
+``momentumPredictor`` selects ``MomentumPredictor`` or
+``MomentumAssembler``; it does not travel into the stage as a ``bool``.
+Mutually exclusive variants are one enum, such as ``Consistency``, not
+several booleans that allow meaningless combinations.
+
 ``tests/unit/test_architecture.py`` checks that no class inherits from a base
 with concrete methods. Pydantic models, enums and exceptions are exempt
-because their frameworks rely on inheritance.
+because their frameworks rely on inheritance. A configuration model still
+holds another model instead of inheriting two concrete ones:
+``ArrheniusTransportConfig`` holds its base law and its Arrhenius
+coefficients.
 
 Place interfaces and the data they exchange
 -------------------------------------------

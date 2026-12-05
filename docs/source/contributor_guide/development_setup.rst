@@ -80,6 +80,9 @@ Each annotation must hold for every valid call:
 * Use ``def create[G: IGrid](cls: type[G], ...) -> G`` instead of
   ``typing.Self``, which beartype cannot check on a single method.
 * A ``typing.Protocol`` used in a signature needs ``@runtime_checkable``.
+  A library protocol without it, such as pydantic's
+  ``SerializerFunctionWrapHandler``, is annotated as the matching
+  ``Callable`` instead.
 
 A test that passes ill-typed values on purpose, to reach a runtime guard,
 is marked ``@pytest.mark.untyped_input``; the checks are off for that

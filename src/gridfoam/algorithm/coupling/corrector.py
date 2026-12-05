@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from enum import Enum
 from typing import override
 
 import torch
@@ -66,6 +67,17 @@ from gridfoam.utils.dimensions import assert_compatible, dimTime
 logger = logging.getLogger(__name__)
 
 
+class Consistency(Enum):
+    """Reciprocal momentum coefficient used by the pressure equation."""
+
+    NONE = "none"
+    """SIMPLE ``rAU``."""
+    SIMPLEC = "SIMPLEC"
+    """SIMPLEC ``rAtU = 1 / (A - H1)`` (``simpleFoam``)."""
+    FLOORED_SIMPLEC = "flooredSIMPLEC"
+    """SIMPLEC with ``A - H1`` kept at least ``0.1 A`` (``pimpleFoam``)."""
+
+
 @dataclass(frozen=True)
 class PressureOptions:
     """How one pressure–velocity algorithm corrects pressure.
@@ -81,10 +93,8 @@ class PressureOptions:
         Relax pressure after the non-orthogonal loop.
     ddt_corr : bool
         Add ``ddtCorr`` to the predicted flux.
-    consistent : bool
-        Use the SIMPLEC ``rAtU``.
-    floor_consistent : bool
-        Keep the SIMPLEC coefficient at least ``0.1 A``.
+    consistency : Consistency
+        ``rAU`` or one of the SIMPLEC ``rAtU`` variants.
     always_final : bool
         Use ``Final`` solvers regardless of the outer iteration (PISO).
     """
@@ -92,8 +102,7 @@ class PressureOptions:
     n_correctors: int = 1
     relax_pressure: bool = True
     ddt_corr: bool = False
-    consistent: bool = False
-    floor_consistent: bool = False
+    consistency: Consistency = Consistency.NONE
     always_final: bool = False
 
     @classmethod
@@ -110,7 +119,11 @@ class PressureOptions:
         PressureOptions
             The SIMPLE settings.
         """
-        return cls(consistent=config.consistent)
+        return cls(
+            consistency=Consistency.SIMPLEC
+            if config.consistent
+            else Consistency.NONE
+        )
 
     @classmethod
     def for_piso(cls, config: PISOAlgorithm) -> PressureOptions:
@@ -150,8 +163,9 @@ class PressureOptions:
         return cls(
             n_correctors=config.n_correctors,
             ddt_corr=config.ddt_corr,
-            consistent=config.consistent,
-            floor_consistent=True,
+            consistency=Consistency.FLOORED_SIMPLEC
+            if config.consistent
+            else Consistency.NONE,
         )
 
 
@@ -295,7 +309,7 @@ class PressureCorrector(IPressureCorrector):
             phi_hby_a, _closed = adjust_phi(phi_hby_a, velocity, pressure)
         # SIMPLEC replaces rAU with rAtU and adjusts phiHbyA and HbyA.
         hby_data, r_at_u = hby_a.data, r_au
-        if options.consistent:
+        if options.consistency is not Consistency.NONE:
             r_at_u, phi_hby_a, hby_data = _simplec(
                 matrix,
                 r_au,
@@ -303,7 +317,7 @@ class PressureCorrector(IPressureCorrector):
                 phi_hby_a,
                 hby_data,
                 context.scheme,
-                floor=options.floor_consistent,
+                floor=options.consistency is Consistency.FLOORED_SIMPLEC,
             )
         body_force = None
         body = _buoyancy_flux(

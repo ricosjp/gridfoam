@@ -17,8 +17,6 @@ from jaxtyping import Float
 from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import (
-    CalculatedBC,
-    EmptyBC,
     ZeroGradientBC,
 )
 from gridfoam.boundary.conditions.interfaces import (
@@ -70,8 +68,9 @@ def evaluate_local_boundaries(
         return {}
     evaluated: dict[EvaluationKey, Evaluation] = {}
     for name, condition in field.boundary.patches.items():
-        if not isinstance(condition, LocalBoundaryCondition) or isinstance(
-            condition, EmptyBC
+        if (
+            not isinstance(condition, LocalBoundaryCondition)
+            or not condition.evaluated
         ):
             continue
         for patch_side in field.grid.patches[name]:
@@ -222,7 +221,7 @@ def correct_boundary(
 
     for name, patch_sides in field.grid.patches.items():
         condition = conditions[name]
-        if isinstance(condition, CalculatedBC):
+        if not condition.implicit:
             implicit = False
         for patch_side in patch_sides:
             if patch_side.num_faces == 0:
@@ -233,7 +232,7 @@ def correct_boundary(
                 patch_side.idx,
             )
             owner = field.data[patch_side.adj_cells]
-            if isinstance(condition, EmptyBC):
+            if not condition.evaluated:
                 zero = torch.zeros_like(owner)
                 value_internal = value_internal.scatter_boundary_side(
                     kind, side, idx, zero

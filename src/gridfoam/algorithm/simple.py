@@ -99,7 +99,7 @@ class Simple(IFlowAlgorithm):
         iteration = coupling_iteration(
             context,
             pressure,
-            predictor=config.momentum_predictor,
+            momentum_predictor=config.momentum_predictor,
             turbulence=make_turbulence_model(context, turbulence_model),
             heat=heat,
             coupled=coupled,

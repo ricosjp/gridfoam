@@ -57,7 +57,7 @@ def iteration(case: Simulation) -> CouplingIteration:
     return coupling_iteration(
         context,
         pressure,
-        predictor=True,
+        momentum_predictor=True,
         turbulence=turbulence,
     )
 
@@ -139,6 +139,28 @@ class TestNumerics:
             VELOCITY,
             PRESSURE,
         ]
+
+    def test_without_momentum_predictor_only_pressure_is_solved(
+        self, case: Simulation, state: CouplingState
+    ) -> None:
+        simple = case.config.simulator.fv_solution.SIMPLE
+        assert simple is not None
+        context = SolverContext(case.scheme, case.solution)
+        pressure = PressureCorrector(
+            context, simple, PressureOptions(relax_pressure=True)
+        )
+        turbulence = make_turbulence_model(
+            context, case.config.simulator.flow_properties.turbulence
+        )
+        iteration = coupling_iteration(
+            context,
+            pressure,
+            momentum_predictor=False,
+            turbulence=turbulence,
+        )
+        result = iteration.run(state, StepTime.steady())
+        assert [record.name for record in result.records] == [PRESSURE]
+        assert torch.isfinite(result.state.velocity.data).all()
 
     def test_after_pressure_hook_sees_corrected_flux(
         self, iteration: CouplingIteration, state: CouplingState

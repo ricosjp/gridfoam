@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Annotated, ClassVar, Literal
 
-from pydantic import BaseModel, BeforeValidator, Field, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    Field,
+    model_serializer,
+    model_validator,
+)
 
 from gridfoam.meta.config.base import Float3, NotBindable, OpenFoamModel
 from gridfoam.meta.enums import (
@@ -168,51 +175,99 @@ class StrainRateFunctionTransportConfig(OpenFoamModel, frozen=True):
 
 
 class ArrheniusFactor(OpenFoamModel, frozen=True):
-    """Shared ``exp(-alpha*(field - Talpha))`` coefficients."""
+    """Coefficients of the factor ``exp(-alpha*(field - Talpha))``."""
 
     alpha: float
     t_alpha: float = Field(alias="Talpha")
     field: str = "T"
 
 
-class ArrheniusNewtonianTransportConfig(
-    NewtonianCoeffs, ArrheniusFactor, frozen=True
-):
-    """Newtonian viscosity times the Arrhenius factor."""
+type ArrheniusBase = (
+    NewtonianCoeffs
+    | BirdCarreauCoeffs
+    | CrossPowerLawCoeffs
+    | HerschelBulkleyCoeffs
+    | CassonCoeffs
+)
 
-    type: Literal[TransportModelType.ARRHENIUS_NEWTONIAN]
-
-
-class ArrheniusBirdCarreauTransportConfig(
-    BirdCarreauCoeffs, ArrheniusFactor, frozen=True
-):
-    """Bird-Carreau viscosity times the Arrhenius factor."""
-
-    type: Literal[TransportModelType.ARRHENIUS_BIRD_CARREAU]
-
-
-class ArrheniusCrossPowerLawTransportConfig(
-    CrossPowerLawCoeffs, ArrheniusFactor, frozen=True
-):
-    """Cross-power-law viscosity times the Arrhenius factor."""
-
-    type: Literal[TransportModelType.ARRHENIUS_CROSS_POWER_LAW]
+_ARRHENIUS_BASES: dict[TransportModelType, type[ArrheniusBase]] = {
+    TransportModelType.ARRHENIUS_NEWTONIAN: NewtonianCoeffs,
+    TransportModelType.ARRHENIUS_BIRD_CARREAU: BirdCarreauCoeffs,
+    TransportModelType.ARRHENIUS_CROSS_POWER_LAW: CrossPowerLawCoeffs,
+    TransportModelType.ARRHENIUS_HERSCHEL_BULKLEY: HerschelBulkleyCoeffs,
+    TransportModelType.ARRHENIUS_CASSON: CassonCoeffs,
+}
+_ARRHENIUS_KEYS = frozenset({"alpha", "Talpha", "t_alpha", "field"})
 
 
-class ArrheniusHerschelBulkleyTransportConfig(
-    HerschelBulkleyCoeffs, ArrheniusFactor, frozen=True
-):
-    """Herschel-Bulkley viscosity times the Arrhenius factor."""
+class ArrheniusTransportConfig(OpenFoamModel, frozen=True):
+    """A base viscosity law times the Arrhenius factor.
 
-    type: Literal[TransportModelType.ARRHENIUS_HERSCHEL_BULKLEY]
+    The case file keeps OpenFOAM's flat form: ``type`` such as
+    ``ArrheniusNewtonian``, the coefficients of the base law and
+    ``alpha``, ``Talpha`` and ``field`` side by side. ``type`` selects
+    the class of ``base``.
+    """
 
+    type: Literal[
+        TransportModelType.ARRHENIUS_NEWTONIAN,
+        TransportModelType.ARRHENIUS_BIRD_CARREAU,
+        TransportModelType.ARRHENIUS_CROSS_POWER_LAW,
+        TransportModelType.ARRHENIUS_HERSCHEL_BULKLEY,
+        TransportModelType.ARRHENIUS_CASSON,
+    ]
+    base: ArrheniusBase
+    arrhenius: ArrheniusFactor
 
-class ArrheniusCassonTransportConfig(
-    CassonCoeffs, ArrheniusFactor, frozen=True
-):
-    """Casson viscosity times the Arrhenius factor."""
+    @model_validator(mode="before")
+    @classmethod
+    def _split_flat_entry(cls, data: object) -> object:
+        if not isinstance(data, dict) or "type" not in data:
+            return data
+        entry: dict[str, object] = dict(data)
+        base_class = _ARRHENIUS_BASES[TransportModelType(entry["type"])]
+        if "base" in entry:
+            base = entry["base"]
+            arrhenius = entry.get("arrhenius")
+        else:
+            base = {
+                key: value
+                for key, value in entry.items()
+                if key != "type" and key not in _ARRHENIUS_KEYS
+            }
+            arrhenius = {
+                key: value
+                for key, value in entry.items()
+                if key in _ARRHENIUS_KEYS
+            }
+        if not isinstance(base, base_class):
+            base = base_class.model_validate(base)
+        return {"type": entry["type"], "base": base, "arrhenius": arrhenius}
 
-    type: Literal[TransportModelType.ARRHENIUS_CASSON]
+    @model_serializer(mode="wrap")
+    def _flatten(self, handler: Callable[[object], object]) -> object:
+        data = handler(self)
+        if not isinstance(data, dict):
+            return data
+        nested: dict[str, object] = data
+        base = nested.pop("base")
+        arrhenius = nested.pop("arrhenius")
+        assert isinstance(base, dict) and isinstance(arrhenius, dict)
+        return {**nested, **base, **arrhenius}
+
+    @property
+    def needs_rate(self) -> bool:
+        """Whether the base law depends on the strain rate."""
+        return self.base.needs_rate
+
+    @property
+    def rescales_stored(self) -> bool:
+        """Whether the factor multiplies the stored viscosity again.
+
+        OpenFOAM ``Arrhenius<Newtonian>::correct`` does not rebuild the
+        base viscosity, so each call multiplies the previous value.
+        """
+        return isinstance(self.base, NewtonianCoeffs)
 
 
 type TransportConfig = Annotated[
@@ -223,11 +278,7 @@ type TransportConfig = Annotated[
     | HerschelBulkleyTransportConfig
     | CassonTransportConfig
     | StrainRateFunctionTransportConfig
-    | ArrheniusNewtonianTransportConfig
-    | ArrheniusBirdCarreauTransportConfig
-    | ArrheniusCrossPowerLawTransportConfig
-    | ArrheniusHerschelBulkleyTransportConfig
-    | ArrheniusCassonTransportConfig,
+    | ArrheniusTransportConfig,
     Field(discriminator="type"),
 ]
 

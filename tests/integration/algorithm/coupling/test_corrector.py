@@ -52,7 +52,7 @@ def _iteration(
     return coupling_iteration(
         context,
         corrector,
-        predictor=True,
+        momentum_predictor=True,
         turbulence=turbulence,
     )
 

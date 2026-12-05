@@ -16,7 +16,6 @@ import torch
 from jaxtyping import Float
 from torch import Tensor
 
-from gridfoam.boundary.conditions.flow import InletOutletBC
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.utils.safe import small_like, vsmall_like
@@ -140,9 +139,7 @@ def adjust_phi(
                 f"velocity has no boundary condition for patch {name}"
             )
         condition = boundary.patches[name]
-        fixes = condition.fixes_value and not isinstance(
-            condition, InletOutletBC
-        )
+        fixes = condition.fixes_value
         for patch in blocks:
             face_flux = _patch_flux(phi, patch)
             if face_flux.numel() == 0:

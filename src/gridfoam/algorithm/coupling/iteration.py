@@ -21,6 +21,7 @@ from gridfoam.algorithm.coupling.interfaces import (
     TurbulencePolicy,
 )
 from gridfoam.algorithm.coupling.predictor import (
+    MomentumAssembler,
     MomentumPredictor,
     TurbulentViscosity,
 )
@@ -171,7 +172,7 @@ def coupling_iteration(
     context: SolverContext,
     pressure: IPressureCorrector,
     *,
-    predictor: bool,
+    momentum_predictor: bool,
     turbulence: ITurbulenceModel | None = None,
     turbulence_policy: TurbulencePolicy = TurbulencePolicy.EVERY_ITERATION,
     heat: BoussinesqConfig | None = None,
@@ -186,8 +187,9 @@ def coupling_iteration(
         steady algorithm passes it without histories.
     pressure : IPressureCorrector
         Pressure stage, which carries the algorithm-specific options.
-    predictor : bool
-        Solve the momentum predictor (``momentumPredictor``).
+    momentum_predictor : bool
+        Solve the momentum predictor (``momentumPredictor``); otherwise
+        only assemble the momentum matrix.
     turbulence : ITurbulenceModel, optional
         Model corrected after pressure.
     turbulence_policy : TurbulencePolicy, optional
@@ -208,7 +210,9 @@ def coupling_iteration(
         coupled = default_coupled_stages(context, heat)
     return CouplingIteration(
         viscosity=TurbulentViscosity(turbulence),
-        predictor=MomentumPredictor(context, predictor=predictor, heat=heat),
+        predictor=MomentumPredictor(context, heat=heat)
+        if momentum_predictor
+        else MomentumAssembler(context),
         pressure=pressure,
         coupled=tuple(coupled),
         turbulence=turbulence,

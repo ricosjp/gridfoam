@@ -35,6 +35,7 @@ class DirichletBC(LocalBoundaryCondition):
     type: ClassVar[BoundaryConditionType] = BoundaryConditionType.FIXED_VALUE
     fixes_value: ClassVar[bool] = True
     assignable: ClassVar[bool] = False
+    binds_value: ClassVar[bool] = True
 
     value: Tensor
 
@@ -109,6 +110,7 @@ class EmptyBC(LocalBoundaryCondition):
     """
 
     type: ClassVar[BoundaryConditionType] = BoundaryConditionType.EMPTY
+    evaluated: ClassVar[bool] = False
 
     @override
     def evaluate(self, field: CellField, patch: PatchFaces) -> Evaluation:
@@ -130,6 +132,7 @@ class CalculatedBC(LocalBoundaryCondition):
     """
 
     type: ClassVar[BoundaryConditionType] = BoundaryConditionType.CALCULATED
+    implicit: ClassVar[bool] = False
 
     value: Tensor
 

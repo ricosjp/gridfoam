@@ -144,6 +144,25 @@ class TestNumerics:
             not issubclass(expected, CoupledBoundaryCondition)
         )
 
+    @pytest.mark.parametrize(
+        ("flag", "exceptions"),
+        [
+            ("evaluated", {EmptyBC}),
+            ("implicit", {CalculatedBC}),
+            ("binds_value", {DirichletBC}),
+        ],
+    )
+    def test_flag_differs_from_its_default_only_where_expected(
+        self, flag: str, exceptions: set[type[BoundaryCondition]]
+    ) -> None:
+        default = getattr(BoundaryCondition, flag)
+        differing = {
+            expected
+            for _, expected in _EXPECTED
+            if getattr(expected, flag) != default
+        }
+        assert differing == exceptions
+
     @pytest.mark.parametrize(("entry", "expected"), _EXPECTED)
     def test_type_selects_condition(
         self, entry: dict[str, object], expected: type[BoundaryCondition]

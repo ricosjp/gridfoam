@@ -5,12 +5,18 @@ from __future__ import annotations
 import pytest
 from pydantic import TypeAdapter
 
+from gridfoam.meta.config.base import OpenFoamModel
 from gridfoam.meta.config.property import (
-    ArrheniusNewtonianTransportConfig,
+    ArrheniusTransportConfig,
+    BirdCarreauCoeffs,
     BirdCarreauTransportConfig,
+    CassonCoeffs,
     CassonTransportConfig,
     ConstantStrainFunction,
+    CrossPowerLawCoeffs,
     GeneralizedNewtonianTurbulence,
+    HerschelBulkleyCoeffs,
+    NewtonianCoeffs,
     PowerLawTransportConfig,
     PropertiesConfig,
     StrainRateFunctionTransportConfig,
@@ -206,7 +212,7 @@ class TestNumerics:
         assert function.value == pytest.approx(0.5)
 
     def test_arrhenius_temperature_field(self) -> None:
-        parsed = ArrheniusNewtonianTransportConfig.model_validate(
+        parsed = ArrheniusTransportConfig.model_validate(
             {
                 "type": "ArrheniusNewtonian",
                 "nu": 0.01,
@@ -214,10 +220,69 @@ class TestNumerics:
                 "Talpha": 300.0,
             }
         )
-        assert parsed.nu == pytest.approx(0.01)
-        assert parsed.alpha == pytest.approx(0.25)
-        assert parsed.t_alpha == pytest.approx(300.0)
-        assert parsed.field == "T"
+        assert isinstance(parsed.base, NewtonianCoeffs)
+        assert parsed.base.nu == pytest.approx(0.01)
+        assert parsed.arrhenius.alpha == pytest.approx(0.25)
+        assert parsed.arrhenius.t_alpha == pytest.approx(300.0)
+        assert parsed.arrhenius.field == "T"
+        assert parsed.rescales_stored
+
+    @pytest.mark.parametrize(
+        ("entry", "base"),
+        [
+            ({"type": "ArrheniusNewtonian", "nu": 0.01}, NewtonianCoeffs),
+            (
+                {
+                    "type": "ArrheniusBirdCarreau",
+                    "nu0": 1.0,
+                    "nuInf": 0.1,
+                    "k": 1.0,
+                    "n": 0.5,
+                    "a": 2.0,
+                },
+                BirdCarreauCoeffs,
+            ),
+            (
+                {
+                    "type": "ArrheniusCrossPowerLaw",
+                    "nu0": 1.0,
+                    "nuInf": 0.1,
+                    "m": 1.0,
+                    "n": 0.5,
+                },
+                CrossPowerLawCoeffs,
+            ),
+            (
+                {
+                    "type": "ArrheniusHerschelBulkley",
+                    "k": 1.0,
+                    "n": 0.5,
+                    "tau0": 0.1,
+                    "nu0": 1.0,
+                },
+                HerschelBulkleyCoeffs,
+            ),
+            (
+                {
+                    "type": "ArrheniusCasson",
+                    "m": 1.0,
+                    "tau0": 0.1,
+                    "nuMin": 0.0,
+                    "nuMax": 1.0,
+                },
+                CassonCoeffs,
+            ),
+        ],
+    )
+    def test_arrhenius_keeps_the_flat_case_file_form(
+        self, entry: dict[str, object], base: type[OpenFoamModel]
+    ) -> None:
+        flat = {**entry, "alpha": 0.25, "Talpha": 300.0, "field": "T"}
+        parsed = _TRANSPORT.validate_python(flat)
+        assert isinstance(parsed, ArrheniusTransportConfig)
+        assert type(parsed.base) is base
+        assert parsed.model_dump(by_alias=True, mode="json") == flat
+        assert _TRANSPORT.validate_python(parsed.model_dump()) == parsed
 
     def test_k_epsilon_alias(self) -> None:
         parsed = _TURBULENCE.validate_python(

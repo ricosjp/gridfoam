@@ -83,12 +83,8 @@ from gridfoam.meta.config.post_process import (
     SolverInfoConfig,
 )
 from gridfoam.meta.config.property import (
-    ArrheniusBirdCarreauTransportConfig,
-    ArrheniusCassonTransportConfig,
-    ArrheniusCrossPowerLawTransportConfig,
     ArrheniusFactor,
-    ArrheniusHerschelBulkleyTransportConfig,
-    ArrheniusNewtonianTransportConfig,
+    ArrheniusTransportConfig,
     BirdCarreauTransportConfig,
     BoussinesqConfig,
     CassonTransportConfig,
@@ -201,12 +197,8 @@ __all__ = [
     "SolverControlsBase",
     "parse_solver_config",
     # properties
-    "ArrheniusBirdCarreauTransportConfig",
     "ArrheniusFactor",
-    "ArrheniusCassonTransportConfig",
-    "ArrheniusCrossPowerLawTransportConfig",
-    "ArrheniusHerschelBulkleyTransportConfig",
-    "ArrheniusNewtonianTransportConfig",
+    "ArrheniusTransportConfig",
     "BirdCarreauTransportConfig",
     "BoussinesqConfig",
     "CassonTransportConfig",

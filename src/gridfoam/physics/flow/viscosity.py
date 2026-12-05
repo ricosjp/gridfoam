@@ -17,8 +17,9 @@ from torch import Tensor
 from gridfoam.core.fields import CellField
 from gridfoam.fv.operators.grad import grad
 from gridfoam.meta.config.property import (
+    ArrheniusBase,
     ArrheniusFactor,
-    ArrheniusNewtonianTransportConfig,
+    ArrheniusTransportConfig,
     BirdCarreauCoeffs,
     CassonCoeffs,
     ConstantStrainFunction,
@@ -106,32 +107,21 @@ def kinematic_viscosity(
         raise ValueError("laminar viscosity requires a vector velocity")
     assert_compatible(velocity.dimension, dimVelocity, "velocity")
     like = velocity.data.new_empty(velocity.grid.num_cells)
-    stored = _stored_newtonian(model, previous, like)
-    if stored is None:
+    if not isinstance(model, ArrheniusTransportConfig):
         rate = _strain_rate(velocity, gradient) if model.needs_rate else None
         nu = _base_nu(model, rate, like)
+        return CellField(velocity.grid, nu, name=NU, dimension=dimViscosity)
+    if model.rescales_stored and previous is not None:
+        if previous.data.shape != like.shape:
+            raise ValueError(
+                "stored Arrhenius viscosity must be one value per cell"
+            )
+        nu = previous.data
     else:
-        nu = stored
-    if isinstance(model, ArrheniusFactor):
-        nu = _arrhenius(model, nu, velocity, temperature)
+        rate = _strain_rate(velocity, gradient) if model.needs_rate else None
+        nu = _base_nu(model.base, rate, like)
+    nu = _arrhenius(model.arrhenius, nu, velocity, temperature)
     return CellField(velocity.grid, nu, name=NU, dimension=dimViscosity)
-
-
-def _stored_newtonian(
-    model: TransportConfig,
-    previous: CellField | None,
-    like: Float[Tensor, " C"],
-) -> Float[Tensor, " C"] | None:
-    """Viscosity kept by ``Arrhenius<Newtonian>::correct``."""
-    if previous is None or not isinstance(
-        model, ArrheniusNewtonianTransportConfig
-    ):
-        return None
-    if previous.data.shape != like.shape:
-        raise ValueError(
-            "stored Arrhenius viscosity must be one value per cell"
-        )
-    return previous.data
 
 
 def _strain_rate(
@@ -146,7 +136,9 @@ def _strain_rate(
 
 
 def _base_nu(
-    model: TransportConfig,
+    model: ArrheniusBase
+    | PowerLawTransportConfig
+    | StrainRateFunctionTransportConfig,
     rate: Float[Tensor, " C"] | None,
     like: Float[Tensor, " C"],
 ) -> Float[Tensor, " C"]:
@@ -307,15 +299,5 @@ def molecular_viscosity(
         Molecular kinematic viscosity.
     """
     if isinstance(model, GeneralizedNewtonianTurbulence):
-        previous = (
-            nu
-            if isinstance(model.viscosity, ArrheniusNewtonianTransportConfig)
-            else None
-        )
-        return kinematic_viscosity(
-            model.viscosity,
-            velocity,
-            gradient=gradient,
-            previous=previous,
-        )
+        return kinematic_viscosity(model.viscosity, velocity, gradient=gradient)
     return nu

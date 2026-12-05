@@ -103,7 +103,7 @@ def create_fields(
         for patch, data in overrides.get(label, {}).items():
             if patch not in patches:
                 raise ValueError(f"{label}: unknown boundary patch {patch!r}")
-            if not isinstance(patches[patch], DirichletBC):
+            if not patches[patch].binds_value:
                 raise ValueError(
                     f"{label}: Dirichlet binding requires a fixedValue "
                     f"boundary at {patch}"
