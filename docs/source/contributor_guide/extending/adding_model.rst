@@ -73,8 +73,9 @@ none:
    check, the component shape when the case must define the field, whether
    ``fvSolution`` must name a solver, and whether the field has a time
    derivative (``localEuler`` then needs ``rDeltaT``).
-``memory_equations``
-   Equations that keep a Crank–Nicolson history.
+``memory_fields``
+   Unknowns that keep a Crank–Nicolson history. The time archive advances
+   each history once per step, after the unknown's old level is stored.
 ``reported_fields``
    Fields whose residuals ``solverInfo`` reports by default.
 ``initialise``

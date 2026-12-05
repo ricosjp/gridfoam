@@ -16,7 +16,7 @@ from gridfoam.boundary.conditions.wall import (
     KqRWallFunctionBC,
     OmegaWallFunctionBC,
 )
-from gridfoam.equation.context import SolverContext
+from gridfoam.equation.context import SolverContext, TimeLevel
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.patch_name import PatchName
@@ -111,7 +111,7 @@ class TestNumerics:
         )
         context = SolverContext(schemes, relaxed_solution, weights)
         out = make_turbulence(config, context).correct(
-            flow.velocity(RATE), flow.phi(0.05), state, dt=dt
+            flow.velocity(RATE), flow.phi(0.05), state, time=TimeLevel(dt)
         )
         assert_weights_partition(
             weights, (field.data for field in out.transported.values())

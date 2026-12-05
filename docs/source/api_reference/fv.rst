@@ -79,6 +79,8 @@ Equation assembly and solving
    :template: autosummary/class.rst
 
    SolverContext
+   SolvePass
+   TimeLevel
 
 .. currentmodule:: gridfoam.equation.weighted
 

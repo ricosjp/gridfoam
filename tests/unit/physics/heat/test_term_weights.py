@@ -22,6 +22,7 @@ from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
+from gridfoam.equation.context import TimeLevel
 from gridfoam.equation.interfaces import IEquation
 from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.discretization import FvDiscretization
@@ -142,7 +143,7 @@ class TestNumerics:
             field = field.store_old_time(dt)
         solved = (
             WeightedEquation(equation, weights)
-            .solve(field, relaxed_solution, dt=dt)
+            .solve(field, relaxed_solution, time=TimeLevel(dt))
             .field
         )
         assert_weights_partition(weights, [solved.data])

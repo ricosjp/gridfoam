@@ -14,7 +14,7 @@ from tests.helpers.grids import make_grid
 from torch import Tensor
 
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.equation.context import SolverContext
+from gridfoam.equation.context import SolverContext, TimeLevel
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.property import (
@@ -206,7 +206,7 @@ class TestNumerics:
         if dt is not None:
             state = store_old_time(state, dt, schemes)
         out = make_turbulence(model, SolverContext(schemes, solution)).correct(
-            flow.velocity(RATE), flow.phi(), state, dt=dt
+            flow.velocity(RATE), flow.phi(), state, time=TimeLevel(dt)
         )
         expected = _newton_step(model, tilda, ft2=ft2, dt=dt)
         torch.testing.assert_close(

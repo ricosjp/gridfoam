@@ -135,6 +135,8 @@ def _march(field: CellField, scheme: DdtScheme, steps: int) -> Tensor:
     )
     for _ in range(steps):
         field = field.store_old_time(dt, levels=old_time_levels(scheme))
+        if memory is not None:
+            memory = memory.advance(field, 1.0)
         matrix = ddt(field, dt, scheme, memory=memory) - laplacian(
             1.0, field, _DIFFUSION
         )
@@ -175,15 +177,24 @@ class TestErrorHandling:
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         field = _archived(cartesian_grid, 1.0, 2.0)
-        with pytest.raises(ValueError, match="persistent memory"):
+        with pytest.raises(ValueError, match="history of its unknown"):
             ddt(field, 0.1, DdtScheme.CRANK_NICOLSON)
+        with pytest.raises(ValueError, match="not advanced"):
+            ddt(
+                field,
+                0.1,
+                DdtScheme.CRANK_NICOLSON,
+                memory=CrankNicolsonMemory(),
+            )
+        with pytest.raises(ValueError, match="coefficient"):
+            CrankNicolsonMemory().advance(field, 2.0)
         with pytest.raises(ValueError, match="coefficient"):
             ddt(
                 field,
                 0.1,
                 DdtScheme.CRANK_NICOLSON,
                 oc_coeff=2.0,
-                memory=CrankNicolsonMemory(),
+                memory=CrankNicolsonMemory().advance(field, 1.0),
             )
 
     def test_flux_correction_checks_history_and_rank(self) -> None:
@@ -249,15 +260,28 @@ class TestNumerics:
     def test_first_crank_nicolson_step_matches_euler(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
+        field = _archived(cartesian_grid, 2.0, 5.0)
         matrix = ddt(
-            _archived(cartesian_grid, 2.0, 5.0),
+            field,
             0.2,
             DdtScheme.CRANK_NICOLSON,
-            memory=CrankNicolsonMemory(),
+            memory=CrankNicolsonMemory().advance(field, 1.0),
         )
         volume = cartesian_grid.cell_volumes
         torch.testing.assert_close(matrix.diag, volume / 0.2)
         torch.testing.assert_close(matrix.source, volume * 2.0 / 0.2)
+
+    def test_crank_nicolson_history_advances_once_per_stored_level(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        field = _archived(cartesian_grid, 2.0, 5.0)
+        start = CrankNicolsonMemory()
+        advanced = start.advance(field, 0.9)
+        assert start.steps == 0
+        assert advanced.steps == 1
+        assert advanced.advance(field, 0.9) is advanced
+        later = field.store_old_time(0.2, levels=2)
+        assert advanced.advance(later, 0.9).steps == 2
 
     def test_steady_state_is_zero(
         self, cartesian_grid: AxisProjectedGrid

@@ -8,23 +8,23 @@ shares: weight and sum the terms, relax, impose fixed cells and solve.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import final
 
 from jaxtyping import Float, Int
 from torch import Tensor
 
 from gridfoam.core.fields.cell import CellField
-from gridfoam.equation.context import SolvePass
+from gridfoam.equation.context import SolvePass, TimeLevel
 from gridfoam.equation.interfaces import IEquation
 from gridfoam.equation.result import EquationResult
 from gridfoam.equation.solve import solve_relaxed, weighted_sum
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.linalg.interfaces import ISolverProvider
-from gridfoam.meta.term_names import OperatorWeights
+from gridfoam.meta.term_names import OperatorWeights, TermName
 
 _DEFAULT_PASS = SolvePass()
+_STEADY = TimeLevel()
 
 type FixedCells = tuple[Int[Tensor, " K"], Float[Tensor, " K *s"]]
 
@@ -60,27 +60,16 @@ class WeightedEquation:
         self.fixed = fixed
         self.finish = equation.correct if finish is None else finish
 
-    def matrix(
-        self,
-        field: CellField,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
-    ) -> FvMatrix:
+    def matrix(self, field: CellField, time: TimeLevel = _STEADY) -> FvMatrix:
         """Correct ``field``, assemble the terms and apply the weights.
 
         Parameters
         ----------
         field : CellField
             Unknown corrected before assembly.
-        dt : float, optional
-            Current time-step width, or ``None`` to omit the time
-            derivative.
-        r_delta_t : Tensor or CellField, optional
-            Cell-wise inverse time steps for ``localEuler``.
-        memory : CrankNicolsonMemory, optional
-            Persistent derivative history of this equation.
+        time : TimeLevel, optional
+            Step width, local time steps and the history of
+            ``field.name``. The default is steady.
 
         Returns
         -------
@@ -89,9 +78,7 @@ class WeightedEquation:
         """
         equation = self.equation
         field = equation.correct(field)
-        terms = equation.assemble(
-            field, dt=dt, r_delta_t=r_delta_t, memory=memory
-        )
+        terms = _assemble(equation, field, time)
         return weighted_sum(equation.name, terms, self.operators)
 
     def solve(
@@ -99,10 +86,7 @@ class WeightedEquation:
         field: CellField,
         solution: ISolverProvider,
         solve_pass: SolvePass = _DEFAULT_PASS,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
+        time: TimeLevel = _STEADY,
     ) -> EquationResult:
         """Assemble, weight, relax and solve the equation.
 
@@ -114,12 +98,9 @@ class WeightedEquation:
             Solver and relaxation settings selected by ``field.name``.
         solve_pass : SolvePass, optional
             ``Final`` entries and the differentiation of the solve.
-        dt : float, optional
-            Current time-step width. ``None`` omits the time derivative.
-        r_delta_t : Tensor or CellField, optional
-            Cell-wise inverse time steps for ``localEuler``.
-        memory : CrankNicolsonMemory, optional
-            Persistent derivative history of this equation.
+        time : TimeLevel, optional
+            Step width, local time steps and the history of
+            ``field.name``. The default is steady.
 
         Returns
         -------
@@ -128,9 +109,7 @@ class WeightedEquation:
         """
         equation = self.equation
         field = equation.correct(field)
-        terms = equation.assemble(
-            field, dt=dt, r_delta_t=r_delta_t, memory=memory
-        )
+        terms = _assemble(equation, field, time)
         solved, performance = solve_relaxed(
             weighted_sum(equation.name, terms, self.operators),
             field,
@@ -139,3 +118,15 @@ class WeightedEquation:
             fixed=self.fixed,
         )
         return EquationResult(self.finish(solved), performance, terms)
+
+
+def _assemble(
+    equation: IEquation, field: CellField, time: TimeLevel
+) -> Mapping[TermName, FvMatrix]:
+    """Assemble ``equation`` with the time inputs of ``field``."""
+    return equation.assemble(
+        field,
+        dt=time.dt,
+        r_delta_t=time.r_delta_t,
+        memory=time.memory(field.name),
+    )

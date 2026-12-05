@@ -29,7 +29,7 @@ from gridfoam.boundary.correct import (
     zero_gradient_field,
 )
 from gridfoam.core.fields import CellField, FaceField, require_boundary
-from gridfoam.equation.context import SolvePass, SolverContext
+from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
 from gridfoam.equation.solve import find_relaxation_factor
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.interpolate import interpolate
@@ -249,11 +249,12 @@ class PressureCorrector(IPressureCorrector):
             if factor is not None and factor != 1.0:
                 pressure = pressure.store_prev_iter()
         temperature = state.fields.get(TEMPERATURE)
+        level = state.time_level(time)
         records: list[SolveRecord] = []
         # U and phi change on each pass. The momentum matrix stays frozen.
         for corrector in range(options.n_correctors):
             predicted = self._predict_flux(
-                velocity, pressure, phi, matrix, temperature, time
+                velocity, pressure, phi, matrix, temperature, level
             )
             pressure, phi, solves = self._solve_pressure(
                 velocity,
@@ -277,7 +278,7 @@ class PressureCorrector(IPressureCorrector):
         phi: FaceField,
         matrix: FvMatrix,
         temperature: CellField | None,
-        time: StepTime,
+        time: TimeLevel,
     ) -> _PredictedFlux:
         """``rAU``, ``HbyA`` and ``phiHbyA`` with every flux correction.
 
@@ -302,7 +303,7 @@ class PressureCorrector(IPressureCorrector):
                 context.scheme,
                 time.dt,
                 r_delta_t=time.r_delta_t,
-                memory=context.memory(EquationName.MOMENTUM),
+                memory=time.memory(velocity.name or VELOCITY),
             )
         if context.solution.adjust_phi:
             phi_hby_a, _closed = adjust_phi(phi_hby_a, velocity, pressure)

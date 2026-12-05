@@ -17,7 +17,6 @@ if TYPE_CHECKING:
     from gridfoam.algorithm.coupling.interfaces import ICoupledStage
     from gridfoam.equation.context import SolverContext
     from gridfoam.meta.config import GridfoamConfig
-    from gridfoam.meta.enums import EquationName
     from gridfoam.runner.physics_modules.interfaces import IModuleCase
 
 
@@ -65,9 +64,8 @@ class EquationsModule(IPhysicsModule):
         return tuple(field_name(spec.field) for spec in self.specs)
 
     @override
-    def memory_equations(self) -> tuple[EquationName, ...]:
-        # User equations keep their histories per equation name.
-        return ()
+    def memory_fields(self) -> tuple[FieldName, ...]:
+        return tuple(field_name(spec.field) for spec in self.specs)
 
     @override
     def initialise(self, case: IModuleCase) -> None:

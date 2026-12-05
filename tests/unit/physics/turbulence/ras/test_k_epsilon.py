@@ -15,7 +15,7 @@ from tests.helpers.grids import make_grid
 from torch import Tensor
 
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.equation.context import SolverContext
+from gridfoam.equation.context import SolverContext, TimeLevel
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.property import (
@@ -224,7 +224,7 @@ class TestNumerics:
         k_new = (K0 / dt + generation) / (1.0 / dt + eps_new / K0)
         state = store_old_time(flow.state(k=K0, epsilon=EPS0), dt, schemes)
         out = _standard(schemes, solution).correct(
-            flow.velocity(RATE), flow.phi(), state, dt=dt
+            flow.velocity(RATE), flow.phi(), state, time=TimeLevel(dt)
         )
         torch.testing.assert_close(
             out.transported[EPSILON].data, _uniform(flow.grid, eps_new)

@@ -20,6 +20,7 @@ from gridfoam.boundary.conditions.wall import AlphatWallFunctionBC
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
+from gridfoam.equation.context import TimeLevel
 from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
@@ -572,7 +573,7 @@ class TestNumerics:
                 schemes, _phi(grid), uniform_viscosity(grid, 1.0), None, _heat()
             ),
             weights,
-        ).matrix(field, dt=0.2)
+        ).matrix(field, TimeLevel(0.2))
         torch.testing.assert_close(weighted.D(), grid.cell_volumes / 0.2)
 
     def test_steady_conduction_gives_the_linear_profile(
@@ -602,7 +603,7 @@ class TestNumerics:
             TemperatureEquation(
                 schemes, _phi(grid), uniform_viscosity(grid, 0.7), None, _heat()
             )
-        ).solve(field, solution, dt=0.1)
+        ).solve(field, solution, time=TimeLevel(0.1))
         torch.testing.assert_close(
             result.field.data, torch.full_like(result.field.data, 321.0)
         )

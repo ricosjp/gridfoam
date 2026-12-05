@@ -20,7 +20,7 @@ from gridfoam.boundary.correct import (
     correct_inlet_outlet,
 )
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.equation.context import SolvePass, SolverContext
+from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
 from gridfoam.equation.interfaces import IEquation
 from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.matrix import FvMatrix
@@ -190,11 +190,9 @@ class TurbulenceTransportEquation(IEquation):
         self,
         field: CellField,
         solve_pass: SolvePass,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
+        time: TimeLevel,
     ) -> tuple[CellField, SolveRecord]:
-        """Solve with the case's solvers and this equation's history.
+        """Solve with the case's solvers and this step's history.
 
         Parameters
         ----------
@@ -202,10 +200,9 @@ class TurbulenceTransportEquation(IEquation):
             Initial field.
         solve_pass : SolvePass
             ``Final`` entries and the differentiation of the solve.
-        dt : float, optional
-            Time-step width passed to ``ddt``, or ``None`` to omit it.
-        r_delta_t : Tensor or CellField, optional
-            Cell-wise inverse time steps for ``localEuler``.
+        time : TimeLevel
+            Step width, local time steps and the history of
+            ``field.name``.
 
         Returns
         -------
@@ -214,13 +211,7 @@ class TurbulenceTransportEquation(IEquation):
         record : SolveRecord
             Linear-solve report under the field's name.
         """
-        context = self.context
         solved = self.weighted().solve(
-            field,
-            context.solution,
-            solve_pass,
-            dt=dt,
-            r_delta_t=r_delta_t,
-            memory=context.memory(self.name),
+            field, self.context.solution, solve_pass, time
         )
         return solved.field, SolveRecord(solved.field.name, solved.performance)

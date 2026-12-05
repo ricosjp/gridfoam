@@ -24,6 +24,13 @@ before an operator needs them. Arithmetic produces calculated fields.
 interval. ``prev_iter`` is separate history used for relaxation. PISO and
 PIMPLE archive the transient state once per time step.
 
+A Crank–Nicolson derivative history is a frozen ``CrankNicolsonMemory`` keyed
+by the unknown's name in ``CouplingState.memories``. Right after
+``store_old_time``, ``advance`` (and ``advance_flux`` for ``ddtCorr``)
+returns the history of the new step; advancing twice for the same stored
+level returns the same object. ``ddt`` and ``ddtCorr`` only read it and
+reject a history that was not advanced for the field's ``old_time``.
+
 Face fields
 -----------
 

@@ -37,8 +37,12 @@ the old time levels of those fields. Pass the stage in ``coupled`` to
 setting should select it. Neither ``CouplingState`` nor the drivers change.
 
 Every stage and driver takes one ``SolverContext``: the discretisation, the
-linear solvers, the term weights and the Crank–Nicolson histories of the
-case. A steady driver passes ``context.without_history()``. The pressure
+linear solvers and the term weights of the case. What changes from step to
+step travels in the state instead: ``CouplingState.memories`` holds the
+Crank–Nicolson histories, and ``state.time_level(time)`` gives the
+``TimeLevel`` (step width, local time steps and histories) that equation
+solves read. The time archive advances each history once per step; a stage
+that archives its own unknown needs no extra code. The pressure
 settings that tell the drivers apart (number of correctors, pressure
 relaxation, ``ddtCorr``, SIMPLEC and its floor, final-solver policy) are one
 ``PressureOptions`` value; a new driver adds a factory next to

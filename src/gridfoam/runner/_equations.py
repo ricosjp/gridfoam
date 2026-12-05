@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from gridfoam.equation.context import TimeLevel
 from gridfoam.equation.scalar import ScalarTransportEquation
 from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.operators.ddt import old_time_levels
@@ -12,7 +13,7 @@ from gridfoam.meta.config.user_defined_eq import (
     FieldDiffusivity,
     ScalarTransportConfig,
 )
-from gridfoam.meta.enums import EquationStage
+from gridfoam.meta.enums import DdtScheme, EquationStage
 from gridfoam.meta.field_names import field_name
 
 if TYPE_CHECKING:
@@ -22,17 +23,26 @@ R_DELTA_T = field_name("rDeltaT")
 
 
 def archive_equations(case: Simulation, dt0: float) -> None:
-    """Store old time levels of transient user scalars once per step."""
+    """Store old levels of transient user scalars once per step.
+
+    A Crank-Nicolson scalar also advances its history from the stored
+    level, so the solves of the step only read it.
+    """
     if case.steady:
         return
     for spec in case.config.simulator.equations:
         if not spec.is_transient:
             continue
         label = field_name(spec.field)
-        levels = old_time_levels(case.scheme.ddt_scheme(spec.field).scheme)
-        case.fields[label] = case.fields[label].store_old_time(
-            dt0, levels=levels
+        selection = case.scheme.ddt_scheme(spec.field)
+        archived = case.fields[label].store_old_time(
+            dt0, levels=old_time_levels(selection.scheme)
         )
+        case.fields[label] = archived
+        if selection.scheme is DdtScheme.CRANK_NICOLSON:
+            case.memories[label] = case.memories[label].advance(
+                archived, selection.oc_coeff
+            )
 
 
 def solve_equations(
@@ -54,12 +64,13 @@ def solve_equations(
             spec = spec.model_copy(update={"is_transient": False})
         equation = _scalar_equation(case, spec)
         label = field_name(spec.field)
+        time = TimeLevel(
+            None if steady or not spec.is_transient else dt,
+            case.fields.get(R_DELTA_T),
+            case.memories,
+        )
         result = WeightedEquation(equation).solve(
-            case.fields[label],
-            case.solution,
-            dt=None if steady or not spec.is_transient else dt,
-            r_delta_t=case.fields.get(R_DELTA_T),
-            memory=case.equation_memories[spec.name],
+            case.fields[label], case.solution, time=time
         )
         case.fields[label] = result.field
         records.append(SolveRecord(result.field.name, result.performance))

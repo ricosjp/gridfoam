@@ -12,7 +12,7 @@ from jaxtyping import Float
 from torch import Tensor
 
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.equation.context import SolvePass, SolverContext
+from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.meta.config.property import (
     SpalartAllmarasTurbulence,
@@ -57,6 +57,7 @@ from gridfoam.utils.dimensions import dimViscosity
 from gridfoam.utils.safe import small_like
 
 _DEFAULT_PASS = SolvePass()
+_STEADY = TimeLevel()
 
 
 @final
@@ -187,9 +188,7 @@ class SpalartAllmarasTransport(ITurbulenceModel):
         phi: FaceField,
         state: TurbulenceState,
         solve_pass: SolvePass = _DEFAULT_PASS,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
+        time: TimeLevel = _STEADY,
     ) -> TurbulenceState:
         """Advance Spalart–Allmaras ``nuTilda`` and refresh ``nut``.
 
@@ -212,10 +211,9 @@ class SpalartAllmarasTransport(ITurbulenceModel):
             ``nuTilda``, the molecular viscosity and the wall distance.
         solve_pass : SolvePass, optional
             ``Final`` entries and the differentiation of the solves.
-        dt : float, optional
-            Time-step width passed to ``ddt``, or ``None`` to omit it.
-        r_delta_t : Tensor or CellField, optional
-            Cell-wise inverse time steps for ``localEuler``.
+        time : TimeLevel, optional
+            Step width, local time steps and the histories of the
+            transported fields. The default is steady.
 
         Returns
         -------
@@ -254,9 +252,7 @@ class SpalartAllmarasTransport(ITurbulenceModel):
             NuTildaSourceTerms(production, cross, destruction, deferred),
             floor=0.0,
         )
-        nu_tilda, record = equation.solve(
-            nu_tilda, solve_pass, dt=dt, r_delta_t=r_delta_t
-        )
+        nu_tilda, record = equation.solve(nu_tilda, solve_pass, time)
         return self.updater.rebuild(
             state,
             velocity,

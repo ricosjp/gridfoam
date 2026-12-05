@@ -91,8 +91,6 @@ class Simple(IFlowAlgorithm):
         Simple
             Algorithm with the default stages.
         """
-        # Steady: no time derivative reads a Crank-Nicolson history.
-        context = context.without_history()
         pressure = PressureCorrector(
             context, config, PressureOptions.for_simple(config), heat=heat
         )

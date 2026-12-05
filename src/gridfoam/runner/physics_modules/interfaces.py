@@ -20,7 +20,6 @@ if TYPE_CHECKING:
     from gridfoam.equation.context import SolverContext
     from gridfoam.fv.discretization import FvDiscretization
     from gridfoam.linalg.solver_provider import SolverProvider
-    from gridfoam.meta.enums import EquationName
     from gridfoam.meta.field_names import FieldName
     from gridfoam.physics.turbulence.state import TurbulenceState
     from gridfoam.runner.interfaces import IMeshBuilder
@@ -122,13 +121,13 @@ class IPhysicsModule(ABC):
         """
 
     @abstractmethod
-    def memory_equations(self) -> tuple[EquationName, ...]:
-        """Equations that keep a Crank-Nicolson history across steps.
+    def memory_fields(self) -> tuple[FieldName, ...]:
+        """Unknowns that keep a Crank-Nicolson history across steps.
 
         Returns
         -------
-        tuple of EquationName
-            Histories the case allocates.
+        tuple of FieldName
+            Histories the case allocates, keyed by these names.
         """
 
     @abstractmethod

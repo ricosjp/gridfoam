@@ -156,8 +156,7 @@ class CouplingIteration:
                 state.phi,
                 turbulence_state,
                 solve_pass,
-                dt=time.dt,
-                r_delta_t=time.r_delta_t,
+                state.time_level(time),
             )
             records.extend(turbulence_state.records)
             state = replace(state, turbulence_state=turbulence_state)

@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, final, override
 
 from gridfoam.algorithm.coupling.energy import BoussinesqEnergy
-from gridfoam.meta.enums import EquationName, RadiationModelType
+from gridfoam.meta.enums import RadiationModelType
 from gridfoam.meta.field_names import (
     ALPHA_T,
     INCIDENT_RADIATION,
@@ -79,8 +79,8 @@ class HeatModule(IPhysicsModule):
         }
 
     @override
-    def memory_equations(self) -> tuple[EquationName, ...]:
-        return (EquationName.TEMPERATURE,)
+    def memory_fields(self) -> tuple[FieldName, ...]:
+        return (TEMPERATURE,)
 
     @override
     def reported_fields(self) -> tuple[FieldName, ...]:

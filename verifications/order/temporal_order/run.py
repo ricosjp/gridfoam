@@ -152,6 +152,8 @@ def _march(scheme: DdtScheme, steps: int) -> Tensor:
     levels = 1 if scheme is DdtScheme.EULER else 2
     for step in range(steps):
         field = field.store_old_time(dt, levels=levels)
+        if memory is not None:
+            memory = memory.advance(field, 1.0)
         matrix = ddt(field, dt, scheme, memory=memory) - laplacian(
             1.0, field, _LAPLACIAN
         )

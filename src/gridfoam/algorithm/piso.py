@@ -99,7 +99,12 @@ class Piso(IFlowAlgorithm):
             heat=heat,
             coupled=coupled,
         )
-        return cls(OldTimeArchive(context.scheme, iteration.coupled), iteration)
+        archive = OldTimeArchive(
+            context.scheme,
+            iteration.coupled,
+            ddt_corr=pressure.options.ddt_corr,
+        )
+        return cls(archive, iteration)
 
     @override
     def step(

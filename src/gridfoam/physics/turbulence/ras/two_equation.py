@@ -15,10 +15,8 @@ from __future__ import annotations
 from functools import partial
 from typing import final, override
 
-from torch import Tensor
-
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.equation.context import SolvePass, SolverContext
+from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import DK_EFF, K
 from gridfoam.physics.turbulence._fields import (
@@ -46,6 +44,7 @@ from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.physics.turbulence.updater import EddyViscosityUpdater
 
 _DEFAULT_PASS = SolvePass()
+_STEADY = TimeLevel()
 
 
 @final
@@ -88,9 +87,7 @@ class TwoEquationTransport(ITurbulenceModel):
         phi: FaceField,
         state: TurbulenceState,
         solve_pass: SolvePass = _DEFAULT_PASS,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
+        time: TimeLevel = _STEADY,
     ) -> TurbulenceState:
         """Advance the second field and ``k``, then refresh ``nut``.
 
@@ -106,10 +103,9 @@ class TwoEquationTransport(ITurbulenceModel):
             viscosity and, when needed, the wall distance.
         solve_pass : SolvePass, optional
             ``Final`` entries and the differentiation of the solves.
-        dt : float, optional
-            Time-step width passed to ``ddt``, or ``None`` to omit it.
-        r_delta_t : Tensor or CellField, optional
-            Cell-wise inverse time steps for ``localEuler``.
+        time : TimeLevel, optional
+            Step width, local time steps and the histories of the
+            transported fields. The default is steady.
 
         Returns
         -------
@@ -164,7 +160,7 @@ class TwoEquationTransport(ITurbulenceModel):
             floor=second.floor,
             boundary=walls,
             fixed=fixed,
-        ).solve(field, solve_pass, dt=dt, r_delta_t=r_delta_t)
+        ).solve(field, solve_pass, time)
         k, k_record = TurbulenceTransportEquation(
             EquationName.TURBULENT_KINETIC_ENERGY,
             context,
@@ -172,7 +168,7 @@ class TwoEquationTransport(ITurbulenceModel):
             k_gamma,
             terms.k_sources(field),
             floor=second.k_floor,
-        ).solve(k, solve_pass, dt=dt, r_delta_t=r_delta_t)
+        ).solve(k, solve_pass, time)
         return self.updater.rebuild(
             state,
             velocity,

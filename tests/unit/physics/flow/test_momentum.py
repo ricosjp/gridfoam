@@ -18,7 +18,7 @@ from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
-from gridfoam.equation.context import SolvePass
+from gridfoam.equation.context import SolvePass, TimeLevel
 from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
@@ -222,7 +222,7 @@ class TestNumerics:
         data[:, 0] = 2.0
         velocity = _step_ready(_velocity(grid, data), 0.1)
         equation = _weighted(schemes, grid)
-        matrix = equation.matrix(velocity, dt=0.1)
+        matrix = equation.matrix(velocity, TimeLevel(0.1))
         torch.testing.assert_close(
             matrix.residual(velocity.data), torch.zeros_like(data)
         )
@@ -232,8 +232,12 @@ class TestNumerics:
     ) -> None:
         grid = make_grid()
         velocity = _step_ready(_velocity(grid), 0.1)
-        diffusive = _weighted(schemes, grid, nu=1.0).matrix(velocity, dt=0.1)
-        inviscid = _weighted(schemes, grid, nu=0.0).matrix(velocity, dt=0.1)
+        diffusive = _weighted(schemes, grid, nu=1.0).matrix(
+            velocity, TimeLevel(0.1)
+        )
+        inviscid = _weighted(schemes, grid, nu=0.0).matrix(
+            velocity, TimeLevel(0.1)
+        )
         assert torch.all(diffusive.D() > inviscid.D())
 
     def test_weights_default_to_one(self, schemes: FvDiscretization) -> None:
@@ -247,8 +251,8 @@ class TestNumerics:
                     1.0
                 ),
             },
-        ).matrix(velocity, dt=0.1)
-        plain = _weighted(schemes, grid).matrix(velocity, dt=0.1)
+        ).matrix(velocity, TimeLevel(0.1))
+        plain = _weighted(schemes, grid).matrix(velocity, TimeLevel(0.1))
         torch.testing.assert_close(weighted.D(), plain.D())
 
     def test_weights_scale_their_term_only(
@@ -267,7 +271,7 @@ class TestNumerics:
         }
         matrix = _weighted(
             schemes, grid, nu=1.0, operators=diffusion_off
-        ).matrix(velocity, dt=0.1)
+        ).matrix(velocity, TimeLevel(0.1))
         torch.testing.assert_close(matrix.D(), grid.cell_volumes / 0.1)
 
     def test_weights_of_another_equation_are_ignored(
@@ -281,9 +285,9 @@ class TestNumerics:
             ),
         }
         weighted = _weighted(schemes, grid, operators=other).matrix(
-            velocity, dt=0.1
+            velocity, TimeLevel(0.1)
         )
-        plain = _weighted(schemes, grid).matrix(velocity, dt=0.1)
+        plain = _weighted(schemes, grid).matrix(velocity, TimeLevel(0.1))
         torch.testing.assert_close(weighted.D(), plain.D())
 
     def test_correct_applies_inlet_value_on_inflow(
@@ -370,9 +374,9 @@ class TestNumerics:
         )
         equation = _weighted(schemes, grid)
         with pytest.raises(KeyError):
-            equation.solve(velocity, provider, dt=0.1)
+            equation.solve(velocity, provider, time=TimeLevel(0.1))
         result = equation.solve(
-            velocity, provider, SolvePass(final=True), dt=0.1
+            velocity, provider, SolvePass(final=True), TimeLevel(0.1)
         )
         torch.testing.assert_close(
             result.field.data, torch.zeros_like(result.field.data)
@@ -388,7 +392,9 @@ class TestNumerics:
             )
             data[:, 0] = grid.cell_centers[:, 0] ** 2
             velocity = _step_ready(_velocity(grid, data), 0.1)
-            matrix = _weighted(schemes, grid, nu=0.2).matrix(velocity, dt=0.1)
+            matrix = _weighted(schemes, grid, nu=0.2).matrix(
+                velocity, TimeLevel(0.1)
+            )
             return torch.cat([matrix.D().flatten(), matrix.source.flatten()])
 
         assert_matches_cuda(run, make_grid())

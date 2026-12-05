@@ -10,10 +10,8 @@ from __future__ import annotations
 
 from typing import final, override
 
-from torch import Tensor
-
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.equation.context import SolvePass, SolverContext
+from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
 from gridfoam.meta.config.property import (
     GeneralizedNewtonianTurbulence,
     SigmaTurbulence,
@@ -35,6 +33,7 @@ from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.physics.turbulence.updater import EddyViscosityUpdater
 
 _DEFAULT_PASS = SolvePass()
+_STEADY = TimeLevel()
 
 
 @final
@@ -69,9 +68,7 @@ class AlgebraicTurbulence(ITurbulenceModel):
         phi: FaceField,
         state: TurbulenceState,
         solve_pass: SolvePass = _DEFAULT_PASS,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
+        time: TimeLevel = _STEADY,
     ) -> TurbulenceState:
         """Rebuild ``nut`` and ``nu_eff`` without a transport equation.
 
@@ -88,10 +85,9 @@ class AlgebraicTurbulence(ITurbulenceModel):
             Molecular viscosity and any fields the closure reads.
         solve_pass : SolvePass, optional
             ``Final`` entries and the differentiation of the solves.
-        dt : float, optional
-            Unused time step kept by the turbulence-model contract.
-        r_delta_t : Tensor or CellField, optional
-            Unused reciprocal time step kept by the contract.
+        time : TimeLevel, optional
+            Step width, local time steps and the histories of the
+            transported fields. The default is steady.
 
         Returns
         -------

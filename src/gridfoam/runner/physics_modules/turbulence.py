@@ -26,7 +26,6 @@ from gridfoam.utils.dimensions import dimViscosity
 if TYPE_CHECKING:
     from gridfoam.algorithm.coupling.interfaces import ICoupledStage
     from gridfoam.meta.config.property import TurbulenceConfig
-    from gridfoam.meta.enums import EquationName
     from gridfoam.runner.physics_modules.interfaces import IModuleCase
 
 
@@ -56,8 +55,8 @@ class TurbulenceModule(IPhysicsModule):
         return required
 
     @override
-    def memory_equations(self) -> tuple[EquationName, ...]:
-        return tuple(self.info.terms) if self.transports else ()
+    def memory_fields(self) -> tuple[FieldName, ...]:
+        return self.info.transported if self.transports else ()
 
     @override
     def reported_fields(self) -> tuple[FieldName, ...]:

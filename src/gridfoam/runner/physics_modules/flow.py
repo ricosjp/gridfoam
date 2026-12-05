@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, final, override
 
-from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import (
     NU,
     P_RGH,
@@ -65,8 +64,8 @@ class FlowModule(IPhysicsModule):
         }
 
     @override
-    def memory_equations(self) -> tuple[EquationName, ...]:
-        return (EquationName.MOMENTUM,)
+    def memory_fields(self) -> tuple[FieldName, ...]:
+        return (VELOCITY,)
 
     @override
     def reported_fields(self) -> tuple[FieldName, ...]:

@@ -152,10 +152,7 @@ def assemble_momentum(
     velocity = equation.correct(state.velocity)
     # Convection, diffusion and ddt. Pressure and buoyancy are not in it.
     matrix = WeightedEquation(equation, context.operators).matrix(
-        velocity,
-        dt=time.dt,
-        r_delta_t=time.r_delta_t,
-        memory=context.memory(EquationName.MOMENTUM),
+        velocity, state.time_level(time)
     )
     # Keep -grad(p) + buoyancy outside A and H, including relaxation.
     factor = find_relaxation_factor(

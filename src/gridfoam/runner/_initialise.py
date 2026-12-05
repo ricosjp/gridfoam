@@ -45,7 +45,7 @@ def initialise_models(
     """
     sim = case.config.simulator
     fields = case.fields
-    scheme, solution, memories = case.scheme, case.solution, case.memories
+    scheme, solution = case.scheme, case.solution
     if sim.application is ApplicationType.EQUATIONS:
         case.fields = {
             name: correct_boundary(value) for name, value in fields.items()
@@ -75,7 +75,7 @@ def initialise_models(
     for module in case.modules:
         module.initialise(case)
     fv = sim.fv_solution
-    context = SolverContext(scheme, solution, memories=memories)
+    context = SolverContext(scheme, solution)
     case.algorithm = make_flow_algorithm(
         context,
         fv,

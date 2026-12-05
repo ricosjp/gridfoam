@@ -1,10 +1,12 @@
 """Settings every equation solve reads.
 
-A discretisation, the linear solvers, the term weights and the
-Crank-Nicolson histories are fixed for a case. :class:`SolverContext`
-carries them together, so a stage or driver takes one argument instead of
-four. :class:`SolvePass` carries what changes between passes of one step:
-whether the ``Final`` entries apply and how the solve is differentiated.
+A discretisation, the linear solvers and the term weights are fixed for a
+case. :class:`SolverContext` carries them together, so a stage or driver
+takes one argument instead of three. :class:`SolvePass` carries what
+changes between passes of one step: whether the ``Final`` entries apply
+and how the solve is differentiated. :class:`TimeLevel` carries what
+changes between steps: the step width, the local time steps and the
+Crank-Nicolson histories.
 """
 
 from __future__ import annotations
@@ -13,11 +15,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
+from torch import Tensor
+
+from gridfoam.core.fields.cell import CellField
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.meta.enums import SolverGradMode
-from gridfoam.meta.term_names import EquationKey, OperatorWeights
+from gridfoam.meta.field_names import FieldName
+from gridfoam.meta.term_names import OperatorWeights
 
 
 @dataclass(frozen=True)
@@ -54,8 +60,45 @@ class SolvePass:
 
 
 @dataclass(frozen=True)
+class TimeLevel:
+    """Time-derivative inputs of every equation in one step.
+
+    Attributes
+    ----------
+    dt : float or None
+        Step width, or ``None`` for a steady solve without ``ddt``.
+    r_delta_t : Tensor or CellField, optional
+        Cell-wise inverse time steps for ``localEuler``.
+    memories : mapping of FieldName to CrankNicolsonMemory
+        Crank-Nicolson histories advanced for this step, keyed by the
+        unknown's name.
+    """
+
+    dt: float | None = None
+    r_delta_t: Tensor | CellField | None = None
+    memories: Mapping[FieldName, CrankNicolsonMemory] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+
+    def memory(self, name: FieldName) -> CrankNicolsonMemory | None:
+        """Crank-Nicolson history of the unknown ``name``, if kept.
+
+        Parameters
+        ----------
+        name : FieldName
+            Unknown whose history is requested.
+
+        Returns
+        -------
+        CrankNicolsonMemory or None
+            The history advanced for this step.
+        """
+        return self.memories.get(name)
+
+
+@dataclass(frozen=True)
 class SolverContext:
-    """Discretisation, solvers, term weights and time histories of a case.
+    """Discretisation, solvers and term weights of a case.
 
     Attributes
     ----------
@@ -65,8 +108,6 @@ class SolverContext:
         Linear solvers and relaxation factors, selected by field name.
     operators : OperatorWeights
         Term weights; unlisted terms keep weight one.
-    memories : mapping of EquationKey to CrankNicolsonMemory
-        Crank-Nicolson histories, kept by the caller across steps.
     """
 
     scheme: IDiscretization
@@ -74,31 +115,3 @@ class SolverContext:
     operators: OperatorWeights = field(
         default_factory=lambda: MappingProxyType({})
     )
-    memories: Mapping[EquationKey, CrankNicolsonMemory] = field(
-        default_factory=lambda: MappingProxyType({})
-    )
-
-    def memory(self, equation: EquationKey) -> CrankNicolsonMemory | None:
-        """Crank-Nicolson history of ``equation``, if the case keeps one.
-
-        Parameters
-        ----------
-        equation : EquationKey
-            Equation whose history is requested.
-
-        Returns
-        -------
-        CrankNicolsonMemory or None
-            The stored history.
-        """
-        return self.memories.get(equation)
-
-    def without_history(self) -> SolverContext:
-        """Copy without Crank-Nicolson histories, for steady iterations.
-
-        Returns
-        -------
-        SolverContext
-            The same settings with empty ``memories``.
-        """
-        return replace(self, memories=MappingProxyType({}))

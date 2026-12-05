@@ -14,7 +14,7 @@ from tests.helpers.grids import make_grid
 from torch import Tensor
 
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.equation.context import SolvePass, SolverContext
+from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.property import (
@@ -85,7 +85,7 @@ class TestNumerics:
         velocity, phi, state = flow.velocity(), flow.phi(), flow.state()
         plain = model.correct(velocity, phi, state)
         stepped = model.correct(
-            velocity, phi, state, SolvePass(final=True), dt=0.1
+            velocity, phi, state, SolvePass(final=True), TimeLevel(0.1)
         )
         assert plain.nut is not None
         assert stepped.nut is not None

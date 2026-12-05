@@ -44,7 +44,6 @@ from gridfoam.meta.field_names import (
     FieldName,
     field_name,
 )
-from gridfoam.meta.term_names import EquationKey
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.runner._equations import (
@@ -109,10 +108,9 @@ class Simulation(ICase):
         Molecular viscosity and transported turbulence fields.
     modules : tuple of IPhysicsModule
         Physical models the case enables, in initialisation order.
-    memories : dict of EquationKey to CrankNicolsonMemory
-        Crank-Nicolson histories of the flow equations.
-    equation_memories : dict of str to CrankNicolsonMemory
-        Crank-Nicolson histories of the user equations.
+    memories : dict of FieldName to CrankNicolsonMemory
+        Crank-Nicolson histories of the flow, model and user unknowns,
+        keyed by the unknown's name. Replaced, never mutated, each step.
     pressure_name : FieldName
         Solved pressure, ``p`` or ``p_rgh``.
     initial_residuals : dict of str to float or None
@@ -128,12 +126,7 @@ class Simulation(ICase):
     fluxes: dict[FieldName, FaceField] = field(default_factory=dict)
     turbulence_state: TurbulenceState | None = None
     modules: tuple[IPhysicsModule, ...] = ()
-    memories: dict[EquationKey, CrankNicolsonMemory] = field(
-        default_factory=dict
-    )
-    equation_memories: dict[str, CrankNicolsonMemory] = field(
-        default_factory=dict
-    )
+    memories: dict[FieldName, CrankNicolsonMemory] = field(default_factory=dict)
     pressure_name: FieldName = PRESSURE
     initial_residuals: dict[str, float] | None = None
 
@@ -172,10 +165,7 @@ class Simulation(ICase):
             memories={
                 name: CrankNicolsonMemory()
                 for module in modules
-                for name in module.memory_equations()
-            },
-            equation_memories={
-                spec.name: CrankNicolsonMemory() for spec in sim.equations
+                for name in module.memory_fields()
             },
         )
 
@@ -355,6 +345,7 @@ class Simulation(ICase):
             turbulence_state=self.turbulence_state,
             fields={n: f for n, f in self.fields.items() if n not in flow},
             fluxes={n: f for n, f in self.fluxes.items() if n != PHI},
+            memories=self.memories,
         )
         result = self.algorithm.step(
             state,
@@ -362,6 +353,7 @@ class Simulation(ICase):
             after_pressure=_AfterPressureEquations(self, dt),
         )
         self.store_coupling_state(result.state)
+        self.memories.update(result.state.memories)
         self.turbulence_state = result.state.turbulence_state
         self.sync_models()
         return result.records

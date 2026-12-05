@@ -21,7 +21,6 @@ from gridfoam.fv.operators.ddt import old_time_levels
 from gridfoam.linalg.performance import SolveRecord, SolveRecords
 from gridfoam.meta.config import BoussinesqConfig
 from gridfoam.meta.config.property import RadiationConfig
-from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import (
     ALPHA_T,
     INCIDENT_RADIATION,
@@ -122,9 +121,7 @@ def solve_heat(
         fields[TEMPERATURE],
         context.solution,
         solve_pass,
-        dt=time.dt,
-        r_delta_t=time.r_delta_t,
-        memory=context.memory(EquationName.TEMPERATURE),
+        state.time_level(time),
     )
     temperature = solved.field
     records = [SolveRecord(TEMPERATURE, solved.performance)]

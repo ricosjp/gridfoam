@@ -118,7 +118,11 @@ class Pimple(IFlowAlgorithm):
             heat=heat,
             coupled=coupled,
         )
-        archive = OldTimeArchive(context.scheme, iteration.coupled)
+        archive = OldTimeArchive(
+            context.scheme,
+            iteration.coupled,
+            ddt_corr=pressure.options.ddt_corr,
+        )
         return cls(archive, iteration, config)
 
     @override

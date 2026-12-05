@@ -18,7 +18,7 @@ from phlower_tensor import PhlowerDimensionTensor
 from torch import Tensor
 
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.equation.context import SolvePass
+from gridfoam.equation.context import SolvePass, TimeLevel
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.meta.field_names import FieldName
 from gridfoam.meta.term_names import TermName
@@ -27,6 +27,7 @@ from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.utils.dimensions import assert_compatible
 
 _DEFAULT_PASS = SolvePass()
+_STEADY = TimeLevel()
 
 
 class ITurbulenceModel(ABC):
@@ -74,9 +75,7 @@ class ITurbulenceModel(ABC):
         phi: FaceField,
         state: TurbulenceState,
         solve_pass: SolvePass = _DEFAULT_PASS,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
+        time: TimeLevel = _STEADY,
     ) -> TurbulenceState:
         """Correct the turbulence state after the pressure equation.
 
@@ -95,11 +94,9 @@ class ITurbulenceModel(ABC):
             Transported fields and the molecular viscosity.
         solve_pass : SolvePass, optional
             ``Final`` entries and the differentiation of the solves.
-        dt : float, optional
-            Time step. Omitted for steady SIMPLE, which then has no
-            ``fvm::ddt``.
-        r_delta_t : Tensor or CellField, optional
-            Reciprocal local time step for ``localEuler``.
+        time : TimeLevel, optional
+            Step width, local time steps and the histories of the
+            transported fields. The default is steady.
 
         Returns
         -------

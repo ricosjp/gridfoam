@@ -14,6 +14,8 @@ from types import MappingProxyType
 from torch import Tensor
 
 from gridfoam.core.fields import CellField, FaceField
+from gridfoam.equation.context import TimeLevel
+from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.meta.field_names import FieldName
 from gridfoam.physics.turbulence.state import TurbulenceState
 
@@ -35,7 +37,7 @@ class CouplingState:
         Boussinesq heat is configured.
     phi : FaceField
         Scalar volume flux, positive along the face area vectors.
-    nu_eff : CellField or float
+    nu_eff : CellField
         Effective kinematic viscosity. A turbulence model replaces it with
         the viscosity of ``turbulence_state``.
     turbulence_state : TurbulenceState or None
@@ -45,6 +47,9 @@ class CouplingState:
         replace entries such as ``T``, ``rhok``, ``alphat`` and ``G``.
     fluxes : mapping of FieldName to FaceField
         Other named face fields, read-only, such as the wall flux ``qr``.
+    memories : mapping of FieldName to CrankNicolsonMemory
+        Crank-Nicolson histories keyed by the unknown's name. The time
+        archive advances them once per step; solves only read them.
     """
 
     velocity: CellField
@@ -58,10 +63,31 @@ class CouplingState:
     fluxes: Mapping[FieldName, FaceField] = field(
         default_factory=lambda: MappingProxyType({})
     )
+    memories: Mapping[FieldName, CrankNicolsonMemory] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "fields", MappingProxyType(dict(self.fields)))
         object.__setattr__(self, "fluxes", MappingProxyType(dict(self.fluxes)))
+        object.__setattr__(
+            self, "memories", MappingProxyType(dict(self.memories))
+        )
+
+    def time_level(self, time: StepTime) -> TimeLevel:
+        """Time-derivative inputs of this state's equations in ``time``.
+
+        Parameters
+        ----------
+        time : StepTime
+            Step widths and local time steps.
+
+        Returns
+        -------
+        TimeLevel
+            ``time.dt``, ``time.r_delta_t`` and this state's histories.
+        """
+        return TimeLevel(time.dt, time.r_delta_t, self.memories)
 
     def with_fields(
         self, updates: Mapping[FieldName, CellField]

@@ -7,7 +7,6 @@ from pathlib import Path
 import yaml
 
 from gridfoam.meta.config import GridfoamConfig
-from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import (
     EPSILON,
     INCIDENT_RADIATION,
@@ -37,11 +36,11 @@ def _case(path: str, *, radiation: bool = False) -> GridfoamConfig:
     return GridfoamConfig.model_validate(data)
 
 
-def _memories(config: GridfoamConfig) -> set[EquationName]:
+def _memories(config: GridfoamConfig) -> set[str]:
     return {
         name
         for module in select_modules(config)
-        for name in module.memory_equations()
+        for name in module.memory_fields()
     }
 
 
@@ -85,18 +84,13 @@ class TestNumerics:
         assert flow.pressure == P_RGH
 
     def test_histories_come_from_the_enabled_models(self) -> None:
-        assert _memories(_case("laminar/simple.yaml")) == {
-            EquationName.MOMENTUM
-        }
+        assert _memories(_case("laminar/simple.yaml")) == {"U"}
         assert _memories(_case("ras/simple_k_epsilon.yaml")) == {
-            EquationName.MOMENTUM,
-            EquationName.TURBULENT_KINETIC_ENERGY,
-            EquationName.DISSIPATION_RATE,
+            "U",
+            "k",
+            "epsilon",
         }
-        assert _memories(_case("heat/simple_boussinesq.yaml")) == {
-            EquationName.MOMENTUM,
-            EquationName.TEMPERATURE,
-        }
+        assert _memories(_case("heat/simple_boussinesq.yaml")) == {"U", "T"}
 
     def test_reported_fields_follow_the_models(self) -> None:
         assert _reported(_case("ras/simple_k_epsilon.yaml"))[:2] == [
