@@ -1,20 +1,29 @@
-"""Interface every physics module implements, and its field requirement."""
+"""Interface every physics module implements, and its field requirement.
+
+``IModuleCase`` is the part of a case that ``IPhysicsModule.initialise``
+reads and updates. It is a protocol, so the runner's ``Simulation``
+satisfies it without this module depending on the runner.
+"""
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from phlower_tensor import PhlowerDimensionTensor
 
 if TYPE_CHECKING:
     from gridfoam.algorithm.coupling.interfaces import ICoupledStage
+    from gridfoam.core.fields import CellField, FaceField
     from gridfoam.equation.context import SolverContext
+    from gridfoam.fv.discretization import FvDiscretization
+    from gridfoam.linalg.solver_provider import SolverProvider
     from gridfoam.meta.enums import EquationName
     from gridfoam.meta.field_names import FieldName
-    from gridfoam.runner.simulation import Simulation
+    from gridfoam.physics.turbulence.state import TurbulenceState
+    from gridfoam.runner.interfaces import IMeshBuilder
 
 
 @dataclass(frozen=True)
@@ -61,6 +70,38 @@ class FieldRequirement:
         )
 
 
+class IModuleCase(Protocol):
+    """Case state a physics module prepares in ``initialise``.
+
+    Attributes
+    ----------
+    mesh : IMeshBuilder
+        Owner of the current grid.
+    fields : dict of FieldName to CellField
+        Current cell fields; a module adds or replaces its own.
+    fluxes : dict of FieldName to FaceField
+        Current face fluxes; a module adds or replaces its own.
+    scheme : FvDiscretization
+        ``fvSchemes`` lookup.
+    solution : SolverProvider
+        Linear solvers and relaxation factors.
+    turbulence_state : TurbulenceState or None
+        Molecular viscosity and transported turbulence fields; the
+        turbulence module sets it.
+    """
+
+    mesh: IMeshBuilder
+    fields: dict[FieldName, CellField]
+    fluxes: dict[FieldName, FaceField]
+    scheme: FvDiscretization
+    solution: SolverProvider
+    turbulence_state: TurbulenceState | None
+
+    def sync_models(self) -> None:
+        """Expose updated model fields for user equations and output."""
+        ...
+
+
 class IPhysicsModule(ABC):
     """One physical model of a case and its demands on the runner.
 
@@ -100,12 +141,12 @@ class IPhysicsModule(ABC):
         """
 
     @abstractmethod
-    def initialise(self, case: Simulation) -> None:
+    def initialise(self, case: IModuleCase) -> None:
         """Prepare the module's fields once the flow is initialised.
 
         Parameters
         ----------
-        case : Simulation
+        case : IModuleCase
             Case with velocity, pressure, ``phi`` and ``nu`` in place.
             Earlier modules have already run.
         """

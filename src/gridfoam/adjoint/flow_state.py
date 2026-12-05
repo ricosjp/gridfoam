@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from gridfoam.adjoint.interfaces import TensorState
+from gridfoam.adjoint.state import TensorState
 from gridfoam.core.fields import CellField, FaceField, require_boundary
 from gridfoam.core.fields.boundary import BoundaryEvaluation
 

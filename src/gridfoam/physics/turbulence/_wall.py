@@ -13,11 +13,11 @@ import torch
 from jaxtyping import Float, Int
 from torch import Tensor
 
-from gridfoam.boundary.conditions.interfaces import BoundaryInputs
-from gridfoam.boundary.conditions.wall import (
+from gridfoam.boundary.conditions.interfaces import (
+    BoundaryInputs,
     IWallCellFunction,
-    wall_cell_values,
 )
+from gridfoam.boundary.conditions.wall import wall_cell_values
 from gridfoam.boundary.conditions.wall_law import weighted_cell_mean
 from gridfoam.boundary.correct import (
     correct_coupled_boundary,

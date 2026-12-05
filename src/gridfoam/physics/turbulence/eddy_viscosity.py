@@ -1,23 +1,22 @@
-"""The turbulent-viscosity contract, its inputs and the algebraic formulas.
+"""The algebraic turbulent-viscosity formulas.
 
 ``nut`` follows OpenFOAM 2412 ``correctNut``. Each closure class under
-:mod:`gridfoam.physics.turbulence` owns its ``nut`` formula and
-reads its inputs through :class:`NutInputs`. The algebraic LES formulas
-live here; transported RAS formulas sit next to their equations.
+:mod:`gridfoam.physics.turbulence` owns its ``nut`` formula, implements
+:class:`~gridfoam.physics.turbulence.interfaces.IEddyViscosity` and
+reads its inputs through
+:class:`~gridfoam.physics.turbulence.interfaces.NutInputs`. The algebraic
+LES formulas live here; transported RAS formulas sit next to their
+equations.
 Laminar models and ``turbulence off`` leave ``nut`` at zero.
 """
 
 from __future__ import annotations
 
 import math
-from abc import ABC, abstractmethod
-from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import final, override
 
 import torch
 from jaxtyping import Float
-from phlower_tensor import PhlowerDimensionTensor
 from torch import Tensor
 
 from gridfoam.core.fields import CellField
@@ -27,7 +26,7 @@ from gridfoam.meta.config.property import (
     TurbulenceConfig,
     WALETurbulence,
 )
-from gridfoam.meta.field_names import NUT, FieldName
+from gridfoam.meta.field_names import NUT
 from gridfoam.physics.turbulence._tensor import (
     dev_symm,
     double_dot,
@@ -35,121 +34,9 @@ from gridfoam.physics.turbulence._tensor import (
     symm,
 )
 from gridfoam.physics.turbulence.info import turbulence_enabled
+from gridfoam.physics.turbulence.interfaces import IEddyViscosity, NutInputs
 from gridfoam.utils.dimensions import assert_compatible, dimViscosity
 from gridfoam.utils.safe import great_like, small_like
-
-
-@dataclass(frozen=True)
-class NutInputs:
-    """Fields a ``nut`` formula may read.
-
-    Attributes
-    ----------
-    nu : CellField
-        Molecular kinematic viscosity.
-    transported : mapping of FieldName to CellField
-        Transported turbulence fields by OpenFOAM name.
-    gradient : Tensor or None
-        ``fvc::grad(U)`` with shape ``(cells, 3, 3)``.
-    wall_distance : Tensor or None
-        Distance to the nearest wall.
-    delta : Tensor or None
-        LES filter width; ``None`` uses ``cubeRootVol``.
-    """
-
-    nu: CellField
-    transported: Mapping[FieldName, CellField]
-    gradient: Float[Tensor, " C 3 3"] | None = None
-    wall_distance: Float[Tensor, " C"] | None = None
-    delta: Float[Tensor, " C"] | None = None
-
-    def field(
-        self, name: FieldName, dimension: PhlowerDimensionTensor
-    ) -> CellField:
-        """Transported field ``name``, checked against ``dimension``.
-
-        Parameters
-        ----------
-        name : FieldName
-            OpenFOAM name of the field.
-        dimension : PhlowerDimensionTensor
-            Dimension the field must carry.
-
-        Returns
-        -------
-        CellField
-            The stored field.
-
-        Raises
-        ------
-        ValueError
-            The field is missing.
-        DimensionMismatchError
-            The field has another dimension.
-        """
-        value = self.transported.get(name)
-        if value is None:
-            raise ValueError(f"this turbulence model requires {name}")
-        assert_compatible(value.dimension, dimension, name)
-        return value
-
-    def require_gradient(self) -> Float[Tensor, " C 3 3"]:
-        """Velocity gradient, which the formula cannot do without.
-
-        Returns
-        -------
-        Tensor
-            ``grad(U)`` with shape ``(cells, 3, 3)``.
-
-        Raises
-        ------
-        ValueError
-            No gradient was supplied.
-        """
-        if self.gradient is None:
-            raise ValueError(
-                "this turbulence model requires grad(U) (cells, 3, 3)"
-            )
-        return self.gradient
-
-    def filter_width(self) -> Float[Tensor, " C"]:
-        """LES filter width, ``cubeRootVol`` when none was supplied.
-
-        Returns
-        -------
-        Tensor
-            One width per cell on the dtype and device of ``nu``.
-
-        Raises
-        ------
-        ValueError
-            ``delta`` is not one value per cell.
-        """
-        nu = self.nu
-        if self.delta is None:
-            return cube_root_vol_delta(nu.grid.cell_volumes)
-        if self.delta.shape != (nu.grid.num_cells,):
-            raise ValueError("delta must have one value per cell")
-        return self.delta.to(dtype=nu.data.dtype, device=nu.data.device)
-
-
-class IEddyViscosity(ABC):
-    """The ``nut`` formula of one closure, with its coefficients bound."""
-
-    @abstractmethod
-    def evaluate(self, inputs: NutInputs) -> Float[Tensor, " C"]:
-        """``nut`` per cell for an active closure.
-
-        Parameters
-        ----------
-        inputs : NutInputs
-            Fields the formula may read.
-
-        Returns
-        -------
-        Tensor
-            ``nut`` per cell.
-        """
 
 
 @final
@@ -259,28 +146,6 @@ def eddy_viscosity_field(nu: CellField, data: Float[Tensor, " C"]) -> CellField:
         ``nut`` with dimension ``dimViscosity``.
     """
     return CellField(nu.grid, data, name=NUT, dimension=dimViscosity)
-
-
-def cube_root_vol_delta(
-    volumes: Float[Tensor, " C"], coeff: float = 1.0
-) -> Float[Tensor, " C"]:
-    """LES/DES filter length from cell volume.
-
-    Returns ``coeff * V^{1/3}`` (OpenFOAM ``cubeRootVol`` delta).
-
-    Parameters
-    ----------
-    volumes : Tensor
-        Cell volumes, one value per cell.
-    coeff : float, optional
-        Multiplier on each cube root, defaulting to 1.
-
-    Returns
-    -------
-    Tensor
-        One filter length per cell.
-    """
-    return coeff * torch.pow(volumes, 1.0 / 3.0)
 
 
 def smagorinsky_nut(

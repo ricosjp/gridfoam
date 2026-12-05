@@ -28,7 +28,7 @@ from gridfoam.utils.dimensions import (
 if TYPE_CHECKING:
     from gridfoam.algorithm.coupling.interfaces import ICoupledStage
     from gridfoam.equation.context import SolverContext
-    from gridfoam.runner.simulation import Simulation
+    from gridfoam.runner.physics_modules.interfaces import IModuleCase
 
 
 @final
@@ -73,7 +73,7 @@ class FlowModule(IPhysicsModule):
         return (VELOCITY, self.pressure)
 
     @override
-    def initialise(self, case: Simulation) -> None:
+    def initialise(self, case: IModuleCase) -> None:
         # The core initialises velocity, pressure and phi itself.
         return
 

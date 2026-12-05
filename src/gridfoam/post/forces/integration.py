@@ -9,7 +9,7 @@ import torch
 from torch import Tensor
 
 from gridfoam.core.fields import CellField, require_boundary
-from gridfoam.core.grid._patch_faces import PatchFaces
+from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.enums import BoundaryKind
 from gridfoam.utils.safe import safe_unit_vector
 

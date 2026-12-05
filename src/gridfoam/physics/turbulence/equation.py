@@ -1,14 +1,15 @@
 """The scalar transport equation every turbulence model solves.
 
 ``ddt(psi) + div(phi, psi) - laplacian(gamma, psi) = sources`` with the
-sources supplied by an :class:`ISourceTerms` strategy. k, epsilon and
-nuTilda are all instances of :class:`TurbulenceTransportEquation`; they
+sources supplied by an
+:class:`~gridfoam.physics.turbulence.interfaces.ISourceTerms` strategy.
+k, epsilon and nuTilda are all instances of
+:class:`TurbulenceTransportEquation`; they
 differ only in their diffusivity, sources, floor and wall treatment.
 """
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
 from typing import final, override
 
@@ -40,36 +41,7 @@ from gridfoam.meta.term_names import (
 )
 from gridfoam.physics.turbulence._fields import clamp_and_correct
 from gridfoam.physics.turbulence._wall import PinnedCells
-
-
-class ISourceTerms(ABC):
-    """Model-specific sources of one turbulence transport equation."""
-
-    @property
-    @abstractmethod
-    def term_names(self) -> frozenset[TermName]:
-        """Names of the matrices :meth:`terms` returns.
-
-        Returns
-        -------
-        frozenset of TermName
-            The source term names, which operator weights may scale.
-        """
-
-    @abstractmethod
-    def terms(self, field: CellField) -> dict[TermName, FvMatrix]:
-        """Source matrices of ``field`` in assembly order.
-
-        Parameters
-        ----------
-        field : CellField
-            The unknown with corrected boundaries.
-
-        Returns
-        -------
-        dict of TermName to FvMatrix
-            Volume-integrated source matrices.
-        """
+from gridfoam.physics.turbulence.interfaces import ISourceTerms
 
 
 def transport_term_names(

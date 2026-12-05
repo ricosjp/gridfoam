@@ -24,7 +24,7 @@ from gridfoam.boundary.conditions.interfaces import (
     LocalBoundaryCondition,
 )
 from gridfoam.core.fields.cell import CellField
-from gridfoam.core.grid._patch_faces import PatchFaces
+from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.enums import BoundaryConditionType
 
 

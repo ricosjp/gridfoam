@@ -26,8 +26,8 @@ from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
-from gridfoam.core.grid._patch_faces import PatchFaces
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.utils.dimensions import (

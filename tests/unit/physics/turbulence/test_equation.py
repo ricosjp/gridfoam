@@ -28,10 +28,8 @@ from gridfoam.meta.field_names import (
 )
 from gridfoam.meta.term_names import ddt_name, div_name, laplacian_name
 from gridfoam.physics.turbulence._fields import extrapolated
-from gridfoam.physics.turbulence.equation import (
-    ISourceTerms,
-    TurbulenceTransportEquation,
-)
+from gridfoam.physics.turbulence.equation import TurbulenceTransportEquation
+from gridfoam.physics.turbulence.interfaces import ISourceTerms
 from gridfoam.physics.turbulence.ras.k_epsilon import (
     EpsilonSourceInputs,
     KSourceTerms,

@@ -13,8 +13,8 @@ from gridfoam.boundary.conditions.heat import (
     MarshakRadiationBC,
 )
 from gridfoam.core.fields.cell import CellField
-from gridfoam.core.grid._patch_faces import PatchFaces
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.enums import DomainBoundaryPatch, ExternalWallHeatFluxMode
 from gridfoam.utils.constants import STEFAN_BOLTZMANN
 from gridfoam.utils.dimensions import dimless

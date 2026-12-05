@@ -18,7 +18,7 @@ from torch import Tensor
 
 from gridfoam.boundary.conditions.flow import InletOutletBC
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.core.grid._patch_faces import PatchFaces
+from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.utils.safe import small_like, vsmall_like
 
 

@@ -10,18 +10,21 @@ Notes
 Package contents:
 
 ``interfaces``
-    ``ITurbulenceModel``, the contract the coupling algorithm calls.
+    ``ITurbulenceModel``, the contract the coupling algorithm calls;
+    ``IEddyViscosity`` and its ``NutInputs``; ``ISourceTerms``.
 ``state``
     ``TurbulenceState`` carried between corrections and its time archive.
 ``info``
     ``TurbulenceModelInfo``: transported fields, their dimensions and the
     term names a closure declares.
 ``eddy_viscosity``
-    ``IEddyViscosity``, ``NutInputs`` and the algebraic LES formulas.
+    The algebraic LES ``nut`` formulas.
+``delta``
+    ``cube_root_vol_delta``, the LES/DES filter width.
 ``updater``
     ``EddyViscosityUpdater``: the ``nut`` refresh every model delegates to.
 ``equation``
-    ``ISourceTerms`` and ``TurbulenceTransportEquation``.
+    ``TurbulenceTransportEquation``.
 ``closure``
     ``TurbulenceClosure``: the factory value that wires one closure.
 ``registry``

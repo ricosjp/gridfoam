@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from gridfoam.equation.context import SolverContext
     from gridfoam.meta.config import BoussinesqConfig
     from gridfoam.meta.config.property import RadiationConfig
-    from gridfoam.runner.simulation import Simulation
+    from gridfoam.runner.physics_modules.interfaces import IModuleCase
 
 
 @final
@@ -89,7 +89,7 @@ class HeatModule(IPhysicsModule):
         return (TEMPERATURE, INCIDENT_RADIATION)
 
     @override
-    def initialise(self, case: Simulation) -> None:
+    def initialise(self, case: IModuleCase) -> None:
         fields, phi = case.fields, case.fluxes[PHI]
         radiation = create_radiation_state(
             case.mesh.grid, self.radiation, fields.get(INCIDENT_RADIATION)

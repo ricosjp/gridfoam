@@ -66,7 +66,7 @@ Turbulent viscosity
    model_info
    solves_transport
 
-.. currentmodule:: gridfoam.physics.turbulence.eddy_viscosity
+.. currentmodule:: gridfoam.physics.turbulence.interfaces
 
 .. autosummary::
    :toctree: generated
@@ -95,14 +95,8 @@ Turbulence interface
    :template: autosummary/class.rst
 
    ITurbulenceModel
-
-.. currentmodule:: gridfoam.physics.turbulence.eddy_viscosity
-
-.. autosummary::
-   :toctree: generated
-   :template: autosummary/class.rst
-
    IEddyViscosity
+   ISourceTerms
 
 .. currentmodule:: gridfoam.physics.turbulence.equation
 
@@ -110,7 +104,6 @@ Turbulence interface
    :toctree: generated
    :template: autosummary/class.rst
 
-   ISourceTerms
    TurbulenceTransportEquation
 
 .. currentmodule:: gridfoam.physics.turbulence.updater

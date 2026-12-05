@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 import torch
 from torch import Tensor
 
-if TYPE_CHECKING:
-    from gridfoam.adjoint.interfaces import TensorState
+from gridfoam.adjoint.state import TensorState
 
 
 @dataclass(frozen=True)

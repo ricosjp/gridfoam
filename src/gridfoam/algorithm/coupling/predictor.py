@@ -17,8 +17,8 @@ from torch import Tensor
 from gridfoam.algorithm.coupling.interfaces import (
     IMomentumPredictor,
     IViscosityStage,
-    Prediction,
 )
+from gridfoam.algorithm.result import Prediction
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.core.fields import CellField, FaceField, require_boundary
 from gridfoam.equation.context import SolverContext

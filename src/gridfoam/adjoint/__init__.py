@@ -6,7 +6,6 @@ from gridfoam.adjoint.interfaces import (
     IAdjointMethod,
     IAdjointProblem,
     IFixedPointProblem,
-    TensorState,
 )
 from gridfoam.adjoint.result import (
     AdjointConvergenceError,
@@ -16,6 +15,7 @@ from gridfoam.adjoint.result import (
     IterationReport,
 )
 from gridfoam.adjoint.simple import SimpleInputs, SimpleProblem
+from gridfoam.adjoint.state import TensorState
 
 __all__ = [
     "AdjointConvergenceError",

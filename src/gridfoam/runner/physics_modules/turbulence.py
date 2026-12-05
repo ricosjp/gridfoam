@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from gridfoam.algorithm.coupling.interfaces import ICoupledStage
     from gridfoam.meta.config.property import TurbulenceConfig
     from gridfoam.meta.enums import EquationName
-    from gridfoam.runner.simulation import Simulation
+    from gridfoam.runner.physics_modules.interfaces import IModuleCase
 
 
 @final
@@ -64,7 +64,7 @@ class TurbulenceModule(IPhysicsModule):
         return self.info.transported if self.transports else ()
 
     @override
-    def initialise(self, case: Simulation) -> None:
+    def initialise(self, case: IModuleCase) -> None:
         fields = case.fields
         distance = (
             wall_distance(case.mesh.grid, wall_patch_names(fields))

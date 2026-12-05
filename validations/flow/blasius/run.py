@@ -23,7 +23,7 @@ from torch import Tensor
 from gridfoam.boundary.conditions.basic import SlipBC
 from gridfoam.boundary.conditions.interfaces import Evaluation
 from gridfoam.core.fields import CellField
-from gridfoam.core.grid._patch_faces import PatchFaces
+from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.config import GridfoamConfig, load_config
 from gridfoam.meta.config.condition import ValueBoundaryConfig
 from gridfoam.meta.config.mesh import CartesianDomainConfig

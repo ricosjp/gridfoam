@@ -19,9 +19,9 @@ from gridfoam.boundary.conditions.basic import (
 )
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
-from gridfoam.core.grid._patch_faces import PatchFaces
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.interfaces import IGrid
+from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.meta.config.fvschemes import FvSchemesConfig
 from gridfoam.meta.config.patch_name import PatchName

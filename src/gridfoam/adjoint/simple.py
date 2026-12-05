@@ -9,7 +9,8 @@ from typing import override
 import torch
 
 from gridfoam.adjoint.flow_state import FlowState
-from gridfoam.adjoint.interfaces import IFixedPointProblem, TensorState
+from gridfoam.adjoint.interfaces import IFixedPointProblem
+from gridfoam.adjoint.state import TensorState
 from gridfoam.algorithm.interfaces import IFlowAlgorithm
 from gridfoam.algorithm.simple import Simple
 from gridfoam.algorithm.state import CouplingState, StepTime

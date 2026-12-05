@@ -1,19 +1,30 @@
-"""Contract for one turbulence model.
+"""Contracts of a turbulence closure and the inputs they read.
 
-A model supplies the viscosity used by momentum and corrects its fields
-after the pressure equation. Each concrete model implements this contract
-itself.
+``ITurbulenceModel`` supplies the viscosity used by momentum and corrects
+its fields after the pressure equation. ``IEddyViscosity`` is the ``nut``
+formula of one closure, reading its fields through ``NutInputs``.
+``ISourceTerms`` gives the model-specific sources of one transport
+equation. Each concrete model implements these contracts itself.
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
+from dataclasses import dataclass
 
+from jaxtyping import Float
+from phlower_tensor import PhlowerDimensionTensor
 from torch import Tensor
 
 from gridfoam.core.fields import CellField, FaceField
+from gridfoam.fv.matrix import FvMatrix
 from gridfoam.meta.enums import SolverGradMode
+from gridfoam.meta.field_names import FieldName
+from gridfoam.meta.term_names import TermName
+from gridfoam.physics.turbulence.delta import cube_root_vol_delta
 from gridfoam.physics.turbulence.state import TurbulenceState
+from gridfoam.utils.dimensions import assert_compatible
 
 
 class ITurbulenceModel(ABC):
@@ -98,3 +109,146 @@ class ITurbulenceModel(ABC):
             Updated fields, ``nut``, ``nu_eff`` and the linear-solve records.
         """
         ...
+
+
+@dataclass(frozen=True)
+class NutInputs:
+    """Fields a ``nut`` formula may read.
+
+    Attributes
+    ----------
+    nu : CellField
+        Molecular kinematic viscosity.
+    transported : mapping of FieldName to CellField
+        Transported turbulence fields by OpenFOAM name.
+    gradient : Tensor or None
+        ``fvc::grad(U)`` with shape ``(cells, 3, 3)``.
+    wall_distance : Tensor or None
+        Distance to the nearest wall.
+    delta : Tensor or None
+        LES filter width; ``None`` uses ``cubeRootVol``.
+    """
+
+    nu: CellField
+    transported: Mapping[FieldName, CellField]
+    gradient: Float[Tensor, " C 3 3"] | None = None
+    wall_distance: Float[Tensor, " C"] | None = None
+    delta: Float[Tensor, " C"] | None = None
+
+    def field(
+        self, name: FieldName, dimension: PhlowerDimensionTensor
+    ) -> CellField:
+        """Transported field ``name``, checked against ``dimension``.
+
+        Parameters
+        ----------
+        name : FieldName
+            OpenFOAM name of the field.
+        dimension : PhlowerDimensionTensor
+            Dimension the field must carry.
+
+        Returns
+        -------
+        CellField
+            The stored field.
+
+        Raises
+        ------
+        ValueError
+            The field is missing.
+        DimensionMismatchError
+            The field has another dimension.
+        """
+        value = self.transported.get(name)
+        if value is None:
+            raise ValueError(f"this turbulence model requires {name}")
+        assert_compatible(value.dimension, dimension, name)
+        return value
+
+    def require_gradient(self) -> Float[Tensor, " C 3 3"]:
+        """Velocity gradient, which the formula cannot do without.
+
+        Returns
+        -------
+        Tensor
+            ``grad(U)`` with shape ``(cells, 3, 3)``.
+
+        Raises
+        ------
+        ValueError
+            No gradient was supplied.
+        """
+        if self.gradient is None:
+            raise ValueError(
+                "this turbulence model requires grad(U) (cells, 3, 3)"
+            )
+        return self.gradient
+
+    def filter_width(self) -> Float[Tensor, " C"]:
+        """LES filter width, ``cubeRootVol`` when none was supplied.
+
+        Returns
+        -------
+        Tensor
+            One width per cell on the dtype and device of ``nu``.
+
+        Raises
+        ------
+        ValueError
+            ``delta`` is not one value per cell.
+        """
+        nu = self.nu
+        if self.delta is None:
+            return cube_root_vol_delta(nu.grid.cell_volumes)
+        if self.delta.shape != (nu.grid.num_cells,):
+            raise ValueError("delta must have one value per cell")
+        return self.delta.to(dtype=nu.data.dtype, device=nu.data.device)
+
+
+class IEddyViscosity(ABC):
+    """The ``nut`` formula of one closure, with its coefficients bound."""
+
+    @abstractmethod
+    def evaluate(self, inputs: NutInputs) -> Float[Tensor, " C"]:
+        """``nut`` per cell for an active closure.
+
+        Parameters
+        ----------
+        inputs : NutInputs
+            Fields the formula may read.
+
+        Returns
+        -------
+        Tensor
+            ``nut`` per cell.
+        """
+
+
+class ISourceTerms(ABC):
+    """Model-specific sources of one turbulence transport equation."""
+
+    @property
+    @abstractmethod
+    def term_names(self) -> frozenset[TermName]:
+        """Names of the matrices :meth:`terms` returns.
+
+        Returns
+        -------
+        frozenset of TermName
+            The source term names, which operator weights may scale.
+        """
+
+    @abstractmethod
+    def terms(self, field: CellField) -> dict[TermName, FvMatrix]:
+        """Source matrices of ``field`` in assembly order.
+
+        Parameters
+        ----------
+        field : CellField
+            The unknown with corrected boundaries.
+
+        Returns
+        -------
+        dict of TermName to FvMatrix
+            Volume-integrated source matrices.
+        """

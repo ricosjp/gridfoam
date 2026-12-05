@@ -7,12 +7,33 @@ from dataclasses import dataclass
 
 from gridfoam.algorithm.state import CouplingState
 from gridfoam.core.fields import CellField, FaceField
+from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.performance import (
     Performances,
     SolveRecord,
     SolverPerformance,
 )
 from gridfoam.meta.config import ResidualControlMap
+
+
+@dataclass(frozen=True)
+class Prediction:
+    """Momentum predictor output passed to the pressure corrector.
+
+    Attributes
+    ----------
+    velocity : CellField
+        Predicted velocity, or the boundary-corrected input when the
+        predictor solve is off.
+    matrix : FvMatrix
+        Relaxed momentum operator without pressure gradient or buoyancy.
+    records : list of SolveRecord
+        The predictor solve, or an empty list. Later stages append to it.
+    """
+
+    velocity: CellField
+    matrix: FvMatrix
+    records: list[SolveRecord]
 
 
 @dataclass(frozen=True)

@@ -13,20 +13,20 @@ from jaxtyping import Bool, Float, Int
 from torch import Tensor
 
 from gridfoam.core.grid._array_convert import to_bool, to_float, to_index
-from gridfoam.core.grid._cache import GridDerivedCache
-from gridfoam.core.grid._collapse import (
-    CollapseMap,
-    collapse_axis,
-    has_internal_faces_along,
-)
 from gridfoam.core.grid._fluxel_geometry import FluxelGeometry
-from gridfoam.core.grid._internal_faces import InternalFaces
-from gridfoam.core.grid._patch_faces import PatchFaces
 from gridfoam.core.grid._transform import (
     IDENTITY_TRANSFORMATION,
     Transformation,
 )
+from gridfoam.core.grid.cache import GridDerivedCache
+from gridfoam.core.grid.collapse import (
+    CollapseMap,
+    collapse_axis,
+    has_internal_faces_along,
+)
 from gridfoam.core.grid.interfaces import IGrid
+from gridfoam.core.grid.internal_faces import InternalFaces
+from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import BoundaryKind, DomainBoundaryPatch, FaceSide
 from gridfoam.utils.safe import safe_unit_vector

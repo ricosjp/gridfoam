@@ -19,8 +19,8 @@ from gridfoam.meta.config.property import (
 )
 from gridfoam.meta.field_names import EPSILON, NU_TILDA, FieldName, K
 from gridfoam.physics.flow.viscosity import molecular_viscosity
+from gridfoam.physics.turbulence.delta import cube_root_vol_delta
 from gridfoam.physics.turbulence.eddy_viscosity import (
-    cube_root_vol_delta,
     like_scalar,
     require_distance,
 )

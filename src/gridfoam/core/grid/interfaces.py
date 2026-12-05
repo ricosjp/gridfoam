@@ -11,10 +11,10 @@ from fluxel import ICfdMesh
 from jaxtyping import Float, Int
 from torch import Tensor
 
-from gridfoam.core.grid._cache import GridDerivedCache
-from gridfoam.core.grid._collapse import CollapseMap
-from gridfoam.core.grid._internal_faces import InternalFaces
-from gridfoam.core.grid._patch_faces import PatchFaces
+from gridfoam.core.grid.cache import GridDerivedCache
+from gridfoam.core.grid.collapse import CollapseMap
+from gridfoam.core.grid.internal_faces import InternalFaces
+from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.config.patch_name import DomainBoundaryPatch, PatchName
 from gridfoam.meta.enums import BoundaryKind, FaceSide
 

@@ -19,7 +19,7 @@ import numpy as np
 from fluxel import CfdAxisProjectedMesh, ICfdMesh
 from torch import Tensor
 
-from gridfoam.core.grid._collapse import CollapseMap, collapse_mesh_arrays
+from gridfoam.core.grid.collapse import CollapseMap, collapse_mesh_arrays
 from gridfoam.io.paths import (
     field_snapshot_path,
     grid_snapshot_path,

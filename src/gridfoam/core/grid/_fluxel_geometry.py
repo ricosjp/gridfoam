@@ -10,7 +10,7 @@ from jaxtyping import Float, Int
 from torch import Tensor
 
 from gridfoam.core.grid._array_convert import to_float, to_index
-from gridfoam.core.grid._patch_faces import PatchFaces
+from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import (
     CoordinateSystem,

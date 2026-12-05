@@ -19,14 +19,16 @@ from gridfoam.physics.turbulence.algebraic import (
     AlgebraicTurbulence,
 )
 from gridfoam.physics.turbulence.eddy_viscosity import (
-    IEddyViscosity,
     SigmaEddyViscosity,
     SmagorinskyEddyViscosity,
     WaleEddyViscosity,
     ZeroEddyViscosity,
 )
 from gridfoam.physics.turbulence.factory import make_turbulence
-from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
+from gridfoam.physics.turbulence.interfaces import (
+    IEddyViscosity,
+    ITurbulenceModel,
+)
 from gridfoam.physics.turbulence.ras.k_epsilon import (
     KEpsilonEddyViscosity,
     KEpsilonTransport,

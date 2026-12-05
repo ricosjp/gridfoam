@@ -20,35 +20,13 @@ step can be replayed for fixed-point adjoints.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
 from enum import StrEnum
 
-from gridfoam.algorithm.result import FlowStep
+from gridfoam.algorithm.result import FlowStep, Prediction
 from gridfoam.algorithm.state import CouplingState, StepTime
-from gridfoam.core.fields import CellField
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.enums import SolverGradMode
-
-
-@dataclass(frozen=True)
-class Prediction:
-    """Momentum predictor output passed to the pressure corrector.
-
-    Attributes
-    ----------
-    velocity : CellField
-        Predicted velocity, or the boundary-corrected input when the
-        predictor solve is off.
-    matrix : FvMatrix
-        Relaxed momentum operator without pressure gradient or buoyancy.
-    records : list of SolveRecord
-        The predictor solve, or an empty list. Later stages append to it.
-    """
-
-    velocity: CellField
-    matrix: FvMatrix
-    records: list[SolveRecord]
 
 
 class TurbulencePolicy(StrEnum):

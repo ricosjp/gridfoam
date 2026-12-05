@@ -69,7 +69,7 @@ from matplotlib.path import Path as MplPath
 from torch import Tensor
 
 from gridfoam.core.fields import require_boundary
-from gridfoam.core.grid._patch_faces import PatchFaces
+from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.fv.operators.grad import grad
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import GradScheme

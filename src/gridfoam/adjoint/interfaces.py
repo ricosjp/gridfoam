@@ -8,11 +8,8 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-from torch import Tensor
-
 from gridfoam.adjoint.result import AdjointResult
-
-type TensorState = tuple[Tensor, ...]
+from gridfoam.adjoint.state import TensorState
 
 
 class IAdjointProblem(ABC):

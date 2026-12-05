@@ -13,11 +13,13 @@ from tests.helpers.grids import make_grid
 from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import EmptyBC, ZeroGradientBC
-from gridfoam.boundary.conditions.interfaces import BoundaryCondition
+from gridfoam.boundary.conditions.interfaces import (
+    BoundaryCondition,
+    IWallCellFunction,
+)
 from gridfoam.boundary.conditions.wall import (
     AlphatWallFunctionBC,
     EpsilonWallFunctionBC,
-    IWallCellFunction,
     KqRWallFunctionBC,
     NutKWallFunctionBC,
     NutUSpaldingWallFunctionBC,
@@ -30,8 +32,8 @@ from gridfoam.boundary.conditions.wall_law import (
     y_plus_thermal,
 )
 from gridfoam.core.fields.cell import CellField
-from gridfoam.core.grid._patch_faces import PatchFaces
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.utils.dimensions import dimless

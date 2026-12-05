@@ -60,18 +60,18 @@ from gridfoam.physics.turbulence._wall import (
     wall_generation,
 )
 from gridfoam.physics.turbulence.closure import TurbulenceClosure
-from gridfoam.physics.turbulence.eddy_viscosity import (
-    IEddyViscosity,
-    NutInputs,
-    like_scalar,
-)
+from gridfoam.physics.turbulence.eddy_viscosity import like_scalar
 from gridfoam.physics.turbulence.equation import (
-    ISourceTerms,
     TurbulenceTransportEquation,
     transport_term_names,
 )
 from gridfoam.physics.turbulence.info import TurbulenceModelInfo
-from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
+from gridfoam.physics.turbulence.interfaces import (
+    IEddyViscosity,
+    ISourceTerms,
+    ITurbulenceModel,
+    NutInputs,
+)
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.physics.turbulence.updater import EddyViscosityUpdater
 from gridfoam.utils.dimensions import (

@@ -29,14 +29,12 @@ from gridfoam.physics.turbulence.algebraic import (
     WALE,
 )
 from gridfoam.physics.turbulence.closure import TurbulenceClosure
-from gridfoam.physics.turbulence.eddy_viscosity import (
-    NutInputs,
-    turbulent_viscosity_field,
-)
+from gridfoam.physics.turbulence.eddy_viscosity import turbulent_viscosity_field
 from gridfoam.physics.turbulence.info import (
     TurbulenceModelInfo,
     turbulence_enabled,
 )
+from gridfoam.physics.turbulence.interfaces import NutInputs
 from gridfoam.physics.turbulence.ras.k_epsilon import (
     K_EPSILON,
     REALIZABLE_KE,

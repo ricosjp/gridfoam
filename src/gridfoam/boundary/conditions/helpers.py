@@ -7,7 +7,7 @@ from jaxtyping import Float
 from torch import Tensor
 
 from gridfoam.core.fields.cell import CellField
-from gridfoam.core.grid._patch_faces import PatchFaces
+from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.utils.broadcast import broadcast_to
 from gridfoam.utils.safe import safe_unit_vector
 

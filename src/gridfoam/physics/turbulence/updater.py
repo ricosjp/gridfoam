@@ -23,11 +23,8 @@ from gridfoam.physics.flow.viscosity import molecular_viscosity
 from gridfoam.physics.turbulence._fields import extrapolated
 from gridfoam.physics.turbulence._kinematics import velocity_gradient
 from gridfoam.physics.turbulence._wall import correct_nut_boundary
-from gridfoam.physics.turbulence.eddy_viscosity import (
-    IEddyViscosity,
-    NutInputs,
-    turbulent_viscosity_field,
-)
+from gridfoam.physics.turbulence.eddy_viscosity import turbulent_viscosity_field
+from gridfoam.physics.turbulence.interfaces import IEddyViscosity, NutInputs
 from gridfoam.physics.turbulence.state import TurbulenceState
 
 if TYPE_CHECKING:

@@ -20,7 +20,6 @@ Domain walls use the same formulas with an axis cosine of one.
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import ClassVar, final, override
 
@@ -35,6 +34,7 @@ from gridfoam.boundary.conditions.interfaces import (
     BoundaryInputs,
     CoupledBoundaryCondition,
     Evaluation,
+    IWallCellFunction,
     LocalBoundaryCondition,
     require_input,
 )
@@ -47,7 +47,7 @@ from gridfoam.boundary.conditions.wall_law import (
     y_plus_laminar,
 )
 from gridfoam.core.fields.cell import CellField
-from gridfoam.core.grid._patch_faces import PatchFaces
+from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.enums import BoundaryConditionType
 from gridfoam.utils.safe import small_like
 
@@ -206,89 +206,6 @@ class NutKWallFunctionBC(CoupledBoundaryCondition):
             value,
             patch_zero(field, patch),
         )
-
-
-class IWallCellFunction(ABC):
-    """A wall function that fixes the value of every wall-adjacent cell.
-
-    The cell value is the wall law read at the centroid
-    ``y_c = (y1 + y2)/2`` of the fluid part of the cell's wall-normal
-    extent ``[y1, y2]`` (see :func:`wall_extent`), weighted by
-    ``|Sf| c (y2 - y1)`` over the cell's wall faces; see
-    :func:`wall_cell_values`. On a domain wall ``y_c`` is the cell centre,
-    as in OpenFOAM. On a cut cell ``y_c >= h/4`` however close the centre
-    lies to the wall, so the value stays finite and varies continuously
-    with the cut. A layer mean is not used: ``epsilon`` and ``omega`` grow
-    like ``1/y``, so the mean over a cell much taller than the log layer is
-    dominated by the wall and is carried downstream by the flow.
-
-    The transport model pins those cells and replaces their production
-    with the wall-shear work read at the same ``y_c``.
-    """
-
-    @abstractmethod
-    def face_layer(
-        self, patch: PatchFaces, *, nu: CellField, k: CellField
-    ) -> WallLayer:
-        """Near-wall layer of each face of ``patch``.
-
-        Parameters
-        ----------
-        patch : PatchFaces
-            Wall faces.
-        nu : CellField
-            Molecular kinematic viscosity.
-        k : CellField
-            Turbulent kinetic energy.
-
-        Returns
-        -------
-        WallLayer
-            Velocity scale, centroid distance and weight per face.
-        """
-
-    @abstractmethod
-    def face_integral(
-        self, patch: PatchFaces, *, nu: CellField, k: CellField
-    ) -> tuple[Tensor, Tensor]:
-        """Weighted wall-cell value of each face, and its weight.
-
-        Dividing the summed values by the summed weights of a cell gives
-        the cell value.
-
-        Parameters
-        ----------
-        patch : PatchFaces
-            Wall faces.
-        nu : CellField
-            Molecular kinematic viscosity.
-        k : CellField
-            Turbulent kinetic energy.
-
-        Returns
-        -------
-        tuple of Tensor
-            Value times :attr:`WallLayer.weight`, and the weight, ``[Fp]``.
-        """
-
-    @abstractmethod
-    def log_gradient(self, layer: WallLayer) -> Tensor:
-        """Log-law velocity gradient per unit friction, at the centroid.
-
-        Multiplied by the wall shear stress, this is the production that
-        replaces the strain production in the wall cell. It is zero when
-        the centroid lies in the viscous sublayer.
-
-        Parameters
-        ----------
-        layer : WallLayer
-            Layer of each face from :meth:`face_layer`.
-
-        Returns
-        -------
-        Tensor
-            ``u_k / (kappa y_c)`` per face, zero inside the sublayer.
-        """
 
 
 @final

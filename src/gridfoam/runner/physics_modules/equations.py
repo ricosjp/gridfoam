@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from gridfoam.equation.context import SolverContext
     from gridfoam.meta.config import GridfoamConfig
     from gridfoam.meta.enums import EquationName
-    from gridfoam.runner.simulation import Simulation
+    from gridfoam.runner.physics_modules.interfaces import IModuleCase
 
 
 @final
@@ -70,7 +70,7 @@ class EquationsModule(IPhysicsModule):
         return ()
 
     @override
-    def initialise(self, case: Simulation) -> None:
+    def initialise(self, case: IModuleCase) -> None:
         # User fields are initialised from their conditions.
         return
 

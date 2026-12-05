@@ -17,7 +17,7 @@ from gridfoam.boundary.conditions.interfaces import (
 )
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
-from gridfoam.core.grid._patch_faces import PatchFaces
+from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.enums import (
     BoundaryConditionType,
     ExternalWallHeatFluxMode,

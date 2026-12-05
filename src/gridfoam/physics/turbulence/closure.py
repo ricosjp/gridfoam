@@ -14,9 +14,11 @@ from typing import final
 
 from gridfoam.equation.context import SolverContext
 from gridfoam.meta.config.property import TurbulenceConfig
-from gridfoam.physics.turbulence.eddy_viscosity import IEddyViscosity
 from gridfoam.physics.turbulence.info import TurbulenceModelInfo
-from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
+from gridfoam.physics.turbulence.interfaces import (
+    IEddyViscosity,
+    ITurbulenceModel,
+)
 from gridfoam.physics.turbulence.updater import EddyViscosityUpdater
 
 # The configuration class a closure accepts.
