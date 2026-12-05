@@ -14,7 +14,7 @@ from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.property import TurbulenceConfig
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import FieldName
-from gridfoam.meta.term_names import production_name
+from gridfoam.meta.term_names import OperatorWeights, production_name
 from gridfoam.physics.turbulence.algebraic import (
     AlgebraicTurbulence,
 )
@@ -135,7 +135,7 @@ class TestNumerics:
         solution: SolverProvider,
         config: TurbulenceConfig,
     ) -> None:
-        weights = {
+        weights: OperatorWeights = {
             (
                 EquationName.TURBULENT_KINETIC_ENERGY,
                 production_name(FieldName("k")),
@@ -157,6 +157,7 @@ class TestNumerics:
 
 
 class TestErrorHandling:
+    @pytest.mark.untyped_input
     def test_unregistered_closure_is_rejected(
         self, context: SolverContext
     ) -> None:

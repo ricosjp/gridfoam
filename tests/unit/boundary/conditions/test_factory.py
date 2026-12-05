@@ -96,6 +96,7 @@ class TestErrorHandling:
                 lambda *_: EmptyBC()
             )
 
+    @pytest.mark.untyped_input
     def test_unregistered_type(self) -> None:
         config = SimpleNamespace(type="unknownCondition")
         with pytest.raises(ValueError, match="has no builder"):

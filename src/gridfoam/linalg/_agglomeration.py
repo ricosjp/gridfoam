@@ -32,7 +32,7 @@ class CachedAgglomeration:
     """Pair-level restriction maps stored on the grid."""
 
     key: tuple[AgglomeratorType, int, int, int, int]
-    parents: tuple[Int[Tensor, " N"], ...]
+    parents: tuple[Int[Tensor, " _"], ...]
 
 
 def build_levels(

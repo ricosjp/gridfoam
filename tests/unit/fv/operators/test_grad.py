@@ -58,6 +58,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="wraps"):
             make_gradient(GradScheme.CELL_LIMITED, base=GradScheme.CELL_LIMITED)
 
+    @pytest.mark.untyped_input
     def test_unknown_scheme(self) -> None:
         with pytest.raises(ValueError, match="unknown gradient scheme"):
             make_gradient(cast(GradScheme, "missing"))

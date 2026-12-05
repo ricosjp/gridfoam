@@ -16,8 +16,8 @@ from gridfoam.core.fields.cell import CellField
 from gridfoam.equation.result import EquationResult
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.interfaces import ISolverProvider
-from gridfoam.meta.enums import EquationName, SolverGradMode
-from gridfoam.meta.term_names import TermName
+from gridfoam.meta.enums import SolverGradMode
+from gridfoam.meta.term_names import EquationKey, TermName
 
 if TYPE_CHECKING:
     from gridfoam.fv.operators.ddt import CrankNicolsonMemory
@@ -28,7 +28,7 @@ class IEquation(ABC):
 
     @property
     @abstractmethod
-    def name(self) -> EquationName:
+    def name(self) -> EquationKey:
         """Identity used to select this equation's operator weights."""
         ...
 

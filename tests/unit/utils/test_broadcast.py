@@ -21,6 +21,7 @@ class TestErrorHandling:
         ("shape", "like_shape"),
         [((2, 3), (4, 5, 6)), ((), (4,)), ((2, 3, 4), (5,))],
     )
+    @pytest.mark.untyped_input
     def test_rejects_other_ranks(
         self, shape: tuple[int, ...], like_shape: tuple[int, ...]
     ) -> None:

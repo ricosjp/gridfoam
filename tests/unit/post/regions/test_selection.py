@@ -65,6 +65,7 @@ class TestErrorHandling:
         ],
         ids=["short-lower", "short-upper", "nan", "inf", "flat", "inverted"],
     )
+    @pytest.mark.untyped_input
     def test_invalid_box(
         self,
         lower: tuple[float, ...],

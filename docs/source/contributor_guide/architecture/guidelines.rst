@@ -244,6 +244,9 @@ Some of these guidelines are checked mechanically; the rest rely on review.
      - Types in ``src``, ``tests``, ``examples``, ``experiments``,
        ``validations`` and ``verifications``, including exhaustive
        ``match`` statements that end in ``assert_never``.
+   * - Runtime type checks (``make cpu-test``)
+     - Argument types and array shapes of every annotated call in the
+       test suite. See :doc:`../development_setup`.
    * - ``tests/unit/test_architecture.py``
      - Classes inherit only interfaces.
    * - ``tests/unit/test_case_configs.py``

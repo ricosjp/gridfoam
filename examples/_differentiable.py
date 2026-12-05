@@ -39,7 +39,7 @@ from gridfoam.meta.field_names import (
     FieldName,
     field_name,
 )
-from gridfoam.meta.term_names import TermName, laplacian_name
+from gridfoam.meta.term_names import EquationKey, TermName, laplacian_name
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
 from gridfoam.post.regions import RegionEvaluator
 from gridfoam.runner.fields import create_fields, initialise_flow
@@ -75,7 +75,7 @@ def solve(
     *,
     iterations: int,
     dirichlet: Mapping[FieldName, Mapping[PatchName, Tensor]] | None = None,
-    operators: Mapping[tuple[EquationName, TermName], Tensor] | None = None,
+    operators: Mapping[tuple[EquationKey, TermName], Tensor] | None = None,
     nu: Tensor | None = None,
     pr: Tensor | None = None,
 ) -> Tensor:

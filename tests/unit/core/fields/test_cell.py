@@ -76,6 +76,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="store_prev_iter"):
             field.relax(0.5)
 
+    @pytest.mark.untyped_input
     def test_product_rejects_a_nonscalar_tensor(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:

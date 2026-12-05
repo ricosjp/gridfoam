@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import cast
-
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
@@ -26,9 +24,14 @@ from gridfoam.meta.config.user_defined_eq import (
     ConstantDiffusivity,
     ScalarTransportConfig,
 )
-from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import field_name
-from gridfoam.meta.term_names import ddt_name, laplacian_name, source_name
+from gridfoam.meta.term_names import (
+    OperatorWeights,
+    UserEquationName,
+    ddt_name,
+    laplacian_name,
+    source_name,
+)
 from gridfoam.utils.dimensions import dimless, dimVelocity
 
 
@@ -143,7 +146,9 @@ class TestNumerics:
         field = _uniform(grid, 2.0).store_old_time(0.1)
         label = field_name("T")
         weight = torch.tensor(2.0, dtype=grid.dtype, device=grid.device)
-        operators = {(cast(EquationName, "passive"), ddt_name(label)): weight}
+        operators: OperatorWeights = {
+            (UserEquationName("passive"), ddt_name(label)): weight
+        }
         equation = ScalarTransportEquation(
             _scheme(), _config(source=0.0), None, 0.0, operators=operators
         )

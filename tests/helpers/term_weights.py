@@ -15,13 +15,12 @@ from collections.abc import Iterable
 import torch
 from torch import Tensor
 
-from gridfoam.meta.enums import EquationName
-from gridfoam.meta.term_names import TermName
+from gridfoam.meta.term_names import EquationKey, TermName
 
-type Weights = dict[tuple[EquationName, TermName], Tensor]
+type Weights = dict[tuple[EquationKey, TermName], Tensor]
 
 
-def unit_weights(equation: EquationName, names: Iterable[TermName]) -> Weights:
+def unit_weights(equation: EquationKey, names: Iterable[TermName]) -> Weights:
     """Weight one for every term, tracked by autograd."""
     return {
         (equation, name): torch.ones(

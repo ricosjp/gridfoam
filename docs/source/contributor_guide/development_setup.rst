@@ -55,10 +55,32 @@ writing conventions.
 Runtime type checks
 -------------------
 
-Runtime type checking is enabled by default. Leave it enabled for development
-and correctness tests so that shape and type errors are reported where they
-occur. Benchmarks and profiling runs can disable it to measure performance:
+``make cpu-test`` sets ``GRIDFOAM_RUNTIME_TYPE_CHECKS=1``. The test
+``conftest.py`` then installs jaxtyping's import hook with beartype before
+any ``gridfoam`` module is imported, so every annotated call checks its
+argument types and array shapes. A shape annotation such as
+``Float[Tensor, " C 3"]`` is therefore a contract, not a comment.
+
+The checks make iteration-heavy tests several times slower, so a plain
+``uv run pytest`` and scripts run without them. Turn them on for a focused
+run when a change touches annotated signatures:
 
 .. code-block:: console
 
-   $ GRIDFOAM_RUNTIME_TYPE_CHECKS=0 uv run python path/to/script.py
+   $ GRIDFOAM_RUNTIME_TYPE_CHECKS=1 uv run pytest tests/unit/fv
+
+Each annotation must hold for every valid call:
+
+* Reuse an axis name only for axes that must have equal size. Elements of
+  a variable-length collection use the anonymous axis ``_``, as in
+  ``tuple[Int[Tensor, " _"], ...]``.
+* Do not share axis names across the members of a union; the first member
+  binds them. Annotate the parameter as ``Float[Tensor, "..."]`` and
+  describe the accepted shapes in the docstring instead.
+* Use ``def create[G: IGrid](cls: type[G], ...) -> G`` instead of
+  ``typing.Self``, which beartype cannot check on a single method.
+* A ``typing.Protocol`` used in a signature needs ``@runtime_checkable``.
+
+A test that passes ill-typed values on purpose, to reach a runtime guard,
+is marked ``@pytest.mark.untyped_input``; the checks are off for that
+test.

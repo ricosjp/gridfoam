@@ -33,7 +33,7 @@ from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.base import Float3
 from gridfoam.meta.config.property import ArrheniusFactor
-from gridfoam.meta.enums import EquationName, EquationStage
+from gridfoam.meta.enums import EquationStage
 from gridfoam.meta.field_names import (
     NU,
     NU_EFF,
@@ -44,6 +44,7 @@ from gridfoam.meta.field_names import (
     FieldName,
     field_name,
 )
+from gridfoam.meta.term_names import EquationKey
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.runner._equations import (
@@ -110,7 +111,7 @@ class Simulation(ICase):
         Molecular viscosity and transported turbulence fields.
     modules : tuple of IPhysicsModule
         Physical models the case enables, in initialisation order.
-    memories : dict of EquationName to CrankNicolsonMemory
+    memories : dict of EquationKey to CrankNicolsonMemory
         Crank-Nicolson histories of the flow equations.
     equation_memories : dict of str to CrankNicolsonMemory
         Crank-Nicolson histories of the user equations.
@@ -129,7 +130,7 @@ class Simulation(ICase):
     fluxes: dict[FieldName, FaceField] = field(default_factory=dict)
     turbulence_state: TurbulenceState | None = None
     modules: tuple[IPhysicsModule, ...] = ()
-    memories: dict[EquationName, CrankNicolsonMemory] = field(
+    memories: dict[EquationKey, CrankNicolsonMemory] = field(
         default_factory=dict
     )
     equation_memories: dict[str, CrankNicolsonMemory] = field(

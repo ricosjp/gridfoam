@@ -48,7 +48,7 @@ class LduGraph:
     upper_addr: Int[Tensor, " Fs"]
 
     @cached_property
-    def forward_levels(self) -> tuple[Int[Tensor, " Fl"], ...]:
+    def forward_levels(self) -> tuple[Int[Tensor, " _"], ...]:
         """Faces of the forward substitution, one batch per wavefront.
 
         A forward sweep reads a face's lower cell and writes its upper
@@ -64,7 +64,7 @@ class LduGraph:
         return _batches(level[self.lower_addr])
 
     @cached_property
-    def backward_levels(self) -> tuple[Int[Tensor, " Fl"], ...]:
+    def backward_levels(self) -> tuple[Int[Tensor, " _"], ...]:
         """Faces of the backward substitution, one batch per wavefront.
 
         A backward sweep reads the upper cell and writes the lower cell;
@@ -94,7 +94,7 @@ def _wavefront(
         level = updated
 
 
-def _batches(face_level: Int[Tensor, " F"]) -> tuple[Int[Tensor, " Fl"], ...]:
+def _batches(face_level: Int[Tensor, " F"]) -> tuple[Int[Tensor, " _"], ...]:
     """Face indices grouped by level, lowest level first."""
     order = torch.argsort(face_level, stable=True)
     counts = torch.bincount(face_level).tolist()

@@ -25,6 +25,7 @@ from gridfoam.meta.enums import DomainBoundaryPatch as Patch
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import FieldName
 from gridfoam.meta.term_names import (
+    EquationKey,
     TermName,
     dissipation_name,
     laplacian_name,
@@ -318,7 +319,7 @@ class TestNumerics:
     ) -> None:
         grid = make_grid()
         config = _config(a=1.0, e=1.0, E=1.0, sigma=1.0)
-        weights: dict[tuple[EquationName, TermName], Tensor] = {
+        weights: dict[tuple[EquationKey, TermName], Tensor] = {
             (EquationName.RADIATION, source_name(FieldName("G"))): torch.tensor(
                 0.0
             )

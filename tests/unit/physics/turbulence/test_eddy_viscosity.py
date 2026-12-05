@@ -199,6 +199,7 @@ class TestErrorHandling:
             )
 
     @pytest.mark.parametrize("size", [1, 15, 17])
+    @pytest.mark.untyped_input
     def test_les_delta_needs_one_value_per_cell(self, size: int) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match="delta must have one value"):
@@ -214,6 +215,7 @@ class TestErrorHandling:
             require_distance(None, _nu(make_grid()))
 
     @pytest.mark.parametrize("shape", [(3,), (17,), (16, 1), (1, 16)])
+    @pytest.mark.untyped_input
     def test_wall_distance_shape(self, shape: tuple[int, ...]) -> None:
         with pytest.raises(ValueError, match="wall distance shape"):
             require_distance(torch.ones(shape, dtype=DTYPE), _nu(make_grid()))

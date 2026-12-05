@@ -37,6 +37,7 @@ def _shifted_values(
 class TestErrorHandling:
     """Empty sources, foreign fields and face-wise conditions."""
 
+    @pytest.mark.untyped_input
     def test_source_must_contain_cells(self) -> None:
         with pytest.raises(ValueError, match="nonempty source"):
             CellFieldTransfer(_EmptyGrid(), _EmptyGrid())  # type: ignore[arg-type]

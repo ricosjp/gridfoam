@@ -71,6 +71,7 @@ class TestErrorHandling:
         with pytest.raises(TypeError, match="requires a Simple"):
             cavity.problem(setup).initial_state(_parameters())
 
+    @pytest.mark.untyped_input
     def test_turbulence_is_not_supported(self, cavity: Cavity) -> None:
         def setup(parameters: TensorState) -> SimpleInputs:
             bound = cavity.inputs(parameters)
@@ -87,6 +88,7 @@ class TestErrorHandling:
         with pytest.raises(NotImplementedError, match="model-free laminar"):
             cavity.problem(setup).initial_state(_parameters())
 
+    @pytest.mark.untyped_input
     def test_coupled_stages_are_not_supported(self, cavity: Cavity) -> None:
         def setup(parameters: TensorState) -> SimpleInputs:
             bound = cavity.inputs(parameters)

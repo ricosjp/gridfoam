@@ -86,6 +86,7 @@ class TestErrorHandling:
     @pytest.mark.parametrize(
         "shape", [(16, 3), (15, 3, 3), (16, 3, 2), (16, 9)]
     )
+    @pytest.mark.untyped_input
     def test_reynolds_stress_with_a_wrong_shape_is_rejected(
         self, schemes: FvDiscretization, shape: tuple[int, ...]
     ) -> None:

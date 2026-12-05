@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping
-from typing import Any, Self
+from typing import Any
 
 import torch
 from fluxel import ICfdMesh
@@ -31,14 +31,14 @@ class IGrid(ABC):
 
     @classmethod
     @abstractmethod
-    def create(
-        cls,
+    def create[G: IGrid](
+        cls: type[G],
         fluxel_mesh: ICfdMesh,
         *,
         dtype: torch.dtype,
         device: torch.device,
         **kwargs: Any,  # noqa: ANN401
-    ) -> Self:
+    ) -> G:
         """Create a new grid from a Fluxel mesh.
 
         Parameters
@@ -54,8 +54,8 @@ class IGrid(ABC):
 
         Returns
         -------
-        Self
-            Grid created from ``fluxel_mesh``.
+        IGrid
+            Grid of the calling class, created from ``fluxel_mesh``.
         """
         ...
 

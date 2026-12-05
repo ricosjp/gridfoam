@@ -127,6 +127,7 @@ class TestNumerics:
 
 
 class TestErrorHandling:
+    @pytest.mark.untyped_input
     def test_shape_mismatch(self) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match="does not match"):

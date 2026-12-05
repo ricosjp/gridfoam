@@ -27,6 +27,7 @@ from gridfoam.meta.enums import DomainBoundaryPatch as Patch
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import FieldName
 from gridfoam.meta.term_names import (
+    EquationKey,
     TermName,
 )
 from gridfoam.physics.turbulence._fields import (
@@ -426,7 +427,7 @@ class TestNumerics:
 
     def test_weights_scale_the_named_terms(self, flow: ShearFlow) -> None:
         field = flow.scalar("k", 1.0, dimTurbulentKineticEnergy)
-        weights: dict[tuple[EquationName, TermName], Tensor] = {
+        weights: dict[tuple[EquationKey, TermName], Tensor] = {
             (EquationName.TURBULENT_KINETIC_ENERGY, SOURCE): torch.tensor(2.0),
             (EquationName.DISSIPATION_RATE, SINK): torch.tensor(100.0),
         }

@@ -22,8 +22,12 @@ from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.linalg.performance import SolverPerformance
 from gridfoam.linalg.solve import solve
-from gridfoam.meta.enums import EquationName, SolverGradMode
-from gridfoam.meta.term_names import OperatorWeights, TermName
+from gridfoam.meta.enums import SolverGradMode
+from gridfoam.meta.term_names import (
+    EquationKey,
+    OperatorWeights,
+    TermName,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +60,7 @@ def find_relaxation_factor(
 
 
 def weighted_sum(
-    equation_name: EquationName,
+    equation_name: EquationKey,
     terms: Mapping[TermName, FvMatrix],
     operators: OperatorWeights,
 ) -> FvMatrix:
@@ -64,7 +68,7 @@ def weighted_sum(
 
     Parameters
     ----------
-    equation_name : EquationName
+    equation_name : EquationKey
         Explicit equation identity, independent of the unknown field name.
     terms : mapping of TermName to FvMatrix
         Matrices in assembly order.

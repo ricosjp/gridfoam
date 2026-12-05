@@ -57,6 +57,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="reserved prefix"):
             expand_patch_names([], ["re:wall"])
 
+    @pytest.mark.untyped_input
     def test_mesh_entry_must_be_a_string_or_domain_face(self) -> None:
         with pytest.raises(ValueError, match="must be a str"):
             expand_patch_names([], [1])  # pyrefly: ignore [bad-argument-type]

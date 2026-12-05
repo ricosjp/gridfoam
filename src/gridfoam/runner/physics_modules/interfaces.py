@@ -10,7 +10,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from phlower_tensor import PhlowerDimensionTensor
 
@@ -70,6 +70,7 @@ class FieldRequirement:
         )
 
 
+@runtime_checkable
 class IModuleCase(Protocol):
     """Case state a physics module prepares in ``initialise``.
 

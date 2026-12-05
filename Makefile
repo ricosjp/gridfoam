@@ -11,7 +11,7 @@ PROFILE_ARGS ?=
 help:
 	@echo "install / dev-install   uv sync (CUDA_TAG=$(CUDA_TAG))"
 	@echo "lint                    pyrefly check, ruff check, ruff format, lint-imports"
-	@echo "cpu-test                default pytest (excludes slow/profile/benchmark/gpu)"
+	@echo "cpu-test                default pytest with runtime type checks (excludes slow/profile/benchmark/gpu)"
 	@echo "gpu-test                pytest -m gpu (CUDA agreement)"
 	@echo "coverage                pytest with branch coverage and HTML/JSON reports"
 	@echo "slow-test               pytest -m slow"

@@ -19,6 +19,7 @@ def _volumes(grid: AxisProjectedGrid) -> Tensor:
 class TestErrorHandling:
     """``create`` accepts only a fluxel axis-projected mesh."""
 
+    @pytest.mark.untyped_input
     def test_create_rejects_a_foreign_mesh(self) -> None:
         with pytest.raises(TypeError, match="CfdAxisProjectedMesh"):
             AxisProjectedGrid.create(

@@ -67,6 +67,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="omega"):
             smooth(system, psi, psi, 1, _JACOBI, omega=omega)
 
+    @pytest.mark.untyped_input
     def test_unsupported_smoother(self) -> None:
         system = LduSystem.from_matrix(_matrix(make_grid()))
         psi = torch.zeros(system.n_cells, dtype=torch.float64)

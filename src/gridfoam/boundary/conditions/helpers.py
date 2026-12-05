@@ -174,8 +174,8 @@ def patch_zero(field: CellField, patch: PatchFaces) -> Float[Tensor, " Fp *s"]:
 def patch_value(
     field: CellField,
     patch: PatchFaces,
-    value: Float[Tensor, " *s"] | Float[Tensor, " Fp *s"],
-) -> Float[Tensor, " Fp *s"]:
+    value: Float[Tensor, ...],
+) -> Float[Tensor, " Fp ..."]:
     """Expand uniform or per-face values to shape ``(F_patch, *shape)``.
 
     Parameters

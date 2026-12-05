@@ -11,7 +11,8 @@ RUNTIME_TYPE_CHECKS_ENV = "GRIDFOAM_RUNTIME_TYPE_CHECKS"
 _TRUE = {"1", "true", "yes", "on"}
 _FALSE = {"0", "false", "no", "off", ""}
 
-typechecker = beartype(conf=BeartypeConf())
+# PEP 484 numeric tower: an ``int`` is accepted where ``float`` is annotated.
+typechecker = beartype(conf=BeartypeConf(is_pep484_tower=True))
 TYPECHECKER = f"{__name__}.typechecker"
 
 

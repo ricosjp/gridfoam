@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
@@ -19,7 +19,7 @@ class BoxRegionConfig(OpenFoamModel, extra="forbid"):
     upper: Float3
 
     @model_validator(mode="after")
-    def _bounds(self) -> Self:
+    def _bounds(self) -> BoxRegionConfig:
         if not all(math.isfinite(v) for v in (*self.lower, *self.upper)):
             raise ValueError("box bounds must be finite")
         if any(a >= b for a, b in zip(self.lower, self.upper, strict=True)):
@@ -37,7 +37,7 @@ class RegionQueryConfig(OpenFoamModel, extra="forbid"):
     magnitude: bool = False
 
     @model_validator(mode="after")
-    def _vector_option(self) -> Self:
+    def _vector_option(self) -> RegionQueryConfig:
         if self.component is not None and self.magnitude:
             raise ValueError("choose either component or magnitude, not both")
         return self
@@ -53,7 +53,7 @@ class RegionStatisticsConfig(OpenFoamModel, extra="forbid"):
     write_interval: int = Field(default=1, ge=1, alias="writeInterval")
 
     @model_validator(mode="after")
-    def _names(self) -> Self:
+    def _names(self) -> RegionStatisticsConfig:
         if "time" in self.queries:
             raise ValueError(
                 "query name 'time' is reserved for the CSV time column"

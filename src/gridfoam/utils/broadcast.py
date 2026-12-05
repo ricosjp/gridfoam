@@ -8,7 +8,7 @@ from torch import Tensor
 
 def broadcast_to(
     tensor: Shaped[Tensor, " N *a"], like: Shaped[Tensor, " M *s"]
-) -> Shaped[Tensor, " N *s"]:
+) -> Shaped[Tensor, " N ..."]:
     """Align ranks so ``tensor`` broadcasts to ``like``.
 
     A length-``[N]`` vector gains trailing singletons; same-rank tensors

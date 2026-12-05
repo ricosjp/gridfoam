@@ -26,7 +26,7 @@ from gridfoam.meta.enums import BoundaryKind, EquationName
 from gridfoam.meta.enums import DomainBoundaryPatch as Patch
 from gridfoam.meta.field_names import FieldName
 from gridfoam.meta.term_names import (
-    TermName,
+    OperatorWeights,
     ddt_name,
     div_name,
     laplacian_name,
@@ -95,7 +95,7 @@ def _equation(
     *,
     nu: CellField | float = 0.1,
     phi: FaceField | None = None,
-    operators: dict[tuple[EquationName, TermName], Tensor] | None = None,
+    operators: OperatorWeights | None = None,
 ) -> MomentumEquation:
     return MomentumEquation(
         schemes,
@@ -237,7 +237,7 @@ class TestNumerics:
     ) -> None:
         grid = make_grid()
         velocity = _step_ready(_velocity(grid), 0.1)
-        diffusion_off = {
+        diffusion_off: OperatorWeights = {
             (
                 EquationName.MOMENTUM,
                 laplacian_name(FieldName("U"), FieldName("nuEff")),
@@ -256,7 +256,7 @@ class TestNumerics:
     ) -> None:
         grid = make_grid()
         velocity = _step_ready(_velocity(grid), 0.1)
-        other = {
+        other: OperatorWeights = {
             (EquationName.TEMPERATURE, ddt_name(FieldName("U"))): torch.tensor(
                 0.0
             ),
@@ -316,7 +316,7 @@ class TestNumerics:
                 Patch.X_PLUS: DirichletBC(_vector(1.0)),
             },
         )
-        off = {
+        off: OperatorWeights = {
             (EquationName.MOMENTUM, stress_divergence_name(FieldName("U"))): (
                 torch.tensor(0.0)
             ),

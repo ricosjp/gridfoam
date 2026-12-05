@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import cast
-
 from torch import Tensor
 
 from gridfoam.boundary.conditions.interfaces import BoundaryInputs
@@ -20,11 +18,12 @@ from gridfoam.fv.matrix import FvMatrix
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.meta.config.user_defined_eq import ScalarTransportConfig
-from gridfoam.meta.enums import EquationName, SolverGradMode
+from gridfoam.meta.enums import SolverGradMode
 from gridfoam.meta.field_names import field_name
 from gridfoam.meta.term_names import (
     OperatorWeights,
     TermName,
+    UserEquationName,
     ddt_name,
     div_name,
     laplacian_name,
@@ -61,14 +60,9 @@ class ScalarTransportEquation(IEquation):
         self.operators = {} if operators is None else operators
 
     @property
-    def name(self) -> EquationName:
-        """Configuration name used to select operator weights.
-
-        Built-in equations use :class:`EquationName`. A user equation is
-        identified by its configuration name, which is not one of those
-        members. The string is the weight-table key.
-        """
-        return cast(EquationName, self.config.name)
+    def name(self) -> UserEquationName:
+        """Configuration name used to select operator weights."""
+        return UserEquationName(self.config.name)
 
     def correct(self, field: CellField) -> CellField:
         """Evaluate the boundaries, supplying the convecting flux.

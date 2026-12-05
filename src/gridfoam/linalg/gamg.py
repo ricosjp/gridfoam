@@ -83,7 +83,7 @@ class _Hierarchy:
     """Fine matrix, coarse matrices, and restriction maps between them."""
 
     levels: list[LduSystem]
-    restrict_maps: list[Int[Tensor, " N"]]
+    restrict_maps: list[Int[Tensor, " _"]]
     scale_correction: bool
     controls: _VCycleControls
 

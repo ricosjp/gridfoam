@@ -27,6 +27,7 @@ from gridfoam.meta.enums import BoundaryKind, EquationName
 from gridfoam.meta.enums import DomainBoundaryPatch as Patch
 from gridfoam.meta.field_names import FieldName
 from gridfoam.meta.term_names import (
+    EquationKey,
     TermName,
     ddt_name,
     div_name,
@@ -170,6 +171,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="must be a scalar cell field"):
             density_ratio(field, _heat())
 
+    @pytest.mark.untyped_input
     def test_vector_viscosity_is_rejected_by_the_equation(self) -> None:
         grid = make_grid()
         nu = CellField.zeros(grid, dimViscosity, (3,), name=FieldName("nu"))
@@ -528,7 +530,7 @@ class TestNumerics:
     ) -> None:
         grid = make_grid()
         field = _uniform_t(grid).store_old_time(0.2)
-        weights: dict[tuple[EquationName, TermName], Tensor] = {
+        weights: dict[tuple[EquationKey, TermName], Tensor] = {
             (
                 EquationName.TEMPERATURE,
                 laplacian_name(FieldName("T"), FieldName("alphaEff")),

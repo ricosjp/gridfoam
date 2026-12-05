@@ -52,10 +52,12 @@ def _model(data: Mapping[str, Any], **overrides: object) -> TurbulenceConfig:
 
 
 class TestErrorHandling:
+    @pytest.mark.untyped_input
     def test_unregistered_closure_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="not a registered turbulence"):
             model_info(object())  # type: ignore[arg-type]
 
+    @pytest.mark.untyped_input
     def test_unregistered_closure_blocks_the_transport_queries(self) -> None:
         with pytest.raises(ValueError, match="not a registered turbulence"):
             solves_transport(object())  # type: ignore[arg-type]

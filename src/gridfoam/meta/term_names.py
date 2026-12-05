@@ -26,9 +26,14 @@ from gridfoam.meta.field_names import (
 
 TermName = NewType("TermName", str)
 
+# Name of a user-defined equation from the case file. Built-in equations
+# use EquationName; EquationKey accepts either.
+UserEquationName = NewType("UserEquationName", str)
+type EquationKey = EquationName | UserEquationName
+
 # Scalar weight of each named term, keyed by (equation, term). Terms that
 # are not listed keep weight one.
-type OperatorWeights = Mapping[tuple[EquationName, TermName], Tensor]
+type OperatorWeights = Mapping[tuple[EquationKey, TermName], Tensor]
 
 
 # ---------------------------------------------------------------------------

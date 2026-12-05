@@ -26,6 +26,7 @@ class TestErrorHandling:
     """Invalid limits and inconsistent states are rejected."""
 
     @pytest.mark.parametrize("limit", [0, -3, 1.5, True, "10"], ids=repr)
+    @pytest.mark.untyped_input
     def test_max_iterations_must_be_a_positive_integer(
         self, limit: object
     ) -> None:
