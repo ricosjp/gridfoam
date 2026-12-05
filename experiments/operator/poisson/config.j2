@@ -45,6 +45,9 @@ simulator:
         tolerance: 1.0e-12
         relTol: 0
         maxIter: 2000
+    # Unused: the script drives the loop. incompressibleFlow still
+    # requires one pressure-velocity algorithm to validate.
+    SIMPLE: {}
   conditions:
     p:
       dimension: "[0 2 -2 0 0 0 0]"

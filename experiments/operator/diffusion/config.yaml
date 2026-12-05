@@ -1,5 +1,4 @@
 # Diffusion of a hot blob. The diffusivity is transport.nu.
-# The script drives the loop, so fvSolution has no SIMPLE/PISO/PIMPLE.
 version: 0.0.1
 
 fluxel:
@@ -70,6 +69,9 @@ simulator:
         tolerance: 1.0e-8
         relTol: 0
         maxIter: 2000
+    # Unused: the script drives the loop. incompressibleFlow still
+    # requires one pressure-velocity algorithm to validate.
+    PISO: {}
   conditions:
     T:
       dimension: "[0 0 0 1 0 0 0]"

@@ -1,5 +1,4 @@
 # Scalar advection of a hot blob on a frozen velocity.
-# The script drives the loop, so fvSolution has no SIMPLE/PISO/PIMPLE.
 version: 0.0.1
 
 fluxel:
@@ -71,6 +70,9 @@ simulator:
         tolerance: 1.0e-8
         relTol: 0
         maxIter: 2000
+    # Unused: the script drives the loop. incompressibleFlow still
+    # requires one pressure-velocity algorithm to validate.
+    PISO: {}
   conditions:
     U:
       dimension: "[0 1 -1 0 0 0 0]"
