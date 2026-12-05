@@ -23,11 +23,12 @@ from gridfoam.algorithm import (
     IFlowAlgorithm,
     StepTime,
 )
-from gridfoam.algorithm.result import SolveRecord, residuals_met
+from gridfoam.algorithm.result import residuals_met
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory
+from gridfoam.linalg.performance import SolveRecord
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.base import Float3

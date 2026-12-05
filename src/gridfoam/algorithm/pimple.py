@@ -33,13 +33,10 @@ from gridfoam.algorithm.interfaces import (
     IAfterPressureCorrection,
     IFlowAlgorithm,
 )
-from gridfoam.algorithm.result import (
-    AlgorithmResult,
-    SolveRecord,
-    residuals_met,
-)
+from gridfoam.algorithm.result import AlgorithmResult, residuals_met
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.equation.context import SolverContext
+from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.config import (
     BoussinesqConfig,
     PIMPLEAlgorithm,

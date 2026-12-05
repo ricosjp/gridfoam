@@ -17,10 +17,10 @@ import torch
 from jaxtyping import Float
 from torch import Tensor
 
-from gridfoam.algorithm.result import SolveRecord
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.equation.context import SolverContext
 from gridfoam.fv.matrix import FvMatrix
+from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.config.property import (
     KEpsilonTurbulence,
     RealizableKETurbulence,

@@ -25,6 +25,7 @@ from torch import Tensor
 
 from gridfoam.linalg.ldu import LduSystem
 from gridfoam.meta.enums import NormType
+from gridfoam.meta.field_names import FieldName
 
 logger = logging.getLogger(__name__)
 
@@ -171,6 +172,25 @@ class SolverPerformance:
                 name,
                 self.final_residual,
             )
+
+
+@dataclass(frozen=True)
+class SolveRecord:
+    """One linear solve and the field it belongs to.
+
+    Attributes
+    ----------
+    name : FieldName
+        Field whose equation was solved.
+    performance : SolverPerformance
+        Residual record of that solve.
+    """
+
+    name: FieldName
+    performance: SolverPerformance
+
+
+type Performances = tuple[SolveRecord, ...]
 
 
 def component_field_names(field: str, n_components: int) -> tuple[str, ...]:

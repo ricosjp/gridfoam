@@ -13,11 +13,11 @@ from dataclasses import dataclass
 from typing import final, override
 
 from gridfoam.algorithm.coupling.interfaces import ICoupledStage
-from gridfoam.algorithm.result import SolveRecord
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.equation.context import SolverContext
 from gridfoam.fv.operators.ddt import old_time_levels
+from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.config import BoussinesqConfig
 from gridfoam.meta.config.property import RadiationConfig
 from gridfoam.meta.enums import EquationName, SolverGradMode

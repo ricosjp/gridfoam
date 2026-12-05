@@ -5,10 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from gridfoam.algorithm.result import SolveRecord
 from gridfoam.core.fields import FaceField
 from gridfoam.linalg.performance import (
     ScalarPerformance,
+    SolveRecord,
     SolverPerformance,
     component_field_names,
 )

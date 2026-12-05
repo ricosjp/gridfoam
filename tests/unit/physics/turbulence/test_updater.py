@@ -8,13 +8,13 @@ import pytest
 import torch
 from pydantic import TypeAdapter
 
-from gridfoam.algorithm.result import SolveRecord
 from gridfoam.boundary.conditions.wall import NutKWallFunctionBC
 from gridfoam.core.fields import CellField
 from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.performance import (
     ScalarPerformance,
+    SolveRecord,
     SolverPerformance,
 )
 from gridfoam.linalg.solver_provider import SolverProvider

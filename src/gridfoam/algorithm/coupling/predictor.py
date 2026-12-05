@@ -19,13 +19,13 @@ from gridfoam.algorithm.coupling.interfaces import (
     IViscosityStage,
     Prediction,
 )
-from gridfoam.algorithm.result import SolveRecord
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.core.fields import CellField, FaceField, require_boundary
 from gridfoam.equation.context import SolverContext
 from gridfoam.equation.solve import find_relaxation_factor
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix
+from gridfoam.linalg.performance import SolveRecord
 from gridfoam.linalg.solve import solve
 from gridfoam.meta.config import BoussinesqConfig
 from gridfoam.meta.enums import EquationName, SolverGradMode

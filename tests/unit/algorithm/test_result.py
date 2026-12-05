@@ -5,8 +5,12 @@ from __future__ import annotations
 import pytest
 from pydantic import TypeAdapter
 
-from gridfoam.algorithm.result import SolveRecord, residuals_met
-from gridfoam.linalg.performance import ScalarPerformance, SolverPerformance
+from gridfoam.algorithm.result import residuals_met
+from gridfoam.linalg.performance import (
+    ScalarPerformance,
+    SolveRecord,
+    SolverPerformance,
+)
 from gridfoam.meta.config import ResidualControlMap
 from gridfoam.meta.field_names import FieldName
 

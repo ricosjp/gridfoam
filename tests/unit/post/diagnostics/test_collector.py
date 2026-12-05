@@ -9,9 +9,12 @@ import pytest
 import torch
 from tests.helpers.grids import make_grid
 
-from gridfoam.algorithm.result import SolveRecord
 from gridfoam.core.fields import FaceField
-from gridfoam.linalg.performance import ScalarPerformance, SolverPerformance
+from gridfoam.linalg.performance import (
+    ScalarPerformance,
+    SolveRecord,
+    SolverPerformance,
+)
 from gridfoam.meta.config import (
     ContinuityErrorConfig,
     OutputConfig,

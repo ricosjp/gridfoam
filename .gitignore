@@ -49,6 +49,8 @@ coverage.xml
 *.py,cover
 .hypothesis/
 .pytest_cache/
+.grimp_cache/
+.import_linter_cache/
 cover/
 
 # Translations

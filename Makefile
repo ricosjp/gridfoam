@@ -10,7 +10,7 @@ PROFILE_ARGS ?=
 .PHONY: help
 help:
 	@echo "install / dev-install   uv sync (CUDA_TAG=$(CUDA_TAG))"
-	@echo "lint                    pyrefly check, ruff check, ruff format"
+	@echo "lint                    pyrefly check, ruff check, ruff format, lint-imports"
 	@echo "cpu-test                default pytest (excludes slow/profile/benchmark/gpu)"
 	@echo "gpu-test                pytest -m gpu (CUDA agreement)"
 	@echo "coverage                pytest with branch coverage and HTML/JSON reports"
@@ -51,6 +51,7 @@ lint:
 	uv run ruff check --output-format=full
 	uv run ruff check src/gridfoam tests/profile --select D --ignore D1 --extend-select D212
 	uv run ruff format --diff
+	uv run lint-imports
 
 .PHONY: cpu-test
 cpu-test:

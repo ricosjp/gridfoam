@@ -31,7 +31,7 @@ from gridfoam.physics.turbulence.eddy_viscosity import (
 from gridfoam.physics.turbulence.state import TurbulenceState
 
 if TYPE_CHECKING:
-    from gridfoam.algorithm.result import SolveRecord
+    from gridfoam.linalg.performance import SolveRecord
 
 
 @final

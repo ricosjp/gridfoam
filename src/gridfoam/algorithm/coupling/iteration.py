@@ -25,9 +25,9 @@ from gridfoam.algorithm.coupling.predictor import (
     TurbulentViscosity,
 )
 from gridfoam.algorithm.interfaces import IAfterPressureCorrection
-from gridfoam.algorithm.result import SolveRecord
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.equation.context import SolverContext
+from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.config import BoussinesqConfig, TurbulenceConfig
 from gridfoam.meta.config.property import RadiationConfig
 from gridfoam.meta.enums import SolverGradMode

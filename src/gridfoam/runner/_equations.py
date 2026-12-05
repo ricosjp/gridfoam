@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from gridfoam.algorithm.result import SolveRecord
 from gridfoam.equation.scalar import ScalarTransportEquation
 from gridfoam.fv.operators.ddt import old_time_levels
+from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.config.user_defined_eq import (
     FieldDiffusivity,
     ScalarTransportConfig,

@@ -22,9 +22,9 @@ from gridfoam.algorithm.coupling.iteration import (
     make_turbulence_model,
 )
 from gridfoam.algorithm.interfaces import IAfterPressureCorrection
-from gridfoam.algorithm.result import SolveRecord
 from gridfoam.equation.context import SolverContext
 from gridfoam.fv.operators.div import gauss_div
+from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import SolverGradMode
 from gridfoam.meta.field_names import PHI, PRESSURE, VELOCITY, FieldName

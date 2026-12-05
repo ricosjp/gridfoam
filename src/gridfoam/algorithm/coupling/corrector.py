@@ -17,7 +17,7 @@ from jaxtyping import Float
 from torch import Tensor
 
 from gridfoam.algorithm.coupling.interfaces import IPressureCorrector
-from gridfoam.algorithm.result import FlowStep, SolveRecord
+from gridfoam.algorithm.result import FlowStep
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.algorithm.support.hby_a import constrain_hby_a
 from gridfoam.algorithm.support.phi import adjust_phi, needs_reference
@@ -39,6 +39,7 @@ from gridfoam.fv.operators.div import gauss_div
 from gridfoam.fv.operators.flux import flux
 from gridfoam.fv.operators.laplacian import boundary_flux
 from gridfoam.fv.operators.reconstruct import reconstruct
+from gridfoam.linalg.performance import SolveRecord
 from gridfoam.linalg.solve import solve
 from gridfoam.meta.config import (
     BoussinesqConfig,

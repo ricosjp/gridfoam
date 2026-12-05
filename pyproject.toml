@@ -64,6 +64,7 @@ lint = [
     "pyrefly",
     "scipy-stubs>=1.18.1.1",
     "types-pyyaml>=6.0.12.20260906",
+    "import-linter>=2.17",
 ]
 docs = [
     "sphinx",
@@ -110,6 +111,32 @@ explicit = true
 name = "pytorch-cu118"
 url = "https://download.pytorch.org/whl/cu118"
 explicit = true
+
+[tool.importlinter]
+root_package = "gridfoam"
+
+[[tool.importlinter.contracts]]
+name = "gridfoam layers"
+type = "layers"
+containers = ["gridfoam"]
+# Higher layers may import lower ones, never the reverse.
+# Siblings joined by "|" must not import each other.
+layers = [
+    "runner",
+    "adjoint | post",
+    "algorithm",
+    "physics",
+    "equation",
+    "linalg",
+    "fv | boundary | io",
+    "core",
+    "meta",
+    "utils",
+]
+ignore_imports = [
+    # Type-only: fields annotate their boundary conditions (TYPE_CHECKING).
+    "gridfoam.core.fields.* -> gridfoam.boundary.conditions.interfaces",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

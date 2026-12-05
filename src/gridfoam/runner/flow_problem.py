@@ -22,13 +22,13 @@ from gridfoam.algorithm import (
     StepTime,
     make_flow_algorithm,
 )
-from gridfoam.algorithm.result import Performances
 from gridfoam.boundary.conditions.basic import ZeroGradientBC
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
+from gridfoam.linalg.performance import Performances
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.property import (

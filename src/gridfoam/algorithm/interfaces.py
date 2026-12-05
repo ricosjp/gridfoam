@@ -12,8 +12,9 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-from gridfoam.algorithm.result import AlgorithmResult, SolveRecord
+from gridfoam.algorithm.result import AlgorithmResult
 from gridfoam.algorithm.state import CouplingState, StepTime
+from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.enums import SolverGradMode
 
 

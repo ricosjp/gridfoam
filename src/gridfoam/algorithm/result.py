@@ -7,28 +7,12 @@ from dataclasses import dataclass
 
 from gridfoam.algorithm.state import CouplingState
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.linalg.performance import SolverPerformance
+from gridfoam.linalg.performance import (
+    Performances,
+    SolveRecord,
+    SolverPerformance,
+)
 from gridfoam.meta.config import ResidualControlMap
-from gridfoam.meta.field_names import FieldName
-
-
-@dataclass(frozen=True)
-class SolveRecord:
-    """One linear solve and the field it belongs to.
-
-    Attributes
-    ----------
-    name : FieldName
-        Field whose equation was solved.
-    performance : SolverPerformance
-        Residual record of that solve.
-    """
-
-    name: FieldName
-    performance: SolverPerformance
-
-
-type Performances = tuple[SolveRecord, ...]
 
 
 @dataclass(frozen=True)

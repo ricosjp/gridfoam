@@ -23,10 +23,11 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import StrEnum
 
-from gridfoam.algorithm.result import FlowStep, SolveRecord
+from gridfoam.algorithm.result import FlowStep
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.core.fields import CellField
 from gridfoam.fv.matrix import FvMatrix
+from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.enums import SolverGradMode
 
 

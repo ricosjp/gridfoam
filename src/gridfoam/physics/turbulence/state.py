@@ -16,7 +16,7 @@ from gridfoam.fv.operators.ddt import old_time_levels
 from gridfoam.meta.field_names import FieldName
 
 if TYPE_CHECKING:
-    from gridfoam.algorithm.result import SolveRecord
+    from gridfoam.linalg.performance import SolveRecord
 
 
 @dataclass(frozen=True)

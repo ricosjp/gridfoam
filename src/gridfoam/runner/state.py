@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 
 from torch import Tensor
 
-from gridfoam.algorithm.result import Performances
 from gridfoam.core.fields import CellField, FaceField
+from gridfoam.linalg.performance import Performances
 from gridfoam.meta.field_names import PHI, PRESSURE, VELOCITY, FieldName
 from gridfoam.post.diagnostics import ContinuityError
 from gridfoam.post.forces import ForceResult
