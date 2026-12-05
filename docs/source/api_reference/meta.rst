@@ -89,3 +89,5 @@ Physical models
    RASModelType
    LESModelType
    ForceCoordMode
+   RegionType
+   RegionOperation

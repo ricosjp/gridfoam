@@ -10,6 +10,7 @@ from gridfoam.core.fields import CellField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config.base import Float3
 from gridfoam.meta.config.regions import RegionStatisticsConfig
+from gridfoam.meta.enums import RegionOperation
 from gridfoam.meta.field_names import FieldName, field_name
 from gridfoam.post.regions.reduction import (
     region_integral,
@@ -20,10 +21,10 @@ from gridfoam.post.regions.reduction import (
 from gridfoam.post.regions.selection import BoxRegion, CellSelection
 
 _REDUCTIONS = {
-    "mean": region_mean,
-    "min": region_min,
-    "max": region_max,
-    "integral": region_integral,
+    RegionOperation.MEAN: region_mean,
+    RegionOperation.MIN: region_min,
+    RegionOperation.MAX: region_max,
+    RegionOperation.INTEGRAL: region_integral,
 }
 
 

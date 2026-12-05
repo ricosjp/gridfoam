@@ -8,12 +8,13 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, model_validator
 
 from gridfoam.meta.config.base import Float3, OpenFoamModel
+from gridfoam.meta.enums import RegionOperation, RegionType
 
 
 class BoxRegionConfig(OpenFoamModel, extra="forbid"):
     """Select centers inside a closed box in world coordinates."""
 
-    type: Literal["box"] = "box"
+    type: Literal[RegionType.BOX] = RegionType.BOX
     lower: Float3
     upper: Float3
 
@@ -31,7 +32,7 @@ class RegionQueryConfig(OpenFoamModel, extra="forbid"):
 
     field: str = Field(min_length=1)
     region: BoxRegionConfig
-    operation: Literal["mean", "min", "max", "integral"] = "mean"
+    operation: RegionOperation = RegionOperation.MEAN
     component: int | None = Field(default=None, ge=0, strict=True)
     magnitude: bool = False
 

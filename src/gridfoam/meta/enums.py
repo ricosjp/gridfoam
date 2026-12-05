@@ -549,6 +549,24 @@ class ForceCoordMode(StrEnum):
 
 
 # ---------------------------------------------------------------------------
+# Region statistics
+# ---------------------------------------------------------------------------
+class RegionType(StrEnum):
+    """Shape of a region-statistics selection."""
+
+    BOX = "box"
+
+
+class RegionOperation(StrEnum):
+    """Reduction of a cell field over a region."""
+
+    MEAN = "mean"
+    MIN = "min"
+    MAX = "max"
+    INTEGRAL = "integral"
+
+
+# ---------------------------------------------------------------------------
 # Equations
 # ---------------------------------------------------------------------------
 

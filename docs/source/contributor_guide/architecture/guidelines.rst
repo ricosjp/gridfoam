@@ -128,6 +128,25 @@ the dataclass satisfies without inheriting it.
 ``runner/physics_modules/interfaces.py`` declares ``IModuleCase`` this way,
 so physics modules do not depend on ``Simulation``.
 
+Place enumerations by who selects and uses them:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 60
+
+   * - The enumeration is
+     - Put it in
+   * - selected in a case file, or used by more than one layer, such as
+       ``TransportModelType``, ``FaceSide`` or ``SolverGradMode``
+     - ``meta/enums.py``
+   * - used inside one package only, such as ``TurbulencePolicy``
+     - that package; its ``interfaces.py`` when an interface takes it
+
+A configuration choice is a ``StrEnum`` member, not a string literal. Write
+``operation: RegionOperation`` or ``type: Literal[RegionType.BOX]`` instead
+of ``Literal["mean", "max"]``, so the accepted values have one definition
+that the schema and the implementation share.
+
 Preserve field and mesh contracts
 ---------------------------------
 
@@ -203,5 +222,5 @@ Some of these guidelines are checked mechanically; the rest rely on review.
        matches exactly once.
 
 Review checks the rest: the owning-module import rule and private modules,
-the placement of interfaces and their data, and composition over
-inheritance outside ``src``.
+the placement of interfaces, their data and enumerations, and composition
+over inheritance outside ``src``.
