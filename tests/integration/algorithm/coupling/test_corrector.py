@@ -67,7 +67,7 @@ def _non_solenoidal_state(case: Simulation) -> CouplingState:
         [bump, 0.5 * bump, torch.zeros_like(bump)], dim=1
     )
     velocity = correct_boundary(velocity.with_data(data))
-    nu = case.molecular_viscosity(case.turbulence_state.nu)
+    nu = case.molecular_viscosity(case.fields, case.turbulence_state.nu)
     return CouplingState(
         velocity,
         case.fields[PRESSURE],

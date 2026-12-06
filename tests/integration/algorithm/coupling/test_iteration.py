@@ -70,7 +70,7 @@ def iteration(case: Simulation) -> CouplingIteration:
 def state(case: Simulation) -> CouplingState:
     """Flow at the start of the first iteration."""
     assert case.turbulence_state is not None
-    nu = case.molecular_viscosity(case.turbulence_state.nu)
+    nu = case.molecular_viscosity(case.fields, case.turbulence_state.nu)
     turbulence = replace(case.turbulence_state, nu=nu, nu_eff=None)
     return CouplingState(
         case.fields[VELOCITY],

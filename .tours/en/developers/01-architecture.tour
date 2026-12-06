@@ -23,7 +23,7 @@
     },
     {
       "title": "Inside one step",
-      "description": "User-defined scalars are archived, the flow algorithm advances, and equations scheduled after turbulence are solved. Only SIMPLE sets `converged` from residual control. PISO and PIMPLE continue until `endTime`.",
+      "description": "User-defined scalars are archived, the flow algorithm advances, and equations scheduled after turbulence are solved. Each stage reads a `CaseState` and returns a new one; the step stores the last one on the case once. Only SIMPLE sets `converged` from residual control. PISO and PIMPLE continue until `endTime`.",
       "file": "src/gridfoam/runner/simulation.py",
       "pattern": "def step"
     },

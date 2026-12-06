@@ -71,7 +71,7 @@ def initialise_models(
         fields[pressure_name] = initial_pressure(
             fields[pressure_name], result.velocity, result.phi
         )
-    fields[NU] = case.molecular_viscosity(previous_nu)
+    fields[NU] = case.molecular_viscosity(fields, previous_nu)
     for module in case.modules:
         module.initialise(case)
     fv = sim.fv_solution

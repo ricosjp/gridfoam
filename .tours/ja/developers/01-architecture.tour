@@ -23,7 +23,7 @@
     },
     {
       "title": "1 ステップの中身",
-      "description": "ユーザ定義スカラーを保存し、流れアルゴリズムを進め、乱流のあとに予定された方程式を解きます。残差制御から `converged` を立てるのは SIMPLE だけです。PISO と PIMPLE は `endTime` まで続きます。",
+      "description": "ユーザ定義スカラーを保存し、流れアルゴリズムを進め、乱流のあとに予定された方程式を解きます。各段階は `CaseState` を受け取って新しい `CaseState` を返し、ステップの最後に一度だけケースへ保存します。残差制御から `converged` を立てるのは SIMPLE だけです。PISO と PIMPLE は `endTime` まで続きます。",
       "file": "src/gridfoam/runner/simulation.py",
       "pattern": "def step"
     },

@@ -1,19 +1,20 @@
 """Advance prepared fields through flow and user-equation stages.
 
-One :meth:`Simulation.step`::
+One :meth:`Simulation.step` passes a :class:`CaseState` from stage to
+stage and stores the result once::
 
-    archive_equations               transient user scalars
-    solve_equations                 beforeMomentum
+    UserEquations.archive           transient user scalars
+    UserEquations.solve             beforeMomentum
     IFlowAlgorithm.step             afterPressure equations run in its hook
-    solve_equations                 afterTurbulence
+    UserEquations.solve             afterTurbulence
     residual control                SIMPLE only
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import override
+from typing import final, override
 
 import fluxel
 
@@ -28,17 +29,13 @@ from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.context import TimeHistory
 from gridfoam.fv.discretization import FvDiscretization
-from gridfoam.linalg.performance import SolveRecord
+from gridfoam.linalg.performance import SolveRecords
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.base import Float3
 from gridfoam.meta.config.property import ArrheniusTransportConfig
 from gridfoam.meta.enums import EquationStage
 from gridfoam.meta.field_names import (
-    NU,
-    NU_EFF,
-    NUT,
-    PHI,
     PRESSURE,
     VELOCITY,
     FieldName,
@@ -46,39 +43,53 @@ from gridfoam.meta.field_names import (
 )
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
 from gridfoam.physics.turbulence.state import TurbulenceState
-from gridfoam.runner._equations import (
-    R_DELTA_T,
-    archive_equations,
-    solve_equations,
-)
+from gridfoam.runner._equations import R_DELTA_T, UserEquations
 from gridfoam.runner._remesh import transfer_simulation
 from gridfoam.runner.interfaces import ICase, IMeshBuilder
 from gridfoam.runner.physics_modules import IPhysicsModule, select_modules
-from gridfoam.runner.state import RunState
+from gridfoam.runner.state import CaseState, RunState, model_fields
 
 
+@final
 class _AfterPressureEquations(IAfterPressureCorrection):
-    """User equations configured to run after a pressure correction."""
+    """User equations configured to run after a pressure correction.
 
-    def __init__(self, simulation: Simulation, dt: float) -> None:
-        self._simulation = simulation
-        self._dt = dt
+    Parameters
+    ----------
+    equations : UserEquations
+        The case's scalar equations.
+    base : CaseState
+        State before the flow algorithm, supplying the fields the
+        coupling state does not carry.
+    pressure_name : FieldName
+        Solved pressure, ``p`` or ``p_rgh``.
+    dt : float
+        Width of this step.
+    """
+
+    def __init__(
+        self,
+        equations: UserEquations,
+        base: CaseState,
+        pressure_name: FieldName,
+        dt: float,
+    ) -> None:
+        self.equations = equations
+        self.base = base
+        self.pressure_name = pressure_name
+        self.dt = dt
 
     @override
     def __call__(self, state: CouplingState) -> StageResult:
-        """Store the corrected flow and return the equations solved on it."""
-        simulation = self._simulation
-        simulation.store_coupling_state(state)
-        before = dict(simulation.fields)
-        records = solve_equations(
-            simulation, EquationStage.AFTER_PRESSURE, self._dt
+        """Solve the equations on the corrected flow and return them."""
+        view = self.base.with_coupling(state, self.pressure_name)
+        stage = EquationStage.AFTER_PRESSURE
+        solved, records = self.equations.solve(view, stage, self.dt)
+        unknowns = self.equations.unknowns(stage)
+        return StageResult(
+            state.with_fields({name: solved.fields[name] for name in unknowns}),
+            records,
         )
-        solved = {
-            name: value
-            for name, value in simulation.fields.items()
-            if before.get(name) is not value
-        }
-        return StageResult(state.with_fields(solved), records)
 
 
 @dataclass
@@ -237,11 +248,33 @@ class Simulation(ICase):
         transfer_simulation(self)
         return grid
 
-    def molecular_viscosity(self, previous: CellField | None) -> CellField:
-        """Evaluate the transport model on the current velocity.
+    @property
+    def state(self) -> CaseState:
+        """Fields, fluxes, model state and histories of the case now."""
+        return CaseState(
+            self.fields, self.fluxes, self.turbulence_state, self.history
+        )
+
+    @property
+    def user_equations(self) -> UserEquations:
+        """The configured scalar transport equations of the case."""
+        return UserEquations(
+            self.config.simulator.equations,
+            self.scheme,
+            self.solution,
+            steady=self.steady,
+        )
+
+    def molecular_viscosity(
+        self, fields: Mapping[FieldName, CellField], previous: CellField | None
+    ) -> CellField:
+        """Evaluate the transport model on the velocity of ``fields``.
 
         Parameters
         ----------
+        fields : mapping of FieldName to CellField
+            Cell fields holding the velocity and, for Arrhenius, the
+            temperature.
         previous : CellField or None
             Viscosity from the last evaluation, used by models that relax
             toward a new value. ``None`` on a fresh start.
@@ -252,10 +285,10 @@ class Simulation(ICase):
             Molecular kinematic viscosity.
         """
         transport = self.config.simulator.flow_properties.transport
-        velocity = self.fields[VELOCITY]
+        velocity = fields[VELOCITY]
         temperature = None
         if isinstance(transport, ArrheniusTransportConfig):
-            temperature = self.fields.get(field_name(transport.arrhenius.field))
+            temperature = fields.get(field_name(transport.arrhenius.field))
         return kinematic_viscosity(
             transport,
             velocity,
@@ -268,17 +301,11 @@ class Simulation(ICase):
 
     def sync_models(self) -> None:
         """Expose updated model fields for user equations and VTK output."""
-        if self.turbulence_state is not None:
-            state = self.turbulence_state
-            self.fields[NU] = state.nu
-            self.fields.update(state.transported)
-            for name, value in ((NUT, state.nut), (NU_EFF, state.nu_eff)):
-                if value is not None:
-                    self.fields[name] = value
+        self.fields.update(model_fields(self.turbulence_state))
 
     @override
     def step(self, index: int, time: float, dt: float, dt0: float) -> RunState:
-        """Archive user scalars once; flow drivers archive their own fields.
+        """Pass the case state through every stage, then store it once.
 
         Parameters
         ----------
@@ -296,13 +323,23 @@ class Simulation(ICase):
         RunState
             Fields, fluxes and solve records after this step.
         """
-        archive_equations(self, dt0)
-        records = solve_equations(self, EquationStage.BEFORE_MOMENTUM, dt)
+        equations = self.user_equations
+        state = equations.archive(self.state, dt0)
+        state, records = equations.solve(
+            state, EquationStage.BEFORE_MOMENTUM, dt
+        )
         if self.algorithm is None:
-            records += solve_equations(self, EquationStage.AFTER_PRESSURE, dt)
+            state, solved = equations.solve(
+                state, EquationStage.AFTER_PRESSURE, dt
+            )
         else:
-            records += self._advance_flow(dt, dt0)
-        records += solve_equations(self, EquationStage.AFTER_TURBULENCE, dt)
+            state, solved = self._advance_flow(state, equations, dt, dt0)
+        records += solved
+        state, solved = equations.solve(
+            state, EquationStage.AFTER_TURBULENCE, dt
+        )
+        records += solved
+        self._store(state)
         converged = False
         simple = self.config.simulator.fv_solution.SIMPLE
         if simple is not None:
@@ -327,45 +364,30 @@ class Simulation(ICase):
             self.pressure_name,
         )
 
-    def _advance_flow(self, dt: float, dt0: float) -> tuple[SolveRecord, ...]:
-        """Run the flow algorithm and store its state on this case."""
-        assert self.algorithm is not None and self.turbulence_state is not None
-        nu = self.molecular_viscosity(self.turbulence_state.nu)
-        self.turbulence_state = replace(
-            self.turbulence_state, nu=nu, nu_eff=None
-        )
-        flow = (VELOCITY, self.pressure_name)
-        state = CouplingState(
-            self.fields[VELOCITY],
-            self.fields[self.pressure_name],
-            self.fluxes[PHI],
-            nu,
-            turbulence_state=self.turbulence_state,
-            fields={n: f for n, f in self.fields.items() if n not in flow},
-            fluxes={n: f for n, f in self.fluxes.items() if n != PHI},
-            history=self.history,
-        )
+    def _advance_flow(
+        self,
+        state: CaseState,
+        equations: UserEquations,
+        dt: float,
+        dt0: float,
+    ) -> tuple[CaseState, SolveRecords]:
+        """Run the flow algorithm on ``state`` and return its result."""
+        assert self.algorithm is not None and state.turbulence_state is not None
+        nu = self.molecular_viscosity(state.fields, state.turbulence_state.nu)
+        turbulence = replace(state.turbulence_state, nu=nu, nu_eff=None)
+        name = self.pressure_name
         result = self.algorithm.step(
-            state,
-            StepTime(dt, dt0, self.fields.get(R_DELTA_T)),
-            after_pressure=_AfterPressureEquations(self, dt),
+            state.coupling(name, turbulence),
+            StepTime(dt, dt0, state.fields.get(R_DELTA_T)),
+            after_pressure=_AfterPressureEquations(equations, state, name, dt),
         )
-        self.store_coupling_state(result.state)
-        self.history = result.state.history
-        self.turbulence_state = result.state.turbulence_state
-        self.sync_models()
-        return result.records
+        return state.with_coupling(result.state, name).with_models(), (
+            result.records
+        )
 
-    def store_coupling_state(self, state: CouplingState) -> None:
-        """Copy the flow and every named field of ``state`` onto the case.
-
-        Parameters
-        ----------
-        state : CouplingState
-            Fields produced by the flow algorithm or one of its stages.
-        """
-        self.fields.update(state.fields)
-        self.fluxes.update(state.fluxes)
-        self.fields[VELOCITY] = state.velocity
-        self.fields[self.pressure_name] = state.pressure
-        self.fluxes[PHI] = state.phi
+    def _store(self, state: CaseState) -> None:
+        """Make ``state`` the current state of the case."""
+        self.fields = dict(state.fields)
+        self.fluxes = dict(state.fluxes)
+        self.turbulence_state = state.turbulence_state
+        self.history = state.history

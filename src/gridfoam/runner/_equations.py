@@ -2,87 +2,163 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Sequence
+from dataclasses import replace
+from typing import final
 
 from gridfoam.equation.context import TimeLevel
 from gridfoam.equation.scalar import ScalarTransportEquation
 from gridfoam.equation.weighted import WeightedEquation
+from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.operators.ddt import old_time_levels
 from gridfoam.linalg.performance import SolveRecord, SolveRecords
+from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.user_defined_eq import (
     FieldDiffusivity,
     ScalarTransportConfig,
 )
 from gridfoam.meta.enums import EquationStage
-from gridfoam.meta.field_names import field_name
-
-if TYPE_CHECKING:
-    from gridfoam.runner.simulation import Simulation
+from gridfoam.meta.field_names import FieldName, field_name
+from gridfoam.runner.state import CaseState
 
 R_DELTA_T = field_name("rDeltaT")
 
 
-def archive_equations(case: Simulation, dt0: float) -> None:
-    """Store old levels of transient user scalars once per step.
+@final
+class UserEquations:
+    """The case's scalar transport equations, solved stage by stage.
 
-    A Crank-Nicolson scalar also advances its history from the stored
-    level, so the solves of the step only read it.
+    Each method reads a :class:`CaseState` and returns a new one; the
+    case is not touched.
+
+    Parameters
+    ----------
+    specs : sequence of ScalarTransportConfig
+        Configured equations, in YAML order.
+    scheme : FvDiscretization
+        ``fvSchemes`` lookup.
+    solution : SolverProvider
+        Linear solvers and relaxation factors.
+    steady : bool
+        SIMPLE iterations, which omit every ``ddt``.
     """
-    if case.steady:
-        return
-    for spec in case.config.simulator.equations:
-        if not spec.is_transient:
-            continue
-        label = field_name(spec.field)
-        selection = case.scheme.ddt_scheme(spec.field)
-        archived = case.fields[label].store_old_time(
-            dt0, levels=old_time_levels(selection.scheme)
+
+    def __init__(
+        self,
+        specs: Sequence[ScalarTransportConfig],
+        scheme: FvDiscretization,
+        solution: SolverProvider,
+        *,
+        steady: bool,
+    ) -> None:
+        self.specs = tuple(specs)
+        self.scheme = scheme
+        self.solution = solution
+        self.steady = steady
+
+    def unknowns(self, stage: EquationStage) -> tuple[FieldName, ...]:
+        """Fields solved in ``stage``, in order.
+
+        Parameters
+        ----------
+        stage : EquationStage
+            Slot inside the step.
+
+        Returns
+        -------
+        tuple of FieldName
+            Unknowns of the stage's equations.
+        """
+        return tuple(
+            field_name(spec.field) for spec in self.specs if spec.stage is stage
         )
-        case.fields[label] = archived
-        case.history = case.history.advance(archived, selection)
 
+    def archive(self, state: CaseState, dt0: float) -> CaseState:
+        """Store old levels of transient scalars once per step.
 
-def solve_equations(
-    case: Simulation,
-    stage: EquationStage,
-    dt: float,
-) -> SolveRecords:
-    """Solve the stage's scalar equations in YAML order.
+        A Crank-Nicolson scalar also advances its history from the stored
+        level, so the solves of the step only read it.
 
-    SIMPLE omits ``ddt``. Transient equations read ``rDeltaT`` when defined.
-    Returns one solve record per equation, in order.
-    """
-    records: list[SolveRecord] = []
-    steady = case.steady
-    for spec in case.config.simulator.equations:
-        if spec.stage is not stage:
-            continue
-        if steady:
-            spec = spec.model_copy(update={"is_transient": False})
-        equation = _scalar_equation(case, spec)
-        label = field_name(spec.field)
-        time = TimeLevel(
-            None if steady or not spec.is_transient else dt,
-            case.fields.get(R_DELTA_T),
-            case.history,
+        Parameters
+        ----------
+        state : CaseState
+            State at the start of the step.
+        dt0 : float
+            Previous step width.
+
+        Returns
+        -------
+        CaseState
+            State with archived scalars and their advanced histories.
+        """
+        if self.steady:
+            return state
+        for spec in self.specs:
+            if not spec.is_transient:
+                continue
+            label = field_name(spec.field)
+            selection = self.scheme.ddt_scheme(spec.field)
+            archived = state.fields[label].store_old_time(
+                dt0, levels=old_time_levels(selection.scheme)
+            )
+            state = replace(
+                state.with_fields({label: archived}),
+                history=state.history.advance(archived, selection),
+            )
+        return state
+
+    def solve(
+        self, state: CaseState, stage: EquationStage, dt: float
+    ) -> tuple[CaseState, SolveRecords]:
+        """Solve the stage's scalar equations in YAML order.
+
+        SIMPLE omits ``ddt``. Transient equations read ``rDeltaT`` when
+        defined. Each equation sees the fields solved before it.
+
+        Parameters
+        ----------
+        state : CaseState
+            Fields, fluxes and histories the equations read.
+        stage : EquationStage
+            Slot inside the step.
+        dt : float
+            Width of this step.
+
+        Returns
+        -------
+        tuple of CaseState and SolveRecords
+            State with the solved scalars, and one record per equation.
+        """
+        records: list[SolveRecord] = []
+        for spec in self.specs:
+            if spec.stage is not stage:
+                continue
+            if self.steady:
+                spec = spec.model_copy(update={"is_transient": False})
+            label = field_name(spec.field)
+            time = TimeLevel(
+                None if self.steady or not spec.is_transient else dt,
+                state.fields.get(R_DELTA_T),
+                state.history,
+            )
+            result = WeightedEquation(self._equation(state, spec)).solve(
+                state.fields[label], self.solution, time=time
+            )
+            state = state.with_fields({label: result.field})
+            records.append(SolveRecord(result.field.name, result.performance))
+        return state, tuple(records)
+
+    def _equation(
+        self, state: CaseState, spec: ScalarTransportConfig
+    ) -> ScalarTransportEquation:
+        """Build one scalar equation from the current flux and diffusivity."""
+        flux = (
+            None if spec.flux is None else state.fluxes[field_name(spec.flux)]
         )
-        result = WeightedEquation(equation).solve(
-            case.fields[label], case.solution, time=time
+        diffusivity = spec.diffusivity
+        gamma = (
+            state.fields[field_name(diffusivity.field)]
+            if isinstance(diffusivity, FieldDiffusivity)
+            else diffusivity.value
         )
-        case.fields[label] = result.field
-        records.append(SolveRecord(result.field.name, result.performance))
-    return tuple(records)
-
-
-def _scalar_equation(
-    case: Simulation, spec: ScalarTransportConfig
-) -> ScalarTransportEquation:
-    """Build one scalar equation from the current flux and diffusivity."""
-    flux = None if spec.flux is None else case.fluxes[field_name(spec.flux)]
-    diffusivity = spec.diffusivity
-    gamma = (
-        case.fields[field_name(diffusivity.field)]
-        if isinstance(diffusivity, FieldDiffusivity)
-        else diffusivity.value
-    )
-    return ScalarTransportEquation(case.scheme, spec, flux, gamma)
+        return ScalarTransportEquation(self.scheme, spec, flux, gamma)

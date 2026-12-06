@@ -77,13 +77,13 @@ class TimeHistory:
     ``U`` and ``ddtCorr``     ``OldTimeArchive``         ``OldTimeArchive``
     ``k``, ``epsilon``, ...   ``OldTimeArchive``         ``OldTimeArchive``
     ``T``                     ``BoussinesqEnergy``       ``OldTimeArchive``
-    user scalars              ``archive_equations``      ``archive_equations``
+    user scalars              ``UserEquations``          ``UserEquations``
     ========================  =========================  =================
 
     ``OldTimeArchive`` advances the history of each unknown whose old
     level changed during its ``archive`` call, so ``T`` is advanced
     after the energy stage stores it and user scalars, stored before the
-    flow step, are left to the runner.
+    flow step, are left to the runner's ``UserEquations.archive``.
 
     The value lives on ``Simulation.history`` between steps (created by
     ``Simulation.create`` from ``IPhysicsModule.memory_fields`` and reset

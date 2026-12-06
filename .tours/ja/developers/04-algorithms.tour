@@ -61,7 +61,7 @@
       "title": "停止はランナーが見る",
       "description": "ランナーはステップの先頭でユーザスカラーを保存し、流れの旧時刻はドライバに任せます。SIMPLE の `converged` はここでの残差判定で立ち、`Runner.iterate` がそのフラグを見て停止します。新しいドライバの停止条件は、この判定にも反映します。",
       "file": "src/gridfoam/runner/simulation.py",
-      "pattern": "archive_equations\\(self, dt0\\)"
+      "pattern": "state = equations.archive\\(self.state, dt0\\)"
     }
   ],
   "nextTour": "08 JA: 微分と随伴を実装する"

@@ -119,7 +119,11 @@ tolerances in a frozen ``ResidualMonitor`` and builds a new frozen
 when the loop ends. Time history follows the same rule: the archive returns
 a new ``TimeHistory`` once per step and stores it in
 ``CouplingState.history``; no operator updates state as a side effect of
-being called, so calling it twice gives the same matrix.
+being called, so calling it twice gives the same matrix. The runner keeps
+the rule for a whole step: ``Simulation.step`` passes a frozen ``CaseState``
+through the user equations and the flow algorithm, each stage returning a
+new one, and stores the last one on the case once. A stage never writes to
+the case while the algorithm runs.
 
 Group values by how often they change. ``SolverContext`` is fixed for a
 case, ``TimeLevel`` (``dt``, ``r_delta_t`` and the histories) changes per

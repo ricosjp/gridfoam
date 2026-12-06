@@ -61,7 +61,7 @@
       "title": "The runner observes the stop",
       "description": "The runner archives user scalars at the start of a step and leaves the flow's old time levels to the driver. SIMPLE's `converged` flag is set from the residual check here, and `Runner.iterate` stops when it sees that flag. A new driver's stopping condition needs an update in this check.",
       "file": "src/gridfoam/runner/simulation.py",
-      "pattern": "archive_equations\\(self, dt0\\)"
+      "pattern": "state = equations.archive\\(self.state, dt0\\)"
     }
   ],
   "nextTour": "08 EN: Implement derivatives and adjoints"

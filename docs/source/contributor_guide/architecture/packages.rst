@@ -57,7 +57,8 @@ Running and observing a case
 ----------------------------
 
 ``runner`` loads a case, builds the mesh and fields, advances the simulation,
-and schedules output. It also rebuilds the simulation after remeshing and
+and schedules output. A step passes a frozen ``CaseState`` from stage to
+stage; ``Simulation`` holds the current one between steps. It also rebuilds the simulation after remeshing and
 provides an interface for differentiable flow problems.
 
 ``post`` evaluates diagnostics, forces, and statistics over selected regions.
