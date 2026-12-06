@@ -12,7 +12,6 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import partial
 from typing import ClassVar, final, override
 
 import torch
@@ -241,7 +240,8 @@ class RealizableEpsilonSources(ISourceTerms):
         }
 
 
-type EpsilonSourcesFactory = Callable[[EpsilonSourceInputs], ISourceTerms]
+type EpsilonSourcesFactory[C] = Callable[[C, EpsilonSourceInputs], ISourceTerms]
+"""Epsilon source class of one closure, built from its configuration."""
 
 
 @final
@@ -295,7 +295,9 @@ class RealizableEddyViscosity(IEddyViscosity):
 
 
 @final
-class EpsilonEquation(ISecondEquation):
+class EpsilonEquation[C: (KEpsilonTurbulence, RealizableKETurbulence)](
+    ISecondEquation
+):
     """Epsilon as the second field of the k-epsilon closures.
 
     The sequence follows OpenFOAM ``kEpsilon::correct``. Standard and
@@ -307,14 +309,15 @@ class EpsilonEquation(ISecondEquation):
     config : KEpsilonTurbulence or RealizableKETurbulence
         Bounds and diffusion coefficients shared by both closures.
     epsilon_sources : callable
-        Builds the epsilon sources from the fields fixed before the
-        epsilon solve.
+        Epsilon source class of the closure, such as
+        :class:`StandardEpsilonSources`, called with ``config`` and the
+        fields fixed before the epsilon solve.
     """
 
     def __init__(
         self,
-        config: KEpsilonTurbulence | RealizableKETurbulence,
-        epsilon_sources: EpsilonSourcesFactory,
+        config: C,
+        epsilon_sources: EpsilonSourcesFactory[C],
     ) -> None:
         self.config = config
         self.epsilon_sources = epsilon_sources
@@ -356,12 +359,18 @@ class EpsilonEquation(ISecondEquation):
             second_diffusivity=nut / sigma_eps,
             k_diffusivity=nut / sigmak,
             second_sources=self.epsilon_sources(
+                model,
                 EpsilonSourceInputs(
                     inputs.gradient, divergence, inputs.k, generation, nu
-                )
+                ),
             ),
-            k_sources=partial(KSourceTerms, generation, divergence),
         )
+
+    @override
+    def k_sources(
+        self, inputs: TwoEquationInputs, solved: CellField
+    ) -> ISourceTerms:
+        return KSourceTerms(inputs.generation, inputs.divergence, solved)
 
 
 K_EPSILON = TurbulenceClosure(
@@ -383,7 +392,7 @@ K_EPSILON = TurbulenceClosure(
     ),
     KEpsilonEddyViscosity,
     lambda config, context, updater: TwoEquationTransport(
-        EpsilonEquation(config, partial(StandardEpsilonSources, config)),
+        EpsilonEquation(config, StandardEpsilonSources),
         context,
         updater,
     ),
@@ -409,7 +418,7 @@ REALIZABLE_KE = TurbulenceClosure(
     ),
     RealizableEddyViscosity,
     lambda config, context, updater: TwoEquationTransport(
-        EpsilonEquation(config, partial(RealizableEpsilonSources, config)),
+        EpsilonEquation(config, RealizableEpsilonSources),
         context,
         updater,
     ),

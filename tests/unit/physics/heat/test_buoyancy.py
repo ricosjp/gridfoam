@@ -74,7 +74,6 @@ def _conditions(
 
 def _ramp(grid: IGrid) -> CellField:
     """``T = 300 + 10 y`` with exact Dirichlet values on the y walls."""
-    scalar = lambda value: torch.tensor(value, dtype=DTYPE)  # noqa: E731
     field = CellField(
         grid,
         T_COLD + (T_HOT - T_COLD) * grid.cell_centers[:, 1],
@@ -84,8 +83,8 @@ def _ramp(grid: IGrid) -> CellField:
         _conditions(
             grid,
             {
-                Patch.Y_MINUS: DirichletBC(scalar(T_COLD)),
-                Patch.Y_PLUS: DirichletBC(scalar(T_HOT)),
+                Patch.Y_MINUS: DirichletBC(torch.tensor(T_COLD, dtype=DTYPE)),
+                Patch.Y_PLUS: DirichletBC(torch.tensor(T_HOT, dtype=DTYPE)),
             },
         )
     )

@@ -12,6 +12,7 @@ from collections.abc import Callable
 
 import pytest
 import torch
+from tests.helpers.cases import refine_centre
 
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.mesh import RefinementRegionConfig
@@ -25,9 +26,11 @@ class TestNumerics:
     """Mesh and solution of the collapsed case."""
 
     def test_refined_case_mesh_is_collapsed_to_one_layer(
-        self, refined_flow_case: CaseFactory
+        self, flow_case: CaseFactory
     ) -> None:
-        mesh = CaseMesh.from_config(refined_flow_case(resolution=(8, 8, 1)))
+        mesh = CaseMesh.from_config(
+            refine_centre(flow_case(resolution=(8, 8, 1)))
+        )
         grid = mesh.grid
         assert grid.collapse_map is not None
         assert mesh.fluxel_mesh.n_cells == 48 + 16 * 8
@@ -45,10 +48,10 @@ class TestNumerics:
         assert mesh.grid.num_cells == 64
 
     def test_uniform_stream_stays_exact_on_collapsed_mesh(
-        self, refined_flow_case: CaseFactory
+        self, flow_case: CaseFactory
     ) -> None:
         """A uniform slip-channel stream is an exact discrete solution."""
-        config = refined_flow_case(resolution=(8, 8, 1), end_time=3)
+        config = refine_centre(flow_case(resolution=(8, 8, 1), end_time=3))
         state = Runner(config).run()
         expected = torch.tensor([1.0, 0.0, 0.0], dtype=torch.float64)
         torch.testing.assert_close(
@@ -77,20 +80,20 @@ class TestErrorHandling:
 
     def test_uncorrected_schemes_on_refined_mesh_warn(
         self,
-        refined_flow_case: CaseFactory,
+        flow_case: CaseFactory,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         with caplog.at_level(logging.WARNING, logger="gridfoam.runner.mesh"):
-            CaseMesh.from_config(refined_flow_case(resolution=(8, 8, 1)))
+            CaseMesh.from_config(refine_centre(flow_case(resolution=(8, 8, 1))))
         assert "first-order" in caplog.text
         assert "laplacianSchemes.default" in caplog.text
 
     def test_corrected_schemes_on_refined_mesh_do_not_warn(
         self,
-        refined_flow_case: CaseFactory,
+        flow_case: CaseFactory,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        config = refined_flow_case(resolution=(8, 8, 1))
+        config = refine_centre(flow_case(resolution=(8, 8, 1)))
         schemes = config.simulator.fv_schemes.model_validate(
             {
                 **config.simulator.fv_schemes.model_dump(by_alias=True),

@@ -13,15 +13,15 @@ built in :mod:`gridfoam.linalg.gamg` so this module does not import the
 multigrid solver.
 
 The sweeps use detached factors, so each one is a fixed linear map of the
-residual. The sweep itself runs without autograd; :func:`_linear` attaches
-the transposed sweep as its gradient so an unrolled Krylov recurrence
-still differentiates through the preconditioned step.
+residual. The sweep runs without autograd, and
+:func:`_with_transpose_gradient` attaches the transposed sweep as its
+gradient, so an unrolled Krylov recurrence still differentiates through
+the preconditioned step.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from functools import partial
 from typing import Any, cast, final, override
 
 import torch
@@ -153,14 +153,8 @@ class DicPreconditioner(IPreconditioner):
         Tensor
             Result of the forward and reverse ``upper`` sweeps.
         """
-        sweep = partial(
-            _sweep,
-            self._system,
-            self._reciprocal,
-            forward=self._system.upper.detach(),
-            backward=self._system.upper.detach(),
-        )
-        return _linear(residual, sweep, sweep)
+        # Symmetric: the sweep is its own transpose.
+        return _with_transpose_gradient(residual, self._sweep, self._sweep)
 
     @override
     def apply_transpose(
@@ -179,6 +173,16 @@ class DicPreconditioner(IPreconditioner):
             Result of :meth:`apply` on ``residual``.
         """
         return self.apply(residual)
+
+    def _sweep(self, residual: Float[Tensor, " C"]) -> Tensor:
+        """Forward and reverse ``upper`` sweeps."""
+        return _sweep(
+            self._system,
+            self._reciprocal,
+            residual,
+            forward=self._system.upper.detach(),
+            backward=self._system.upper.detach(),
+        )
 
 
 @final
@@ -215,15 +219,8 @@ class FdicPreconditioner(IPreconditioner):
         Tensor
             Result of the cached forward and reverse sweeps.
         """
-        sweep = partial(
-            _sweep,
-            self._system,
-            self._reciprocal,
-            forward=self._upper_scale,
-            backward=self._lower_scale,
-            scaled=True,
-        )
-        return _linear(residual, sweep, sweep)
+        # Symmetric: the sweep is its own transpose.
+        return _with_transpose_gradient(residual, self._sweep, self._sweep)
 
     @override
     def apply_transpose(
@@ -242,6 +239,17 @@ class FdicPreconditioner(IPreconditioner):
             Result of :meth:`apply` on ``residual``.
         """
         return self.apply(residual)
+
+    def _sweep(self, residual: Float[Tensor, " C"]) -> Tensor:
+        """Forward ``rDuUpper`` and reverse ``rDlUpper`` sweeps."""
+        return _sweep(
+            self._system,
+            self._reciprocal,
+            residual,
+            forward=self._upper_scale,
+            backward=self._lower_scale,
+            scaled=True,
+        )
 
 
 @final
@@ -272,7 +280,9 @@ class DiluPreconditioner(IPreconditioner):
         Tensor
             Result of the forward ``lower`` and reverse ``upper`` sweeps.
         """
-        return _linear(residual, self._lower_first, self._upper_first)
+        return _with_transpose_gradient(
+            residual, self._lower_first, self._upper_first
+        )
 
     @override
     def apply_transpose(
@@ -290,7 +300,9 @@ class DiluPreconditioner(IPreconditioner):
         Tensor
             Result of the forward ``upper`` and reverse ``lower`` sweeps.
         """
-        return _linear(residual, self._upper_first, self._lower_first)
+        return _with_transpose_gradient(
+            residual, self._upper_first, self._lower_first
+        )
 
     def _lower_first(self, residual: Float[Tensor, " C"]) -> Tensor:
         """Forward ``lower`` sweep and reverse ``upper`` sweep."""
@@ -333,7 +345,7 @@ class _LinearSweep(torch.autograd.Function):
         return ctx.transpose(grad_outputs[0]), None, None
 
 
-def _linear(
+def _with_transpose_gradient(
     residual: Float[Tensor, " C"], sweep: _Sweep, transpose: _Sweep
 ) -> Float[Tensor, " C"]:
     """Apply ``sweep`` with ``transpose`` as its gradient.

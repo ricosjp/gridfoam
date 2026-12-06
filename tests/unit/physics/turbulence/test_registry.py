@@ -79,6 +79,10 @@ SMAGORINSKY = {"simulationType": "LES", "model": "Smagorinsky"}
 WALE = {"simulationType": "LES", "model": "WALE"}
 SIGMA = {"simulationType": "LES", "model": "sigma"}
 
+K_VALUE = 2.0
+EPS_VALUE = 0.5
+SHEAR = 2.0
+
 
 def _model(data: Mapping[str, Any], **overrides: object) -> TurbulenceConfig:
     return ADAPTER.validate_python({**data, **overrides})
@@ -261,35 +265,25 @@ class TestNumerics:
     ) -> None:
         assert solves_transport(_model(config)) is expected
 
-    @pytest.mark.parametrize(
-        "config", [K_EPSILON, SMAGORINSKY], ids=["kEpsilon", "Smagorinsky"]
-    )
-    def test_turbulent_viscosity_dispatches_to_the_formula_of_the_closure(
-        self, config: dict[str, object]
+    def test_turbulent_viscosity_of_k_epsilon_is_cmu_k2_over_epsilon(
+        self,
     ) -> None:
-        # kEpsilon: Cmu k^2 / epsilon from the transported fields.
-        # Smagorinsky: Ck^1.5 delta^2 rate / sqrt(Ce) from the gradient,
-        # with delta = cubeRootVol when none is passed.
-        grid = make_grid()
-        nu = CellField.uniform(grid, 1e-3, dimViscosity, name=FieldName("nu"))
-        gradient = torch.zeros(grid.num_cells, 3, 3, dtype=torch.float64)
-        gradient[:, 0, 1] = 2.0
-        transported = {
-            K: CellField.uniform(grid, 2.0, dimTurbulentKineticEnergy, name=K),
-            EPSILON: CellField.uniform(
-                grid, 0.5, dimTurbulentDissipationRate, name=EPSILON
-            ),
-        }
-        model = _model(config)
-        if isinstance(model, KEpsilonTurbulence):
-            expected = torch.full_like(nu.data, model.Cmu * 2.0**2 / 0.5)
-        else:
-            assert isinstance(model, SmagorinskyTurbulence)
-            delta = grid.cell_volumes ** (1.0 / 3.0)
-            expected = model.ck**1.5 * delta**2 * 2.0 / math.sqrt(model.ce)
-        nut = turbulent_viscosity(
-            model, nu, transported=transported, gradient=gradient
-        )
+        model = _model(K_EPSILON)
+        assert isinstance(model, KEpsilonTurbulence)
+        nut = _dispatched_viscosity(model)
+        expected = torch.full_like(nut.data, model.Cmu * K_VALUE**2 / EPS_VALUE)
+        torch.testing.assert_close(nut.data, expected, rtol=1e-9, atol=0)
+        assert nut.name == "nut"
+
+    def test_turbulent_viscosity_of_smagorinsky_uses_the_gradient(
+        self,
+    ) -> None:
+        # Ck^1.5 delta^2 |S| / sqrt(Ce), delta = cubeRootVol by default.
+        model = _model(SMAGORINSKY)
+        assert isinstance(model, SmagorinskyTurbulence)
+        nut = _dispatched_viscosity(model)
+        delta = nut.grid.cell_volumes ** (1.0 / 3.0)
+        expected = model.ck**1.5 * delta**2 * SHEAR / math.sqrt(model.ce)
         torch.testing.assert_close(nut.data, expected, rtol=1e-9, atol=0)
         assert nut.name == "nut"
 
@@ -299,3 +293,24 @@ class TestNumerics:
     ) -> None:
         model = _model(config, turbulence=False)
         assert solves_transport(model) is False
+
+
+def _dispatched_viscosity(model: TurbulenceConfig) -> CellField:
+    """``turbulent_viscosity`` of ``model`` in uniform simple shear.
+
+    ``k = 2``, ``epsilon = 0.5`` and ``dUx/dy = 2`` in every cell; no
+    filter width is passed.
+    """
+    grid = make_grid()
+    nu = CellField.uniform(grid, 1e-3, dimViscosity, name=FieldName("nu"))
+    gradient = torch.zeros(grid.num_cells, 3, 3, dtype=torch.float64)
+    gradient[:, 0, 1] = SHEAR
+    transported = {
+        K: CellField.uniform(grid, K_VALUE, dimTurbulentKineticEnergy, name=K),
+        EPSILON: CellField.uniform(
+            grid, EPS_VALUE, dimTurbulentDissipationRate, name=EPSILON
+        ),
+    }
+    return turbulent_viscosity(
+        model, nu, transported=transported, gradient=gradient
+    )

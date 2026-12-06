@@ -12,7 +12,6 @@ closures: the second field, both diffusivities and both source sets.
 
 from __future__ import annotations
 
-from functools import partial
 from typing import final, override
 
 from gridfoam.core.fields import CellField, FaceField
@@ -120,7 +119,10 @@ class TwoEquationTransport(ITurbulenceModel):
         k = clamp_and_correct(
             require_scalar(state.get(K), K), second.k_floor, phi
         )
-        walls = partial(correct_wall_cells, phi=phi, nu=state.nu, k=k)
+
+        def walls(second_field: CellField) -> CellField:
+            return correct_wall_cells(second_field, phi=phi, nu=state.nu, k=k)
+
         field = clamp_and_correct(
             require_scalar(state.get(name), name), second.floor, phi, walls
         )
@@ -134,17 +136,16 @@ class TwoEquationTransport(ITurbulenceModel):
             k,
             field,
         )
-        terms = second.terms(
-            TwoEquationInputs(
-                state,
-                grad_u,
-                velocity_divergence(phi),
-                k,
-                field,
-                nut,
-                generation,
-            )
+        inputs = TwoEquationInputs(
+            state,
+            grad_u,
+            velocity_divergence(phi),
+            k,
+            field,
+            nut,
+            generation,
         )
+        terms = second.terms(inputs)
         nu = state.nu.data
         field_gamma = extrapolated(
             field, nu + terms.second_diffusivity, second.diffusivity
@@ -166,7 +167,7 @@ class TwoEquationTransport(ITurbulenceModel):
             context,
             phi,
             k_gamma,
-            terms.k_sources(field),
+            second.k_sources(inputs, field),
             floor=second.k_floor,
         ).solve(k, solve_pass, time)
         return self.updater.rebuild(

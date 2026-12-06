@@ -8,12 +8,12 @@ uniform grid, so their momentum sources are known in closed form.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import replace
 from types import MappingProxyType
 
 import pytest
 import torch
+from tests.helpers.fields import exact_patches
 from torch import Tensor
 
 from gridfoam.algorithm import CouplingState, StepTime
@@ -24,13 +24,10 @@ from gridfoam.algorithm.coupling.predictor import (
     TurbulentViscosity,
     momentum_buoyancy,
 )
-from gridfoam.boundary.conditions.basic import DirichletBC, EmptyBC
-from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
 from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.meta.config import BoussinesqConfig
-from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import TEMPERATURE, VELOCITY
 from gridfoam.meta.term_names import EquationKey, TermName, buoyancy_name
@@ -46,22 +43,6 @@ HEAT = BoussinesqConfig(
 )
 
 
-def _exact_patches(
-    field: CellField, values: Callable[[Tensor], Tensor]
-) -> dict[PatchName, BoundaryCondition]:
-    """Fixed values from ``values(face_centers)``; empty patches stay."""
-    assert field.boundary is not None
-    grid = field.grid
-    patches: dict[PatchName, BoundaryCondition] = {}
-    for name, condition in field.boundary.patches.items():
-        if isinstance(condition, EmptyBC):
-            patches[name] = condition
-            continue
-        faces = grid.patches[name][0].face_centers(grid.cell_centers)
-        patches[name] = DirichletBC(values(faces))
-    return patches
-
-
 def _linear_pressure(state: CouplingState) -> CellField:
     """``p = G (1 - x)`` with the exact value on every patch."""
 
@@ -72,7 +53,7 @@ def _linear_pressure(state: CouplingState) -> CellField:
     centers = pressure.grid.cell_centers
     return correct_boundary(
         pressure.with_data(exact(centers)).with_boundary_conditions(
-            _exact_patches(pressure, exact)
+            exact_patches(pressure, exact)
         )
     )
 
@@ -88,7 +69,7 @@ def _linear_temperature(state: CouplingState) -> CellField:
         grid,
         dimTemperature,
         name=TEMPERATURE,
-        boundary_conditions=_exact_patches(state.pressure, exact),
+        boundary_conditions=exact_patches(state.pressure, exact),
     )
     return correct_boundary(temperature.with_data(exact(grid.cell_centers)))
 

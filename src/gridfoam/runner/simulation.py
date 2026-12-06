@@ -52,13 +52,6 @@ from gridfoam.runner.interfaces import ICase, IMeshBuilder
 from gridfoam.runner.physics_modules import IPhysicsModule, select_modules
 from gridfoam.runner.state import CaseState, RunState
 
-type AlgorithmFactory = Callable[["Simulation"], IFlowAlgorithm]
-"""Build the flow algorithm of an initialised case.
-
-It receives the case on its current grid, with the configured algorithm
-in ``algorithm``, and returns the algorithm to run instead.
-"""
-
 
 @final
 class _AfterPressureEquations(IAfterPressureCorrection):
@@ -443,3 +436,11 @@ class Simulation(ICase):
         return state.with_coupling(result.state, name).with_models(), (
             result.records
         )
+
+
+type AlgorithmFactory = Callable[[Simulation], IFlowAlgorithm]
+"""Build the flow algorithm of an initialised case.
+
+It receives the case on its current grid, with the configured algorithm
+in ``algorithm``, and returns the algorithm to run instead.
+"""

@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-
 import pytest
+from tests.helpers.cases import load_asset
 
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.field_names import (
@@ -24,8 +23,6 @@ from gridfoam.runner.physics_modules import (
     TurbulenceModule,
     select_modules,
 )
-
-type CaseLoader = Callable[..., GridfoamConfig]
 
 
 def _memories(config: GridfoamConfig) -> set[str]:
@@ -53,20 +50,16 @@ def _with_p_rgh(config: GridfoamConfig) -> GridfoamConfig:
 
 
 class TestNumerics:
-    def test_laminar_flow_selects_flow_equations_and_turbulence(
-        self, load_case: CaseLoader
-    ) -> None:
-        modules = select_modules(load_case("laminar/simple.yaml"))
+    def test_laminar_flow_selects_flow_equations_and_turbulence(self) -> None:
+        modules = select_modules(load_asset("laminar/simple.yaml"))
         assert [type(m) for m in modules] == [
             FlowModule,
             EquationsModule,
             TurbulenceModule,
         ]
 
-    def test_boussinesq_case_adds_heat_module_last(
-        self, load_case: CaseLoader
-    ) -> None:
-        modules = select_modules(load_case("heat/simple_boussinesq.yaml"))
+    def test_boussinesq_case_adds_heat_module_last(self) -> None:
+        modules = select_modules(load_asset("heat/simple_boussinesq.yaml"))
         assert isinstance(modules[-1], HeatModule)
 
     @pytest.mark.parametrize(
@@ -75,9 +68,9 @@ class TestNumerics:
         ids=["p", "p_rgh"],
     )
     def test_flow_pressure_follows_the_configured_name(
-        self, load_case: CaseLoader, rename: bool, pressure: FieldName
+        self, rename: bool, pressure: FieldName
     ) -> None:
-        config = load_case("heat/simple_boussinesq.yaml")
+        config = load_asset("heat/simple_boussinesq.yaml")
         flow = select_modules(_with_p_rgh(config) if rename else config)[0]
         assert isinstance(flow, FlowModule)
         assert flow.pressure == pressure
@@ -92,18 +85,18 @@ class TestNumerics:
         ids=["laminar", "k-epsilon", "boussinesq"],
     )
     def test_histories_come_from_the_enabled_models(
-        self, load_case: CaseLoader, asset: str, memories: set[str]
+        self, asset: str, memories: set[str]
     ) -> None:
-        assert _memories(load_case(asset)) == memories
+        assert _memories(load_asset(asset)) == memories
 
     @pytest.mark.parametrize(
-        ("asset", "radiation", "last"),
+        ("asset", "properties", "last"),
         [
-            ("ras/simple_k_epsilon.yaml", False, [K, EPSILON]),
-            ("heat/simple_boussinesq.yaml", False, [TEMPERATURE]),
+            ("ras/simple_k_epsilon.yaml", {}, [K, EPSILON]),
+            ("heat/simple_boussinesq.yaml", {}, [TEMPERATURE]),
             (
                 "heat/simple_boussinesq.yaml",
-                True,
+                {"radiation": {"model": "P1"}},
                 [TEMPERATURE, INCIDENT_RADIATION],
             ),
         ],
@@ -111,12 +104,11 @@ class TestNumerics:
     )
     def test_reported_fields_follow_the_models(
         self,
-        load_case: CaseLoader,
         asset: str,
-        radiation: bool,
+        properties: dict[str, object],
         last: list[FieldName],
     ) -> None:
         """Flow reports first; the last enabled model reports last."""
-        reported = _reported(load_case(asset, radiation=radiation))
+        reported = _reported(load_asset(asset, **properties))
         assert reported[:2] == [VELOCITY, PRESSURE]
         assert reported[-len(last) :] == last

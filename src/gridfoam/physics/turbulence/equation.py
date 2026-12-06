@@ -11,7 +11,6 @@ differ only in their diffusivity, sources, floor and wall treatment.
 from __future__ import annotations
 
 from collections.abc import Callable
-from functools import partial
 from typing import final, override
 
 from gridfoam.boundary.correct import (
@@ -170,13 +169,23 @@ class TurbulenceTransportEquation(IEquation):
             self,
             self.context.operators,
             fixed=self.fixed,
-            finish=partial(
-                clamp_and_correct,
-                floor=self.floor,
-                phi=self.phi,
-                correct_boundaries=self.boundary,
-            ),
+            finish=self.bound,
         )
+
+    def bound(self, field: CellField) -> CellField:
+        """Clamp the solved field at ``floor`` and correct its boundary.
+
+        Parameters
+        ----------
+        field : CellField
+            Field just solved.
+
+        Returns
+        -------
+        CellField
+            Bounded field with its boundary corrected.
+        """
+        return clamp_and_correct(field, self.floor, self.phi, self.boundary)
 
     def solve(
         self,

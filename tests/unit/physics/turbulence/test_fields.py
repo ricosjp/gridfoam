@@ -8,7 +8,6 @@ field is solved. Weights, relaxation and fixed cells are rules of
 
 from __future__ import annotations
 
-from functools import partial
 from typing import TYPE_CHECKING, override
 
 import pytest
@@ -90,9 +89,13 @@ def _solve_bounded(
     flow: ShearFlow, field: CellField, *, floor: float
 ) -> tuple[CellField, SolverPerformance]:
     """Solve ``2 k = 3`` the way a turbulence field is solved."""
+    phi = flow.phi()
+
+    def bound(solved: CellField) -> CellField:
+        return clamp_and_correct(solved, floor, phi)
+
     equation = WeightedEquation(
-        _Terms(_decay_terms(flow, 2.0, 3.0)),
-        finish=partial(clamp_and_correct, floor=floor, phi=flow.phi()),
+        _Terms(_decay_terms(flow, 2.0, 3.0)), finish=bound
     )
     provider = SolverProvider(
         FvSolutionConfig.model_validate(

@@ -2,18 +2,31 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import torch
 from torch import Tensor
 
-from gridfoam.boundary.conditions.basic import DirichletBC, EmptyBC
+from gridfoam.boundary.conditions.basic import (
+    DirichletBC,
+    EmptyBC,
+    ZeroGradientBC,
+)
+from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
+from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config.patch_name import PatchName
-from gridfoam.meta.enums import BoundaryKind
+from gridfoam.meta.enums import BoundaryKind, DomainBoundaryPatch
 from gridfoam.meta.field_names import field_name
-from gridfoam.utils.dimensions import dimless, dimVelocity, dimViscosity
+from gridfoam.utils.dimensions import (
+    dimless,
+    dimVelocity,
+    dimViscosity,
+    dimVolumetricFlux,
+)
 
 
 def linear_scalar_field(grid: IGrid, *, slope: float = 1.0) -> CellField:
@@ -129,3 +142,60 @@ def uniform_viscosity(grid: IGrid, value: float, name: str = "nu") -> CellField:
     return CellField.zeros(grid, dimViscosity, name=label).as_calculated(
         data, faces, dimViscosity
     )
+
+
+def outlet_flux(grid: AxisProjectedGrid, outlet: list[float]) -> FaceField:
+    """Zero flux except ``outlet`` on the x+ faces.
+
+    Parameters
+    ----------
+    grid : AxisProjectedGrid
+        Mesh whose x+ patch receives the flux.
+    outlet : list of float
+        Flux of each x+ face; positive leaves the domain.
+
+    Returns
+    -------
+    FaceField
+        Volumetric flux, zero on every other face.
+    """
+    phi = FaceField.zeros(grid, dimVolumetricFlux)
+    patch = grid.patches[DomainBoundaryPatch.X_PLUS][0]
+    domain = phi.domain.clone()
+    domain[patch.idx] = torch.tensor(
+        outlet, dtype=grid.dtype, device=grid.device
+    )
+    return phi.with_boundary_side(patch.kind, patch.side, domain)
+
+
+def exact_patches(
+    field: CellField, values: Callable[[Tensor], Tensor] | None
+) -> dict[PatchName, BoundaryCondition]:
+    """Fix each patch to an exact solution, keeping ``empty`` patches.
+
+    Parameters
+    ----------
+    field : CellField
+        Field whose patches are replaced.
+    values : callable or None
+        ``values(face_centers)`` gives the fixed face values. ``None``
+        gives zero gradient instead.
+
+    Returns
+    -------
+    dict
+        New condition of every patch. A patch without face values, such
+        as ``empty``, keeps its condition.
+    """
+    assert field.boundary is not None
+    grid = field.grid
+    patches: dict[PatchName, BoundaryCondition] = {}
+    for name, condition in field.boundary.patches.items():
+        if not condition.evaluated:
+            patches[name] = condition
+        elif values is None:
+            patches[name] = ZeroGradientBC()
+        else:
+            faces = grid.patches[name][0].face_centers(grid.cell_centers)
+            patches[name] = DirichletBC(values(faces))
+    return patches

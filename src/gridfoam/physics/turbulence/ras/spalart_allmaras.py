@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
-from functools import partial
+from dataclasses import dataclass
 from typing import ClassVar, final, override
 
 import torch
@@ -232,10 +231,8 @@ class SpalartAllmarasTransport(ITurbulenceModel):
         cb2 = nu.new_full((), model.Cb2)
         sigma_nut = nu.new_full((), model.sigma_nut)
         rotation = math.sqrt(2.0) * torch.sqrt(mag_sqr(skew(grad_u)))
-        balance = partial(
-            _balance, model, nu=nu, rotation=rotation, distance=distance
-        )
-        production, lagged = balance(nu_tilda.data)
+        balance = _NuTildaBalance(model, nu, rotation, distance)
+        production, lagged = balance.at(nu_tilda.data)
         destruction, deferred = _newton_split(balance, nu_tilda.data, lagged)
         gamma = extrapolated(
             nu_tilda,
@@ -262,66 +259,78 @@ class SpalartAllmarasTransport(ITurbulenceModel):
         )
 
 
-def _balance(
-    model: SpalartAllmarasTurbulence,
-    nu_tilda: Float[Tensor, " C"],
-    *,
-    nu: Float[Tensor, " C"],
-    rotation: Float[Tensor, " C"],
-    distance: Float[Tensor, " C"],
-) -> tuple[Float[Tensor, " C"], Float[Tensor, " C"]]:
-    """Production and destruction coefficient of ``nuTilda``.
+@final
+@dataclass(frozen=True)
+class _NuTildaBalance:
+    """Production and destruction of ``nuTilda`` at fixed flow quantities.
 
     Every factor depends on the cell value of ``nuTilda`` only, since the
     rotation rate and the wall distance are fixed during one correction.
 
-    Parameters
+    Attributes
     ----------
     model : SpalartAllmarasTurbulence
         Model coefficients.
-    nu_tilda : Tensor
-        Modified viscosity per cell.
     nu : Tensor
         Molecular viscosity per cell.
     rotation : Tensor
         Rotation rate ``Omega`` per cell.
     distance : Tensor
         Wall distance per cell.
-
-    Returns
-    -------
-    tuple of Tensor
-        ``P = Cb1 (1 - ft2) S~ nuTilda`` and
-        ``D = (Cw1 fw - Cb1/kappa^2 ft2) nuTilda / y^2``, so the
-        destruction is ``D nuTilda``.
     """
-    cv1 = nu.new_full((), model.Cv1)
-    kappa = nu.new_full((), model.kappa)
-    cb1 = nu.new_full((), model.Cb1)
-    cb2 = nu.new_full((), model.Cb2)
-    sigma_nut = nu.new_full((), model.sigma_nut)
-    cs = nu.new_full((), model.Cs)
-    cw1 = cb1 / kappa**2 + (1.0 + cb2) / sigma_nut
-    chi = nu_tilda / torch.maximum(nu, small_like(nu))
-    chi3 = chi * chi * chi
-    fv1 = chi3 / (chi3 + cv1**3)
-    fv2 = 1.0 - chi / (1.0 + chi * fv1)
-    ft2 = _ft2(model, chi)
-    length = torch.square(kappa * distance)
-    stilda = torch.maximum(rotation + fv2 * nu_tilda / length, cs * rotation)
-    fw = _fw(model, nu_tilda, stilda, distance)
-    production = cb1 * stilda * nu_tilda * (1.0 - ft2)
-    destruction = (
-        (cw1 * fw - cb1 / kappa**2 * ft2) * nu_tilda / torch.square(distance)
-    )
-    return production, destruction
+
+    model: SpalartAllmarasTurbulence
+    nu: Float[Tensor, " C"]
+    rotation: Float[Tensor, " C"]
+    distance: Float[Tensor, " C"]
+
+    def at(
+        self, nu_tilda: Float[Tensor, " C"]
+    ) -> tuple[Float[Tensor, " C"], Float[Tensor, " C"]]:
+        """Return ``P`` and the destruction coefficient ``D``.
+
+        Parameters
+        ----------
+        nu_tilda : Tensor
+            Modified viscosity per cell.
+
+        Returns
+        -------
+        tuple of Tensor
+            ``P = Cb1 (1 - ft2) S~ nuTilda`` and
+            ``D = (Cw1 fw - Cb1/kappa^2 ft2) nuTilda / y^2``, so the
+            destruction is ``D nuTilda``.
+        """
+        model, nu = self.model, self.nu
+        rotation, distance = self.rotation, self.distance
+        cv1 = nu.new_full((), model.Cv1)
+        kappa = nu.new_full((), model.kappa)
+        cb1 = nu.new_full((), model.Cb1)
+        cb2 = nu.new_full((), model.Cb2)
+        sigma_nut = nu.new_full((), model.sigma_nut)
+        cs = nu.new_full((), model.Cs)
+        cw1 = cb1 / kappa**2 + (1.0 + cb2) / sigma_nut
+        chi = nu_tilda / torch.maximum(nu, small_like(nu))
+        chi3 = chi * chi * chi
+        fv1 = chi3 / (chi3 + cv1**3)
+        fv2 = 1.0 - chi / (1.0 + chi * fv1)
+        ft2 = _ft2(model, chi)
+        length = torch.square(kappa * distance)
+        stilda = torch.maximum(
+            rotation + fv2 * nu_tilda / length, cs * rotation
+        )
+        fw = _fw(model, nu_tilda, stilda, distance)
+        production = cb1 * stilda * nu_tilda * (1.0 - ft2)
+        destruction = (
+            (cw1 * fw - cb1 / kappa**2 * ft2)
+            * nu_tilda
+            / torch.square(distance)
+        )
+        return production, destruction
 
 
 def _newton_split(
-    balance: Callable[
-        [Float[Tensor, " C"]],
-        tuple[Float[Tensor, " C"], Float[Tensor, " C"]],
-    ],
+    balance: _NuTildaBalance,
     nu_tilda: Float[Tensor, " C"],
     lagged: Float[Tensor, " C"],
 ) -> tuple[Float[Tensor, " C"], Float[Tensor, " C"]]:
@@ -341,8 +350,8 @@ def _newton_split(
 
     Parameters
     ----------
-    balance : callable
-        ``nuTilda -> (P, D)``, elementwise in the cell value.
+    balance : _NuTildaBalance
+        ``P`` and ``D`` as functions of the cell value of ``nuTilda``.
     nu_tilda : Tensor
         Current ``nuTilda`` per cell.
     lagged : Tensor
@@ -355,7 +364,7 @@ def _newton_split(
     """
 
     def net(tilde: Float[Tensor, " C"]) -> Float[Tensor, " C"]:
-        production, destruction = balance(tilde)
+        production, destruction = balance.at(tilde)
         return production - destruction * tilde
 
     with torch.no_grad():

@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pyvista as pv
+from tests.helpers.cases import refine_centre
 
 from gridfoam.io.snapshot import read_field_snapshot
 from gridfoam.meta.config import GridfoamConfig
@@ -35,9 +36,9 @@ class TestNumerics:
     """Saved cells and faces match the merged mesh."""
 
     def test_snapshots_describe_the_merged_mesh(
-        self, refined_flow_case: CaseFactory, tmp_path: Path
+        self, flow_case: CaseFactory, tmp_path: Path
     ) -> None:
-        config = refined_flow_case(resolution=(8, 8, 1), end_time=1)
+        config = refine_centre(flow_case(resolution=(8, 8, 1), end_time=1))
         Runner(config).run()
         out = tmp_path / "out"
         snapshots = sorted((out / "snapshots").glob("fields_*.npz"))
@@ -51,10 +52,10 @@ class TestNumerics:
         np.testing.assert_allclose(cells.cell_data["U"], velocity)
 
     def test_face_snapshots_follow_the_merged_faces(
-        self, refined_flow_case: CaseFactory, tmp_path: Path
+        self, flow_case: CaseFactory, tmp_path: Path
     ) -> None:
         config = _debug_faces(
-            refined_flow_case(resolution=(8, 8, 1), end_time=1)
+            refine_centre(flow_case(resolution=(8, 8, 1), end_time=1))
         )
         mesh = CaseMesh.from_config(config)
         Runner(config).run()

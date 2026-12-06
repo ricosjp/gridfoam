@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from functools import partial
-
 import pytest
 import torch
 from pydantic import TypeAdapter
@@ -116,9 +114,7 @@ class TestNumerics:
         built = make_turbulence(config, context)
         assert isinstance(built, TwoEquationTransport)
         assert isinstance(built.second, EpsilonEquation)
-        factory = built.second.epsilon_sources
-        assert isinstance(factory, partial)
-        assert factory.func is sources
+        assert built.second.epsilon_sources is sources
 
     @pytest.mark.parametrize("config", [K_EPSILON, REALIZABLE, SPALART])
     def test_switched_off_ras_keeps_zero_eddy_viscosity(

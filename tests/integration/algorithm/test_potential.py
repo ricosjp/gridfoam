@@ -14,6 +14,7 @@ from collections.abc import Callable
 
 import pytest
 import torch
+from tests.helpers.fields import exact_patches
 from torch import Tensor
 
 from gridfoam.algorithm import PotentialFlowSolver, potential_flow
@@ -23,7 +24,6 @@ from gridfoam.boundary.conditions.basic import (
     EmptyBC,
     ZeroGradientBC,
 )
-from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.core.fields import CellField
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.operators.div import gauss_div
@@ -33,7 +33,6 @@ from gridfoam.meta.config import (
     KrylovSolverConfig,
     PotentialFlowConfig,
 )
-from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import DomainBoundaryPatch as Patch
 from gridfoam.meta.field_names import PRESSURE, VELOCITY, VELOCITY_POTENTIAL
 from gridfoam.runner.runner import Runner
@@ -83,24 +82,6 @@ def _source_pressure(points: Tensor) -> Tensor:
     return -0.5 * _source_velocity(points).square().sum(dim=1)
 
 
-def _patches(
-    field: CellField, values: Callable[[Tensor], Tensor] | None
-) -> dict[PatchName, BoundaryCondition]:
-    """Fixed ``values(face_centers)``, or zero gradient; empty stays."""
-    assert field.boundary is not None
-    grid = field.grid
-    patches: dict[PatchName, BoundaryCondition] = {}
-    for name, condition in field.boundary.patches.items():
-        if isinstance(condition, EmptyBC):
-            patches[name] = condition
-        elif values is None:
-            patches[name] = ZeroGradientBC()
-        else:
-            faces = grid.patches[name][0].face_centers(grid.cell_centers)
-            patches[name] = DirichletBC(values(faces))
-    return patches
-
-
 def _source_flow(case: Simulation) -> PotentialFlow:
     """``-writep`` with the exact ``U`` and ``p`` on the four sides.
 
@@ -112,15 +93,17 @@ def _source_flow(case: Simulation) -> PotentialFlow:
         velocity.grid,
         dimVelocityPotential,
         name=VELOCITY_POTENTIAL,
-        boundary_conditions=_patches(pressure, None),
+        boundary_conditions=exact_patches(pressure, None),
     )
     return potential_flow(
-        velocity.with_boundary_conditions(_patches(velocity, _source_velocity)),
+        velocity.with_boundary_conditions(
+            exact_patches(velocity, _source_velocity)
+        ),
         EULER_SCHEMES,
         TIGHT_PCG,
         PotentialFlowConfig(PhiRefCell=0, PhiRefValue=0.0),
         pressure=pressure.with_boundary_conditions(
-            _patches(pressure, _source_pressure)
+            exact_patches(pressure, _source_pressure)
         ),
         potential=potential,
         write_pressure=True,

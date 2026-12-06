@@ -9,8 +9,6 @@ import pytest
 from tests.helpers.cases import build_flow_case
 
 from gridfoam.meta.config import GridfoamConfig
-from gridfoam.runner.runner import Runner
-from gridfoam.runner.state import RunState
 
 
 @pytest.fixture
@@ -62,19 +60,3 @@ def flow_case(tmp_path: Path) -> Callable[..., GridfoamConfig]:
         )
 
     return build
-
-
-@pytest.fixture
-def completed_steps() -> Callable[[GridfoamConfig], list[RunState]]:
-    """Run a prepared case and return each completed step.
-
-    Returns
-    -------
-    callable
-        ``completed_steps(config) -> list[RunState]``.
-    """
-
-    def run(config: GridfoamConfig) -> list[RunState]:
-        return list(Runner.from_config(config).iterate())
-
-    return run

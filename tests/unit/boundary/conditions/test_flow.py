@@ -7,8 +7,8 @@ from collections.abc import Mapping
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
+from tests.helpers.fields import outlet_flux
 from tests.helpers.grids import make_grid
-from tests.unit.boundary.conftest import outlet_flux
 from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import (

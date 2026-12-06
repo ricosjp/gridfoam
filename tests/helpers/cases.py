@@ -1,10 +1,99 @@
-"""Small laminar channel used by integration tests."""
+"""Small laminar channel and bundled assets used by tests."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import torch
+import yaml
+
+from gridfoam.boundary.correct import correct_boundary
+from gridfoam.fv.operators.flux import flux
 from gridfoam.meta.config import GridfoamConfig
+from gridfoam.meta.config.mesh import RefinementRegionConfig
+from gridfoam.meta.field_names import PHI, VELOCITY
+from gridfoam.runner.runner import Runner
+from gridfoam.runner.state import RunState
+
+ASSETS = Path(__file__).parents[2] / "assets"
+"""The bundled ``assets/`` cases."""
+
+
+def load_asset(path: str, **properties: object) -> GridfoamConfig:
+    """Validate a bundled case, optionally with extra physical properties.
+
+    Parameters
+    ----------
+    path : str
+        Case file relative to ``assets/``, such as ``laminar/simple.yaml``.
+    **properties
+        Entries set in ``simulator.properties`` before validation, such as
+        ``radiation={"model": "P1"}``.
+
+    Returns
+    -------
+    GridfoamConfig
+        The validated case.
+    """
+    data = yaml.safe_load((ASSETS / path).read_text())
+    data["simulator"]["properties"].update(properties)
+    return GridfoamConfig.model_validate(data)
+
+
+def refine_centre(config: GridfoamConfig) -> GridfoamConfig:
+    """Refine the centre of a slip channel from :func:`build_flow_case`.
+
+    The refinement box spans the whole thickness of the one-cell-thick
+    channel, so the case mesh collapses the split stacks into one layer.
+
+    Parameters
+    ----------
+    config : GridfoamConfig
+        Slip channel on the unit square.
+
+    Returns
+    -------
+    GridfoamConfig
+        The same case with ``[0.25, 0.75]^2`` refined once.
+    """
+    region = RefinementRegionConfig(
+        min=(0.25, 0.25, 0.0), max=(0.75, 0.75, 0.1), level=1
+    )
+    fluxel = config.fluxel.model_copy(
+        update={"target_level": 1, "refinement_regions": [region]}
+    )
+    return config.model_copy(update={"fluxel": fluxel})
+
+
+def run_perturbed(config: GridfoamConfig) -> list[RunState]:
+    """Run a slip channel from a perturbed start and return every step.
+
+    The uniform slip-channel flow is an exact solution, so the velocity
+    gets a smooth bump whose flux has an order-one divergence.
+
+    Parameters
+    ----------
+    config : GridfoamConfig
+        Case from :func:`build_flow_case`.
+
+    Returns
+    -------
+    list of RunState
+        Each completed step.
+    """
+    runner = Runner.from_config(config)
+    case = runner.prepare()
+    velocity = case.fields[VELOCITY]
+    x = velocity.grid.cell_centers
+    bump = 0.3 * torch.sin(3.0 * x[:, 0]) * torch.cos(2.0 * x[:, 1])
+    data = velocity.data + torch.stack(
+        [bump, 0.5 * bump, torch.zeros_like(bump)], dim=1
+    )
+    perturbed = correct_boundary(velocity.with_data(data))
+    case.state = case.state.with_fields({VELOCITY: perturbed}).with_fluxes(
+        {PHI: flux(perturbed).with_name(PHI)}
+    )
+    return list(runner.iterate(case))
 
 
 def build_flow_case(

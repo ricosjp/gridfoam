@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from functools import partial
 
 import pytest
 import torch
@@ -28,10 +27,6 @@ _E = 9.8
 _PR = torch.tensor(0.7, dtype=_F64)
 _PRT = torch.tensor(0.85, dtype=_F64)
 
-_mean_u = partial(mean_u_plus, kappa=_KAPPA, E=_E)
-_mean_t = partial(mean_t_plus, pr=_PR, prt=_PRT, kappa=_KAPPA, E=_E)
-_nut = partial(layer_nut, kappa=_KAPPA, E=_E)
-_alphat = partial(layer_alphat, pr=_PR, prt=_PRT, kappa=_KAPPA, E=_E)
 
 # Wall-cell inputs: nu = 1e-5 and u_k = 0.05, so y+ = 5000 y.
 _NU = torch.tensor([1e-5], dtype=_F64)
@@ -41,6 +36,42 @@ _ZERO = torch.zeros(1, dtype=_F64)
 
 def _values(*values: float) -> Tensor:
     return torch.tensor(values, dtype=_F64)
+
+
+def _mean_u(lower: Tensor, upper: Tensor) -> Tensor:
+    """Mean ``u+`` over ``[lower, upper]`` with this file's constants."""
+    return mean_u_plus(lower, upper, kappa=_KAPPA, E=_E)
+
+
+def _mean_t(lower: Tensor, upper: Tensor) -> Tensor:
+    """Mean ``T+`` over ``[lower, upper]`` with this file's constants."""
+    return mean_t_plus(lower, upper, pr=_PR, prt=_PRT, kappa=_KAPPA, E=_E)
+
+
+def _nut(
+    nu: Tensor, u_k: Tensor, *, centre: Tensor, lower: Tensor, upper: Tensor
+) -> Tensor:
+    """``layer_nut`` with this file's constants."""
+    return layer_nut(
+        nu, u_k, centre=centre, lower=lower, upper=upper, kappa=_KAPPA, E=_E
+    )
+
+
+def _alphat(
+    nu: Tensor, u_k: Tensor, *, centre: Tensor, lower: Tensor, upper: Tensor
+) -> Tensor:
+    """``layer_alphat`` with this file's constants."""
+    return layer_alphat(
+        nu,
+        u_k,
+        centre=centre,
+        lower=lower,
+        upper=upper,
+        pr=_PR,
+        prt=_PRT,
+        kappa=_KAPPA,
+        E=_E,
+    )
 
 
 def _law(y_plus: Tensor) -> Tensor:

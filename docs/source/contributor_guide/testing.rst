@@ -52,9 +52,15 @@ Keep unit tests small and failures easy to locate. In a file that checks both
 rejected inputs and numerical values, put them in ``TestErrorHandling`` and
 ``TestNumerics``. Compare numerical results with an analytical reference on
 CPU. Mark the CUDA agreement test with ``gpu`` and use
-``tests.helpers.devices.assert_matches_cuda``. Share ``cartesian_grid`` and
-the slip-channel ``flow_case`` fixture. Use ``pytest.mark.parametrize`` for
-independent examples of one rule.
+``tests.helpers.devices.assert_matches_cuda``; for a case built from a
+configuration, pass a function of the device to ``assert_case_matches_cuda``.
+Share ``cartesian_grid`` and the slip-channel ``flow_case`` fixture. Use
+``pytest.mark.parametrize`` for independent examples of one rule.
+
+Share builders as plain functions in ``tests/helpers`` and import them. Keep
+fixtures for setup that needs pytest, such as ``tmp_path``; a fixture that
+only returns a function hides where the code lives. Do not import from a
+``conftest.py``.
 
 Make the behavior clear
 -----------------------

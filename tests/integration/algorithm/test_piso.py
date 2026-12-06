@@ -6,6 +6,9 @@ from collections.abc import Callable
 
 import pytest
 import torch
+from tests.helpers.cases import run_perturbed
+from tests.helpers.devices import assert_case_matches_cuda
+from torch import Tensor
 
 from gridfoam.algorithm import Piso
 from gridfoam.fv.operators.div import gauss_div
@@ -13,10 +16,8 @@ from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.field_names import PRESSURE
 from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
 from gridfoam.runner.runner import Runner
-from gridfoam.runner.state import RunState
 
 type CaseFactory = Callable[..., GridfoamConfig]
-type StepRunner = Callable[[GridfoamConfig], list[RunState]]
 
 DELTA_T = 0.1
 
@@ -28,7 +29,6 @@ class TestNumerics:
     def test_one_step_runs_one_pressure_solve_per_corrector(
         self,
         flow_case: CaseFactory,
-        perturbed_steps: StepRunner,
         n_correctors: int,
     ) -> None:
         """The step ends at ``endTime`` with one pressure solve per corrector.
@@ -42,7 +42,7 @@ class TestNumerics:
             delta_t=DELTA_T,
             n_correctors=n_correctors,
         )
-        steps = perturbed_steps(config)
+        steps = run_perturbed(config)
         assert len(steps) == 1
         state = steps[0]
         assert state.index == 1
@@ -54,7 +54,7 @@ class TestNumerics:
         assert len(pressure_solves) == n_correctors
 
     def test_final_flux_is_divergence_free(
-        self, flow_case: CaseFactory, perturbed_steps: StepRunner
+        self, flow_case: CaseFactory
     ) -> None:
         """Velocity and pressure are finite and the final flux is solenoidal.
 
@@ -62,7 +62,7 @@ class TestNumerics:
         ``1e-8`` PCG tolerance, even from a start that is not solenoidal.
         """
         config = flow_case(algorithm="PISO", end_time=DELTA_T, delta_t=DELTA_T)
-        state = perturbed_steps(config)[-1]
+        state = run_perturbed(config)[-1]
         assert torch.isfinite(state.velocity.data).all()
         assert torch.isfinite(state.pressure.data).all()
         divergence = gauss_div(state.phi.grid, state.phi)
@@ -104,13 +104,24 @@ class TestNumerics:
 
 
 @pytest.mark.gpu
-def test_cuda_matches_cpu(
-    assert_final_flow_matches_cuda: Callable[..., None],
-) -> None:
+def test_cuda_matches_cpu(flow_case: CaseFactory) -> None:
     """Final ``U`` and ``p`` of two PISO steps agree on CUDA.
 
-    The fixture records why ``1e-8`` bounds the device difference.
+    The linear solves are iterative (PCG and PBiCGStab, stopped at
+    ``1e-8``), so reductions in a different order change the iterates by
+    round-off that the solver tolerance does not amplify. ``1e-8`` bounds
+    that difference for float64 fields of order one. Both runs share the
+    output directory; ``overwrite_file`` is true.
     """
-    assert_final_flow_matches_cuda(
-        algorithm="PISO", end_time=2 * DELTA_T, delta_t=DELTA_T
-    )
+
+    def final_flow(device: str) -> tuple[Tensor, Tensor]:
+        config = flow_case(
+            algorithm="PISO",
+            end_time=2 * DELTA_T,
+            delta_t=DELTA_T,
+            device=device,
+        )
+        final = run_perturbed(config)[-1]
+        return final.velocity.data, final.pressure.data
+
+    assert_case_matches_cuda(final_flow, rtol=1e-8, atol=1e-8)

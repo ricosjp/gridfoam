@@ -47,6 +47,32 @@ def assert_matches_cuda[T](
     _assert_close(cuda, cpu, rtol=rtol, atol=atol)
 
 
+def assert_case_matches_cuda[T](
+    run: Callable[[str], T], *, rtol: float, atol: float
+) -> None:
+    """Run a whole case on CPU and CUDA and require the results to agree.
+
+    Use this instead of :func:`assert_matches_cuda` when the inputs are
+    built from a configuration on the device, such as a ``Runner`` case.
+
+    Parameters
+    ----------
+    run : callable
+        ``run(device)`` builds and runs the case on ``device`` and returns
+        what :func:`assert_matches_cuda` compares.
+    rtol, atol : float
+        Relative and absolute tolerances; the caller records why.
+
+    Raises
+    ------
+    pytest.skip.Exception
+        CUDA is not available.
+    """
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA is not available")
+    _assert_close(run("cuda"), run("cpu"), rtol=rtol, atol=atol)
+
+
 def _move(values: Sequence[object], device: str) -> tuple[object, ...]:
     moved: list[object] = []
     for value in values:

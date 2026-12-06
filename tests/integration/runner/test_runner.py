@@ -13,10 +13,8 @@ import pytest
 
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.runner.runner import Runner
-from gridfoam.runner.state import RunState
 
 type CaseFactory = Callable[..., GridfoamConfig]
-type StepRunner = Callable[[GridfoamConfig], list[RunState]]
 
 
 def _without_overwrite(config: GridfoamConfig) -> GridfoamConfig:
@@ -80,7 +78,6 @@ class TestNumerics:
     def test_final_state_matches_stop_rule(
         self,
         flow_case: CaseFactory,
-        completed_steps: StepRunner,
         options: dict[str, object],
         last_index: int,
         last_time: float,
@@ -91,7 +88,7 @@ class TestNumerics:
         A transient run always ends at ``endTime``, shortening the last
         step when ``endTime`` is not a multiple of ``deltaT``.
         """
-        steps = completed_steps(flow_case(**options))
+        steps = list(Runner.from_config(flow_case(**options)).iterate())
         assert [step.index for step in steps] == list(range(1, last_index + 1))
         assert steps[-1].time == pytest.approx(last_time)
         assert steps[-1].delta_t == pytest.approx(last_delta_t)

@@ -15,7 +15,6 @@ finite.
 
 from __future__ import annotations
 
-from functools import partial
 from typing import ClassVar, final, override
 
 import torch
@@ -450,9 +449,14 @@ class OmegaEquation(ISecondEquation):
             second_diffusivity=blend.alpha_omega * nut,
             k_diffusivity=blend.alpha_k * nut,
             second_sources=OmegaSourceTerms(model, blend),
-            k_sources=partial(
-                SSTKSourceTerms, model, inputs.generation, inputs.divergence
-            ),
+        )
+
+    @override
+    def k_sources(
+        self, inputs: TwoEquationInputs, solved: CellField
+    ) -> ISourceTerms:
+        return SSTKSourceTerms(
+            self.config, inputs.generation, inputs.divergence, solved
         )
 
 

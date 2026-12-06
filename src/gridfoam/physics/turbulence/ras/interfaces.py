@@ -8,7 +8,6 @@ field, both diffusivities and both source sets.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable
 from dataclasses import dataclass
 
 from jaxtyping import Float
@@ -66,14 +65,11 @@ class TwoEquationTerms:
         Turbulent part of the ``k`` diffusivity.
     second_sources : ISourceTerms
         Sources of the second field.
-    k_sources : callable
-        Builds the ``k`` sources from the solved second field.
     """
 
     second_diffusivity: Float[Tensor, " C"]
     k_diffusivity: Float[Tensor, " C"]
     second_sources: ISourceTerms
-    k_sources: Callable[[CellField], ISourceTerms]
 
 
 class ISecondEquation(ABC):
@@ -121,6 +117,26 @@ class ISecondEquation(ABC):
         Returns
         -------
         TwoEquationTerms
-            Turbulent diffusivities and both source sets.
+            Turbulent diffusivities and the second field's sources.
+        """
+        ...
+
+    @abstractmethod
+    def k_sources(
+        self, inputs: TwoEquationInputs, solved: CellField
+    ) -> ISourceTerms:
+        """Build the ``k`` sources once the second field has been solved.
+
+        Parameters
+        ----------
+        inputs : TwoEquationInputs
+            The fields fixed before the solves, including the production.
+        solved : CellField
+            Second field just solved; its dissipation enters ``k``.
+
+        Returns
+        -------
+        ISourceTerms
+            Production, dilatation and dissipation of ``k``.
         """
         ...
