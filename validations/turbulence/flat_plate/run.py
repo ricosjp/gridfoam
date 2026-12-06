@@ -66,7 +66,7 @@ _TOLERANCE = 0.08  # relative, against the mean of the two correlations
 
 def main() -> None:
     """Converge the plate, extract Cf(x) and compare with correlations."""
-    state = Runner(_config()).run()
+    state = Runner.from_config(_config()).run()
     if not state.converged:
         raise SystemExit("the plate did not reach the residual control")
     reynolds, friction, y_plus = _skin_friction(state)

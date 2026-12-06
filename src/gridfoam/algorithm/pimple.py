@@ -140,7 +140,7 @@ class Pimple(IFlowAlgorithm):
         Pimple
             Algorithm with its other stages and settings kept.
         """
-        return type(self)(
+        return Pimple(
             self.archive,
             self.iteration.with_turbulence(turbulence),
             self.config,

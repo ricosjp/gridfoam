@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Discriminator, Field, Tag, model_validator
 
 from gridfoam.meta.config.base import Float3, OpenFoamModel
 from gridfoam.meta.enums import RegionOperation, RegionType
@@ -30,6 +30,11 @@ class BoxRegionConfig(OpenFoamModel, extra="forbid"):
 type RegionName = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")]
 
 
+def _region_kind(value: object) -> str:
+    """Tag a region as a named Python region or a box mapping."""
+    return "name" if isinstance(value, str) else "box"
+
+
 class RegionQueryConfig(OpenFoamModel, extra="forbid"):
     """Reduce a cell field over a region (mean, min, max, or integral).
 
@@ -38,7 +43,11 @@ class RegionQueryConfig(OpenFoamModel, extra="forbid"):
     """
 
     field: str = Field(min_length=1)
-    region: BoxRegionConfig | RegionName
+    region: Annotated[
+        Annotated[BoxRegionConfig, Tag("box")]
+        | Annotated[RegionName, Tag("name")],
+        Discriminator(_region_kind),
+    ]
     operation: RegionOperation = RegionOperation.MEAN
     component: int | None = Field(default=None, ge=0, strict=True)
     magnitude: bool = False

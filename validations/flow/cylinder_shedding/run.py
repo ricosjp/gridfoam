@@ -117,7 +117,7 @@ def _run() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     simulator["post_processing"]["forceCoeff"]["writeInterval"] = 1
     config = GridfoamConfig.model_validate(data)
     times, drag, lift = [], [], []
-    for state in Runner(config).iterate(before_step=_disturb):
+    for state in Runner.from_config(config).iterate(before_step=_disturb):
         if state.forces is None:
             continue
         times.append(state.time)

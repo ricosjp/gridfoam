@@ -45,8 +45,8 @@ type BeforeStep = Callable[[Simulation, int, float], None]
 class Runner:
     """Prepare and advance one case with scheduled output.
 
-    Build with :meth:`from_config`. Replace ``writer`` to add case-specific
-    output to the normal field snapshots.
+    Build with :meth:`from_config`, which validates the case; pass
+    ``writer`` to add case-specific output to the normal field snapshots.
 
     Attributes
     ----------
@@ -68,21 +68,38 @@ class Runner:
     regions: Mapping[str, IRegion] = field(default_factory=dict)
 
     @classmethod
-    def from_config(cls, source: CaseSource) -> Runner:
+    def from_config(
+        cls,
+        source: CaseSource,
+        *,
+        writer: ISnapshotWriter | None = None,
+        regions: Mapping[str, IRegion] | None = None,
+    ) -> Runner:
         """Load and validate a case.
+
+        Build a runner with this rather than the constructor, which does
+        not validate ``config``.
 
         Parameters
         ----------
         source : str or Path or GridfoamConfig
             YAML path or an already loaded configuration. Paths inside
             the YAML stay relative to the working directory.
+        writer : ISnapshotWriter, optional
+            Output in place of the default field snapshots.
+        regions : mapping of str to IRegion, optional
+            Regions that ``regionStatistics`` queries name.
 
         Returns
         -------
         Runner
-            Runner with the default snapshot writer.
+            Runner for the validated case.
         """
-        return cls(load_case(source))
+        return cls(
+            load_case(source),
+            SnapshotWriter() if writer is None else writer,
+            dict(regions or {}),
+        )
 
     def prepare(
         self,

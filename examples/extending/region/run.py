@@ -4,12 +4,13 @@ Interface
     ``IRegion`` (post layer): ``select(grid)`` returns the
     ``CellSelection`` of cells whose centres lie in the shape.
 Where it plugs in
-    ``Runner(config, regions={"core": region})`` names the region for the
-    YAML ``regionStatistics`` block, whose queries may give a name in
-    place of a box. The runner selects the cells on each grid, writes
-    the results to ``regions.csv`` and returns them, autograd intact, in
-    ``RunState.regions``. The reductions ``region_mean`` and friends also
-    take ``region.select(grid)`` directly.
+    ``Runner.from_config(config, regions={"core": region})`` names the
+    region for the YAML ``regionStatistics`` block, whose queries may
+    give a name in place of a box. The runner selects the cells on each
+    grid, writes the results to ``regions.csv`` and returns them,
+    autograd intact, in ``RunState.regions``. The reductions
+    ``region_mean`` and friends also take ``region.select(grid)``
+    directly.
 What it computes
     A cylinder along ``z`` through the centre of the lid-driven cavity:
     its selected volume against ``pi r^2 h``, the mean of the ``x``
@@ -28,7 +29,7 @@ from pathlib import Path
 from typing import final, override
 
 import torch
-import yaml
+from examples.extending._cavity import cavity_data
 
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config import GridfoamConfig
@@ -37,7 +38,6 @@ from gridfoam.meta.field_names import PRESSURE
 from gridfoam.post.regions import CellSelection, IRegion, region_mean
 from gridfoam.runner import CaseMesh, Runner
 
-_CAVITY = Path(__file__).parents[2] / "cavity" / "gridfoam" / "case.yaml"
 _CENTRE: Float3 = (0.05, 0.05, 0.0)
 _DEPTH = 0.01
 
@@ -114,15 +114,15 @@ class Summary:
     mean_speeds: tuple[float, ...]
 
 
-def cavity_config(
+def region_config(
     output_dir: Path, *, resolution: int, steps: int
 ) -> GridfoamConfig:
-    """Load the cavity case on a ``resolution`` square grid.
+    """Cavity case whose ``regionStatistics`` names the ``core`` region.
 
     Parameters
     ----------
     output_dir : Path
-        Destination of the snapshots.
+        Destination of the snapshots and ``regions.csv``.
     resolution : int
         Cells along each side.
     steps : int
@@ -133,15 +133,8 @@ def cavity_config(
     GridfoamConfig
         Validated CPU case.
     """
-    data = yaml.safe_load(_CAVITY.read_text())
-    data["fluxel"]["root_resolution"] = [resolution, resolution, 1]
-    sim = data["simulator"]
-    sim["device"] = "cpu"
-    control = sim["control"]
-    control["endTime"] = steps * control["deltaT"]
-    control["writeInterval"] = 1
-    control["output"]["output_dir"] = str(output_dir)
-    sim["post_processing"] = {
+    data = cavity_data(output_dir, resolution=resolution, steps=steps)
+    data["simulator"]["post_processing"] = {
         "regionStatistics": {
             "queries": {
                 "core_speed": {
@@ -174,7 +167,7 @@ def selected_volume(
     float
         Sum of the selected cell volumes.
     """
-    config = cavity_config(output_dir, resolution=resolution, steps=1)
+    config = region_config(output_dir, resolution=resolution, steps=1)
     grid = CaseMesh.from_config(config).grid
     return float(region.select(grid).cell_volumes.sum())
 
@@ -205,8 +198,8 @@ def run(
         Selected volume, geometric checks and the mean speeds.
     """
     region = CylinderRegion(_CENTRE, (0.0, 0.0, 1.0), radius)
-    config = cavity_config(output_dir, resolution=resolution, steps=steps)
-    runner = Runner(config, regions={"core": region})
+    config = region_config(output_dir, resolution=resolution, steps=steps)
+    runner = Runner.from_config(config, regions={"core": region})
     case = runner.prepare()
     grid = case.mesh.grid
     selection = region.select(grid)

@@ -33,7 +33,7 @@ writer. ``Runner.prepare(scheme=..., solution=..., modules=...,
 algorithm_factory=..., boundary_conditions=...)`` plugs a discretisation,
 solver provider, physics module, flow algorithm or boundary condition into
 a case before its models are assembled; the algorithm factory and the
-boundary conditions are applied again after every remesh. ``Runner(config,
+boundary conditions are applied again after every remesh. ``Runner.from_config(config,
 regions=...)`` names Python regions for ``regionStatistics``.
 
 For package ownership and dependency rules, see

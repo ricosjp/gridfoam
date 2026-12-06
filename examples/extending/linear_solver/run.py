@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import final, override
 
 import torch
-import yaml
+from examples.extending._cavity import cavity_config
 from jaxtyping import Float
 from torch import Tensor
 
@@ -54,8 +54,6 @@ from gridfoam.meta.config.fvsolution import (
 from gridfoam.meta.enums import SolverType
 from gridfoam.meta.field_names import PRESSURE, VELOCITY
 from gridfoam.runner import Runner
-
-_CAVITY = Path(__file__).parents[2] / "cavity" / "gridfoam" / "case.yaml"
 
 
 @final
@@ -193,36 +191,6 @@ class Summary:
         )
 
 
-def cavity_config(
-    output_dir: Path, *, resolution: int, steps: int
-) -> GridfoamConfig:
-    """Load the cavity case on a ``resolution`` square grid.
-
-    Parameters
-    ----------
-    output_dir : Path
-        Destination of the snapshots.
-    resolution : int
-        Cells along each side.
-    steps : int
-        Time steps to run, each written.
-
-    Returns
-    -------
-    GridfoamConfig
-        Validated CPU case.
-    """
-    data = yaml.safe_load(_CAVITY.read_text())
-    data["fluxel"]["root_resolution"] = [resolution, resolution, 1]
-    sim = data["simulator"]
-    sim["device"] = "cpu"
-    control = sim["control"]
-    control["endTime"] = steps * control["deltaT"]
-    control["writeInterval"] = 1
-    control["output"]["output_dir"] = str(output_dir)
-    return GridfoamConfig.model_validate(data)
-
-
 def simulate(config: GridfoamConfig, solution: SolverProvider) -> Run:
     """Run the case and collect its pressure solves.
 
@@ -238,7 +206,7 @@ def simulate(config: GridfoamConfig, solution: SolverProvider) -> Run:
     Run
         Final velocity and pressure-solve statistics.
     """
-    runner = Runner(config)
+    runner = Runner.from_config(config)
     case = runner.prepare(solution=solution)
     pressure = [
         record.performance

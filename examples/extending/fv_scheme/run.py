@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import final, override
 
 import torch
-import yaml
+from examples.extending._cavity import cavity_config
 from jaxtyping import Float
 from torch import Tensor
 
@@ -50,7 +50,6 @@ from gridfoam.fv.interfaces import (
     ISnGradOperator,
 )
 from gridfoam.fv.operators.grad import gauss_gradient
-from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.scheme_lines import (
     DdtSelection,
     DivSelection,
@@ -61,7 +60,6 @@ from gridfoam.meta.config.scheme_lines import (
 from gridfoam.meta.field_names import PRESSURE, VELOCITY
 from gridfoam.runner import Runner, Simulation
 
-_CAVITY = Path(__file__).parents[2] / "cavity" / "gridfoam" / "case.yaml"
 _SLOPE = (3.0, -2.0, 0.0)
 
 
@@ -146,36 +144,6 @@ class Summary:
     linear_gradient_error: float
 
 
-def cavity_config(
-    output_dir: Path, *, resolution: int, steps: int
-) -> GridfoamConfig:
-    """Load the cavity case on a ``resolution`` square grid.
-
-    Parameters
-    ----------
-    output_dir : Path
-        Destination of the snapshots.
-    resolution : int
-        Cells along each side.
-    steps : int
-        Time steps to run, each written.
-
-    Returns
-    -------
-    GridfoamConfig
-        Validated CPU case.
-    """
-    data = yaml.safe_load(_CAVITY.read_text())
-    data["fluxel"]["root_resolution"] = [resolution, resolution, 1]
-    sim = data["simulator"]
-    sim["device"] = "cpu"
-    control = sim["control"]
-    control["endTime"] = steps * control["deltaT"]
-    control["writeInterval"] = 1
-    control["output"]["output_dir"] = str(output_dir)
-    return GridfoamConfig.model_validate(data)
-
-
 def linear_gradient_error(case: Simulation) -> float:
     """Return the gradient error of a linear pressure off the walls.
 
@@ -230,7 +198,7 @@ def run(output_dir: Path, *, resolution: int = 8, steps: int = 3) -> Summary:
         scheme = FvDiscretization(
             config.simulator.fv_schemes, operators=operators
         )
-        runner = Runner(config)
+        runner = Runner.from_config(config)
         case = runner.prepare(scheme=scheme)
         for _state in runner.iterate(case):
             pass

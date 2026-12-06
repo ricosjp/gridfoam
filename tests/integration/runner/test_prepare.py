@@ -7,16 +7,18 @@ from pathlib import Path
 from typing import final, override
 
 import pytest
+import torch
 
 from gridfoam.algorithm import IFlowAlgorithm, Pimple, Piso, Simple
 from gridfoam.algorithm.coupling.interfaces import ICoupledStage
 from gridfoam.algorithm.coupling.predictor import TurbulentViscosity
-from gridfoam.boundary.conditions.basic import ZeroGradientBC
+from gridfoam.boundary.conditions.basic import DirichletBC, ZeroGradientBC
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import GridfoamConfig, load_config
+from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.meta.field_names import VELOCITY, FieldName, field_name
 from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
 from gridfoam.physics.turbulence.state import TurbulenceState
@@ -125,6 +127,19 @@ class TestNumerics:
 
 
 class TestErrorHandling:
+    def test_boundary_override_value_must_fit_the_grid(
+        self, flow_case: CaseFactory
+    ) -> None:
+        """A per-face value of another grid is rejected, not mis-indexed."""
+        inlet = DirichletBC(torch.zeros(1000, 3, dtype=torch.float64))
+        with pytest.raises(ValueError, match="does not match") as info:
+            Runner.from_config(flow_case()).prepare(
+                boundary_conditions={
+                    VELOCITY: {DomainBoundaryPatch.X_MINUS: inlet}
+                }
+            )
+        assert "LocalBoundaryCondition" in "".join(info.value.__notes__)
+
     def test_boundary_override_names_a_known_patch(
         self, flow_case: CaseFactory
     ) -> None:

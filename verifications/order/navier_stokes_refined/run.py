@@ -133,7 +133,7 @@ def _run(nx: int, ny: int, *, refined: bool, corrected: bool) -> RunState:
         "fields": {"p": 1.0},
         "equations": {"U": 0.9},
     }
-    state = Runner(GridfoamConfig.model_validate(data)).run(
+    state = Runner.from_config(GridfoamConfig.model_validate(data)).run(
         before_step=_set_walls
     )
     if not state.converged:

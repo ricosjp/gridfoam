@@ -25,8 +25,8 @@ core        CellField / FaceField / Grid
 | [turbulence_model](turbulence_model) | `IEddyViscosity` | physics | `algorithm.with_turbulence(model)` in `Runner.prepare(algorithm_factory=...)` |
 | [flow_algorithm](flow_algorithm) | `IFlowAlgorithm` | algorithm | `Runner.prepare(algorithm_factory=...)` |
 | [physics_module](physics_module) | `IPhysicsModule` + `ICoupledStage` + `IEquation` | runner / algorithm | `Runner.prepare(modules=(...,))` |
-| [region](region) | `IRegion` | post | `Runner(config, regions={name: region})`, named in `regionStatistics` |
-| [snapshot_writer](snapshot_writer) | `ISnapshotWriter` | runner | `Runner(config, writer=...)` |
+| [region](region) | `IRegion` | post | `Runner.from_config(config, regions={name: region})`, named in `regionStatistics` |
+| [snapshot_writer](snapshot_writer) | `ISnapshotWriter` | runner | `Runner.from_config(config, writer=...)` |
 
 `Runner.prepare` plugs code in before the models and flow algorithm are
 assembled:

@@ -1,6 +1,7 @@
 # Plane channel for the mixing-length closure of run.py.
-# Uniform inflow develops between two no-slip walls; the configured
-# laminar closure is replaced by run.py after the case is prepared.
+# Uniform inflow develops between two no-slip walls. The configured
+# laminar closure only supplies nut: run.py passes an algorithm factory to
+# Runner.prepare that swaps in the mixing-length model.
 version: 0.0.1
 
 fluxel:

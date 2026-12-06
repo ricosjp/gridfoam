@@ -130,6 +130,13 @@ def override_boundaries(
 ) -> dict[FieldName, CellField]:
     """Replace named patch conditions of ``fields``.
 
+    The overrides are applied again after every remesh, so a condition
+    must not hold per-face data of one grid: a per-face ``DirichletBC``
+    value is rejected when its face count does not match. A condition
+    that computes its values from the patch, as a
+    :class:`~gridfoam.boundary.conditions.interfaces.LocalBoundaryCondition`
+    may, works on every grid.
+
     Parameters
     ----------
     fields : mapping of FieldName to CellField
@@ -145,7 +152,9 @@ def override_boundaries(
     Raises
     ------
     ValueError
-        ``overrides`` names a field or patch the fields do not have.
+        ``overrides`` names a field or patch the fields do not have, or
+        a ``DirichletBC`` value fits neither the component shape nor the
+        patch's faces.
     """
     result = dict(fields)
     for name, patches in overrides.items():
@@ -156,10 +165,30 @@ def override_boundaries(
         unknown = sorted(str(patch) for patch in set(patches) - set(known))
         if unknown:
             raise ValueError(f"{name}: unknown patches {unknown}")
+        for patch, condition in patches.items():
+            if isinstance(condition, DirichletBC):
+                _require_grid_value(result[name], patch, condition.value)
         result[name] = result[name].with_boundary_conditions(
             {**known, **patches}
         )
     return result
+
+
+def _require_grid_value(
+    field: CellField, patch: PatchName, value: Tensor
+) -> None:
+    """Reject a fixed value whose per-face shape is from another grid."""
+    for faces in field.grid.patches[patch]:
+        try:
+            validate_boundary_shape(
+                value, field, faces, f"{field.name}.{patch}"
+            )
+        except ValueError as exc:
+            exc.add_note(
+                "a per-face value belongs to one grid; compute it from the "
+                "patch in a LocalBoundaryCondition to keep it after remesh"
+            )
+            raise
 
 
 def initialise_flow(

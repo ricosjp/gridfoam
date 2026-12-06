@@ -121,9 +121,7 @@ class Piso(IFlowAlgorithm):
         Piso
             Algorithm with its other stages and settings kept.
         """
-        return type(self)(
-            self.archive, self.iteration.with_turbulence(turbulence)
-        )
+        return Piso(self.archive, self.iteration.with_turbulence(turbulence))
 
     @override
     def step(

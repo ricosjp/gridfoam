@@ -1,6 +1,7 @@
 # Plane channel for the parabolic inlet of run.py.
-# run.py replaces the uniform fixedValue inlet below after the case is
-# prepared; the flow is already developed, so the profile is kept.
+# run.py replaces the uniform fixedValue inlet below through
+# Runner.prepare(boundary_conditions=...); the inflow is already developed,
+# so the profile is kept down the channel.
 version: 0.0.1
 
 fluxel:

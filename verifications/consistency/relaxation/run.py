@@ -150,7 +150,7 @@ def _run(variant: Variant, nx: int, ny: int) -> RunState:
         "equations": {"U": variant.momentum},
     }
     config = GridfoamConfig.model_validate(data)
-    state = Runner(config).run(before_step=_set_walls)
+    state = Runner.from_config(config).run(before_step=_set_walls)
     if not state.converged:
         raise RuntimeError(f"{variant.label} {nx}x{ny} did not converge")
     return state

@@ -4,8 +4,9 @@ Interface
     ``ISnapshotWriter`` (runner layer): ``start`` before the first step,
     ``write`` for each written ``RunState`` and ``finish`` after the loop.
 Where it plugs in
-    ``Runner(config, writer=ProbeWriter(...))``. ``Runner.iterate`` calls
-    the writer on the steps the ``writeInterval`` schedule selects. The
+    ``Runner.from_config(config, writer=ProbeWriter(...))``.
+    ``Runner.iterate`` calls the writer on the steps the
+    ``writeInterval`` schedule selects. The
     probe writer wraps another writer, by default the built-in
     ``SnapshotWriter``, so the VTK output is kept.
 What it computes
@@ -25,11 +26,10 @@ from pathlib import Path
 from typing import final, override
 
 import torch
-import yaml
+from examples.extending._cavity import cavity_config
 from torch import Tensor
 
 from gridfoam.core.grid.interfaces import IGrid
-from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.base import Float3
 from gridfoam.meta.field_names import FieldName, field_name
 from gridfoam.post.csv_series import CsvSeries
@@ -41,7 +41,6 @@ from gridfoam.runner import (
     SnapshotWriter,
 )
 
-_CAVITY = Path(__file__).parents[2] / "cavity" / "gridfoam" / "case.yaml"
 #: Cavity centre and a point just below the moving lid.
 PROBES: tuple[Float3, ...] = ((0.05, 0.05, 0.005), (0.05, 0.09, 0.005))
 
@@ -144,36 +143,6 @@ class Summary:
     states: tuple[RunState, ...] = field(repr=False)
 
 
-def cavity_config(
-    output_dir: Path, *, resolution: int, steps: int
-) -> GridfoamConfig:
-    """Load the cavity case on a ``resolution`` square grid.
-
-    Parameters
-    ----------
-    output_dir : Path
-        Destination of the snapshots and the probe file.
-    resolution : int
-        Cells along each side.
-    steps : int
-        Time steps to run, each written.
-
-    Returns
-    -------
-    GridfoamConfig
-        Validated CPU case.
-    """
-    data = yaml.safe_load(_CAVITY.read_text())
-    data["fluxel"]["root_resolution"] = [resolution, resolution, 1]
-    sim = data["simulator"]
-    sim["device"] = "cpu"
-    control = sim["control"]
-    control["endTime"] = steps * control["deltaT"]
-    control["writeInterval"] = 1
-    control["output"]["output_dir"] = str(output_dir)
-    return GridfoamConfig.model_validate(data)
-
-
 def run(output_dir: Path, *, resolution: int = 8, steps: int = 3) -> Summary:
     """Run the cavity with velocity probes.
 
@@ -193,7 +162,7 @@ def run(output_dir: Path, *, resolution: int = 8, steps: int = 3) -> Summary:
     """
     config = cavity_config(output_dir, resolution=resolution, steps=steps)
     writer = ProbeWriter(PROBES, "U")
-    states = tuple(Runner(config, writer=writer).iterate())
+    states = tuple(Runner.from_config(config, writer=writer).iterate())
     assert writer.path is not None
     return Summary(writer.path, states)
 

@@ -126,7 +126,7 @@ def _run(reynolds: int, level: int) -> Result:
     simulator["properties"]["transport"]["nu"] = 1.0 / reynolds
     output = simulator["control"]["output"]
     output["output_dir"] = f"{output['output_dir']}/re{reynolds}_level{level}"
-    last = Runner(GridfoamConfig.model_validate(data)).run()
+    last = Runner.from_config(GridfoamConfig.model_validate(data)).run()
     if not last.converged:
         raise RuntimeError(f"Re {reynolds} level {level} did not converge")
     if last.forces is None:

@@ -232,7 +232,7 @@ def _run(
     def start(case: Simulation, index: int, time: float) -> None:
         _start(case, index, nu)
 
-    state = Runner(_config(cells, algorithm, scheme, dt, nu)).run(
+    state = Runner.from_config(_config(cells, algorithm, scheme, dt, nu)).run(
         before_step=start
     )
     grid = state.velocity.grid

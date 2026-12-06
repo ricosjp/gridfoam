@@ -119,9 +119,7 @@ class Simple(IFlowAlgorithm):
         Simple
             Algorithm with its other stages and settings kept.
         """
-        return type(self)(
-            self.iteration.with_turbulence(turbulence), self.config
-        )
+        return Simple(self.iteration.with_turbulence(turbulence), self.config)
 
     @override
     def step(
