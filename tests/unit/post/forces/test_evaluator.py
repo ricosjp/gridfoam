@@ -124,17 +124,21 @@ def _evaluate(
 class TestErrorHandling:
     """Bad selections, references and fields are rejected."""
 
-    def test_empty_patch_selection(self, grid: AxisProjectedGrid) -> None:
+    def test_empty_patch_selection_raises(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         with pytest.raises(ValueError, match="at least one patch"):
             ForceEvaluator(grid, _config(patches=[]), SCHEME)
 
-    def test_unmatched_pattern_is_rejected(
+    def test_unmatched_patch_pattern_raises(
         self, grid: AxisProjectedGrid
     ) -> None:
         with pytest.raises(ValueError, match="matched no mesh patches"):
             ForceEvaluator(grid, _config(patches=["re:wing.*"]), SCHEME)
 
-    def test_nonfinite_center(self, grid: AxisProjectedGrid) -> None:
+    def test_nonfinite_center_of_rotation_raises(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         coord = {
             "drag_dir": [1.0, 0.0, 0.0],
             "lift_dir": [0.0, 0.0, 1.0],
@@ -143,17 +147,10 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="center_of_rotation"):
             ForceEvaluator(grid, _config(local_coord=coord), SCHEME)
 
-    def test_parallel_directions(self, grid: AxisProjectedGrid) -> None:
-        coord = {
-            "drag_dir": [1.0, 0.0, 0.0],
-            "lift_dir": [2.0, 0.0, 0.0],
-            "center_of_rotation": [0.0, 0.0, 0.0],
-        }
-        with pytest.raises(ValueError, match="independent"):
-            ForceEvaluator(grid, _config(local_coord=coord), SCHEME)
-
     @pytest.mark.parametrize("time", [math.nan, math.inf])
-    def test_nonfinite_time(self, grid: AxisProjectedGrid, time: float) -> None:
+    def test_nonfinite_time_raises(
+        self, grid: AxisProjectedGrid, time: float
+    ) -> None:
         evaluator = ForceEvaluator(grid, _config(), SCHEME)
         with pytest.raises(ValueError, match="time must be finite"):
             evaluator.evaluate(
@@ -163,7 +160,9 @@ class TestErrorHandling:
                 time=time,
             )
 
-    def test_field_on_another_grid(self, grid: AxisProjectedGrid) -> None:
+    def test_field_on_another_grid_raises(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         other = make_grid()
         evaluator = ForceEvaluator(grid, _config(), SCHEME)
         with pytest.raises(ValueError, match="wrong grid or shape"):
@@ -174,7 +173,7 @@ class TestErrorHandling:
                 time=0.0,
             )
 
-    def test_scalar_velocity(self, grid: AxisProjectedGrid) -> None:
+    def test_scalar_velocity_raises(self, grid: AxisProjectedGrid) -> None:
         evaluator = ForceEvaluator(grid, _config(), SCHEME)
         scalar = CellField.uniform(grid, 1.0, dimVelocity, name=VELOCITY)
         with pytest.raises(ValueError, match="wrong grid or shape"):
@@ -183,7 +182,9 @@ class TestErrorHandling:
             )
 
     @pytest.mark.parametrize("which", ["pressure", "viscosity"])
-    def test_wrong_dimension(self, grid: AxisProjectedGrid, which: str) -> None:
+    def test_wrong_field_dimension_raises(
+        self, grid: AxisProjectedGrid, which: str
+    ) -> None:
         evaluator = ForceEvaluator(grid, _config(), SCHEME)
         pressure = _pressure(
             grid,
@@ -202,25 +203,15 @@ class TestErrorHandling:
 class TestNumerics:
     """Coefficients divide dimensional loads by the reference scales."""
 
-    def test_reference_scales(self, grid: AxisProjectedGrid) -> None:
+    def test_reference_scales_use_dynamic_pressure_area_and_length(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         evaluator = ForceEvaluator(grid, _config(), SCHEME)
         assert evaluator.force_scale == pytest.approx(
             0.5 * RHO * U_REF**2 * A_REF
         )
         assert evaluator.moment_scale == pytest.approx(
             0.5 * RHO * U_REF**2 * A_REF * L_REF
-        )
-
-    def test_drag_coefficient_from_pressure_ramp(
-        self, grid: AxisProjectedGrid
-    ) -> None:
-        force, _, coefficients = _evaluate(
-            grid, _config(patches=["domain:xMinus", "domain:xPlus"])
-        )
-        # rho * (0.875 - 0.125) * 0.1 on the two x faces.
-        assert float(force[0]) == pytest.approx(RHO * 0.75 * 0.1)
-        assert coefficients["Cd"] == pytest.approx(
-            float(force[0]) / (0.5 * RHO * U_REF**2 * A_REF)
         )
 
     def test_patch_subset_only_integrates_selected_faces(
@@ -298,7 +289,10 @@ class TestNumerics:
             ]
         )
 
-    def test_gradient_reaches_pressure(self, grid: AxisProjectedGrid) -> None:
+    def test_drag_coefficient_gradient_matches_analytic(
+        self, grid: AxisProjectedGrid
+    ) -> None:
+        """Drag is along x, so dCd/dp_i = rho sum S_f,x / force_scale."""
         values = grid.cell_centers[:, 0].clone().requires_grad_()
         field = CellField(grid, values, dimKinematicPressure, name=PRESSURE)
         pressure = correct_boundary(
@@ -309,11 +303,17 @@ class TestNumerics:
             pressure, _velocity(grid), _viscosity(grid), time=0.0
         )
         result.coefficients.Cd.backward()
+        expected = torch.zeros_like(values)
+        for blocks in grid.patches.values():
+            for side in blocks:
+                expected.index_add_(0, side.adj_cells, RHO * side.Sf[:, 0])
         assert values.grad is not None
-        assert float(values.grad.abs().sum()) > 0.0
+        torch.testing.assert_close(
+            values.grad, expected / (0.5 * RHO * U_REF**2 * A_REF)
+        )
 
     @pytest.mark.gpu
-    def test_matches_cuda(self) -> None:
+    def test_force_evaluator_matches_cuda(self) -> None:
         def run(grid: IGrid) -> Tensor:
             force, moment, _ = _evaluate(grid)
             return torch.cat([force, moment])

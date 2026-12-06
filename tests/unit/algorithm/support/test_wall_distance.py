@@ -49,7 +49,7 @@ def _field(
 
 
 class TestNumerics:
-    def test_wall_patch_names_union_over_fields(self) -> None:
+    def test_wall_patch_names_are_the_union_over_fields(self) -> None:
         grid = make_grid()
         fields: dict[FieldName, CellField] = {
             field_name("U"): _field(grid, {_P.Y_MINUS: NoSlipBC()}, (3,)),
@@ -75,7 +75,7 @@ class TestNumerics:
             ((_P.X_MINUS, _P.X_PLUS), 0, True),
         ],
     )
-    def test_plane_walls(
+    def test_plane_walls_give_distance_to_nearest_plane(
         self,
         patches: tuple[DomainBoundaryPatch, ...],
         axis: int,
@@ -90,7 +90,7 @@ class TestNumerics:
         )
         torch.testing.assert_close(wall_distance(grid, patches), expected)
 
-    def test_corner_takes_nearest_wall(self) -> None:
+    def test_corner_takes_the_nearest_wall(self) -> None:
         grid = make_grid()
         distance = wall_distance(grid, [_P.X_MINUS, _P.Y_MINUS])
         expected = torch.minimum(
@@ -98,7 +98,7 @@ class TestNumerics:
         )
         torch.testing.assert_close(distance, expected)
 
-    def test_patch_order_does_not_matter(self) -> None:
+    def test_patch_order_does_not_change_the_distance(self) -> None:
         grid = make_grid()
         torch.testing.assert_close(
             wall_distance(grid, [_P.Y_PLUS, _P.X_MINUS]),
@@ -107,11 +107,11 @@ class TestNumerics:
 
 
 class TestErrorHandling:
-    def test_unknown_patch(self) -> None:
+    def test_unknown_patch_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="not on the grid"):
             wall_distance(make_grid(), ["inlet"])
 
-    def test_no_wall_faces(self) -> None:
+    def test_empty_patch_list_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="at least one wall face"):
             wall_distance(make_grid(), [])
 

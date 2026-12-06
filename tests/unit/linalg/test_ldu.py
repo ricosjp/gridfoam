@@ -75,7 +75,7 @@ class TestNumerics:
             system.transposed().amul(psi), system.tmul(psi)
         )
 
-    def test_sum_a_is_product_with_ones(self) -> None:
+    def test_sum_a_equals_product_with_ones(self) -> None:
         grid = make_grid()
         system = LduSystem.from_matrix(_matrix(grid, skew=0.2))
         ones = torch.ones(grid.num_cells, dtype=grid.dtype)
@@ -188,7 +188,7 @@ class TestNumerics:
 
 
 class TestErrorHandling:
-    def test_component_coeffs_need_component(self) -> None:
+    def test_component_coeffs_without_component_raise(self) -> None:
         grid = make_grid()
         matrix = _matrix(grid, shape=(3,))
         coeffs = torch.ones((1, 3), dtype=grid.dtype)

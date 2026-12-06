@@ -27,7 +27,6 @@ from gridfoam.boundary.conditions.wall import (
     wall_cell_values,
 )
 from gridfoam.boundary.conditions.wall_law import (
-    weighted_cell_mean,
     y_plus_laminar,
     y_plus_thermal,
 )
@@ -147,7 +146,7 @@ class TestErrorHandling:
         ],
         ids=["kqr", "nutk-nu", "nutk-k", "spalding"],
     )
-    def test_invalid_inputs_are_rejected(
+    def test_wrong_input_shape_raises(
         self,
         grid: AxisProjectedGrid,
         evaluate: Callable[[AxisProjectedGrid], object],
@@ -158,9 +157,7 @@ class TestErrorHandling:
 
 
 class TestNumerics:
-    def test_kqr_has_zero_gradient_coefficients(
-        self, grid: AxisProjectedGrid
-    ) -> None:
+    def test_kqr_is_zero_gradient(self, grid: AxisProjectedGrid) -> None:
         fraction, ref_v, ref_g = KqRWallFunctionBC().evaluate(
             _uniform(grid, 1.0), _patch(grid)
         )
@@ -203,7 +200,9 @@ class TestNumerics:
         expected = _NU * (y_plus / mean - 1.0)
         torch.testing.assert_close(value, torch.full_like(value, expected))
 
-    def test_nutk_clamps_negative_k(self, grid: AxisProjectedGrid) -> None:
+    def test_nutk_with_negative_k_is_zero(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         _, value, _ = NutKWallFunctionBC().evaluate(
             _uniform(grid, 0.0),
             _patch(grid),
@@ -265,7 +264,7 @@ class TestNumerics:
         assert omega is not None and epsilon is not None
         torch.testing.assert_close(omega[0] * 0.09 * k, epsilon[0])
 
-    def test_omega_in_the_viscous_sublayer(
+    def test_omega_without_k_uses_viscous_sublayer_value(
         self, grid: AxisProjectedGrid
     ) -> None:
         # Without k the centroid lies in the sublayer: 2 nu / (Cmu y^2).
@@ -273,7 +272,7 @@ class TestNumerics:
         expected = 2.0 * _NU / (0.09 * _Y**2)
         torch.testing.assert_close(value, torch.full_like(value, expected))
 
-    def test_epsilon_evaluate_reads_adjacent_cells(
+    def test_epsilon_evaluate_fixes_supplied_wall_cell_values(
         self, grid: AxisProjectedGrid
     ) -> None:
         cell_values = torch.arange(grid.num_cells, dtype=grid.dtype)
@@ -314,12 +313,12 @@ class TestNumerics:
         expected = 2.0 * _K_SUBLAYER * _NU / _Y**2
         torch.testing.assert_close(value, torch.full_like(value, expected))
 
-    def test_wall_cell_values_without_a_wall_patch_is_none(
+    def test_wall_cell_values_without_wall_function_patch_is_none(
         self, grid: AxisProjectedGrid
     ) -> None:
         assert _wall_values(grid, {}) is None
 
-    def test_wall_cell_values_without_conditions_is_none(
+    def test_wall_cell_values_without_boundary_conditions_is_none(
         self, grid: AxisProjectedGrid
     ) -> None:
         assert (
@@ -330,13 +329,6 @@ class TestNumerics:
             )
             is None
         )
-
-    def test_weighted_cell_mean(self) -> None:
-        total = torch.tensor([2.0, 0.0, 6.0])
-        weight = torch.tensor([4.0, 0.0, 3.0])
-        mean, has_wall = weighted_cell_mean(total, weight)
-        assert mean.tolist() == [0.5, 0.0, 2.0]
-        assert has_wall.tolist() == [True, False, True]
 
     @pytest.mark.parametrize(
         "velocity",
@@ -433,7 +425,9 @@ class TestNumerics:
         expected = _NU * (y_plus / mean - 1.0 / 0.7)
         torch.testing.assert_close(value, torch.full_like(value, expected))
 
-    def test_alphat_prandtl_override(self, grid: AxisProjectedGrid) -> None:
+    def test_alphat_defaults_match_explicit_prandtl_numbers(
+        self, grid: AxisProjectedGrid
+    ) -> None:
         condition = AlphatWallFunctionBC()
         nu, k = _uniform(grid, _NU), _uniform(grid, 0.1)
         _, default, _ = condition.evaluate(

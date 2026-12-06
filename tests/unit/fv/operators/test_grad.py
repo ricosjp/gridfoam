@@ -50,16 +50,18 @@ class TestErrorHandling:
     """Limiter coefficients and schemes the factory does not build."""
 
     @pytest.mark.parametrize("coeff", [-0.1, 1.1])
-    def test_cell_limited_coefficient(self, coeff: float) -> None:
+    def test_cell_limited_coefficient_outside_unit_interval_raises(
+        self, coeff: float
+    ) -> None:
         with pytest.raises(ValueError, match="cellLimited coefficient"):
             make_gradient(GradScheme.CELL_LIMITED, coeff=coeff)
 
-    def test_cell_limited_cannot_wrap_itself(self) -> None:
+    def test_cell_limited_wrapping_itself_raises(self) -> None:
         with pytest.raises(ValueError, match="wraps"):
             make_gradient(GradScheme.CELL_LIMITED, base=GradScheme.CELL_LIMITED)
 
     @pytest.mark.untyped_input
-    def test_unknown_scheme(self) -> None:
+    def test_unknown_scheme_raises(self) -> None:
         with pytest.raises(ValueError, match="unknown gradient scheme"):
             make_gradient(cast(GradScheme, "missing"))
 
@@ -68,7 +70,7 @@ class TestNumerics:
     """``grad(x) = (1, 0, 0)`` inside the mesh and ``grad(constant) = 0``."""
 
     @pytest.mark.parametrize(("scheme", "coeff", "base"), _EXACT)
-    def test_linear_field_on_interior_cells(
+    def test_linear_field_gradient_is_exact_on_interior_cells(
         self,
         cartesian_grid: AxisProjectedGrid,
         scheme: GradScheme,
@@ -91,7 +93,8 @@ class TestNumerics:
         gradient = _gradient(cartesian_grid, scheme, coeff, base, slope=0.0)
         torch.testing.assert_close(gradient, torch.zeros_like(gradient))
 
-    def test_gauss_linear_on_an_orthogonal_mesh(self) -> None:
+    def test_gauss_linear_is_exact_on_uniform_mesh(self) -> None:
+        """Gauss linear is not exact at hanging faces, so no refined grid."""
         grid = make_grid()
         gradient = grad(linear_scalar_field(grid))[interior_mask(grid)]
         expected = torch.zeros_like(gradient)

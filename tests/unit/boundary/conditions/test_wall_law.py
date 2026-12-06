@@ -1,4 +1,4 @@
-"""Viscous sublayer edge, layer means of the wall laws and the wall nut."""
+"""Wall-law helpers: sublayer edge, layer and cell means, nut and alphat."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from gridfoam.boundary.conditions.wall_law import (
     layer_nut,
     mean_t_plus,
     mean_u_plus,
+    weighted_cell_mean,
     y_plus_laminar,
     y_plus_thermal,
 )
@@ -67,6 +68,13 @@ type _Law = Callable[[Tensor], Tensor]
 
 
 class TestNumerics:
+    def test_weighted_cell_mean_is_zero_where_weight_is_zero(self) -> None:
+        total = torch.tensor([2.0, 0.0, 6.0])
+        weight = torch.tensor([4.0, 0.0, 3.0])
+        mean, has_wall = weighted_cell_mean(total, weight)
+        assert mean.tolist() == [0.5, 0.0, 2.0]
+        assert has_wall.tolist() == [True, False, True]
+
     @pytest.mark.parametrize(("kappa", "e"), [(0.41, 9.8), (0.4, 9.0)])
     def test_y_plus_laminar_is_log_law_fixed_point(
         self, kappa: float, e: float
@@ -75,7 +83,9 @@ class TestNumerics:
         assert value == pytest.approx(math.log(e * value) / kappa, rel=1e-3)
 
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
-    def test_y_plus_laminar_follows_like(self, dtype: torch.dtype) -> None:
+    def test_y_plus_laminar_is_scalar_with_dtype_of_like(
+        self, dtype: torch.dtype
+    ) -> None:
         like = torch.zeros(3, dtype=dtype)
         value = y_plus_laminar(kappa=0.41, E=9.8, like=like)
         assert value.dtype == dtype

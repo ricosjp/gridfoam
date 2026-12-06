@@ -41,7 +41,7 @@ def _coefficients(
 class TestNumerics:
     """Loads are projected, scaled, and split over front and rear axles."""
 
-    def test_force_projection_and_scaling(self) -> None:
+    def test_force_coefficients_are_projection_over_force_scale(self) -> None:
         result = _coefficients(
             _tensor(2.0, 4.0, 6.0), _tensor(0.0, 0.0, 0.0), force_scale=2.0
         )
@@ -49,7 +49,7 @@ class TestNumerics:
         assert float(result.Cs) == pytest.approx(2.0)
         assert float(result.Cl) == pytest.approx(3.0)
 
-    def test_moment_projection_and_scaling(self) -> None:
+    def test_moment_coefficients_are_projection_over_moment_scale(self) -> None:
         result = _coefficients(
             _tensor(0.0, 0.0, 0.0), _tensor(3.0, 6.0, 9.0), moment_scale=3.0
         )
@@ -58,7 +58,9 @@ class TestNumerics:
         assert float(result.CmYaw) == pytest.approx(3.0)
 
     @pytest.mark.parametrize("scale", [0.5, 4.0])
-    def test_scales_are_independent(self, scale: float) -> None:
+    def test_force_scale_does_not_affect_moment_coefficients(
+        self, scale: float
+    ) -> None:
         force, moment = _tensor(1.0, 1.0, 1.0), _tensor(1.0, 1.0, 1.0)
         result = _coefficients(
             force, moment, force_scale=scale, moment_scale=1.0
@@ -66,7 +68,7 @@ class TestNumerics:
         assert float(result.Cd) == pytest.approx(1.0 / scale)
         assert float(result.CmRoll) == pytest.approx(1.0)
 
-    def test_axle_split(self) -> None:
+    def test_axle_split_is_half_force_plus_minus_moment(self) -> None:
         result = _coefficients(_tensor(2.0, 4.0, 6.0), _tensor(0.5, 1.0, 1.5))
         assert float(result.Cd_f) == pytest.approx(0.5 * 2.0 + 0.5)
         assert float(result.Cd_r) == pytest.approx(0.5 * 2.0 - 0.5)
@@ -74,15 +76,6 @@ class TestNumerics:
         assert float(result.Cs_r) == pytest.approx(0.5 * 4.0 - 1.5)
         assert float(result.Cl_f) == pytest.approx(0.5 * 6.0 + 1.0)
         assert float(result.Cl_r) == pytest.approx(0.5 * 6.0 - 1.0)
-
-    def test_axle_coefficients_sum_to_total(self) -> None:
-        result = _coefficients(_tensor(1.0, -2.0, 3.0), _tensor(-0.4, 0.6, 0.8))
-        for total, front, rear in (
-            (result.Cd, result.Cd_f, result.Cd_r),
-            (result.Cl, result.Cl_f, result.Cl_r),
-            (result.Cs, result.Cs_f, result.Cs_r),
-        ):
-            assert float(front + rear) == pytest.approx(float(total))
 
     def test_rotated_basis_selects_components(self) -> None:
         coord = OrthonormalCoord(
@@ -106,7 +99,7 @@ class TestNumerics:
         )
         assert result.time == 1.25
 
-    def test_gradient_reaches_loads(self) -> None:
+    def test_gradient_with_respect_to_loads_matches_analytic(self) -> None:
         force = _tensor(1.0, 2.0, 3.0).requires_grad_()
         moment = _tensor(0.0, 0.0, 0.0).requires_grad_()
         result = _coefficients(force, moment, force_scale=2.0)

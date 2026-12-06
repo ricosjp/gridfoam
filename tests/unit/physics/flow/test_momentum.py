@@ -129,22 +129,16 @@ def _step_ready(velocity: CellField, dt: float) -> CellField:
 
 
 class TestErrorHandling:
-    def test_velocity_must_be_named_u(self, schemes: FvDiscretization) -> None:
-        grid = make_grid()
-        equation = _equation(schemes, grid)
-        with pytest.raises(ValueError, match="requires the field name U"):
-            equation.assemble(_velocity(grid, name="V"))
-
-    def test_unnamed_velocity_is_rejected(
-        self, schemes: FvDiscretization
+    @pytest.mark.parametrize("name", ["V", ""], ids=["other", "unnamed"])
+    def test_velocity_not_named_u_is_rejected(
+        self, schemes: FvDiscretization, name: str
     ) -> None:
         grid = make_grid()
         equation = _equation(schemes, grid)
-        field = _velocity(grid).with_name(FieldName(""))
         with pytest.raises(ValueError, match="requires the field name U"):
-            equation.assemble(field)
+            equation.assemble(_velocity(grid).with_name(FieldName(name)))
 
-    def test_velocity_dimension_is_checked(
+    def test_dimensionless_velocity_is_rejected(
         self, schemes: FvDiscretization
     ) -> None:
         grid = make_grid()
@@ -152,14 +146,16 @@ class TestErrorHandling:
         with pytest.raises(DimensionMismatchError):
             equation.assemble(_velocity(grid).with_dimension(dimless))
 
-    def test_flux_dimension_is_checked(self, schemes: FvDiscretization) -> None:
+    def test_dimensionless_flux_is_rejected(
+        self, schemes: FvDiscretization
+    ) -> None:
         grid = make_grid()
         phi = _phi(grid).with_dimension(dimless)
         equation = _equation(schemes, grid, phi=phi)
         with pytest.raises(DimensionMismatchError):
             equation.assemble(_velocity(grid))
 
-    def test_viscosity_field_dimension_is_checked(
+    def test_dimensionless_viscosity_field_is_rejected(
         self, schemes: FvDiscretization
     ) -> None:
         grid = make_grid()
@@ -189,7 +185,7 @@ class TestNumerics:
         terms = _equation(schemes, grid).assemble(velocity, TimeLevel(0.1))
         assert set(terms) == _MOMENTUM_TERMS
 
-    def test_equation_identity_selects_the_momentum_weights(
+    def test_equation_is_named_momentum(
         self, schemes: FvDiscretization
     ) -> None:
         assert _equation(schemes, make_grid()).name is EquationName.MOMENTUM
@@ -227,7 +223,7 @@ class TestNumerics:
             matrix.residual(velocity.data), torch.zeros_like(data)
         )
 
-    def test_diffusion_adds_to_the_diagonal(
+    def test_viscosity_increases_the_diagonal(
         self, schemes: FvDiscretization
     ) -> None:
         grid = make_grid()
@@ -240,7 +236,9 @@ class TestNumerics:
         )
         assert torch.all(diffusive.D() > inviscid.D())
 
-    def test_weights_default_to_one(self, schemes: FvDiscretization) -> None:
+    def test_unit_weight_leaves_the_matrix_unchanged(
+        self, schemes: FvDiscretization
+    ) -> None:
         grid = make_grid()
         velocity = _step_ready(_velocity(grid), 0.1)
         weighted = _weighted(
@@ -255,7 +253,7 @@ class TestNumerics:
         plain = _weighted(schemes, grid).matrix(velocity, TimeLevel(0.1))
         torch.testing.assert_close(weighted.D(), plain.D())
 
-    def test_weights_scale_their_term_only(
+    def test_zero_diffusion_weights_leave_only_the_time_derivative(
         self, schemes: FvDiscretization
     ) -> None:
         grid = make_grid()

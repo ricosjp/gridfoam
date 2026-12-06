@@ -70,7 +70,7 @@ def _solved(grid: AxisProjectedGrid) -> Tensor:
 class TestErrorHandling:
     """An equation with no terms cannot be summed."""
 
-    def test_weighted_sum_rejects_an_empty_equation(self) -> None:
+    def test_weighted_sum_of_empty_equation_raises(self) -> None:
         with pytest.raises(ValueError, match="no terms"):
             weighted_sum(EquationName.TEMPERATURE, {}, {})
 
@@ -87,9 +87,10 @@ class TestNumerics:
             (None, True, 0.4),
         ],
     )
-    def test_relaxation_lookup(
+    def test_relaxation_factor_lookup_by_name_and_final(
         self, name: str | None, final: bool, expected: float | None
     ) -> None:
+        """A final solve reads only ``<name>Final``; no name means ``field``."""
         table = {"T": 0.7, "TFinal": 0.9, "fieldFinal": 0.4}
         assert find_relaxation_factor(table, name, final=final) == expected
 
@@ -100,7 +101,7 @@ class TestNumerics:
         expected = volume * (0.5 * 1.0 + 3.0)
         torch.testing.assert_close(_weighted_diagonal(cartesian_grid), expected)
 
-    def test_diagonal_solve_recovers_the_source(
+    def test_diagonal_solve_returns_source_over_volume(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         old = torch.linspace(

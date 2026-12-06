@@ -116,7 +116,8 @@ class TestNumerics:
         assert result.requires_grad
         torch.testing.assert_close(result.detach(), expected)
 
-    def test_source_only_gradient(self) -> None:
+    def test_source_only_gradient_is_transposed_solve(self) -> None:
+        """Only the source requires grad; coefficients are constants."""
         matrix = _matrix(make_grid())
         system = LduSystem.from_matrix(matrix)
         source = matrix.source.clone().requires_grad_(True)

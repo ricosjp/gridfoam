@@ -29,7 +29,9 @@ class TestErrorHandling:
             ("domain:nope", "unknown domain boundary"),
         ],
     )
-    def test_parse_patch_text(self, entry: object, match: str) -> None:
+    def test_rejects_invalid_patch_text(
+        self, entry: object, match: str
+    ) -> None:
         with pytest.raises(ValueError, match=match):
             parse_patch_text(entry)
 
@@ -41,24 +43,26 @@ class TestErrorHandling:
             ("re:wall", "reserved prefix"),
         ],
     )
-    def test_mesh_label_prefix(self, label: str, match: str) -> None:
+    def test_rejects_empty_or_reserved_mesh_label(
+        self, label: str, match: str
+    ) -> None:
         with pytest.raises(ValueError, match=match):
             require_mesh_patch_label(label)
 
-    def test_regex_matches_nothing(self) -> None:
+    def test_regex_matching_nothing_raises(self) -> None:
         with pytest.raises(ValueError, match="matched no mesh patches"):
             RegexPatch("nope").match_labels(_MESH)
 
-    def test_label_not_on_the_mesh(self) -> None:
+    def test_rejects_label_not_on_the_mesh(self) -> None:
         with pytest.raises(ValueError, match="not on the mesh"):
             expand_patch_names(["missing"], _MESH)
 
-    def test_reserved_prefix_in_the_mesh_list(self) -> None:
+    def test_rejects_reserved_prefix_in_mesh_list(self) -> None:
         with pytest.raises(ValueError, match="reserved prefix"):
             expand_patch_names([], ["re:wall"])
 
     @pytest.mark.untyped_input
-    def test_mesh_entry_must_be_a_string_or_domain_face(self) -> None:
+    def test_rejects_mesh_entry_of_other_type(self) -> None:
         with pytest.raises(ValueError, match="must be a str"):
             expand_patch_names([], [1])  # pyrefly: ignore [bad-argument-type]
 
@@ -66,7 +70,7 @@ class TestErrorHandling:
 class TestNumerics:
     """Classified selectors and deduplicated expansion."""
 
-    def test_classify_label_regex_and_domain_face(self) -> None:
+    def test_text_is_classified_as_label_regex_or_domain_face(self) -> None:
         assert parse_patch_text("inlet") == "inlet"
         regex = parse_patch_text("re:wall_.*")
         assert isinstance(regex, RegexPatch)
@@ -74,16 +78,16 @@ class TestNumerics:
         assert str(regex) == "re:wall_.*"
         assert parse_patch_text("domain:xMinus") is DomainBoundaryPatch.X_MINUS
 
-    def test_classified_values_pass_through(self) -> None:
+    def test_classified_values_are_returned_unchanged(self) -> None:
         regex = RegexPatch("wall_.*")
         assert parse_patch_text(regex) is regex
         face = DomainBoundaryPatch.Y_PLUS
         assert parse_patch_text(face) is face
 
-    def test_require_plain_label(self) -> None:
+    def test_plain_mesh_label_is_accepted(self) -> None:
         assert require_mesh_patch_label("inlet") == "inlet"
 
-    def test_regex_uses_mesh_order(self) -> None:
+    def test_regex_matches_in_mesh_order(self) -> None:
         assert RegexPatch("wall_.*").match_labels(_MESH) == ["wall_1", "wall_2"]
 
     def test_expand_deduplicates_in_entry_order(self) -> None:
@@ -118,5 +122,7 @@ class TestNumerics:
             ("p)", True),
         ],
     )
-    def test_solver_key_pattern(self, key: str, pattern: bool) -> None:
+    def test_regex_metacharacters_mark_a_name_pattern(
+        self, key: str, pattern: bool
+    ) -> None:
         assert is_name_pattern(key) is pattern

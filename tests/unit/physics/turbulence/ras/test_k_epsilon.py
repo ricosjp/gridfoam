@@ -68,7 +68,7 @@ def _realizable(
 
 class TestErrorHandling:
     @pytest.mark.parametrize("name", ["k", "epsilon"])
-    def test_both_transported_fields_are_required(
+    def test_missing_transported_field_is_rejected(
         self,
         flow: ShearFlow,
         schemes: FvDiscretization,
@@ -85,7 +85,7 @@ class TestErrorHandling:
             with pytest.raises(ValueError, match=f"{name} must be a scalar"):
                 model.correct(flow.velocity(), flow.phi(), state)
 
-    def test_fields_must_be_named_as_the_equations_expect(
+    def test_field_stored_under_another_name_is_rejected(
         self,
         flow: ShearFlow,
         schemes: FvDiscretization,
@@ -128,7 +128,7 @@ class TestNumerics:
             out.transported[K].data, _uniform(grid, k_new)
         )
 
-    def test_standard_model_rebuilds_the_eddy_viscosity(
+    def test_standard_model_rebuilds_nut_from_the_new_fields(
         self,
         flow: ShearFlow,
         schemes: FvDiscretization,
@@ -266,7 +266,7 @@ class TestNumerics:
     @pytest.mark.parametrize(
         ("rate", "c1"), [(0.1, 0.43), (10.0, 18.75 / 23.75)]
     )
-    def test_realizable_strain_factor_limits(
+    def test_realizable_c1_is_floored_at_low_strain_and_grows_with_strain(
         self,
         flow: ShearFlow,
         schemes: FvDiscretization,

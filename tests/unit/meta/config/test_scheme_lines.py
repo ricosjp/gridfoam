@@ -25,7 +25,7 @@ from gridfoam.meta.enums import (
 class TestErrorHandling:
     """Unknown names, extra tokens and coefficients outside ``[0, 1]``."""
 
-    def test_empty_line(self) -> None:
+    def test_rejects_empty_line(self) -> None:
         with pytest.raises(ValueError, match="scheme entry is empty"):
             parse_ddt((), "ddtSchemes default")
 
@@ -39,16 +39,20 @@ class TestErrorHandling:
             (("noSuchScheme",), "unknown scheme"),
         ],
     )
-    def test_ddt(self, tokens: tuple[str, ...], match: str) -> None:
+    def test_rejects_invalid_ddt_line(
+        self, tokens: tuple[str, ...], match: str
+    ) -> None:
         with pytest.raises(ValueError, match=match):
             parse_ddt(tokens, "ddtSchemes default")
 
-    def test_bad_cell_limited_coefficient_raises(self) -> None:
+    def test_cell_limited_coefficient_outside_unit_interval_raises(
+        self,
+    ) -> None:
         """A recognised limiter with a bad coefficient is not 'unknown'."""
         with pytest.raises(ValueError, match="in \\[0, 1\\]"):
             parse_grad(("cellLimited", "Gauss", "linear", "1.5"), "grad")
 
-    def test_unrecognised_gradient_line(self) -> None:
+    def test_rejects_cell_limited_with_extra_coefficient(self) -> None:
         with pytest.raises(ValueError, match="unknown gradient scheme"):
             parse_grad(
                 ("cellLimited", "Gauss", "linear", "0.5", "0.25"), "grad"
@@ -64,11 +68,13 @@ class TestErrorHandling:
             (("not a scheme",), "unknown scheme"),
         ],
     )
-    def test_div(self, tokens: tuple[str, ...], match: str) -> None:
+    def test_rejects_invalid_div_line(
+        self, tokens: tuple[str, ...], match: str
+    ) -> None:
         with pytest.raises(ValueError, match=match):
             parse_div(tokens, "divSchemes default")
 
-    def test_div_gradient_that_cannot_be_read(self) -> None:
+    def test_rejects_unreadable_inline_div_gradient(self) -> None:
         with pytest.raises(ValueError, match="cannot read gradient scheme"):
             parse_div(("Gauss", "linearUpwind", "foo", "bar"), "div")
 
@@ -80,7 +86,9 @@ class TestErrorHandling:
             (("Gauss", "linear", "limited", "1.5"), "in \\[0, 1\\]"),
         ],
     )
-    def test_laplacian(self, tokens: tuple[str, ...], match: str) -> None:
+    def test_rejects_invalid_laplacian_line(
+        self, tokens: tuple[str, ...], match: str
+    ) -> None:
         with pytest.raises(ValueError, match=match):
             parse_laplacian(tokens, "laplacianSchemes default")
 
@@ -92,7 +100,9 @@ class TestErrorHandling:
             (("limited", "0.2", "0.3"), "one coefficient"),
         ],
     )
-    def test_sn_grad(self, tokens: tuple[str, ...], match: str) -> None:
+    def test_rejects_invalid_sn_grad_line(
+        self, tokens: tuple[str, ...], match: str
+    ) -> None:
         with pytest.raises(ValueError, match=match):
             parse_sn_grad(tokens, "snGradSchemes default")
 
@@ -103,7 +113,9 @@ class TestNumerics:
     @pytest.mark.parametrize(
         "name", ["Euler", "backward", "steadyState", "localEuler"]
     )
-    def test_standalone_ddt(self, name: str) -> None:
+    def test_standalone_ddt_has_unit_off_centre_coefficient(
+        self, name: str
+    ) -> None:
         parsed = parse_ddt((name,), "ddt")
         assert parsed.scheme is DdtScheme(name)
         assert parsed.oc_coeff == pytest.approx(1.0)
@@ -154,7 +166,7 @@ class TestNumerics:
             ),
         ],
     )
-    def test_grad(
+    def test_grad_scheme_coefficient_and_base(
         self,
         tokens: tuple[str, ...],
         scheme: GradScheme,
@@ -171,18 +183,18 @@ class TestNumerics:
         assert try_parse_grad(("grad(U)",), "div") is None
         assert try_parse_grad((), "div") is None
 
-    def test_limited_linear_v_is_the_longer_prefix(self) -> None:
+    def test_limited_linear_v_is_not_read_as_limited_linear(self) -> None:
         parsed = parse_div(("Gauss", "limitedLinearV", "0.25"), "div")
         assert parsed.scheme is DivScheme.GAUSS_LIMITED_LINEAR_V
         assert parsed.coeff == pytest.approx(0.25)
         assert parsed.bounded is False
 
-    def test_bounded_upwind(self) -> None:
+    def test_bounded_prefix_sets_bounded_flag(self) -> None:
         parsed = parse_div(("bounded", "Gauss", "upwind"), "div")
         assert parsed.scheme is DivScheme.GAUSS_UPWIND
         assert parsed.bounded is True
 
-    def test_inline_upwind_gradient(self) -> None:
+    def test_inline_gradient_scheme_is_parsed(self) -> None:
         parsed = parse_div(("Gauss", "linearUpwind", "leastSquares"), "div")
         assert parsed.scheme is DivScheme.GAUSS_LINEAR_UPWIND
         assert parsed.grad_scheme is GradScheme.LEAST_SQUARES
@@ -228,7 +240,7 @@ class TestNumerics:
             ),
         ],
     )
-    def test_laplacian(
+    def test_laplacian_scheme_and_correction_coefficient(
         self,
         tokens: tuple[str, ...],
         scheme: LaplacianScheme,
@@ -250,7 +262,9 @@ class TestNumerics:
             (("limited", "corrected"), 0.5),
         ],
     )
-    def test_sn_grad(self, tokens: tuple[str, ...], coeff: float) -> None:
+    def test_sn_grad_coefficient_is_explicit_or_half(
+        self, tokens: tuple[str, ...], coeff: float
+    ) -> None:
         parsed = parse_sn_grad(tokens, "snGrad")
         assert parsed.scheme is SnGradScheme(tokens[0])
         assert parsed.coeff == pytest.approx(coeff)

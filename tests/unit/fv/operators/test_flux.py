@@ -42,7 +42,7 @@ def _internal_flux(grid: AxisProjectedGrid) -> Tensor:
 class TestErrorHandling:
     """``fvc::flux`` is defined for a vector of length 3."""
 
-    def test_scalar_velocity_is_rejected(self) -> None:
+    def test_scalar_velocity_raises(self) -> None:
         grid = make_grid()
         field = CellField.zeros(grid, dimless, name=field_name("U"))
         with pytest.raises(ValueError, match="component shape"):
@@ -52,7 +52,7 @@ class TestErrorHandling:
 class TestNumerics:
     """A unit velocity produces the face area's x component."""
 
-    def test_internal_and_boundary_flux(self) -> None:
+    def test_unit_velocity_flux_is_face_area_x_component(self) -> None:
         grid = make_grid()
         phi = flux(_unit_velocity(grid))
         assert phi.name == PHI

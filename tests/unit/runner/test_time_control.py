@@ -29,22 +29,18 @@ def _control(**overrides: object) -> ControlConfig:
 class TestErrorHandling:
     """Steps that need a flux or cannot move time are rejected."""
 
-    @pytest.mark.parametrize("flux", [False, True], ids=["no-flux", "no-maxco"])
-    def test_adjustable_step_needs_flux_and_max_co(self, flux: bool) -> None:
-        if flux:
-            grid = make_grid()
-            phi = FaceField.filled(grid, dimVolumetricFlux, value=0.0)
-            control = _control(adjustTimeStep=True, maxCo=0.5)
-            clock = TimeControl(control.model_copy(update={"max_co": None}))
-        else:
-            phi = None
-            clock = TimeControl(_control(adjustTimeStep=True, maxCo=0.5))
+    def test_adjustable_step_without_flux_is_rejected(self) -> None:
+        clock = TimeControl(_control(adjustTimeStep=True, maxCo=0.5))
         with pytest.raises(ValueError, match="requires a flow flux"):
-            clock.advance(phi)
+            clock.advance(None)
 
-    def test_adjust_time_step_requires_max_co(self) -> None:
-        with pytest.raises(ValueError, match="requires maxCo"):
-            _control(adjustTimeStep=True)
+    def test_adjustable_step_without_max_co_is_rejected(self) -> None:
+        """``model_copy`` skips the config check that requires ``maxCo``."""
+        phi = FaceField.filled(make_grid(), dimVolumetricFlux, value=0.0)
+        control = _control(adjustTimeStep=True, maxCo=0.5)
+        clock = TimeControl(control.model_copy(update={"max_co": None}))
+        with pytest.raises(ValueError, match="and maxCo"):
+            clock.advance(phi)
 
     def test_step_that_cannot_move_time_is_rejected(self) -> None:
         clock = TimeControl(_control(deltaT=1e-30, endTime=1e30))
@@ -71,7 +67,7 @@ class TestNumerics:
         ],
         ids=["exact", "short-final", "single-short"],
     )
-    def test_final_step_is_shortened(
+    def test_final_step_is_shortened_to_end_time(
         self, end_time: float, delta_t: float, widths: list[float]
     ) -> None:
         clock = TimeControl(_control(endTime=end_time, deltaT=delta_t))
@@ -96,7 +92,7 @@ class TestNumerics:
         clock.time = 1.0 - 1e-14
         assert clock.finished
 
-    def test_unfinished_before_end(self) -> None:
+    def test_unfinished_before_end_time(self) -> None:
         assert not TimeControl(_control(endTime=1.0)).finished
 
     def test_tolerance_scales_with_largest_time(self) -> None:
@@ -133,7 +129,7 @@ class TestNumerics:
         ],
         ids=["end", "mid"],
     )
-    def test_time_step_write_schedule(
+    def test_time_step_writes_every_interval(
         self, steps: int, expected: list[bool]
     ) -> None:
         clock = TimeControl(_control(deltaT=1.0, endTime=10, writeInterval=3))

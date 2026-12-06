@@ -136,7 +136,7 @@ class TestNumerics:
             matrix.source, torch.zeros_like(matrix.source)
         )
 
-    def test_matrix_has_no_implicit_part(
+    def test_viscous_stress_matrix_has_no_implicit_part(
         self, schemes: FvDiscretization
     ) -> None:
         grid = make_grid()
@@ -146,7 +146,7 @@ class TestNumerics:
         torch.testing.assert_close(matrix.D(), torch.zeros_like(matrix.D()))
 
     @pytest.mark.parametrize("nu", [0.5, 1.0, 3.0])
-    def test_source_is_minus_volume_times_the_divergence(
+    def test_viscous_source_is_minus_volume_times_the_divergence(
         self, schemes: FvDiscretization, nu: float
     ) -> None:
         # div(nu*dev2(T(grad U))) for U = (x^2, 0, 0) is (2/3) nu x-hat.
@@ -159,7 +159,7 @@ class TestNumerics:
         expected[:, 0] = -grid.cell_volumes[mask] * (2.0 / 3.0) * nu
         torch.testing.assert_close(matrix.source[mask], expected)
 
-    def test_viscosity_field_scales_the_stress_cell_by_cell(
+    def test_variable_viscosity_adds_its_gradient_term(
         self, schemes: FvDiscretization
     ) -> None:
         # nu = 1 + x gives div = nu*(2/3) + dnu/dx * (2x/3), x-component.
@@ -176,7 +176,7 @@ class TestNumerics:
             matrix.source[mask, 0], expected, rtol=0.0, atol=1e-3
         )
 
-    def test_trace_free_flow_keeps_the_divergence_free_stress(
+    def test_rigid_rotation_has_no_viscous_stress_divergence(
         self, schemes: FvDiscretization
     ) -> None:
         # Rigid rotation has an antisymmetric gradient: dev2(T(grad)) = T.

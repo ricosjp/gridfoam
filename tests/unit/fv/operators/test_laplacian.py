@@ -132,12 +132,12 @@ class TestErrorHandling:
     """Diffusivity rank and finiteness."""
 
     @pytest.mark.parametrize("gamma", [math.nan, math.inf, -math.inf])
-    def test_nonfinite_diffusivity(self, gamma: float) -> None:
+    def test_nonfinite_scalar_diffusivity_raises(self, gamma: float) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match="finite"):
             laplacian(gamma, linear_scalar_field(grid))
 
-    def test_vector_diffusivity_is_rejected(self) -> None:
+    def test_vector_diffusivity_raises(self) -> None:
         grid = make_grid()
         gamma = linear_scalar_field(grid).with_data(
             torch.zeros(grid.num_cells, 3, dtype=grid.dtype, device=grid.device)
@@ -145,7 +145,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="scalar"):
             laplacian(gamma, linear_scalar_field(grid))
 
-    def test_nonfinite_field_diffusivity(self) -> None:
+    def test_nonfinite_field_diffusivity_raises(self) -> None:
         grid = make_grid()
         gamma = linear_scalar_field(grid)
         data = torch.ones(grid.num_cells, dtype=grid.dtype, device=grid.device)
@@ -170,9 +170,10 @@ class TestNumerics:
         values = fvc_laplacian(linear_scalar_field(grid, slope=0.0), scheme)
         torch.testing.assert_close(values, torch.zeros_like(values))
 
-    def test_harmonic_and_linear_agree_for_a_constant(
+    def test_harmonic_and_linear_agree_for_constant_diffusivity(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
+        """Harmonic face diffusivity equals the linear one when uniform."""
         field = linear_scalar_field(cartesian_grid)
         linear = laplacian(1.0, field, LaplacianScheme.GAUSS_LINEAR_CORRECTED)
         harmonic = laplacian(

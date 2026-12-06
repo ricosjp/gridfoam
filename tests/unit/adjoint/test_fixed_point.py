@@ -78,11 +78,11 @@ class _NotFixedPoint(IAdjointProblem):
 class TestErrorHandling:
     """Invalid problems and non-converging iterations are reported."""
 
-    def test_requires_a_fixed_point_problem(self) -> None:
+    def test_non_fixed_point_problem_is_rejected(self) -> None:
         with pytest.raises(TypeError, match="fixed-point problem"):
             _method().solve(_NotFixedPoint(), (_scalar(1.0),))
 
-    def test_parameters_must_be_floating_point(self) -> None:
+    def test_integer_parameters_are_rejected(self) -> None:
         with pytest.raises(ValueError, match="floating-point"):
             _method().solve(_affine(0.5), (torch.tensor(1),))
 
@@ -94,29 +94,32 @@ class TestErrorHandling:
         ],
         ids=["empty", "integer"],
     )
-    def test_state_must_be_floating_tensors(
+    def test_empty_or_integer_state_is_rejected(
         self, initial: Callable[[TensorState], TensorState]
     ) -> None:
         problem = _Map(lambda state, params: state, initial)
         with pytest.raises(ValueError, match="nonempty tuple of floating"):
             _method().solve(problem, (_scalar(1.0),))
 
-    def test_divergent_forward_iteration(self) -> None:
-        method = FixedPointAdjoint(forward=IterationControl(max_iterations=20))
+    @pytest.mark.parametrize(
+        ("contraction", "limit"),
+        [(-1.0, 20), (0.9, 3)],
+        ids=["oscillating", "slow"],
+    )
+    def test_forward_iteration_stops_at_its_limit(
+        self, contraction: float, limit: int
+    ) -> None:
+        """``a = -1`` never converges; ``a = 0.9`` needs more than 3 steps."""
+        method = FixedPointAdjoint(
+            forward=IterationControl(max_iterations=limit, atol=1e-12, rtol=0)
+        )
         with pytest.raises(AdjointConvergenceError) as caught:
-            method.solve(_affine(-1.0), (_scalar(1.0),))
+            method.solve(_affine(contraction), (_scalar(1.0),))
         assert caught.value.stage == "forward fixed point"
-        assert caught.value.report.iterations == 20
+        assert caught.value.report.iterations == limit
         assert not caught.value.report.converged
 
-    def test_slow_forward_iteration_hits_the_limit(self) -> None:
-        method = FixedPointAdjoint(
-            forward=IterationControl(max_iterations=3, atol=1e-12, rtol=0)
-        )
-        with pytest.raises(AdjointConvergenceError, match="forward"):
-            method.solve(_affine(0.9), (_scalar(1.0),))
-
-    def test_changing_state_layout(self) -> None:
+    def test_step_that_changes_the_layout_is_rejected(self) -> None:
         problem = _Map(
             lambda state, params: (state[0], state[0]),
             lambda params: (torch.zeros(1, dtype=DTYPE),),
@@ -124,7 +127,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="layout changed"):
             _method().solve(problem, (_scalar(1.0),))
 
-    def test_nonfinite_state(self) -> None:
+    def test_nonfinite_iterate_raises_floating_point_error(self) -> None:
         problem = _Map(
             lambda state, params: (state[0] * torch.nan,),
             lambda params: (torch.ones(1, dtype=DTYPE),),
@@ -132,7 +135,7 @@ class TestErrorHandling:
         with pytest.raises(FloatingPointError):
             _method().solve(problem, (_scalar(1.0),))
 
-    def test_adjoint_iteration_hits_its_limit(self) -> None:
+    def test_adjoint_iteration_stops_at_its_limit(self) -> None:
         method = FixedPointAdjoint(
             forward=TIGHT,
             backward=IterationControl(max_iterations=2, atol=1e-14, rtol=0),
@@ -142,7 +145,7 @@ class TestErrorHandling:
             result.state[0].backward()
         assert caught.value.stage == "adjoint fixed point"
 
-    def test_second_derivatives_are_not_supported(self) -> None:
+    def test_second_derivatives_are_rejected(self) -> None:
         theta = _scalar(1.0)
         result = _method().solve(_affine(0.5), (theta,))
         with pytest.raises(NotImplementedError, match="first derivatives"):
@@ -153,7 +156,7 @@ class TestNumerics:
     """Fixed points, derivatives and iteration reports."""
 
     @pytest.mark.parametrize("contraction", [0.0, 0.5, -0.6, 0.8])
-    def test_scalar_fixed_point_and_derivative(
+    def test_affine_fixed_point_and_derivative_match_closed_form(
         self, contraction: float
     ) -> None:
         theta = _scalar(2.0)
@@ -163,7 +166,7 @@ class TestNumerics:
         state.backward()
         assert _as_float(theta.grad) == pytest.approx(1.0 / (1.0 - contraction))
 
-    def test_vector_fixed_point_and_vjp(self) -> None:
+    def test_linear_fixed_point_and_vjp_match_dense_solve(self) -> None:
         a = torch.tensor([[0.2, 0.1], [-0.3, 0.4]], dtype=DTYPE)
         b = torch.tensor([[1.0, 0.5], [0.0, 2.0]], dtype=DTYPE)
         weights = torch.tensor([0.7, -1.3], dtype=DTYPE)
@@ -199,7 +202,7 @@ class TestNumerics:
         )
         assert _as_float(theta.grad) == pytest.approx(finite, rel=1e-6)
 
-    def test_multiple_state_blocks_and_parameters(self) -> None:
+    def test_coupled_blocks_and_parameters_match_closed_form(self) -> None:
         def step(state: TensorState, params: TensorState) -> TensorState:
             x, y = state
             alpha, beta = params
@@ -240,7 +243,7 @@ class TestNumerics:
         (state,) = _method().solve(problem, (_scalar(1.0, grad=False),)).state
         assert float(state) == pytest.approx(2.0)
 
-    def test_loss_gradient_through_explicit_dependence(self) -> None:
+    def test_loss_gradient_includes_explicit_parameter_dependence(self) -> None:
         theta = _scalar(1.0)
         (state,) = _method().solve(_affine(0.5), (theta,)).state
         loss = state * state + 3.0 * theta
@@ -248,7 +251,7 @@ class TestNumerics:
         # d/dtheta (x*^2 + 3 theta) with x* = 2 theta
         assert _as_float(theta.grad) == pytest.approx(2.0 * 2.0 * 2.0 + 3.0)
 
-    def test_forward_report_records_convergence(self) -> None:
+    def test_forward_report_records_convergence_before_backward(self) -> None:
         result = _method().solve(_affine(0.5), (_scalar(1.0),))
         report = result.diagnostics.forward
         assert report.converged

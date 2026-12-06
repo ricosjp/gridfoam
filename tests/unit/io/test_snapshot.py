@@ -40,6 +40,14 @@ def _velocity(grid: AxisProjectedGrid, values: Tensor) -> CellField:
     return CellField(grid, values, dimVelocity, name=field_name("U"))
 
 
+def _fluxel_mesh() -> fluxel.CfdAxisProjectedMesh:
+    return fluxel.FluxelManager(
+        fluxel.BoundingBox((0.0, 0.0, 0.0), (1.0, 1.0, 0.1)),
+        (2, 2, 1),
+        0,
+    ).build_axis_projected_mesh(None, 0, [])
+
+
 def _rewrite_metadata(path: Path, **updates: object) -> None:
     with np.load(path) as payload:
         metadata = json.loads(str(payload["metadata"].item()))
@@ -61,13 +69,13 @@ class TestErrorHandling:
             (0, float("inf"), 0, "finite"),
         ],
     )
-    def test_record(
+    def test_record_rejects_negative_ids_and_non_finite_time(
         self, index: int, time: float, grid_id: int, match: str
     ) -> None:
         with pytest.raises(ValueError, match=match):
             SnapshotRecord(index, time, grid_id, False)
 
-    def test_fields_must_share_one_grid(self, tmp_path: Path) -> None:
+    def test_rejects_fields_on_different_grids(self, tmp_path: Path) -> None:
         first = make_grid((2, 2, 1))
         second = make_grid((2, 2, 1))
         fields = {
@@ -77,7 +85,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="same grid"):
             write_field_snapshot(_output(tmp_path), fields, 0, 0.0, grid_id=0)
 
-    def test_refuses_to_replace_an_archive(self, tmp_path: Path) -> None:
+    def test_refuses_to_replace_a_field_archive(self, tmp_path: Path) -> None:
         output = _output(tmp_path, overwrite=False)
         grid = make_grid((2, 2, 1))
         cell = CellField.uniform(grid, 1.0, dimless)
@@ -89,19 +97,26 @@ class TestErrorHandling:
                 output, {field_name("psi"): cell}, 0, 1.0, grid_id=0
             )
 
+    def test_refuses_to_replace_a_mesh_archive(self, tmp_path: Path) -> None:
+        mesh = _fluxel_mesh()
+        output = _output(tmp_path, overwrite=False)
+        write_fluxel_mesh_snapshot(output, mesh, 0)
+        with pytest.raises(FileExistsError):
+            write_fluxel_mesh_snapshot(output, mesh, 0)
+
     def test_refuses_to_replace_the_series(self, tmp_path: Path) -> None:
         output = _output(tmp_path, overwrite=False)
         start_snapshot_series(output)
         with pytest.raises(FileExistsError):
             start_snapshot_series(output)
 
-    def test_series_belongs_to_one_base_name(self, tmp_path: Path) -> None:
+    def test_rejects_series_of_another_base_name(self, tmp_path: Path) -> None:
         start_snapshot_series(_output(tmp_path))
         other = OutputConfig(output_dir=tmp_path, base_name="other")
         with pytest.raises(ValueError, match="belongs to 'run'"):
             read_snapshot_series(other)
 
-    def test_malformed_series_record(self, tmp_path: Path) -> None:
+    def test_rejects_invalid_record_in_series(self, tmp_path: Path) -> None:
         output = _output(tmp_path)
         path = start_snapshot_series(output)
         with path.open("a", encoding="utf-8") as stream:
@@ -119,7 +134,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="nonnegative"):
             read_snapshot_series(output)
 
-    def test_unsupported_format(self, tmp_path: Path) -> None:
+    def test_rejects_unsupported_format_version(self, tmp_path: Path) -> None:
         grid = make_grid((2, 2, 1))
         cell = CellField.uniform(grid, 1.0, dimless)
         path = write_field_snapshot(
@@ -133,7 +148,9 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="unsupported snapshot"):
             read_field_snapshot(path)
 
-    def test_inconsistent_face_flag(self, tmp_path: Path) -> None:
+    def test_rejects_face_flag_without_face_metadata(
+        self, tmp_path: Path
+    ) -> None:
         """``has_faces`` has to agree with the face metadata list."""
         grid = make_grid((2, 2, 1))
         cell = CellField.uniform(grid, 1.0, dimless)
@@ -154,7 +171,7 @@ class TestErrorHandling:
 class TestNumerics:
     """Round-tripped arrays, dimensions and the latest series record."""
 
-    def test_cell_and_face_round_trip(self, tmp_path: Path) -> None:
+    def test_cell_and_face_fields_round_trip(self, tmp_path: Path) -> None:
         grid = make_grid((2, 2, 1))
         values = torch.arange(grid.num_cells * 3, dtype=grid.dtype).reshape(
             grid.num_cells, 3
@@ -190,7 +207,7 @@ class TestNumerics:
                 actual, expected.detach().cpu().numpy()
             )
 
-    def test_empty_cells_start_a_series(self, tmp_path: Path) -> None:
+    def test_empty_snapshot_starts_the_series(self, tmp_path: Path) -> None:
         output = _output(tmp_path)
         path = write_field_snapshot(output, {}, 0, 0.0, grid_id=0)
         loaded = read_field_snapshot(path)
@@ -220,12 +237,8 @@ class TestNumerics:
         assert records[0].grid_id == 2
         assert records[1].time == pytest.approx(1.25)
 
-    def test_mesh_arrays_match_the_fluxel_mesh(self, tmp_path: Path) -> None:
-        mesh = fluxel.FluxelManager(
-            fluxel.BoundingBox((0.0, 0.0, 0.0), (1.0, 1.0, 0.1)),
-            (2, 2, 1),
-            0,
-        ).build_axis_projected_mesh(None, 0, [])
+    def test_mesh_archive_stores_fluxel_arrays(self, tmp_path: Path) -> None:
+        mesh = _fluxel_mesh()
         path = write_fluxel_mesh_snapshot(_output(tmp_path), mesh, 3)
         assert path == tmp_path / "snapshots" / "grid_000003.npz"
         with np.load(path) as saved:
@@ -240,14 +253,3 @@ class TestNumerics:
                 np.asarray(mesh.ap.owner_bnd_normal),
             )
             assert "ap.is_immersed_face" in saved.files
-
-    def test_mesh_archive_is_not_replaced(self, tmp_path: Path) -> None:
-        mesh = fluxel.FluxelManager(
-            fluxel.BoundingBox((0.0, 0.0, 0.0), (1.0, 1.0, 0.1)),
-            (2, 2, 1),
-            0,
-        ).build_axis_projected_mesh(None, 0, [])
-        output = _output(tmp_path, overwrite=False)
-        write_fluxel_mesh_snapshot(output, mesh, 0)
-        with pytest.raises(FileExistsError):
-            write_fluxel_mesh_snapshot(output, mesh, 0)

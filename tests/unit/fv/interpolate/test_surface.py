@@ -31,21 +31,21 @@ def _linear_face_x(grid: AxisProjectedGrid) -> Tensor:
 class TestErrorHandling:
     """Limiters and upwind schemes that reject their arguments."""
 
-    def test_limited_coefficient_must_lie_in_unit_interval(self) -> None:
+    def test_limited_linear_coefficient_above_one_raises(self) -> None:
         grid = make_grid()
         field = linear_scalar_field(grid)
         flux = torch.ones(grid.internal.num_single_faces, dtype=grid.dtype)
         with pytest.raises(ValueError, match="limitedLinear"):
             owner_weight(field, flux, DivScheme.GAUSS_LIMITED_LINEAR, coeff=1.5)
 
-    def test_vector_limiter_rejects_a_scalar(self) -> None:
+    def test_vector_limiter_on_scalar_field_raises(self) -> None:
         grid = make_grid()
         field = linear_scalar_field(grid)
         flux = FaceField.filled(grid, dimless, 1.0, name=field_name("phi"))
         with pytest.raises(ValueError, match="vector field"):
             surface_interpolate(field, DivScheme.GAUSS_VAN_LEER_V, phi=flux)
 
-    def test_upwind_requires_a_scalar_flux(self) -> None:
+    def test_upwind_without_scalar_flux_raises(self) -> None:
         grid = make_grid()
         field = linear_scalar_field(grid)
         with pytest.raises(ValueError, match="face flux"):
@@ -70,7 +70,7 @@ class TestNumerics:
         donor_cells = internal.owner_s if sign > 0.0 else internal.neighbour_s
         torch.testing.assert_close(_upwind(grid, sign), field.data[donor_cells])
 
-    def test_linear_interpolation_matches_the_face_centre(self) -> None:
+    def test_linear_interpolation_of_x_is_face_centre_x(self) -> None:
         grid = make_grid()
         expected = grid.face_centers[grid.internal.single_idx, 0]
         torch.testing.assert_close(_linear_face_x(grid), expected)

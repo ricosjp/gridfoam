@@ -1,4 +1,4 @@
-"""Case-wide solver settings passed to every stage."""
+"""Time history, time levels and the case-wide ``SolverContext``."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def _solution() -> SolverProvider:
 
 
 class TestNumerics:
-    def test_history_is_replaced_not_mutated(self) -> None:
+    def test_history_with_memories_returns_new_read_only_history(self) -> None:
         start = TimeHistory.fresh((VELOCITY,))
         assert set(start.memories) == {VELOCITY}
         assert start.ddt_corr is None
@@ -71,7 +71,7 @@ class TestNumerics:
         assert time.r_delta_t is None
         assert dict(time.history.memories) == {}
 
-    def test_ddt_reads_the_history_of_the_unknown(self) -> None:
+    def test_time_level_ddt_reads_history_of_unknown(self) -> None:
         grid = make_grid()
         field = linear_scalar_field(grid).with_name(TEMPERATURE)
         archived = field.store_old_time(0.1, levels=2)
@@ -88,7 +88,7 @@ class TestNumerics:
         )
         torch.testing.assert_close(cn.diag, euler.diag)
 
-    def test_defaults_are_empty_and_read_only(self) -> None:
+    def test_solver_context_operators_default_empty_and_read_only(self) -> None:
         context = SolverContext(_scheme(), _solution())
         assert dict(context.operators) == {}
         with pytest.raises(TypeError):

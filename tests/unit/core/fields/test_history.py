@@ -37,7 +37,7 @@ class TestErrorHandling:
     """A nonzero archive requires a finite positive step."""
 
     @pytest.mark.parametrize("dt", [0.0, -0.5, math.inf, math.nan])
-    def test_nonpositive_step_is_rejected(
+    def test_nonpositive_or_nonfinite_step_raises(
         self, cartesian_grid: AxisProjectedGrid, dt: float
     ) -> None:
         field = CellField.zeros(cartesian_grid, dimless)
@@ -48,7 +48,7 @@ class TestErrorHandling:
 class TestNumerics:
     """Archived values and the depth requested by the caller."""
 
-    def test_two_levels_drop_the_oldest_step(
+    def test_two_levels_drop_oldest_step(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         field = _chain(cartesian_grid)
@@ -73,7 +73,7 @@ class TestNumerics:
         assert retained_old_time(field.old_time, 0) is None
         assert retained_old_time(None, 2) is None
 
-    def test_face_archive_keeps_the_face_values(
+    def test_face_archive_keeps_face_values(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         face = FaceField.filled(cartesian_grid, dimless, 4.0)

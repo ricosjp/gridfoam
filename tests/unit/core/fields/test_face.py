@@ -1,4 +1,4 @@
-"""Face-field packing, area contraction and arithmetic."""
+"""Face-field packing, patch access, area contraction and arithmetic."""
 
 from __future__ import annotations
 
@@ -35,18 +35,20 @@ def _area_x(grid: AxisProjectedGrid) -> Tensor:
 class TestErrorHandling:
     """Rejected packed rows, omitted shapes and foreign grids."""
 
-    def test_packed_row_count(self, cartesian_grid: AxisProjectedGrid) -> None:
+    def test_wrong_packed_row_count_raises(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
         packed = torch.zeros(3, dtype=cartesian_grid.dtype)
         with pytest.raises(ValueError, match="packed rows"):
             FaceField.from_packed(cartesian_grid, packed, dimless)
 
-    def test_from_faces_needs_a_component_shape(
+    def test_from_faces_without_values_or_shape_raises(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         with pytest.raises(ValueError, match="component_shape"):
             FaceField.from_faces(cartesian_grid, dimless)
 
-    def test_on_grid_rejects_a_different_face_count(
+    def test_on_grid_with_different_face_count_raises(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         field = FaceField.zeros(cartesian_grid, dimless)
@@ -55,6 +57,8 @@ class TestErrorHandling:
 
 
 class TestNumerics:
+    """Area magnitudes, packing, ``U · Sf`` and arithmetic."""
+
     def test_with_time_history_restores_what_arithmetic_drops(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
@@ -67,15 +71,21 @@ class TestNumerics:
         assert restored.delta_t0 == archived.delta_t0
         torch.testing.assert_close(restored.single, difference.single)
 
-    """Area magnitudes and ``U · Sf`` for a unit vector."""
+    def test_filled_sets_every_face(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        filled = FaceField.filled(cartesian_grid, dimless, 3.0)
+        torch.testing.assert_close(
+            filled.single, torch.full_like(filled.single, 3.0)
+        )
+        torch.testing.assert_close(
+            filled.domain, torch.full_like(filled.domain, 3.0)
+        )
 
-    def test_filled_value_and_area_magnitude(
+    def test_mag_sf_is_area_vector_norm(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         grid = cartesian_grid
-        filled = FaceField.filled(grid, dimless, 3.0)
-        three = torch.full_like(filled.single, 3.0)
-        torch.testing.assert_close(filled.single, three)
         areas = FaceField.mag_Sf(grid)
         torch.testing.assert_close(
             areas.single, torch.linalg.vector_norm(grid.internal.Sf_s, dim=1)
@@ -85,7 +95,9 @@ class TestNumerics:
             areas.domain, torch.linalg.vector_norm(domain, dim=1)
         )
 
-    def test_pack_round_trip(self, cartesian_grid: AxisProjectedGrid) -> None:
+    def test_pack_then_from_packed_round_trips(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
         grid = cartesian_grid
         single = torch.full(
             (grid.internal.num_single_faces,), 1.0, dtype=grid.dtype
@@ -102,19 +114,30 @@ class TestNumerics:
         torch.testing.assert_close(restored.single, single)
         torch.testing.assert_close(restored.domain, domain)
 
-    def test_unit_vector_contracts_to_the_x_area(
+    def test_unit_vector_contracts_to_x_area(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         grid = cartesian_grid
         torch.testing.assert_close(_flux_x(grid), _area_x(grid))
+
+    def test_sum_adds_face_values(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        grid = cartesian_grid
         summed = FaceField.filled(grid, dimless, 1.0) + FaceField.filled(
             grid, dimless, 2.0
         )
         torch.testing.assert_close(
             summed.single, torch.full_like(summed.single, 3.0)
         )
+
+    def test_scale_multiplies_values_and_drops_history(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
         scaled = (
-            FaceField.filled(grid, dimless, 3.0).store_old_time(0.1).scale(2.0)
+            FaceField.filled(cartesian_grid, dimless, 3.0)
+            .store_old_time(0.1)
+            .scale(2.0)
         )
         torch.testing.assert_close(
             scaled.domain, torch.full_like(scaled.domain, 6.0)
@@ -129,8 +152,7 @@ class TestNumerics:
         torch.testing.assert_close(moved.single, field.single)
         assert moved.grid is other
 
-    def test_patch_values_and_face_centres(self) -> None:
-        """A domain patch reads its own faces, at x = 0 for xMinus."""
+    def test_on_patch_reads_the_patch_faces(self) -> None:
         grid = make_grid()
         (patch,) = grid.patches[DomainBoundaryPatch.X_MINUS]
         field = FaceField.zeros(grid, dimless)
@@ -141,11 +163,6 @@ class TestNumerics:
             BoundaryKind.DOMAIN, FaceSide.OWNER, domain
         )
         torch.testing.assert_close(field.on_patch(patch), domain[patch.idx])
-        centres = patch.face_centers(grid.cell_centers)
-        assert centres.shape == (patch.idx.numel(), 3)
-        torch.testing.assert_close(
-            centres[:, 0], torch.zeros_like(centres[:, 0])
-        )
 
     @pytest.mark.gpu
     def test_area_contraction_matches_cuda(

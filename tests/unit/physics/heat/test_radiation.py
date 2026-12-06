@@ -6,6 +6,7 @@ import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import make_grid
+from tests.helpers.term_weights import assert_weights_partition, unit_weights
 from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import (
@@ -17,7 +18,8 @@ from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
-from gridfoam.equation.context import SolvePass, SolverContext
+from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
+from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.patch_name import PatchName
@@ -111,13 +113,15 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="unsupported radiation model"):
             create_radiation_state(make_grid(), config)
 
-    def test_incident_field_dimension_is_checked(self) -> None:
+    def test_dimensionless_incident_field_is_rejected_by_the_state(
+        self,
+    ) -> None:
         grid = make_grid()
         field = _incident(grid).with_dimension(dimless)
         with pytest.raises(DimensionMismatchError):
             create_radiation_state(grid, _config(), field)
 
-    def test_equation_checks_the_temperature_dimension(
+    def test_dimensionless_temperature_is_rejected_by_the_equation(
         self, schemes: FvDiscretization
     ) -> None:
         grid = make_grid()
@@ -125,7 +129,7 @@ class TestErrorHandling:
         with pytest.raises(DimensionMismatchError):
             RadiationEquation(_config(), field, _phi(grid), schemes)
 
-    def test_incident_field_must_be_named_g(
+    def test_incident_field_not_named_g_is_rejected(
         self, schemes: FvDiscretization
     ) -> None:
         grid = make_grid()
@@ -135,7 +139,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="requires the field name G"):
             equation.assemble(_incident(grid).with_name(FieldName("Q")))
 
-    def test_incident_field_dimension_is_checked_on_assembly(
+    def test_dimensionless_incident_field_is_rejected_on_assembly(
         self, schemes: FvDiscretization
     ) -> None:
         grid = make_grid()
@@ -145,7 +149,9 @@ class TestErrorHandling:
         with pytest.raises(DimensionMismatchError):
             equation.assemble(_incident(grid).with_dimension(dimless))
 
-    def test_temperature_source_requires_the_incident_name(self) -> None:
+    def test_temperature_source_rejects_an_incident_field_not_named_g(
+        self,
+    ) -> None:
         grid = make_grid()
         state = _state(grid, _config(), 1.0)
         state.G = state.G.with_name(FieldName("Q"))
@@ -157,10 +163,12 @@ class TestErrorHandling:
 
 class TestNumerics:
     @pytest.mark.parametrize("config", [None, _config(model="none")])
-    def test_radiation_is_off(self, config: RadiationConfig | None) -> None:
+    def test_disabled_radiation_has_no_state(
+        self, config: RadiationConfig | None
+    ) -> None:
         assert create_radiation_state(make_grid(), config) is None
 
-    def test_default_state_is_quiescent(self) -> None:
+    def test_default_state_has_zero_incident_radiation_and_flux(self) -> None:
         grid = make_grid()
         state = create_radiation_state(grid, _config())
         assert state is not None
@@ -172,7 +180,7 @@ class TestNumerics:
             state.qr.single, torch.zeros_like(state.qr.single)
         )
 
-    def test_supplied_field_is_stored(self) -> None:
+    def test_supplied_incident_field_is_stored_as_is(self) -> None:
         grid = make_grid()
         field = _incident(grid, 4.0)
         state = create_radiation_state(grid, _config(), field)
@@ -183,7 +191,7 @@ class TestNumerics:
         ("absorptivity", "scatter", "gamma"),
         [(1.0, 0.0, 1.0 / 3.0), (0.5, 0.5, 0.5), (0.0, 2.0, 0.5)],
     )
-    def test_diffusion_coefficient(
+    def test_diffusion_coefficient_is_the_reciprocal_extinction(
         self,
         schemes: FvDiscretization,
         absorptivity: float,
@@ -203,7 +211,7 @@ class TestNumerics:
             torch.full((grid.num_cells,), gamma, dtype=DTYPE),
         )
 
-    def test_diffusion_coefficient_stays_finite_without_extinction(
+    def test_diffusion_coefficient_is_large_but_finite_without_extinction(
         self, schemes: FvDiscretization
     ) -> None:
         grid = make_grid()
@@ -216,7 +224,7 @@ class TestNumerics:
         assert torch.isfinite(equation.gamma.data).all()
         assert torch.all(equation.gamma.data > 1e10)
 
-    def test_equation_terms_and_identity(
+    def test_equation_is_named_radiation_and_assembles_three_terms(
         self, schemes: FvDiscretization
     ) -> None:
         grid = make_grid()
@@ -231,7 +239,7 @@ class TestNumerics:
             source_name(FieldName("G")),
         }
 
-    def test_emission_source_and_absorption_diagonal(
+    def test_emission_source_and_absorption_diagonal_match_p1(
         self, schemes: FvDiscretization
     ) -> None:
         # Source = V (-4 e sigma T^4 - E); absorption is Sp(-a).
@@ -313,7 +321,7 @@ class TestNumerics:
             flux, torch.zeros_like(flux), rtol=0.0, atol=1e-9
         )
 
-    def test_weights_remove_the_emission_source(
+    def test_zero_source_weight_removes_the_emission(
         self, schemes: FvDiscretization, solution: SolverProvider
     ) -> None:
         grid = make_grid()
@@ -377,3 +385,46 @@ class TestNumerics:
             return torch.stack([matrix.D(), matrix.source])
 
         assert_matches_cuda(run, make_grid())
+
+    def test_term_weight_sensitivities_sum_to_zero(
+        self,
+        schemes: FvDiscretization,
+        relaxed_solution: SolverProvider,
+        dt: float | None,
+    ) -> None:
+        """P1 incident radiation driven by a wavy ``T`` with fixed y walls.
+
+        Every assembled term must carry a weight, so scaling all of them
+        together leaves the relaxed solution unchanged.
+        """
+        grid = make_grid()
+        centres = grid.cell_centers
+        data = (
+            300.0 + 10.0 * centres[:, 1] + 2.0 * torch.sin(6.0 * centres[:, 0])
+        )
+        walls: dict[PatchName, BoundaryCondition] = {
+            Patch.Y_MINUS: DirichletBC(torch.tensor(300.0, dtype=DTYPE)),
+            Patch.Y_PLUS: DirichletBC(torch.tensor(310.0, dtype=DTYPE)),
+        }
+        temperature = correct_boundary(
+            CellField(
+                grid, data, dimTemperature, name=FieldName("T")
+            ).with_boundary_conditions(_conditions(grid, walls))
+        )
+        config = _config(a=1.0, e=1.0, sigma=1e-8)
+        equation = RadiationEquation(config, temperature, _phi(grid), schemes)
+        state = create_radiation_state(grid, config)
+        assert state is not None
+        field = state.G
+        names = equation.assemble(
+            equation.correct(field.store_old_time(1.0)), TimeLevel(1.0)
+        )
+        weights = unit_weights(equation.name, names)
+        if dt is not None:
+            field = field.store_old_time(dt)
+        solved = (
+            WeightedEquation(equation, weights)
+            .solve(field, relaxed_solution, time=TimeLevel(dt))
+            .field
+        )
+        assert_weights_partition(weights, [solved.data])

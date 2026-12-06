@@ -22,7 +22,7 @@ class TestErrorHandling:
         [((2, 3), (4, 5, 6)), ((), (4,)), ((2, 3, 4), (5,))],
     )
     @pytest.mark.untyped_input
-    def test_rejects_other_ranks(
+    def test_rejects_rank_neither_one_nor_target(
         self, shape: tuple[int, ...], like_shape: tuple[int, ...]
     ) -> None:
         tensor = torch.zeros(shape, dtype=torch.float64)
@@ -44,7 +44,7 @@ class TestNumerics:
         expected = tensor.reshape(tensor.shape[0], *([1] * (like.dim() - 1)))
         torch.testing.assert_close(result, expected)
 
-    def test_same_rank_keeps_values(self) -> None:
+    def test_same_rank_is_returned_unchanged(self) -> None:
         tensor = torch.tensor([[1.0, 2.0], [3.0, 4.0]], dtype=torch.float64)
         like = torch.zeros(5, 2, dtype=torch.float64)
         result = broadcast_to(tensor, like)

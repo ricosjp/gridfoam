@@ -54,21 +54,21 @@ def _config(**entry: object) -> SmoothSolverConfig:
 
 
 class TestErrorHandling:
-    def test_negative_sweeps(self) -> None:
+    def test_negative_sweeps_raise(self) -> None:
         system = LduSystem.from_matrix(_matrix(make_grid()))
         psi = torch.zeros(system.n_cells, dtype=torch.float64)
         with pytest.raises(ValueError, match="nSweeps"):
             smooth(system, psi, psi, -1, _JACOBI)
 
     @pytest.mark.parametrize("omega", [0.0, -0.5, 1.5])
-    def test_weight_outside_unit_interval(self, omega: float) -> None:
+    def test_weight_outside_unit_interval_raises(self, omega: float) -> None:
         system = LduSystem.from_matrix(_matrix(make_grid()))
         psi = torch.zeros(system.n_cells, dtype=torch.float64)
         with pytest.raises(ValueError, match="omega"):
             smooth(system, psi, psi, 1, _JACOBI, omega=omega)
 
     @pytest.mark.untyped_input
-    def test_unsupported_smoother(self) -> None:
+    def test_unsupported_smoother_raises(self) -> None:
         system = LduSystem.from_matrix(_matrix(make_grid()))
         psi = torch.zeros(system.n_cells, dtype=torch.float64)
         with pytest.raises(ValueError, match="unsupported smoother"):

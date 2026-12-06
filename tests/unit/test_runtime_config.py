@@ -28,7 +28,7 @@ class TestErrorHandling:
 class TestNumerics:
     """Parsed flag values and hook installation."""
 
-    def test_unset_uses_the_default(
+    def test_unset_variable_uses_the_default(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv(RUNTIME_TYPE_CHECKS_ENV, raising=False)
@@ -36,14 +36,14 @@ class TestNumerics:
         assert runtime_type_checks_enabled(default=True) is True
 
     @pytest.mark.parametrize("token", ["1", "true", "yes", "on", " YES "])
-    def test_true_tokens(
+    def test_true_tokens_enable_checks(
         self, monkeypatch: pytest.MonkeyPatch, token: str
     ) -> None:
         monkeypatch.setenv(RUNTIME_TYPE_CHECKS_ENV, token)
         assert runtime_type_checks_enabled(default=False) is True
 
     @pytest.mark.parametrize("token", ["0", "false", "no", "off", "", " Off "])
-    def test_false_tokens(
+    def test_false_tokens_disable_checks(
         self, monkeypatch: pytest.MonkeyPatch, token: str
     ) -> None:
         monkeypatch.setenv(RUNTIME_TYPE_CHECKS_ENV, token)

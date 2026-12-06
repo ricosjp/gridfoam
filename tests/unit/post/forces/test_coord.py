@@ -59,7 +59,7 @@ class TestErrorHandling:
         ],
         ids=["zero", "nan", "inf"],
     )
-    def test_normalize_rejects_invalid_vector(
+    def test_normalize_rejects_zero_or_nonfinite_vector(
         self, vector: tuple[float, float, float]
     ) -> None:
         with pytest.raises(ValueError, match="finite and independent"):
@@ -75,7 +75,7 @@ class TestErrorHandling:
         ],
         ids=["zero-drag", "parallel-lift", "zero-lift", "parallel-pitch"],
     )
-    def test_dependent_directions_are_rejected(
+    def test_degenerate_or_parallel_directions_raise(
         self, coord: DragLiftCoord | DragPitchCoord
     ) -> None:
         with pytest.raises(ValueError, match="finite and independent"):

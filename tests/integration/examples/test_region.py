@@ -9,7 +9,9 @@ from examples.extending.region.run import CylinderRegion, run, selected_volume
 
 
 class TestNumerics:
-    def test_cylinder_statistics_in_the_cavity(self, tmp_path: Path) -> None:
+    def test_cylinder_selects_cells_in_radius_and_tracks_spin_up(
+        self, tmp_path: Path
+    ) -> None:
         summary = run(tmp_path, resolution=16, steps=3, radius=0.02)
         assert summary.largest_distance <= 0.02
         # The cylinder is centred on the grid, so the mean x is its axis.
@@ -19,7 +21,9 @@ class TestNumerics:
         assert len(speeds) == 3
         assert 0.0 < speeds[0] < speeds[1] < speeds[2]
 
-    def test_volume_converges_to_the_cylinder(self, tmp_path: Path) -> None:
+    def test_selected_volume_converges_to_the_cylinder(
+        self, tmp_path: Path
+    ) -> None:
         region = CylinderRegion((0.05, 0.05, 0.0), (0.0, 0.0, 1.0), 0.03)
         exact = math.pi * 0.03**2 * 0.01
         errors = [

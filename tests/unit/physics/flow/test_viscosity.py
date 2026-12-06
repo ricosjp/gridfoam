@@ -1,4 +1,4 @@
-"""Laminar kinematic viscosity models of the incompressible solver."""
+"""Laminar kinematic viscosity laws and the molecular viscosity selector."""
 
 from __future__ import annotations
 
@@ -20,10 +20,14 @@ from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config.patch_name import PatchName
-from gridfoam.meta.config.property import TransportConfig
+from gridfoam.meta.config.property import TransportConfig, TurbulenceConfig
 from gridfoam.meta.enums import DomainBoundaryPatch as Patch
 from gridfoam.meta.field_names import FieldName
-from gridfoam.physics.flow.viscosity import kinematic_viscosity, strain_rate
+from gridfoam.physics.flow.viscosity import (
+    kinematic_viscosity,
+    molecular_viscosity,
+    strain_rate,
+)
 from gridfoam.utils.dimensions import (
     DimensionMismatchError,
     PhlowerDimensionTensor,
@@ -35,6 +39,7 @@ from gridfoam.utils.dimensions import (
 
 DTYPE = torch.float64
 ADAPTER: TypeAdapter[TransportConfig] = TypeAdapter(TransportConfig)
+TURBULENCE: TypeAdapter[TurbulenceConfig] = TypeAdapter(TurbulenceConfig)
 
 
 def _model(**data: object) -> TransportConfig:
@@ -100,20 +105,22 @@ def _seed(value: int) -> torch.Generator:
 class TestErrorHandling:
     """Invalid fields and gradients are rejected."""
 
-    def test_scalar_velocity(self) -> None:
+    def test_scalar_velocity_is_rejected(self) -> None:
         grid = make_grid()
         scalar = CellField.zeros(grid, dimVelocity, name=FieldName("U"))
         with pytest.raises(ValueError, match="vector velocity"):
             kinematic_viscosity(_model(type="Newtonian", nu=1.0), scalar)
 
-    def test_velocity_dimension(self) -> None:
+    def test_dimensionless_velocity_is_rejected(self) -> None:
         grid = make_grid()
         wrong = CellField.zeros(grid, dimless, (3,), name=FieldName("U"))
         with pytest.raises(DimensionMismatchError, match="velocity"):
             kinematic_viscosity(_model(type="Newtonian", nu=1.0), wrong)
 
     @pytest.mark.parametrize("cells", [3, 17])
-    def test_gradient_must_cover_every_cell(self, cells: int) -> None:
+    def test_gradient_not_covering_every_cell_is_rejected(
+        self, cells: int
+    ) -> None:
         grid = make_grid()
         gradient = torch.zeros(cells, 3, 3, dtype=DTYPE)
         with pytest.raises(ValueError, match="must have shape"):
@@ -123,7 +130,7 @@ class TestErrorHandling:
                 gradient=gradient,
             )
 
-    def test_stored_arrhenius_viscosity_needs_one_value_per_cell(
+    def test_stored_arrhenius_viscosity_without_one_value_per_cell_is_rejected(
         self,
     ) -> None:
         grid = make_grid()
@@ -134,7 +141,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="one value per cell"):
             kinematic_viscosity(model, _velocity(grid), previous=stored)
 
-    def test_arrhenius_field_name_must_match(self) -> None:
+    def test_arrhenius_temperature_with_another_name_is_rejected(self) -> None:
         grid = make_grid()
         model = _model(type="ArrheniusNewtonian", nu=0.1, **ARRHENIUS)
         with pytest.raises(ValueError, match="reads 'T'"):
@@ -144,7 +151,7 @@ class TestErrorHandling:
                 temperature=_temperature(grid, 300.0, name="theta"),
             )
 
-    def test_arrhenius_field_must_be_scalar(self) -> None:
+    def test_arrhenius_vector_temperature_is_rejected(self) -> None:
         grid = make_grid()
         model = _model(type="ArrheniusNewtonian", nu=0.1, **ARRHENIUS)
         vector = CellField.zeros(
@@ -153,7 +160,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="scalar cell field"):
             kinematic_viscosity(model, _velocity(grid), temperature=vector)
 
-    def test_arrhenius_field_dimension(self) -> None:
+    def test_arrhenius_dimensionless_temperature_is_rejected(self) -> None:
         grid = make_grid()
         model = _model(type="ArrheniusNewtonian", nu=0.1, **ARRHENIUS)
         with pytest.raises(DimensionMismatchError):
@@ -188,7 +195,9 @@ class TestNumerics:
         assert gradient.grad is not None
         assert bool(torch.isfinite(gradient.grad).all())
 
-    def test_strain_rate_of_isotropic_expansion(self) -> None:
+    def test_strain_rate_of_isotropic_expansion_is_sqrt_six_times_rate(
+        self,
+    ) -> None:
         gradient = 2.0 * torch.eye(3, dtype=DTYPE).expand(1, 3, 3)
         torch.testing.assert_close(
             strain_rate(gradient),
@@ -202,12 +211,12 @@ class TestNumerics:
         )
 
     @pytest.mark.parametrize("rate", [0.0, 0.1, 1.0, 10.0])
-    def test_newtonian_is_constant(self, rate: float) -> None:
+    def test_newtonian_viscosity_is_constant(self, rate: float) -> None:
         nu = _nu(_model(type="Newtonian", nu=0.07), rate)
         torch.testing.assert_close(nu, torch.full_like(nu, 0.07))
 
     @pytest.mark.parametrize("rate", [0.0, 0.3, 1.0, 20.0])
-    def test_bird_carreau(self, rate: float) -> None:
+    def test_bird_carreau_matches_its_formula(self, rate: float) -> None:
         nu = _nu(_model(type="BirdCarreau", **BIRD), rate)
         expected = 0.05 + (0.5 - 0.05) * (1.0 + (2.0 * rate) ** 2.0) ** (
             (0.6 - 1.0) / 2.0
@@ -215,7 +224,7 @@ class TestNumerics:
         assert float(nu[0]) == pytest.approx(expected)
 
     @pytest.mark.parametrize("rate", [0.0, 0.3, 1.0, 20.0])
-    def test_cross_power_law(self, rate: float) -> None:
+    def test_cross_power_law_matches_its_formula(self, rate: float) -> None:
         nu = _nu(_model(type="CrossPowerLaw", **CROSS), rate)
         expected = (0.4 - 0.02) / (1.0 + (3.0 * rate) ** 1.5) + 0.02
         assert float(nu[0]) == pytest.approx(expected)
@@ -230,12 +239,16 @@ class TestNumerics:
         ],
         ids=["clipped-high", "interior", "interior-2", "clipped-low"],
     )
-    def test_power_law_is_clipped(self, rate: float, expected: float) -> None:
+    def test_power_law_is_clipped_to_its_bounds(
+        self, rate: float, expected: float
+    ) -> None:
         nu = _nu(_model(type="powerLaw", **POWER), rate)
         assert float(nu[0]) == pytest.approx(expected)
 
     @pytest.mark.parametrize("rate", [0.5, 2.0, 30.0])
-    def test_herschel_bulkley(self, rate: float) -> None:
+    def test_herschel_bulkley_matches_its_capped_formula(
+        self, rate: float
+    ) -> None:
         nu = _nu(_model(type="HerschelBulkley", **HERSCHEL), rate)
         expected = min(5.0, (0.3 + 0.1 * rate**0.7) / rate)
         assert float(nu[0]) == pytest.approx(expected)
@@ -249,7 +262,9 @@ class TestNumerics:
         [(0.05, "max"), (1.0, None), (1e4, "min")],
         ids=["yielding", "interior", "high-rate"],
     )
-    def test_casson(self, rate: float, clip: str | None) -> None:
+    def test_casson_matches_its_clipped_formula(
+        self, rate: float, clip: str | None
+    ) -> None:
         nu = _nu(_model(type="Casson", **CASSON), rate)
         raw = (math.sqrt(0.2 / rate) + math.sqrt(0.01)) ** 2
         expected = {"max": 3.0, "min": 0.05, None: raw}[clip]
@@ -259,7 +274,7 @@ class TestNumerics:
         nu = _nu(_model(type="Casson", **CASSON), 0.0)
         torch.testing.assert_close(nu, torch.full_like(nu, 3.0))
 
-    def test_constant_strain_function(self) -> None:
+    def test_constant_strain_function_ignores_the_rate(self) -> None:
         model = _model(
             type="strainRateFunction",
             function={"type": "constant", "value": 0.25},
@@ -268,7 +283,9 @@ class TestNumerics:
         torch.testing.assert_close(nu, torch.full_like(nu, 0.25))
 
     @pytest.mark.parametrize("rate", [0.0, 1.0, 2.5])
-    def test_polynomial_strain_function(self, rate: float) -> None:
+    def test_polynomial_strain_function_sums_its_terms(
+        self, rate: float
+    ) -> None:
         model = _model(
             type="strainRateFunction",
             function={
@@ -279,7 +296,9 @@ class TestNumerics:
         expected = 0.1 + 0.02 * rate + 0.003 * rate**2
         assert float(_nu(model, rate)[0]) == pytest.approx(expected)
 
-    def test_dimension_and_name(self) -> None:
+    def test_viscosity_field_is_a_named_scalar_with_viscosity_dimension(
+        self,
+    ) -> None:
         grid = make_grid()
         nu = kinematic_viscosity(
             _model(type="Newtonian", nu=1.0), _velocity(grid)
@@ -288,7 +307,7 @@ class TestNumerics:
         assert nu.name == "nu"
         assert nu.data.shape == (grid.num_cells,)
 
-    def test_gradient_defaults_to_gauss_linear(self) -> None:
+    def test_missing_gradient_is_computed_from_the_velocity(self) -> None:
         grid = make_grid()
         conditions: dict[PatchName, EmptyBC | ZeroGradientBC | DirichletBC] = {}
         for name, blocks in grid.patches.items():
@@ -314,7 +333,9 @@ class TestNumerics:
         expected = (0.4 - 0.02) / (1.0 + (3.0 * 2.0) ** 1.5) + 0.02
         torch.testing.assert_close(nu, torch.full_like(nu, expected))
 
-    def test_gradient_flows_to_the_strain_rate(self) -> None:
+    def test_shear_thinning_viscosity_is_differentiable_in_the_gradient(
+        self,
+    ) -> None:
         grid = make_grid()
         gradient = _shear_gradient(grid, 1.0).requires_grad_()
         nu = kinematic_viscosity(
@@ -336,7 +357,9 @@ class TestNumerics:
         ],
         ids=["bird-carreau", "herschel-bulkley", "casson"],
     )
-    def test_matches_cuda(self, model: dict[str, object]) -> None:
+    def test_rate_dependent_laws_match_cuda(
+        self, model: dict[str, object]
+    ) -> None:
         config = _model(**model)
 
         def run(grid: IGrid) -> Tensor:
@@ -347,7 +370,7 @@ class TestNumerics:
 
         assert_matches_cuda(run, make_grid())
 
-    def test_rate_free_model_needs_no_gradient(self) -> None:
+    def test_rate_free_law_needs_no_gradient(self) -> None:
         grid = make_grid()
         model = _model(
             type="strainRateFunction",
@@ -357,7 +380,9 @@ class TestNumerics:
         torch.testing.assert_close(nu, torch.full_like(nu, 0.3))
 
     @pytest.mark.parametrize("temperature", [280.0, 300.0, 340.0])
-    def test_arrhenius_newtonian_factor(self, temperature: float) -> None:
+    def test_arrhenius_newtonian_scales_by_the_exponential_factor(
+        self, temperature: float
+    ) -> None:
         grid = make_grid()
         model = _model(type="ArrheniusNewtonian", nu=0.1, **ARRHENIUS)
         nu = _nu(model, 0.0, grid, temperature=_temperature(grid, temperature))
@@ -445,3 +470,33 @@ class TestNumerics:
         unnamed = CellField.uniform(grid, 310.0, dimTemperature)
         nu = _nu(model, 0.0, grid, temperature=unnamed)
         assert float(nu[0]) == pytest.approx(0.1 * math.exp(-0.2))
+
+    def test_molecular_viscosity_keeps_the_stored_value_for_other_models(
+        self,
+    ) -> None:
+        grid = make_grid()
+        nu = CellField.uniform(grid, 1e-3, dimViscosity, name=FieldName("nu"))
+        model = TURBULENCE.validate_python(
+            {"simulationType": "RAS", "model": "kEpsilon"}
+        )
+        assert molecular_viscosity(model, nu, _velocity(grid), None) is nu
+
+    def test_molecular_viscosity_rebuilds_a_generalized_newtonian_law(
+        self,
+    ) -> None:
+        grid = make_grid()
+        model = TURBULENCE.validate_python(
+            {
+                "simulationType": "laminar",
+                "model": "generalizedNewtonian",
+                "viscosity": {"type": "CrossPowerLaw", **CROSS},
+            }
+        )
+        stored = CellField.uniform(
+            grid, 1e-3, dimViscosity, name=FieldName("nu")
+        )
+        nu = molecular_viscosity(
+            model, stored, _velocity(grid), _shear_gradient(grid, 2.0)
+        )
+        expected = 0.02 + (0.4 - 0.02) / (1.0 + (3.0 * 2.0) ** 1.5)
+        torch.testing.assert_close(nu.data, torch.full_like(nu.data, expected))

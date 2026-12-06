@@ -44,7 +44,9 @@ class TestNumerics:
         ("norm", "expected"),
         [(NormType.L_1, 7.0), (NormType.L_2, 5.0), (NormType.L_inf, 4.0)],
     )
-    def test_magnitude(self, norm: NormType, expected: float) -> None:
+    def test_magnitude_matches_norm(
+        self, norm: NormType, expected: float
+    ) -> None:
         field = torch.tensor([3.0, -4.0, 0.0], dtype=torch.float64)
         assert magnitude(field, norm) == pytest.approx(expected)
 
@@ -83,7 +85,7 @@ class TestNumerics:
             (1e-3, 1.0, 1e-6, 1e-21, False),
         ],
     )
-    def test_converged(
+    def test_converged_against_absolute_or_relative_tolerance(
         self,
         final: float,
         initial: float,
@@ -91,6 +93,7 @@ class TestNumerics:
         rel_tol: float,
         expected: bool,
     ) -> None:
+        """Both bounds are strict, and ``rel_tol <= NORM_SMALL`` is off."""
         assert converged(final, initial, tolerance, rel_tol) is expected
 
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
@@ -108,7 +111,7 @@ class TestNumerics:
         ("max_iter", "min_iter", "expected"),
         [(0, 0, 1), (10, 0, 10), (3, 7, 7), (0, 2, 2)],
     )
-    def test_iteration_limit(
+    def test_iteration_limit_honours_min_iter_and_runs_once(
         self, max_iter: int, min_iter: int, expected: int
     ) -> None:
         assert iteration_limit(max_iter, min_iter) == expected
@@ -209,7 +212,7 @@ class TestResidualMonitor:
         record = monitor.update(0.1, 2)
         assert record == ScalarPerformance(2.0, 0.1, 2, True)
 
-    def test_stops_waits_for_min_iter(self) -> None:
+    def test_stops_only_after_min_iter(self) -> None:
         monitor = ResidualMonitor(1.0, 0.5, 0.0, min_iter=3)
         assert not monitor.stops(monitor.update(0.1, 2))
         assert monitor.stops(monitor.update(0.1, 3))
@@ -222,21 +225,21 @@ class TestResidualMonitor:
 
 
 class TestErrorHandling:
-    def test_scalar_performance_is_immutable(self) -> None:
+    def test_scalar_performance_assignment_raises(self) -> None:
         record = ScalarPerformance(1.0, 1.0)
         with pytest.raises(dataclasses.FrozenInstanceError):
             record.final_residual = 0.0  # type: ignore[misc]
 
-    def test_record_needs_component(self) -> None:
+    def test_empty_record_raises(self) -> None:
         with pytest.raises(ValueError, match="at least one component"):
             SolverPerformance("PCG", ())
 
-    def test_combine_needs_component(self) -> None:
+    def test_combine_without_components_raises(self) -> None:
         with pytest.raises(ValueError, match="at least one component"):
             SolverPerformance.combine("PCG", [])
 
     @pytest.mark.parametrize("n_components", [0, -1])
-    def test_component_names_need_positive_count(
+    def test_component_names_non_positive_count_raises(
         self, n_components: int
     ) -> None:
         with pytest.raises(ValueError, match="positive"):

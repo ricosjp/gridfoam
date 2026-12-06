@@ -97,12 +97,12 @@ def _upwind_diagonal(grid: AxisProjectedGrid) -> Tensor:
 class TestErrorHandling:
     """Divergence contracts a vector, and the flux is a scalar."""
 
-    def test_scalar_field_has_no_area_contraction(self) -> None:
+    def test_explicit_div_of_scalar_field_raises(self) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match="last axis"):
             div(linear_scalar_field(grid), DivScheme.GAUSS_LINEAR)
 
-    def test_flux_must_be_scalar(self) -> None:
+    def test_vector_flux_raises(self) -> None:
         grid = make_grid()
         field = linear_scalar_field(grid)
         flux = FaceField.zeros(grid, dimVelocity, (3,), name=field_name("phi"))

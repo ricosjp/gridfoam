@@ -1,9 +1,10 @@
-"""Physics modules a case enables and what they declare."""
+"""Physics modules a case enables and the fields they declare."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 import yaml
 
 from gridfoam.meta.config import GridfoamConfig
@@ -61,11 +62,11 @@ class TestNumerics:
             TurbulenceModule,
         ]
 
-    def test_heat_adds_its_module(self) -> None:
+    def test_boussinesq_case_adds_heat_module_last(self) -> None:
         modules = select_modules(_case("heat/simple_boussinesq.yaml"))
         assert isinstance(modules[-1], HeatModule)
 
-    def test_pressure_follows_the_case(self) -> None:
+    def test_flow_pressure_follows_the_configured_name(self) -> None:
         config = _case("heat/simple_boussinesq.yaml")
         flow = select_modules(config)[0]
         assert isinstance(flow, FlowModule)
@@ -83,14 +84,19 @@ class TestNumerics:
         assert isinstance(flow, FlowModule)
         assert flow.pressure == P_RGH
 
-    def test_histories_come_from_the_enabled_models(self) -> None:
-        assert _memories(_case("laminar/simple.yaml")) == {"U"}
-        assert _memories(_case("ras/simple_k_epsilon.yaml")) == {
-            "U",
-            "k",
-            "epsilon",
-        }
-        assert _memories(_case("heat/simple_boussinesq.yaml")) == {"U", "T"}
+    @pytest.mark.parametrize(
+        ("asset", "memories"),
+        [
+            ("laminar/simple.yaml", {"U"}),
+            ("ras/simple_k_epsilon.yaml", {"U", "k", "epsilon"}),
+            ("heat/simple_boussinesq.yaml", {"U", "T"}),
+        ],
+        ids=["laminar", "k-epsilon", "boussinesq"],
+    )
+    def test_histories_come_from_the_enabled_models(
+        self, asset: str, memories: set[str]
+    ) -> None:
+        assert _memories(_case(asset)) == memories
 
     def test_reported_fields_follow_the_models(self) -> None:
         assert _reported(_case("ras/simple_k_epsilon.yaml"))[:2] == [

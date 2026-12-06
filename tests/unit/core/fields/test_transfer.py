@@ -38,18 +38,18 @@ class TestErrorHandling:
     """Empty sources, foreign fields and face-wise conditions."""
 
     @pytest.mark.untyped_input
-    def test_source_must_contain_cells(self) -> None:
+    def test_empty_source_raises(self) -> None:
         with pytest.raises(ValueError, match="nonempty source"):
             CellFieldTransfer(_EmptyGrid(), _EmptyGrid())  # type: ignore[arg-type]
 
-    def test_field_must_belong_to_the_source(self) -> None:
+    def test_field_not_on_source_grid_raises(self) -> None:
         source = make_grid()
         target = refined_grid()
         field = CellField.uniform(target, 1.0, dimless)
         with pytest.raises(ValueError, match="not on the source grid"):
             CellFieldTransfer(source, target).map(field)
 
-    def test_facewise_conditions_need_a_replacement(self) -> None:
+    def test_facewise_conditions_without_replacement_raise(self) -> None:
         grid = make_grid()
         field = linear_scalar_field(grid)
         with pytest.raises(ValueError, match="face-wise"):
@@ -86,7 +86,7 @@ class TestNumerics:
         expected = source.cell_centers[:, 0][distance.argmin(dim=1)]
         torch.testing.assert_close(mapped, expected)
 
-    def test_uniform_replacement_conditions_are_stored(self) -> None:
+    def test_replacement_conditions_are_attached_and_values_kept(self) -> None:
         grid = make_grid()
         field = linear_scalar_field(grid)
         conditions = {

@@ -47,6 +47,8 @@ class TestErrorHandling:
             load_case(config)
 
     def test_missing_pressure_is_rejected(self, tmp_path: Path) -> None:
+        """One case shows ``validate_case`` runs; its rules are in
+        ``test_validation.py``."""
         config = build_flow_case(tmp_path)
         conditions = dict(config.simulator.conditions)
         del conditions["p"]
@@ -69,7 +71,7 @@ class TestErrorHandling:
         ],
         ids=["grid", "series", "fields", "vtu", "vtp", "pvd"],
     )
-    def test_existing_output_is_rejected(
+    def test_existing_output_without_overwrite_is_rejected(
         self,
         tmp_path: Path,
         locate: Callable[[object], Path],

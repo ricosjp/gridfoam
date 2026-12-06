@@ -56,7 +56,7 @@ class TestNumerics:
         ("token", "device"),
         [("cpu", torch.device("cpu")), ("cuda", torch.device("cuda"))],
     )
-    def test_device_token_to_torch(
+    def test_device_token_maps_to_torch_device(
         self, token: str, device: torch.device
     ) -> None:
         assert DeviceType(token).to_torch() == device
@@ -65,7 +65,7 @@ class TestNumerics:
         ("token", "dtype"),
         [("float32", torch.float32), ("float64", torch.float64)],
     )
-    def test_precision_token_to_dtype(
+    def test_precision_token_maps_to_torch_dtype(
         self, token: str, dtype: torch.dtype
     ) -> None:
         assert PrecisionType(token).to_torch() is dtype
@@ -77,7 +77,7 @@ class TestNumerics:
             (CoordinateType.Cylindrical, CoordinateSystem.CYLINDRICAL),
         ],
     )
-    def test_coordinate_system_from_fluxel(
+    def test_coordinate_system_from_fluxel_code(
         self, code: int, system: CoordinateSystem
     ) -> None:
         assert CoordinateSystem.from_coordinate_type(code) is system
@@ -123,7 +123,9 @@ class TestNumerics:
             (DivScheme.GAUSS_VAN_LEER, True),
         ],
     )
-    def test_needs_flux(self, scheme: DivScheme, needs_flux: bool) -> None:
+    def test_needs_flux_except_central_schemes(
+        self, scheme: DivScheme, needs_flux: bool
+    ) -> None:
         assert scheme.needs_flux() is needs_flux
 
     @pytest.mark.parametrize(
@@ -138,7 +140,9 @@ class TestNumerics:
             (DivScheme.GAUSS_KOREN_V, True),
         ],
     )
-    def test_is_limited(self, scheme: DivScheme, limited: bool) -> None:
+    def test_only_tvd_and_limited_linear_are_limited(
+        self, scheme: DivScheme, limited: bool
+    ) -> None:
         assert scheme.is_limited() is limited
 
     @pytest.mark.parametrize(
@@ -150,7 +154,9 @@ class TestNumerics:
             (DivScheme.GAUSS_CUBIC, False),
         ],
     )
-    def test_needs_grad(self, scheme: DivScheme, needs_grad: bool) -> None:
+    def test_needs_grad_for_linear_upwind_and_lust(
+        self, scheme: DivScheme, needs_grad: bool
+    ) -> None:
         assert scheme.needs_grad() is needs_grad
 
     @pytest.mark.parametrize(
@@ -161,7 +167,9 @@ class TestNumerics:
             (DivScheme.GAUSS_VAN_LEER, False),
         ],
     )
-    def test_takes_coeff(self, scheme: DivScheme, takes_coeff: bool) -> None:
+    def test_only_limited_linear_takes_a_coefficient(
+        self, scheme: DivScheme, takes_coeff: bool
+    ) -> None:
         assert scheme.takes_coeff() is takes_coeff
 
     @pytest.mark.parametrize(
@@ -173,7 +181,7 @@ class TestNumerics:
             (SnGradScheme.LIMITED, True),
         ],
     )
-    def test_sn_grad_correction(
+    def test_corrected_and_limited_sn_grad_are_corrected(
         self, scheme: SnGradScheme, corrected: bool
     ) -> None:
         assert scheme.is_corrected() is corrected

@@ -1,4 +1,8 @@
-"""Runner: the stop rule of a run and the overwrite check."""
+"""Runner: the stop rule of a run and protection of its own output.
+
+The overwrite rule itself is unit-tested in ``unit/runner/test_loader.py``;
+here a real run checks that the files it writes are the ones detected.
+"""
 
 from __future__ import annotations
 
@@ -92,7 +96,9 @@ class TestNumerics:
         assert steps[-1].time == pytest.approx(last_time)
         assert steps[-1].delta_t == pytest.approx(last_delta_t)
 
-    def test_run_returns_last_step(self, flow_case: CaseFactory) -> None:
+    def test_run_returns_last_iterated_step(
+        self, flow_case: CaseFactory
+    ) -> None:
         """``run`` and the last yielded state describe the same step."""
         config = flow_case(end_time=2)
         last = Runner.from_config(config).run()
@@ -103,13 +109,15 @@ class TestNumerics:
 class TestErrorHandling:
     """Output that already exists is protected before any mesh is built."""
 
-    def test_existing_output_is_rejected(self, flow_case: CaseFactory) -> None:
+    def test_rerun_without_overwrite_is_rejected(
+        self, flow_case: CaseFactory
+    ) -> None:
         config = _without_overwrite(flow_case())
         Runner.from_config(config).run()
         with pytest.raises(FileExistsError, match="output already exists"):
             Runner.from_config(config)
 
-    def test_overwrite_allows_rerun(
+    def test_rerun_with_overwrite_succeeds(
         self, flow_case: CaseFactory, tmp_path: Path
     ) -> None:
         config = flow_case()

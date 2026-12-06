@@ -9,7 +9,9 @@ from examples.extending.boundary_condition.run import run
 
 
 class TestNumerics:
-    def test_parabolic_inlet(self, tmp_path: Path) -> None:
+    def test_parabolic_inlet_fixes_profile_and_conserves_flux(
+        self, tmp_path: Path
+    ) -> None:
         resolution = 8
         summary = run(tmp_path, resolution=resolution, steps=30)
         # Inlet faces hold the prescribed profile exactly.

@@ -101,7 +101,15 @@ def _constrained(
 
 class TestNumerics:
     @pytest.mark.parametrize("rho", [None, 2.0])
-    def test_fixed_flux_gradient(self, rho: float | None) -> None:
+    def test_fixed_flux_sets_gradient_from_predicted_flux(
+        self, rho: float | None
+    ) -> None:
+        """``snGrad p = (phiHbyA - rho Sf.U) / (|Sf| rAU)`` on x+.
+
+        ``|Sf| = 0.025``, ``rAU = 4`` and ``U = (1, 0, 0)``; the boundary
+        value is ``p_P + gradient / deltaCoeff`` with
+        ``1 / deltaCoeff = 0.125``.
+        """
         grid = make_grid()
         density = (
             None
@@ -118,14 +126,16 @@ class TestNumerics:
         torch.testing.assert_close(_x_plus(values.psi), 2.0 + 0.125 * gradient)
         assert _x_plus(values.gradient_internal).tolist() == [0.0] * 4
 
-    def test_inlet_outlet_follows_predicted_flux(self) -> None:
+    def test_inlet_outlet_fixes_value_only_on_inflow_faces(self) -> None:
         grid = make_grid()
         condition = InletOutletBC(torch.tensor(7.0))
         values = require_boundary(_constrained(grid, condition, _PREDICTED))
         assert _x_plus(values.psi).tolist() == [2.0, 2.0, 2.0, 7.0]
 
     @pytest.mark.parametrize(("sign", "expected"), [(1.0, 10.0), (-1.0, 9.5)])
-    def test_total_pressure(self, sign: float, expected: float) -> None:
+    def test_total_pressure_subtracts_dynamic_head_on_inflow(
+        self, sign: float, expected: float
+    ) -> None:
         grid = make_grid()
         condition = TotalPressureBC(torch.tensor(10.0))
         values = require_boundary(
@@ -133,7 +143,7 @@ class TestNumerics:
         )
         assert _x_plus(values.psi).tolist() == pytest.approx([expected] * 4)
 
-    def test_other_patches_keep_local_evaluation(self) -> None:
+    def test_other_patches_keep_their_local_evaluation(self) -> None:
         grid = make_grid()
         pressure = _field(
             grid, 2.0, dimKinematicPressure, DirichletBC(torch.tensor(-3.0))
@@ -146,7 +156,7 @@ class TestNumerics:
             require_boundary(correct_boundary(pressure)).psi.domain,
         )
 
-    def test_calculated_pressure_is_unchanged(self) -> None:
+    def test_calculated_pressure_is_returned_unchanged(self) -> None:
         grid = make_grid()
         pressure = correct_boundary(
             _field(grid, 2.0, dimKinematicPressure)
@@ -159,12 +169,12 @@ class TestNumerics:
 
 
 class TestErrorHandling:
-    def test_fixed_flux_needs_scalar_pressure(self) -> None:
+    def test_fixed_flux_on_vector_field_is_rejected(self) -> None:
         grid = make_grid()
         pressure = _field(
             grid, [0.0, 0.0, 0.0], dimKinematicPressure, FixedFluxPressureBC()
         )
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="requires a scalar field"):
             constrain_pressure(
                 pressure,
                 _velocity(grid),

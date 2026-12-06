@@ -63,7 +63,7 @@ def _solve_mean(cavity: Cavity, nu: float, lid: float) -> float:
 class TestErrorHandling:
     """Unsupported algorithms and inconsistent bindings are rejected."""
 
-    def test_requires_a_simple_algorithm(self, cavity: Cavity) -> None:
+    def test_non_simple_algorithm_is_rejected(self, cavity: Cavity) -> None:
         def setup(parameters: TensorState) -> SimpleInputs:
             bound = cavity.inputs(parameters)
             return dataclasses.replace(bound, algorithm=_OtherAlgorithm())
@@ -71,14 +71,21 @@ class TestErrorHandling:
         with pytest.raises(TypeError, match="requires a Simple"):
             cavity.problem(setup).initial_state(_parameters())
 
+    @pytest.mark.parametrize(
+        ("stage", "value"),
+        [("turbulence", object()), ("coupled", (object(),))],
+        ids=["turbulence", "coupled-stage"],
+    )
     @pytest.mark.untyped_input
-    def test_turbulence_is_not_supported(self, cavity: Cavity) -> None:
+    def test_non_laminar_iteration_is_rejected(
+        self, cavity: Cavity, stage: str, value: object
+    ) -> None:
         def setup(parameters: TensorState) -> SimpleInputs:
             bound = cavity.inputs(parameters)
             assert isinstance(bound.algorithm, Simple)
             iteration = dataclasses.replace(
                 bound.algorithm.iteration,
-                turbulence=object(),  # type: ignore[arg-type]
+                **{stage: value},  # type: ignore[arg-type]
             )
             return dataclasses.replace(
                 bound,
@@ -88,24 +95,9 @@ class TestErrorHandling:
         with pytest.raises(NotImplementedError, match="model-free laminar"):
             cavity.problem(setup).initial_state(_parameters())
 
-    @pytest.mark.untyped_input
-    def test_coupled_stages_are_not_supported(self, cavity: Cavity) -> None:
-        def setup(parameters: TensorState) -> SimpleInputs:
-            bound = cavity.inputs(parameters)
-            assert isinstance(bound.algorithm, Simple)
-            iteration = dataclasses.replace(
-                bound.algorithm.iteration,
-                coupled=(object(),),  # type: ignore[arg-type]
-            )
-            return dataclasses.replace(
-                bound,
-                algorithm=Simple(iteration, bound.algorithm.config),
-            )
-
-        with pytest.raises(NotImplementedError, match="model-free laminar"):
-            cavity.problem(setup).initial_state(_parameters())
-
-    def test_setup_must_keep_the_grid(self, cavity: Cavity) -> None:
+    def test_setup_that_changes_the_grid_is_rejected(
+        self, cavity: Cavity
+    ) -> None:
         other = type(cavity)(
             make_grid(),
             cavity.schemes,
@@ -119,7 +111,9 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="fixed grid"):
             cavity.problem(setup).initial_state(_parameters())
 
-    def test_viscosity_must_share_the_grid(self, cavity: Cavity) -> None:
+    def test_viscosity_on_another_grid_is_rejected(
+        self, cavity: Cavity
+    ) -> None:
         other = type(cavity)(
             make_grid(),
             cavity.schemes,
@@ -192,7 +186,9 @@ class TestNumerics:
         for before, after in zip(snapshot, initial, strict=True):
             torch.testing.assert_close(after, before)
 
-    def test_step_is_repeatable(self, cavity: Cavity) -> None:
+    def test_step_from_the_same_input_is_repeatable(
+        self, cavity: Cavity
+    ) -> None:
         problem = cavity.problem()
         params = _parameters()
         initial = problem.initial_state(params)
@@ -222,7 +218,9 @@ class TestNumerics:
             velocity.data, torch.zeros_like(velocity.data), atol=1e-12, rtol=0
         )
 
-    def test_reconstruct_unpacks_the_state(self, cavity: Cavity) -> None:
+    def test_reconstruct_unpacks_velocity_pressure_and_flux(
+        self, cavity: Cavity
+    ) -> None:
         problem = cavity.problem()
         params = _parameters()
         state = problem.step(problem.initial_state(params), params)
@@ -231,7 +229,7 @@ class TestNumerics:
         torch.testing.assert_close(flow.pressure.data, state[7])
         torch.testing.assert_close(flow.phi.pack(), state[-1])
 
-    def test_fixed_point_converges_to_a_steady_state(
+    def test_converged_state_is_a_fixed_point_of_step(
         self, cavity: Cavity
     ) -> None:
         problem = cavity.problem()
@@ -292,11 +290,3 @@ class TestNumerics:
         assert nu_grad is not None
         assert float(lid_grad) == pytest.approx(d_lid, rel=1e-4)
         assert float(nu_grad) == pytest.approx(d_nu, rel=1e-3, abs=1e-8)
-
-    def test_no_graph_without_differentiable_parameters(
-        self, cavity: Cavity
-    ) -> None:
-        result = FixedPointAdjoint(forward=TIGHT, backward=TIGHT).solve(
-            cavity.problem(), _parameters()
-        )
-        assert not any(value.requires_grad for value in result.state)

@@ -63,7 +63,7 @@ class TestNumerics:
         assert performance.converged
 
     @pytest.mark.parametrize("norm", list(NormType))
-    def test_residual_uses_configured_norm(self, norm: NormType) -> None:
+    def test_every_norm_type_reduces_residual(self, norm: NormType) -> None:
         matrix = _matrix(make_grid())
         system = LduSystem.from_matrix(matrix)
         _, performance = PyamgSolver(_config(normType=norm)).solve_system(
@@ -71,7 +71,7 @@ class TestNumerics:
         )
         assert performance.final_residual < performance.initial_residual
 
-    def test_exact_guess_skips_pyamg(self) -> None:
+    def test_exact_guess_returns_without_iterating(self) -> None:
         matrix = _matrix(make_grid())
         system = LduSystem.from_matrix(matrix)
         exact = torch.linalg.solve(_dense(system), matrix.source)

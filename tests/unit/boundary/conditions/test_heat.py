@@ -66,36 +66,32 @@ class TestErrorHandling:
             ),
         ],
     )
-    def test_construction(
+    def test_missing_or_inconsistent_mode_parameters_raise(
         self, kwargs: dict[str, object], message: str
     ) -> None:
         with pytest.raises(ValueError, match=message):
             ExternalWallHeatFluxTemperatureBC(**kwargs)  # type: ignore[arg-type]
 
-    def test_heat_flux_needs_scalar_field(self) -> None:
+    @pytest.mark.parametrize(
+        ("which", "message"),
+        [("field", "scalar field"), ("nu", "molecular viscosity")],
+    )
+    def test_heat_flux_rejects_vector_input(
+        self, which: str, message: str
+    ) -> None:
         grid = make_grid()
         condition = ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=1.0)
-        with pytest.raises(ValueError, match="scalar field"):
+        vector = _uniform(grid, [1.0, 0.0, 0.0])
+        with pytest.raises(ValueError, match=message):
             condition.evaluate(
-                _uniform(grid, [1.0, 0.0, 0.0]),
+                vector if which == "field" else _uniform(grid, 300.0),
                 _patch(grid),
-                nu=_uniform(grid, _NU),
-                pr=_PR,
-            )
-
-    def test_heat_flux_needs_scalar_viscosity(self) -> None:
-        grid = make_grid()
-        condition = ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=1.0)
-        with pytest.raises(ValueError, match="molecular viscosity"):
-            condition.evaluate(
-                _uniform(grid, 300.0),
-                _patch(grid),
-                nu=_uniform(grid, [1.0, 0.0, 0.0]),
+                nu=vector if which == "nu" else _uniform(grid, _NU),
                 pr=_PR,
             )
 
     @pytest.mark.parametrize("pr", [0.0, -1.0])
-    def test_heat_flux_needs_positive_prandtl(self, pr: float) -> None:
+    def test_heat_flux_rejects_nonpositive_prandtl(self, pr: float) -> None:
         grid = make_grid()
         condition = ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=1.0)
         with pytest.raises(ValueError, match="positive Pr"):
@@ -114,7 +110,9 @@ class TestErrorHandling:
             ("gamma_rad", "gammaRad"),
         ],
     )
-    def test_marshak_needs_scalars(self, which: str, message: str) -> None:
+    def test_marshak_rejects_vector_input(
+        self, which: str, message: str
+    ) -> None:
         grid = make_grid()
         fields = {
             name: _uniform(grid, [1.0, 1.0, 1.0] if name == which else 1.0)
@@ -131,7 +129,9 @@ class TestErrorHandling:
 
 class TestNumerics:
     @pytest.mark.parametrize("rho_cp", [1.0, 2.0])
-    def test_flux_mode_is_neumann(self, rho_cp: float) -> None:
+    def test_flux_mode_imposes_gradient_q_over_kappa(
+        self, rho_cp: float
+    ) -> None:
         condition = ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=4.0)
         fraction, ref_v, ref_g = _evaluate(condition, rho_cp_ref=rho_cp)
         assert not bool(fraction.any())
@@ -146,14 +146,14 @@ class TestNumerics:
         expected = 0.5 / area / _KAPPA
         torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
 
-    def test_heat_flux_alphat_adds_to_conductivity(self) -> None:
+    def test_heat_flux_alphat_adds_to_kappa(self) -> None:
         grid = make_grid()
         condition = ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=1.0)
         _, _, ref_g = _evaluate(condition, alphat=_uniform(grid, 0.03))
         expected = 1.0 / (_KAPPA + 0.03)
         torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
 
-    def test_heat_flux_nut_and_prt_add_to_conductivity(self) -> None:
+    def test_heat_flux_nut_over_prt_adds_to_kappa(self) -> None:
         grid = make_grid()
         condition = ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=1.0)
         _, _, ref_g = _evaluate(condition, nut=_uniform(grid, 0.06), prt=2.0)
@@ -197,16 +197,18 @@ class TestNumerics:
             fraction, torch.full_like(fraction, expected)
         )
 
-    def test_heat_flux_emissivity_raises_transfer(self) -> None:
-        dark = ExternalWallHeatFluxTemperatureBC(
+    def test_heat_flux_emissivity_adds_linearised_radiation(self) -> None:
+        """Radiation adds ``eps sigma (Ta^3 + T^3 + Ta T (Ta + T))`` to h."""
+        condition = ExternalWallHeatFluxTemperatureBC(
             mode=_COEFFICIENT, h=1.0, Ta=280.0, emissivity=0.9
         )
-        plain = ExternalWallHeatFluxTemperatureBC(
-            mode=_COEFFICIENT, h=1.0, Ta=280.0
+        fraction, _, _ = _evaluate(condition)
+        t, ta = 300.0, 280.0
+        hp = 1.0 + 0.9 * STEFAN_BOLTZMANN * (ta**3 + t**3 + ta * t * (ta + t))
+        expected = hp / (hp + _KAPPA * _DELTA)
+        torch.testing.assert_close(
+            fraction, torch.full_like(fraction, expected)
         )
-        dark_fraction, _, _ = _evaluate(dark)
-        plain_fraction, _, _ = _evaluate(plain)
-        assert bool((dark_fraction > plain_fraction).all())
 
     def test_heat_flux_relaxation_blends_with_face_temperature(self) -> None:
         relaxed = ExternalWallHeatFluxTemperatureBC(
@@ -221,7 +223,9 @@ class TestNumerics:
         torch.testing.assert_close(ref_v, 0.5 * full_ref + 0.5 * 300.0)
 
     @pytest.mark.parametrize("emissivity", [1.0, 0.5])
-    def test_marshak_mixed_coefficients(self, emissivity: float) -> None:
+    def test_marshak_mixes_cell_towards_blackbody_radiation(
+        self, emissivity: float
+    ) -> None:
         grid = make_grid()
         field = _uniform(grid, 0.0)
         fraction, ref_v, ref_g = MarshakRadiationBC(emissivity).evaluate(
@@ -239,7 +243,7 @@ class TestNumerics:
         torch.testing.assert_close(ref_v, torch.full_like(ref_v, radiation))
         assert not bool(ref_g.any())
 
-    def test_marshak_custom_sigma(self) -> None:
+    def test_marshak_custom_sigma_scales_reference_value(self) -> None:
         grid = make_grid()
         _, ref_v, _ = MarshakRadiationBC().evaluate(
             _uniform(grid, 0.0),

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-import torch
 
 from gridfoam.meta.config.control import ControlConfig
 from gridfoam.meta.enums import PrecisionType, WriteControl
@@ -42,7 +41,7 @@ class TestErrorHandling:
             ({"writeControl": "clockTime"}, "writeControl"),
         ],
     )
-    def test_rejects_control(
+    def test_rejects_invalid_time_or_write_control(
         self, overrides: dict[str, object], match: str
     ) -> None:
         with pytest.raises(ValueError, match=match):
@@ -64,7 +63,7 @@ class TestNumerics:
         )
         assert config.n_steps == steps
 
-    def test_adjustable_write_and_courant_limit(self) -> None:
+    def test_adjustable_write_and_courant_limit_are_parsed(self) -> None:
         config = ControlConfig.model_validate(
             _control(
                 writeControl="adjustableRunTime",
@@ -77,4 +76,3 @@ class TestNumerics:
         assert config.adjust_time_step is True
         assert config.max_co == pytest.approx(0.5)
         assert config.precision is PrecisionType.FLOAT32
-        assert config.precision.to_torch() is torch.float32

@@ -40,7 +40,9 @@ class TestErrorHandling:
     """Invalid fields, dimensions, solvers and missing files are rejected."""
 
     @pytest.mark.parametrize("name", ["U", "p"])
-    def test_missing_required_field(self, tmp_path: Path, name: str) -> None:
+    def test_missing_required_field_is_rejected(
+        self, tmp_path: Path, name: str
+    ) -> None:
         config = _drop_condition(build_flow_case(tmp_path), name)
         with pytest.raises(ValueError, match=f"must include {name}"):
             _check(config)
@@ -54,7 +56,7 @@ class TestErrorHandling:
         ],
         ids=["scalar-velocity", "two-component-velocity", "vector-pressure"],
     )
-    def test_wrong_component_shape(
+    def test_wrong_component_shape_is_rejected(
         self,
         tmp_path: Path,
         name: str,
@@ -68,7 +70,9 @@ class TestErrorHandling:
             _check(config)
 
     @pytest.mark.parametrize("name", ["U", "p"])
-    def test_wrong_dimension(self, tmp_path: Path, name: str) -> None:
+    def test_wrong_dimension_is_rejected(
+        self, tmp_path: Path, name: str
+    ) -> None:
         config = _replace_condition(
             build_flow_case(tmp_path), name, dimension=dimless
         )
@@ -76,7 +80,9 @@ class TestErrorHandling:
             _check(config)
 
     @pytest.mark.parametrize("name", ["U", "p"])
-    def test_missing_solver(self, tmp_path: Path, name: str) -> None:
+    def test_missing_solver_is_rejected(
+        self, tmp_path: Path, name: str
+    ) -> None:
         config = build_flow_case(tmp_path)
         solution = config.simulator.fv_solution
         solvers = {k: v for k, v in solution.solvers.items() if k != name}
@@ -128,7 +134,7 @@ class TestNumerics:
             "heat/simple_wall_htc.yaml",
         ],
     )
-    def test_assets_validate(self, asset: str) -> None:
+    def test_bundled_asset_validates(self, asset: str) -> None:
         _check(load_config(ASSETS / asset))
 
     @pytest.mark.parametrize("algorithm", ["SIMPLE", "PISO", "PIMPLE"])

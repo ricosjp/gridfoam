@@ -1,4 +1,4 @@
-"""Remeshing a static and a dynamic case."""
+"""Simulation.remesh: field transfer and rebuilt user hooks on a new grid."""
 
 from __future__ import annotations
 
@@ -23,18 +23,23 @@ SHIFT = (0.1, 0.0, 0.0)
 
 
 @pytest.fixture
-def dynamic_case(flow_case: CaseFactory) -> Simulation:
+def dynamic_config(flow_case: CaseFactory) -> GridfoamConfig:
     """Cubic dynamic channel without an immersed body."""
-    config = flow_case(
+    return flow_case(
         motion="dynamic", resolution=(8, 8, 8), upper=(1.0, 1.0, 1.0)
     )
-    return Runner.from_config(config).prepare()
+
+
+@pytest.fixture
+def dynamic_case(dynamic_config: GridfoamConfig) -> Simulation:
+    """``dynamic_config`` prepared without user hooks."""
+    return Runner.from_config(dynamic_config).prepare()
 
 
 class TestNumerics:
     """A dynamic remesh rebuilds the grid and carries the flow across."""
 
-    def test_translation_publishes_new_grid(
+    def test_translation_moves_every_field_to_the_new_grid(
         self, dynamic_case: Simulation
     ) -> None:
         old = dynamic_case.mesh.grid
@@ -46,7 +51,7 @@ class TestNumerics:
             assert field.grid is grid
         assert dynamic_case.fluxes[PHI].grid is grid
 
-    def test_uniform_flow_survives_transfer(
+    def test_uniform_flow_is_transferred_exactly(
         self, dynamic_case: Simulation
     ) -> None:
         """Nearest-cell transfer preserves a constant exactly."""
@@ -57,20 +62,19 @@ class TestNumerics:
         torch.testing.assert_close(velocity, expected, rtol=0.0, atol=1e-12)
         assert torch.isfinite(dynamic_case.fluxes[PHI].single).all()
 
-    def test_step_after_remesh(self, dynamic_case: Simulation) -> None:
+    def test_step_after_remesh_gives_finite_fields(
+        self, dynamic_case: Simulation
+    ) -> None:
         """The next step solves on the new grid with rebuilt models."""
         dynamic_case.remesh(translation=SHIFT)
         state = dynamic_case.step(1, 1.0, 1.0, 1.0)
         assert torch.isfinite(state.velocity.data).all()
         assert torch.isfinite(state.pressure.data).all()
 
-    def test_algorithm_factory_runs_again_on_the_new_grid(
-        self, flow_case: CaseFactory
+    def test_algorithm_factory_runs_at_startup_and_again_on_the_new_grid(
+        self, dynamic_config: GridfoamConfig
     ) -> None:
         """A replaced algorithm is rebuilt after a remesh, not dropped."""
-        config = flow_case(
-            motion="dynamic", resolution=(8, 8, 8), upper=(1.0, 1.0, 1.0)
-        )
         built: list[tuple[IGrid, IFlowAlgorithm]] = []
 
         def factory(case: Simulation) -> IFlowAlgorithm:
@@ -78,22 +82,24 @@ class TestNumerics:
             built.append((case.mesh.grid, case.algorithm))
             return case.algorithm
 
-        case = Runner.from_config(config).prepare(algorithm_factory=factory)
+        case = Runner.from_config(dynamic_config).prepare(
+            algorithm_factory=factory
+        )
+        assert [g for g, _ in built] == [case.mesh.grid]
+        assert case.algorithm is built[0][1]
         grid = case.remesh(translation=SHIFT)
-        assert [g for g, _ in built][1] is grid
+        assert len(built) == 2
+        assert built[1][0] is grid
         assert case.algorithm is built[1][1]
         assert built[0][1] is not built[1][1]
         assert case.algorithm_factory is factory
 
-    def test_boundary_overrides_survive_remesh(
-        self, flow_case: CaseFactory
+    def test_boundary_override_is_attached_again_after_remesh(
+        self, dynamic_config: GridfoamConfig
     ) -> None:
         """A condition given to ``prepare`` is attached again after remesh."""
-        config = flow_case(
-            motion="dynamic", resolution=(8, 8, 8), upper=(1.0, 1.0, 1.0)
-        )
         inlet = DirichletBC(torch.tensor([0.5, 0.0, 0.0], dtype=torch.float64))
-        case = Runner.from_config(config).prepare(
+        case = Runner.from_config(dynamic_config).prepare(
             boundary_conditions={VELOCITY: {DomainBoundaryPatch.X_MINUS: inlet}}
         )
         case.remesh(translation=SHIFT)
@@ -121,7 +127,9 @@ class TestNumerics:
 class TestErrorHandling:
     """Remesh requests that the mesh cannot honour."""
 
-    def test_static_mesh_cannot_remesh(self, flow_case: CaseFactory) -> None:
+    def test_remesh_of_static_mesh_is_rejected(
+        self, flow_case: CaseFactory
+    ) -> None:
         case = Runner.from_config(flow_case()).prepare()
         with pytest.raises(ValueError, match="dynamic"):
             case.remesh(translation=SHIFT)
@@ -133,7 +141,7 @@ class TestErrorHandling:
             pytest.param({"rotation_angle": 0.1}, id="angle-only"),
         ],
     )
-    def test_rotation_needs_axis_and_angle(
+    def test_rotation_without_axis_and_angle_is_rejected(
         self, dynamic_case: Simulation, rotation: dict[str, Any]
     ) -> None:
         with pytest.raises(ValueError, match="axis and an angle"):

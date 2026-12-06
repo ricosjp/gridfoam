@@ -1,4 +1,4 @@
-"""Eddy viscosity without a turbulence transport equation."""
+"""Algebraic turbulence models: ``nut`` rebuilt without transport."""
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ class TestNumerics:
         assert state.records == ()
 
     @pytest.mark.parametrize("rate", [1.0, 4.0])
-    def test_smagorinsky_follows_the_shear_rate(
+    def test_smagorinsky_correction_sets_nut_and_nu_eff_from_the_shear_rate(
         self,
         flow: ShearFlow,
         schemes: FvDiscretization,
@@ -75,7 +75,7 @@ class TestNumerics:
             state.nu_eff.data, expected + flow.nu().data, rtol=1e-9, atol=0
         )
 
-    def test_time_step_arguments_do_not_change_the_result(
+    def test_time_step_arguments_do_not_change_nut(
         self,
         flow: ShearFlow,
         schemes: FvDiscretization,
@@ -91,7 +91,7 @@ class TestNumerics:
         assert stepped.nut is not None
         torch.testing.assert_close(stepped.nut.data, plain.nut.data)
 
-    def test_correction_refreshes_a_stored_viscosity(
+    def test_correction_recomputes_a_stored_nut(
         self,
         flow: ShearFlow,
         schemes: FvDiscretization,

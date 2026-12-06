@@ -70,12 +70,14 @@ def test_parse_resolution_rejects_invalid(text: str) -> None:
         parse_resolution(text)
 
 
-def test_positive_int_rejects_zero() -> None:
-    """Zero and non-integers are rejected."""
+def test_positive_int_accepts_a_positive_integer() -> None:
     assert positive_int("3") == 3
-    for text in ("0", "-1", "x"):
-        with pytest.raises(argparse.ArgumentTypeError):
-            positive_int(text)
+
+
+@pytest.mark.parametrize("text", ["0", "-1", "x"])
+def test_positive_int_rejects_non_positive_or_non_integer(text: str) -> None:
+    with pytest.raises(argparse.ArgumentTypeError):
+        positive_int(text)
 
 
 def test_sweep_resolutions_default_and_repeat() -> None:
@@ -83,8 +85,12 @@ def test_sweep_resolutions_default_and_repeat() -> None:
     assert parse_args([]).resolution == DEFAULT_RESOLUTIONS
     args = parse_args(["--resolution", "1,1,1", "--resolution", "2 2 2"])
     assert args.resolution == [(1, 1, 1), (2, 2, 2)]
-    assert parse_args(["openfoam"]).target == "openfoam"
-    assert parse_args(["--openfoam-only"]).target == "openfoam"
+
+
+@pytest.mark.parametrize("argv", [["openfoam"], ["--openfoam-only"]])
+def test_sweep_target_selects_openfoam(argv: list[str]) -> None:
+    """The ``openfoam`` target and ``--openfoam-only`` are equivalent."""
+    assert parse_args(argv).target == "openfoam"
 
 
 def test_benchmark_row_reads_stats_and_extra_info(tmp_path: Path) -> None:
@@ -98,7 +104,7 @@ def test_benchmark_row_reads_stats_and_extra_info(tmp_path: Path) -> None:
     assert row["time_per_step_s"] == pytest.approx(0.5)
 
 
-def test_timing_row_statistics() -> None:
+def test_timing_row_statistics_from_raw_times() -> None:
     """Raw OpenFOAM times produce the same row shape."""
     row = timing_row(
         [1.0, 3.0],
@@ -114,6 +120,9 @@ def test_timing_row_statistics() -> None:
     assert row["median_s"] == 2.0
     assert row["min_s"] == 1.0 and row["max_s"] == 3.0
     assert row["time_per_step_s"] == 1.0
+
+
+def test_timing_row_single_sample_has_zero_stddev() -> None:
     single = timing_row(
         [1.0],
         solver="openfoam",

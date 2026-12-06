@@ -8,7 +8,9 @@ from examples.extending.turbulence_model.run import run
 
 
 class TestNumerics:
-    def test_mixing_length_channel(self, tmp_path: Path) -> None:
+    def test_mixing_length_nut_is_symmetric_and_raises_pressure_drop(
+        self, tmp_path: Path
+    ) -> None:
         summary = run(tmp_path, resolution=8, steps=30)
         nut = summary.nut
         half = len(nut) // 2

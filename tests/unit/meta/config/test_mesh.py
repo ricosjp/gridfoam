@@ -54,7 +54,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="min must be less than max"):
             RefinementRegionConfig.model_validate({**bounds, "level": 1})
 
-    def test_negative_refinement_level(self) -> None:
+    def test_rejects_negative_refinement_level(self) -> None:
         data: dict[str, object] = {
             "min": [0.0, 0.0, 0.0],
             "max": [1.0, 1.0, 1.0],
@@ -63,11 +63,11 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="greater than or equal to 0"):
             RefinementRegionConfig.model_validate(data)
 
-    def test_ghost_cell_requires_a_seed(self) -> None:
+    def test_ghost_cell_without_seed_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="fluid_seed_point"):
             _ADAPTER.validate_python(_cartesian(ibm_type="ghost_cell"))
 
-    def test_unknown_coordinate_system(self) -> None:
+    def test_rejects_unknown_coordinate_system(self) -> None:
         data = _cartesian()
         domain = data["domain"]
         assert isinstance(domain, dict)
@@ -79,7 +79,9 @@ class TestErrorHandling:
 class TestNumerics:
     """Parsed boxes, periodicity and the ghost-cell seed."""
 
-    def test_axis_projected_refinement_boxes(self) -> None:
+    def test_axis_projected_config_parses_motion_and_refinement_boxes(
+        self,
+    ) -> None:
         config = AxisProjectedFluxelConfig.model_validate(
             _cartesian(
                 motion="dynamic",
@@ -110,7 +112,7 @@ class TestNumerics:
             ((0.5, 0.0, 0.0), (1.0, 1.0, 1.0), 1),
         ]
 
-    def test_cylindrical_ghost_cell(self) -> None:
+    def test_cylindrical_ghost_cell_parses_domain_and_seed(self) -> None:
         config = _ADAPTER.validate_python(
             {
                 "domain": {

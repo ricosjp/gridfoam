@@ -43,7 +43,7 @@ def _recovered(grid: AxisProjectedGrid) -> Tensor:
 class TestErrorHandling:
     """Reconstruction reads a scalar flux."""
 
-    def test_vector_flux_is_rejected(self) -> None:
+    def test_vector_flux_raises(self) -> None:
         grid = make_grid()
         phi = FaceField.zeros(grid, dimVelocity, (3,))
         with pytest.raises(ValueError, match="scalar face flux"):

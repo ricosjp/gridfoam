@@ -1,8 +1,7 @@
-"""Pressure corrector stage on a slip channel."""
+"""Pressure corrector: options per driver and continuity on a slip channel."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
@@ -10,6 +9,7 @@ import torch
 
 from gridfoam.algorithm import CouplingState, StepTime
 from gridfoam.algorithm.coupling.corrector import (
+    Consistency,
     PressureCorrector,
     PressureOptions,
 )
@@ -23,18 +23,15 @@ from gridfoam.boundary.correct import correct_boundary
 from gridfoam.equation.context import SolverContext
 from gridfoam.fv.operators.div import gauss_div
 from gridfoam.fv.operators.flux import flux
-from gridfoam.meta.config import GridfoamConfig, SIMPLEAlgorithm
+from gridfoam.meta.config import FvSolutionConfig, SIMPLEAlgorithm
 from gridfoam.meta.field_names import PHI, PRESSURE, VELOCITY
-from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
 
-type CaseFactory = Callable[..., GridfoamConfig]
+_SOLVERS = {"p": {"solver": "PCG", "preconditioner": "DIC", "tolerance": 1e-8}}
 
 
-@pytest.fixture
-def case(flow_case: CaseFactory) -> Simulation:
-    """Prepared SIMPLE slip channel."""
-    return Runner.from_config(flow_case()).prepare()
+def _algorithms(entries: dict[str, object]) -> FvSolutionConfig:
+    return FvSolutionConfig.model_validate({"solvers": _SOLVERS, **entries})
 
 
 def _iteration(
@@ -96,7 +93,7 @@ def _closed_pressure(state: CouplingState) -> CouplingState:
 
 
 class TestNumerics:
-    """The corrector enforces continuity on the predicted flux."""
+    """Continuity on the predicted flux and the options each driver uses."""
 
     def test_correction_reduces_divergence(self, case: Simulation) -> None:
         """``div(phi)`` drops from order one to the PCG tolerance.
@@ -126,9 +123,66 @@ class TestNumerics:
         divergence = gauss_div(result.state.phi.grid, result.state.phi)
         assert divergence.abs().max() < 1e-6
 
+    def test_fixed_value_outlet_needs_no_reference(
+        self, case: Simulation
+    ) -> None:
+        """A fixed-value outlet already sets the level, so no pin is read.
+
+        ``SIMPLEAlgorithm()`` has no ``pRefCell``; a closed pressure with
+        the same settings is rejected in ``TestErrorHandling``.
+        """
+        state = _non_solenoidal_state(case)
+        result = _iteration(case, SIMPLEAlgorithm()).run(
+            state, StepTime.steady()
+        )
+        assert torch.isfinite(result.state.pressure.data).all()
+        divergence = gauss_div(result.state.phi.grid, result.state.phi)
+        assert divergence.abs().max() < 1e-6
+
+    def test_simple_relaxes_one_corrector_without_ddt_corr(self) -> None:
+        config = _algorithms({"SIMPLE": {"consistent": True}}).SIMPLE
+        assert config is not None
+        assert PressureOptions.for_simple(config) == PressureOptions(
+            n_correctors=1,
+            relax_pressure=True,
+            ddt_corr=False,
+            consistency=Consistency.SIMPLEC,
+            always_final=False,
+        )
+
+    def test_piso_is_unrelaxed_and_always_final(self) -> None:
+        config = _algorithms({"PISO": {"nCorrectors": 3}}).PISO
+        assert config is not None
+        assert PressureOptions.for_piso(config) == PressureOptions(
+            n_correctors=3,
+            relax_pressure=False,
+            ddt_corr=True,
+            consistency=Consistency.NONE,
+            always_final=True,
+        )
+
+    def test_pimple_floors_simplec_and_follows_ddt_corr(self) -> None:
+        config = _algorithms(
+            {"PIMPLE": {"nCorrectors": 2, "ddtCorr": False, "consistent": True}}
+        ).PIMPLE
+        assert config is not None
+        assert PressureOptions.for_pimple(config) == PressureOptions(
+            n_correctors=2,
+            relax_pressure=True,
+            ddt_corr=False,
+            consistency=Consistency.FLOORED_SIMPLEC,
+            always_final=False,
+        )
+
+    def test_pimple_without_consistent_uses_rau(self) -> None:
+        config = _algorithms({"PIMPLE": {"consistent": False}}).PIMPLE
+        assert config is not None
+        options = PressureOptions.for_pimple(config)
+        assert options.consistency is Consistency.NONE
+
 
 class TestErrorHandling:
-    """The pressure reference of a closed domain must be complete."""
+    """A closed pressure needs a complete, on-grid reference cell."""
 
     @pytest.mark.parametrize(
         ("options", "message"),
@@ -147,7 +201,7 @@ class TestErrorHandling:
             ),
         ],
     )
-    def test_invalid_reference(
+    def test_incomplete_or_off_grid_reference_is_rejected(
         self,
         case: Simulation,
         options: dict[str, float],
@@ -157,11 +211,3 @@ class TestErrorHandling:
         state = _closed_pressure(_non_solenoidal_state(case))
         with pytest.raises(ValueError, match=message):
             _iteration(case, algorithm).run(state, StepTime.steady())
-
-    def test_open_pressure_needs_no_reference(self, case: Simulation) -> None:
-        """A fixed-value outlet already sets the level, so no pin is read."""
-        state = _non_solenoidal_state(case)
-        result = _iteration(case, SIMPLEAlgorithm()).run(
-            state, StepTime.steady()
-        )
-        assert torch.isfinite(result.state.pressure.data).all()

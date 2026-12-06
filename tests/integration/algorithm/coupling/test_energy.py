@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 import torch
 import yaml
 
@@ -53,6 +52,7 @@ class TestNumerics:
     def test_heat_stage_returns_its_fields_without_touching_the_input(
         self, tmp_path: Path
     ) -> None:
+        """New ``T`` and ``rhok`` come back; ``T`` is solved after ``U``."""
         case = _heated(tmp_path, transient=False)
         assert case.algorithm is not None
         state = _state(case)
@@ -67,11 +67,10 @@ class TestNumerics:
         assert case.fields[TEMPERATURE] is before
         assert [r.name for r in result.records][:2] == ["U", "T"]
 
-    @pytest.mark.parametrize("transient", [True])
-    def test_transient_step_archives_temperature(
-        self, tmp_path: Path, transient: bool
+    def test_transient_step_archives_the_starting_temperature(
+        self, tmp_path: Path
     ) -> None:
-        case = _heated(tmp_path, transient=transient)
+        case = _heated(tmp_path, transient=True)
         assert case.algorithm is not None
         result = case.algorithm.step(_state(case), StepTime.transient(0.01))
         temperature = result.state.fields[TEMPERATURE]

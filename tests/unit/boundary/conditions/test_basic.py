@@ -74,7 +74,9 @@ def _face(field: CellField, condition: LocalBoundaryCondition) -> Tensor:
 
 class TestNumerics:
     @pytest.mark.parametrize("shape", [(), (3,)])
-    def test_dirichlet_uniform_value(self, shape: tuple[int, ...]) -> None:
+    def test_dirichlet_uniform_value_fixes_face(
+        self, shape: tuple[int, ...]
+    ) -> None:
         grid = make_grid()
         field = _field(grid, _ramp(grid, shape))
         value = torch.full(shape, 2.5, dtype=grid.dtype)
@@ -85,7 +87,7 @@ class TestNumerics:
         torch.testing.assert_close(ref_v, value.expand(4, *shape))
         torch.testing.assert_close(ref_g, torch.zeros_like(ref_v))
 
-    def test_dirichlet_per_face_value_and_dtype(self) -> None:
+    def test_dirichlet_per_face_value_is_cast_to_grid_dtype(self) -> None:
         grid = make_grid()
         field = _field(grid, _ramp(grid))
         value = torch.tensor([1.0, 2.0, 3.0, 4.0], dtype=torch.float32)
@@ -94,7 +96,9 @@ class TestNumerics:
         torch.testing.assert_close(face, value.to(grid.dtype))
 
     @pytest.mark.parametrize("gradient", [0.0, 1.5, -4.0])
-    def test_neumann_face_value(self, gradient: float) -> None:
+    def test_neumann_face_adds_gradient_times_distance(
+        self, gradient: float
+    ) -> None:
         grid = make_grid()
         data = _ramp(grid)
         field = _field(grid, data)
@@ -105,7 +109,7 @@ class TestNumerics:
 
     @pytest.mark.parametrize("condition", [ZeroGradientBC(), EmptyBC()])
     @pytest.mark.parametrize("shape", [(), (3,), (3, 3)])
-    def test_zero_gradient_copies_cell(
+    def test_zero_gradient_and_empty_copy_cell_value(
         self, condition: LocalBoundaryCondition, shape: tuple[int, ...]
     ) -> None:
         grid = make_grid()
@@ -119,13 +123,13 @@ class TestNumerics:
             _face(field, condition), data[_patch(grid).adj_cells]
         )
 
-    def test_calculated_uses_value_without_boundary(self) -> None:
+    def test_calculated_without_stored_boundary_uses_its_value(self) -> None:
         grid = make_grid()
         field = _field(grid, _ramp(grid))
         face = _face(field, CalculatedBC(torch.tensor(7.0)))
         torch.testing.assert_close(face, torch.full_like(face, 7.0))
 
-    def test_calculated_keeps_stored_face_value(self) -> None:
+    def test_calculated_keeps_stored_face_value_over_its_own(self) -> None:
         grid = make_grid()
         stored = CalculatedBC(torch.tensor(3.0))
         field = correct_boundary(_field(grid, _ramp(grid), {_X_PLUS: stored}))
@@ -140,7 +144,7 @@ class TestNumerics:
         assert not bool(ref_v.any()) and not bool(ref_g.any())
         assert not bool(_face(field, NoSlipBC()).any())
 
-    def test_slip_scalar_copies_cell(self) -> None:
+    def test_slip_scalar_fixes_cell_value(self) -> None:
         grid = make_grid()
         data = _ramp(grid)
         field = _field(grid, data)
@@ -198,7 +202,7 @@ class TestErrorHandling:
             CalculatedBC(torch.ones(5)),
         ],
     )
-    def test_value_shape_must_match(
+    def test_value_shape_mismatch_raises(
         self, condition: LocalBoundaryCondition
     ) -> None:
         grid = make_grid()
@@ -206,12 +210,12 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="does not match"):
             condition.evaluate(field, _patch(grid))
 
-    def test_no_slip_needs_vector(self) -> None:
+    def test_no_slip_rejects_scalar_field(self) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match="vector"):
             NoSlipBC().evaluate(_field(grid, _ramp(grid)), _patch(grid))
 
-    def test_slip_rejects_other_shapes(self) -> None:
+    def test_slip_rejects_unsupported_component_shape(self) -> None:
         grid = make_grid()
         field = _field(grid, _ramp(grid, (2,)))
         with pytest.raises(ValueError, match="slip supports"):

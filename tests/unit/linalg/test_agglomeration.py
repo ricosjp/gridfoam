@@ -137,7 +137,7 @@ class TestNumerics:
 
 
 class TestErrorHandling:
-    def test_uncoupled_system_has_no_coarse_level(self) -> None:
+    def test_uncoupled_system_raises_no_coarse_level(self) -> None:
         matrix = _matrix(make_grid())
         empty = torch.empty(0, dtype=torch.int64)
         values = torch.empty(0, dtype=torch.float64)

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -161,10 +160,6 @@ def _without_distance(flow: ShearFlow) -> TurbulenceState:
     return flow.state(nu_tilda=1e-3)
 
 
-def _short_distance(flow: ShearFlow) -> TurbulenceState:
-    return replace(_state(flow, 1e-3), wall_distance=torch.ones(3, dtype=DTYPE))
-
-
 class TestErrorHandling:
     @pytest.mark.parametrize(
         ("build", "message"),
@@ -172,9 +167,8 @@ class TestErrorHandling:
             (_without_modified_viscosity, "nuTilda must be a scalar"),
             (_misnamed, "requires the field name nuTilda"),
             (_without_distance, "requires the wall distance"),
-            (_short_distance, "wall distance shape"),
         ],
-        ids=["no-nuTilda", "misnamed", "no-distance", "short-distance"],
+        ids=["no-nuTilda", "misnamed", "no-distance"],
     )
     def test_invalid_state_is_rejected(
         self,
@@ -214,7 +208,8 @@ class TestNumerics:
             torch.full((flow.grid.num_cells,), expected, dtype=DTYPE),
         )
 
-    def test_trip_term_changes_the_balance(self) -> None:
+    def test_trip_term_changes_the_reference_balance(self) -> None:
+        """The tripped Newton-step cases differ from the plain ones."""
         tripped = _newton_step(_config(ft2=True), 2e-3, ft2=True)
         assert tripped != pytest.approx(_newton_step(MODEL, 2e-3, ft2=False))
 

@@ -1,4 +1,4 @@
-"""Solver selection, segregated field solves and solve gradients."""
+"""Solver construction from config, segregated field solves and gradients."""
 
 from __future__ import annotations
 
@@ -25,9 +25,7 @@ from gridfoam.linalg.preconditioner_factory import PreconditionerFactory
 from gridfoam.linalg.pyamg import PyamgSolver
 from gridfoam.linalg.smooth import SmoothSolver
 from gridfoam.linalg.solve import make_solver, solve
-from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.fvsolution import (
-    FvSolutionConfig,
     KrylovConfig,
     SolverConfig,
     parse_solver_config,
@@ -111,31 +109,18 @@ _GRADIENT_CASES = [
 ]
 
 
-def _solution() -> FvSolutionConfig:
-    return FvSolutionConfig.model_validate(
-        {
-            "solvers": {
-                "p": {"solver": "PCG", "preconditioner": "DIC"},
-                "pFinal": {"solver": "GAMG"},
-                "(U|k)": {"solver": "smoothSolver"},
-            },
-            "relaxationFactors": {"fields": {"p": 0.3}},
-            "adjustPhi": False,
-        }
-    )
-
-
 class TestNumerics:
     @pytest.mark.parametrize(("entry", "expected"), _SELECTIONS)
-    def test_entry_selects_solver_class(
+    def test_config_entry_selects_solver_class(
         self, entry: dict[str, object], expected: type[ILinearSolver]
     ) -> None:
         assert type(make_solver(_entry(**entry))) is expected
 
     @pytest.mark.parametrize(("entry", "_kind"), _SELECTIONS)
-    def test_every_solver_matches_dense(
+    def test_config_entry_solve_matches_dense(
         self, entry: dict[str, object], _kind: type[ILinearSolver]
     ) -> None:
+        """Controls reach the built solver; per-solver cases live elsewhere."""
         matrix = _matrix(make_grid())
         psi, performance = solve(matrix, _entry(**entry))
         expected = torch.linalg.solve(
@@ -144,7 +129,7 @@ class TestNumerics:
         torch.testing.assert_close(psi, expected, rtol=1e-7, atol=1e-7)
         assert performance.converged
 
-    def test_injected_preconditioner_factory_is_used(self) -> None:
+    def test_make_solver_uses_injected_preconditioner_factory(self) -> None:
         """``make_solver`` hands a Krylov solver the given factory."""
         built: list[LduSystem] = []
 
@@ -165,7 +150,7 @@ class TestNumerics:
         assert performance.converged
         torch.testing.assert_close(psi, solve(matrix, config)[0])
 
-    def test_injected_solver_is_used(self) -> None:
+    def test_solver_object_matches_solve_by_config(self) -> None:
         matrix = _matrix(make_grid(), skew=0.3)
         config = _entry(solver="PBiCGStab", preconditioner="DILU")
         injected = make_solver(config)
@@ -174,7 +159,7 @@ class TestNumerics:
         torch.testing.assert_close(by_object, by_config)
 
     @pytest.mark.parametrize("skew", [0.0, 0.3])
-    def test_vector_field_is_segregated(self, skew: float) -> None:
+    def test_vector_field_components_match_dense(self, skew: float) -> None:
         matrix = _matrix(make_grid(), skew=skew, shape=(3,))
         psi, performance = solve(
             matrix, _entry(solver="PBiCGStab", preconditioner="DILU")
@@ -186,7 +171,7 @@ class TestNumerics:
             psi, torch.linalg.solve(dense, matrix.source), rtol=1e-9, atol=1e-9
         )
 
-    def test_component_boundary_diagonals(self) -> None:
+    def test_vector_solve_uses_each_component_internal_coeffs(self) -> None:
         grid = make_grid()
         matrix = _matrix(grid, shape=(2,))
         coeffs = torch.tensor([[1.0, 5.0]], dtype=grid.dtype)
@@ -199,7 +184,7 @@ class TestNumerics:
                 torch.linalg.solve(dense, matrix.source[:, column]),
             )
 
-    def test_initial_guess_is_not_differentiated(self) -> None:
+    def test_initial_guess_gradient_is_not_tracked(self) -> None:
         matrix = _matrix(make_grid())
         guess = torch.ones_like(matrix.source).requires_grad_(True)
         psi, _ = solve(matrix, _entry(solver="PCG"), guess)
@@ -245,68 +230,22 @@ class TestNumerics:
                 got.grad, expected.grad, rtol=1e-8, atol=atol
             )
 
-    @pytest.mark.parametrize(
-        ("name", "final", "expected"),
-        [
-            ("p", False, PcgSolver),
-            ("p", True, GamgSolver),
-            ("U", False, SmoothSolver),
-            ("k", True, SmoothSolver),
-        ],
-    )
-    def test_provider_looks_up_solver_by_name(
-        self, name: str, final: bool, expected: type[ILinearSolver]
-    ) -> None:
-        provider = SolverProvider(_solution())
-        assert type(provider.solver(name, final=final)) is expected
-
-    def test_provider_passes_entry_to_injected_factory(self) -> None:
-        seen: list[SolverConfig] = []
-        solution = _solution()
-
-        def factory(config: SolverConfig) -> ILinearSolver:
-            seen.append(config)
-            return make_solver(config)
-
-        provider = SolverProvider(solution, factory=factory)
-        provider.solver("p", final=True)
-        assert seen == [solution.solvers["pFinal"]]
-
-    def test_provider_passes_settings_through(self) -> None:
-        provider = SolverProvider(_solution())
-        assert provider.relaxation_factors.fields == {"p": 0.3}
-        assert provider.adjust_phi is False
-
 
 class TestErrorHandling:
-    def test_guess_shape_must_match_source(self) -> None:
+    def test_guess_shape_mismatch_raises(self) -> None:
         matrix = _matrix(make_grid())
         guess = torch.zeros((matrix.source.shape[0], 3), dtype=torch.float64)
         with pytest.raises(ValueError, match="same shape"):
             solve(matrix, _entry(solver="PCG"), guess)
 
-    @pytest.mark.parametrize(
-        "entry",
-        [
-            {"solver": "GAMG"},
-            {"solver": "smoothSolver"},
-            {"solver": "PyAMG"},
-        ],
-    )
-    def test_non_krylov_rejects_unrolled(
-        self, entry: dict[str, object]
-    ) -> None:
+    def test_unrolled_grad_mode_reaches_selected_solver(self) -> None:
+        """Each non-Krylov solver's rejection is tested in its own file."""
         with pytest.raises(RuntimeError, match="unrolling"):
             solve(
                 _matrix(make_grid()),
-                _entry(**entry),
+                _entry(solver="GAMG", nCellsInCoarsestLevel=4),
                 grad_mode=SolverGradMode.UNROLLED,
             )
-
-    def test_missing_solver_entry(self) -> None:
-        provider = SolverProvider(_solution())
-        with pytest.raises(KeyError, match="T"):
-            provider.solver("T")
 
 
 def _solved(grid: AxisProjectedGrid) -> Tensor:

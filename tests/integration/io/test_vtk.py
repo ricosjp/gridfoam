@@ -59,7 +59,9 @@ def _write_step(
 class TestNumerics:
     """Snapshots become VTU/VTP datasets listed in PVD collections."""
 
-    def test_export_writes_cell_files(self, flow_case: CaseFactory) -> None:
+    def test_cell_only_snapshot_exports_vtu_and_cell_collection(
+        self, flow_case: CaseFactory
+    ) -> None:
         output, n_cells = _write_step(flow_case(), faces=False)
         assert field_snapshot_path(output, 1).is_file()
         assert grid_snapshot_path(output, 0).is_file()
@@ -77,7 +79,9 @@ class TestNumerics:
         assert mesh.cell_data[VELOCITY].shape == (n_cells, 3)
         assert mesh.cell_data[PRESSURE].shape == (n_cells,)
 
-    def test_export_writes_face_files(self, flow_case: CaseFactory) -> None:
+    def test_face_field_adds_vtp_and_face_collection(
+        self, flow_case: CaseFactory
+    ) -> None:
         """A face field adds a VTP dataset and its own collection."""
         output, _ = _write_step(flow_case(), faces=True)
         cell_pvd, face_pvd = export_snapshots(output)
@@ -95,7 +99,7 @@ class TestNumerics:
 class TestErrorHandling:
     """Invalid export requests leave the saved snapshots untouched."""
 
-    def test_existing_vtk_is_kept_without_overwrite(
+    def test_refuses_to_replace_vtk_without_overwrite(
         self, flow_case: CaseFactory
     ) -> None:
         output, _ = _write_step(flow_case(), faces=False)
@@ -104,23 +108,21 @@ class TestErrorHandling:
             export_snapshots(output, overwrite=False)
 
     @pytest.mark.parametrize(
-        ("options", "message"),
+        ("shrink", "offset", "message"),
         [
-            pytest.param({"shrink": 0.0}, "shrink", id="zero-shrink"),
-            pytest.param({"shrink": -1.0}, "shrink", id="negative-shrink"),
-            pytest.param({"offset": float("nan")}, "offset", id="nan-offset"),
+            pytest.param(0.0, 0.0, "shrink", id="zero-shrink"),
+            pytest.param(-1.0, 0.0, "shrink", id="negative-shrink"),
+            pytest.param(1.0, float("nan"), "offset", id="nan-offset"),
         ],
     )
-    def test_invalid_face_geometry(
+    def test_rejects_invalid_face_geometry_before_writing(
         self,
         flow_case: CaseFactory,
-        options: dict[str, float],
+        shrink: float,
+        offset: float,
         message: str,
     ) -> None:
         output, _ = _write_step(flow_case(), faces=False)
         with pytest.raises(ValueError, match=message):
-            if "shrink" in options:
-                export_snapshots(output, shrink=options["shrink"])
-            else:
-                export_snapshots(output, offset=options["offset"])
+            export_snapshots(output, shrink=shrink, offset=offset)
         assert not time_vtu_path(output, 1).exists()

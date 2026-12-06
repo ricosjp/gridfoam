@@ -121,7 +121,9 @@ class TestNumerics:
         torch.testing.assert_close(psi, exact)
 
     @pytest.mark.parametrize("kind", list(_SOLVERS))
-    def test_min_iter_forces_sweeps(self, kind: SolverType) -> None:
+    def test_min_iter_forces_iterations_past_tolerance(
+        self, kind: SolverType
+    ) -> None:
         matrix = _matrix(make_grid(), skew=0.2)
         system = LduSystem.from_matrix(matrix)
         _, performance = _solver(kind, tolerance=10.0, minIter=3).solve_system(
@@ -130,7 +132,7 @@ class TestNumerics:
         assert performance.n_iterations == 3
 
     @pytest.mark.parametrize("kind", list(_SOLVERS))
-    def test_zero_max_iter_runs_one_sweep(self, kind: SolverType) -> None:
+    def test_zero_max_iter_runs_one_iteration(self, kind: SolverType) -> None:
         matrix = _matrix(make_grid(), skew=0.2)
         system = LduSystem.from_matrix(matrix)
         _, performance = _solver(kind, maxIter=0).solve_system(
@@ -140,7 +142,9 @@ class TestNumerics:
         assert not performance.converged
 
     @pytest.mark.parametrize("kind", list(_SOLVERS))
-    def test_zero_operator_is_singular(self, kind: SolverType) -> None:
+    def test_zero_operator_reports_singular_with_finite_result(
+        self, kind: SolverType
+    ) -> None:
         matrix = _matrix(make_grid())
         system = LduSystem.from_matrix(matrix * 0.0)
         psi, performance = _solver(kind).solve_system(
@@ -177,7 +181,7 @@ class TestNumerics:
         assert source.grad is not None
         torch.testing.assert_close(source.grad, expected, rtol=1e-8, atol=1e-8)
 
-    def test_adjoint_mode_detaches_guess(self) -> None:
+    def test_adjoint_mode_does_not_track_guess_gradient(self) -> None:
         matrix = _matrix(make_grid())
         system = LduSystem.from_matrix(matrix)
         guess = torch.zeros_like(matrix.source).requires_grad_(True)
@@ -204,7 +208,7 @@ class TestNumerics:
 
 
 class TestErrorHandling:
-    def test_pbicg_rejects_gamg_preconditioner(self) -> None:
+    def test_pbicg_with_gamg_preconditioner_raises(self) -> None:
         matrix = _matrix(make_grid())
         system = LduSystem.from_matrix(matrix)
         gamg = GamgPreconditioner(

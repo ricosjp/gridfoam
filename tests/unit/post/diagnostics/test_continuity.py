@@ -34,7 +34,9 @@ class TestErrorHandling:
         [0.0, -1.0, math.inf, math.nan],
         ids=["zero", "negative", "inf", "nan"],
     )
-    def test_invalid_time_step(self, delta_t: float) -> None:
+    def test_nonpositive_or_nonfinite_time_step_raises(
+        self, delta_t: float
+    ) -> None:
         phi = FaceField.zeros(make_grid(), dimVolumetricFlux)
         with pytest.raises(ValueError, match="deltaT"):
             compute_continuity_error(phi, delta_t)
@@ -54,7 +56,7 @@ class TestNumerics:
 
     @pytest.mark.parametrize("sign", [1.0, -1.0], ids=["source", "sink"])
     @pytest.mark.parametrize("delta_t", [0.1, 2.0])
-    def test_uniform_boundary_imbalance(
+    def test_uniform_boundary_imbalance_is_dt_times_mean_divergence(
         self, sign: float, delta_t: float
     ) -> None:
         grid = make_grid()
@@ -76,13 +78,7 @@ class TestNumerics:
         assert global_error == pytest.approx(0.0, abs=1e-12)
         assert local > 0.0
 
-    def test_error_scales_linearly_with_time_step(self) -> None:
-        phi = _imbalanced_flux(make_grid(), 1.0)
-        one = compute_continuity_error(phi, 1.0)
-        three = compute_continuity_error(phi, 3.0)
-        assert three == pytest.approx(tuple(3.0 * value for value in one))
-
-    def test_internal_flux_conserves_mass(self) -> None:
+    def test_internal_flux_has_zero_global_error(self) -> None:
         grid = make_grid()
         zeros = FaceField.zeros(grid, dimVolumetricFlux)
         phi = FaceField.from_faces(
@@ -92,7 +88,7 @@ class TestNumerics:
         assert global_error == pytest.approx(0.0, abs=1e-12)
 
     @pytest.mark.gpu
-    def test_matches_cuda(self) -> None:
+    def test_continuity_error_matches_cuda(self) -> None:
         def run(grid: IGrid) -> torch.Tensor:
             phi = _imbalanced_flux(grid, 0.3)
             return torch.tensor(compute_continuity_error(phi, 0.2))

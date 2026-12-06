@@ -1,4 +1,4 @@
-"""A refined one-cell-thick case runs on the collapsed 2-D mesh.
+"""CaseMesh: the collapsed 2-D mesh of a refined one-cell-thick case.
 
 The slip channel has ``empty`` front and back patches.  A refinement box
 splits the thickness, so the case mesh merges the stacks back into one
@@ -50,7 +50,9 @@ def _debug_faces(config: GridfoamConfig) -> GridfoamConfig:
 class TestNumerics:
     """Mesh, solution and snapshots of the collapsed case."""
 
-    def test_case_mesh_is_one_layer_thick(self, flow_case: CaseFactory) -> None:
+    def test_refined_case_mesh_is_collapsed_to_one_layer(
+        self, flow_case: CaseFactory
+    ) -> None:
         mesh = CaseMesh.from_config(_refined(flow_case(resolution=(8, 8, 1))))
         grid = mesh.grid
         assert grid.collapse_map is not None
@@ -61,12 +63,16 @@ class TestNumerics:
             torch.full((grid.num_cells,), 0.05, dtype=grid.dtype),
         )
 
-    def test_uniform_channel_is_unchanged(self, flow_case: CaseFactory) -> None:
+    def test_uniform_channel_is_not_collapsed(
+        self, flow_case: CaseFactory
+    ) -> None:
         mesh = CaseMesh.from_config(flow_case(resolution=(8, 8, 1)))
         assert mesh.grid.collapse_map is None
         assert mesh.grid.num_cells == 64
 
-    def test_uniform_stream_stays_exact(self, flow_case: CaseFactory) -> None:
+    def test_uniform_stream_stays_exact_on_collapsed_mesh(
+        self, flow_case: CaseFactory
+    ) -> None:
         """A uniform slip-channel stream is an exact discrete solution."""
         config = _refined(flow_case(resolution=(8, 8, 1), end_time=3))
         state = Runner(config).run()
@@ -117,7 +123,9 @@ class TestNumerics:
 class TestErrorHandling:
     """Refinement that does not span the thickness is rejected."""
 
-    def test_partial_thickness_refinement(self, flow_case: CaseFactory) -> None:
+    def test_partial_thickness_refinement_is_rejected(
+        self, flow_case: CaseFactory
+    ) -> None:
         config = flow_case(resolution=(8, 8, 1))
         region = RefinementRegionConfig(
             min=(0.25, 0.25, 0.0), max=(0.75, 0.75, 0.02), level=2
@@ -132,7 +140,7 @@ class TestErrorHandling:
 class TestSchemeWarning:
     """Refined meshes warn about first-order hanging-face schemes."""
 
-    def test_orthogonal_schemes_warn(
+    def test_uncorrected_schemes_on_refined_mesh_warn(
         self, flow_case: CaseFactory, caplog: pytest.LogCaptureFixture
     ) -> None:
         with caplog.at_level(logging.WARNING, logger="gridfoam.runner.mesh"):

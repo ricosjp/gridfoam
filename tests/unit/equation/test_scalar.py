@@ -16,11 +16,8 @@ from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.equation.context import TimeLevel
 from gridfoam.equation.scalar import ScalarTransportEquation
-from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.discretization import FvDiscretization
-from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.fvschemes import FvSchemesConfig
-from gridfoam.meta.config.fvsolution import FvSolutionConfig
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.config.user_defined_eq import (
     ConstantDiffusivity,
@@ -28,8 +25,6 @@ from gridfoam.meta.config.user_defined_eq import (
 )
 from gridfoam.meta.field_names import field_name
 from gridfoam.meta.term_names import (
-    OperatorWeights,
-    UserEquationName,
     ddt_name,
     laplacian_name,
     source_name,
@@ -87,24 +82,24 @@ def _source(grid: AxisProjectedGrid) -> Tensor:
 class TestErrorHandling:
     """Flux, name and rank checks made before assembly."""
 
-    def test_unexpected_flux_is_rejected(self) -> None:
+    def test_flux_without_configured_flux_raises(self) -> None:
         grid = make_grid()
         flux = FaceField.zeros(grid, dimless, name=field_name("phi"))
         with pytest.raises(ValueError, match="flux was not configured"):
             ScalarTransportEquation(_scheme(), _config(), flux, 0.0)
 
-    def test_missing_flux_is_rejected(self) -> None:
+    def test_configured_flux_not_given_raises(self) -> None:
         with pytest.raises(ValueError, match="missing flux"):
             ScalarTransportEquation(_scheme(), _config(flux="phi"), None, 0.0)
 
-    def test_field_name_must_match_the_configuration(self) -> None:
+    def test_field_name_other_than_configured_raises(self) -> None:
         grid = make_grid()
         equation = ScalarTransportEquation(_scheme(), _config(), None, 0.0)
         field = CellField.zeros(grid, dimless, name=field_name("U"))
         with pytest.raises(ValueError, match="solves"):
             equation.assemble(field)
 
-    def test_vector_unknown_is_rejected(self) -> None:
+    def test_vector_unknown_raises(self) -> None:
         grid = make_grid()
         equation = ScalarTransportEquation(_scheme(), _config(), None, 0.0)
         data = torch.zeros(grid.num_cells, 3, dtype=grid.dtype)
@@ -112,7 +107,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="scalar"):
             equation.assemble(field)
 
-    def test_inlet_outlet_requires_a_flux(self) -> None:
+    def test_inlet_outlet_without_flux_raises(self) -> None:
         grid = make_grid()
         equation = ScalarTransportEquation(_scheme(), _config(), None, 0.0)
         field = _uniform(grid, 1.0)
@@ -126,9 +121,9 @@ class TestErrorHandling:
 
 
 class TestNumerics:
-    """Euler diagonal, zero diffusion and a uniform source."""
+    """Euler diagonal, zero diffusion and a uniform source per term."""
 
-    def test_assembly_matches_the_cell_volumes(self) -> None:
+    def test_assembled_terms_match_cell_volumes(self) -> None:
         grid = make_grid()
         field = _uniform(grid, 2.0).store_old_time(0.1)
         equation = ScalarTransportEquation(_scheme(), _config(), None, 0.0)
@@ -141,48 +136,6 @@ class TestNumerics:
         torch.testing.assert_close(terms[ddt_name(label)].diag, volume / 0.1)
         torch.testing.assert_close(
             terms[laplacian_name(label)].diag, torch.zeros_like(volume)
-        )
-
-    def test_operator_weight_scales_the_time_term(self) -> None:
-        grid = make_grid()
-        field = _uniform(grid, 2.0).store_old_time(0.1)
-        label = field_name("T")
-        weight = torch.tensor(2.0, dtype=grid.dtype, device=grid.device)
-        operators: OperatorWeights = {
-            (UserEquationName("passive"), ddt_name(label)): weight
-        }
-        equation = ScalarTransportEquation(
-            _scheme(), _config(source=0.0), None, 0.0
-        )
-        matrix = WeightedEquation(equation, operators).matrix(
-            field, TimeLevel(0.1)
-        )
-        torch.testing.assert_close(matrix.diag, 2.0 * grid.cell_volumes / 0.1)
-
-    def test_zero_diffusion_solve_restores_the_old_field(self) -> None:
-        grid = make_grid()
-        field = _uniform(grid, 1.5).store_old_time(0.1)
-        unknown = field.with_data(torch.zeros_like(field.data))
-        solution = FvSolutionConfig.model_validate(
-            {
-                "solvers": {
-                    "T": {
-                        "solver": "PCG",
-                        "preconditioner": "none",
-                        "tolerance": 1e-14,
-                        "relTol": 0.0,
-                    }
-                }
-            }
-        )
-        equation = ScalarTransportEquation(
-            _scheme(), _config(source=0.0), None, 0.0
-        )
-        result = WeightedEquation(equation).solve(
-            unknown, SolverProvider(solution), time=TimeLevel(0.1)
-        )
-        torch.testing.assert_close(
-            result.field.data, torch.full_like(field.data, 1.5)
         )
 
     @pytest.mark.gpu

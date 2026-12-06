@@ -48,6 +48,18 @@ def _refined(
     )
 
 
+def _plate(tmp_path: Path) -> Path:
+    """STL plate normal to ``x`` through the full thickness."""
+    path = tmp_path / "plate.stl"
+    pv.Plane(
+        center=(0.53, 0.5, 0.05),
+        direction=(1, 0, 0),
+        i_size=0.3,
+        j_size=0.4,
+    ).triangulate().save(path)
+    return path
+
+
 def _linear_gradient(grid: AxisProjectedGrid) -> Tensor:
     """Gauss linear gradient of ``x + 2 y`` with zero-gradient sides."""
     patches: dict[PatchName, BoundaryCondition] = {
@@ -75,7 +87,7 @@ def _collapsed_volumes(grid: AxisProjectedGrid) -> Tensor:
 class TestErrorHandling:
     """Meshes that are not the extrusion of a 2-D mesh are rejected."""
 
-    def test_refinement_through_part_of_the_thickness(self) -> None:
+    def test_refinement_through_part_of_thickness_raises(self) -> None:
         grid = make_grid(
             (8, 8, 1),
             empty=(),
@@ -85,7 +97,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="varies along the empty"):
             grid.collapse_empty_axes(_Z)
 
-    def test_surface_that_is_not_extruded(self, tmp_path: Path) -> None:
+    def test_non_extruded_surface_raises(self, tmp_path: Path) -> None:
         path = tmp_path / "sphere.stl"
         pv.Sphere(radius=0.03, center=(0.5, 0.5, 0.05)).save(path)
         grid = make_grid((8, 8, 1), empty=(), target_level=2, mesh_path=path)
@@ -96,12 +108,12 @@ class TestErrorHandling:
 class TestNumerics:
     """Cell counts, geometry, operators and the map back to Fluxel."""
 
-    def test_uniform_mesh_is_left_alone(self) -> None:
+    def test_uniform_mesh_is_returned_unchanged(self) -> None:
         grid = make_grid((4, 4, 1), empty=())
         assert grid.collapse_empty_axes(_Z) is grid
         assert grid.with_empty_patches(_Z).collapse_map is None
 
-    def test_one_sided_empty_does_not_collapse(self) -> None:
+    def test_one_sided_empty_returns_grid_unchanged(self) -> None:
         grid = _refined(empty=())
         assert grid.collapse_empty_axes(_Z[:1]) is grid
 
@@ -168,7 +180,9 @@ class TestNumerics:
             gradient[:, 2], torch.zeros_like(gradient[:, 2])
         )
 
-    def test_gauss_gradient_of_a_linear_field_away_from_levels(self) -> None:
+    def test_gauss_gradient_of_linear_field_is_exact_away_from_levels(
+        self,
+    ) -> None:
         grid = _refined()
         gradient = _linear_gradient(grid)
         centers = grid.cell_centers
@@ -180,13 +194,7 @@ class TestNumerics:
         )
 
     def test_extruded_surface_keeps_its_cut_faces(self, tmp_path: Path) -> None:
-        path = tmp_path / "plate.stl"
-        pv.Plane(
-            center=(0.53, 0.5, 0.05),
-            direction=(1, 0, 0),
-            i_size=0.3,
-            j_size=0.4,
-        ).triangulate().save(path)
+        path = _plate(tmp_path)
         original = make_grid(
             (8, 8, 1),
             empty=(),
@@ -204,12 +212,37 @@ class TestNumerics:
             original.Sf[original.is_immersed][:, 0].abs().sum(),
         )
 
-    def test_collapsed_grid_moves_with_its_map(self) -> None:
+    def test_to_keeps_collapse_map(self) -> None:
         grid = _refined()
         moved = grid.to("cpu")
         assert moved.collapse_map is not None and grid.collapse_map is not None
         torch.testing.assert_close(
             moved.collapse_map.cells, grid.collapse_map.cells
+        )
+
+    def test_two_collapsed_axes_compose(self) -> None:
+        """A refined 1-D rod collapses along ``y`` and then ``z``."""
+        grid = make_grid(
+            (8, 1, 1),
+            upper=(1.0, 0.1, 0.1),
+            empty=(),
+            target_level=1,
+            refinement_regions=[((0.25, 0.0, 0.0), (0.75, 0.1, 0.1), 1)],
+        )
+        empty = (
+            DomainBoundaryPatch.Y_MINUS,
+            DomainBoundaryPatch.Y_PLUS,
+            *_Z,
+        )
+        rod = grid.collapse_empty_axes(empty)
+        assert rod.num_cells == 4 + 4 * 2
+        assert rod.collapse_map is not None
+        assert rod.collapse_map.axes == (1, 2)
+        torch.testing.assert_close(
+            torch.zeros(rod.num_cells, dtype=rod.dtype).index_add(
+                0, rod.collapse_map.cells, grid.cell_volumes
+            ),
+            rod.cell_volumes,
         )
 
     @pytest.mark.gpu
@@ -240,7 +273,7 @@ class TestMeshArrays:
         with np.load(path) as payload:
             return grid, {name: np.array(payload[name]) for name in payload}
 
-    def test_cells_match_the_grid(self, tmp_path: Path) -> None:
+    def test_saved_cells_match_grid(self, tmp_path: Path) -> None:
         grid, arrays = self._saved(tmp_path)
         np.testing.assert_allclose(arrays["cell_volumes"], grid.cell_volumes)
         np.testing.assert_allclose(arrays["cell_centers"], grid.cell_centers)
@@ -255,7 +288,7 @@ class TestMeshArrays:
             np.ptp(corners, axis=1).prod(axis=1), arrays["cell_volumes"]
         )
 
-    def test_faces_match_the_grid(self, tmp_path: Path) -> None:
+    def test_saved_faces_match_grid(self, tmp_path: Path) -> None:
         grid, arrays = self._saved(tmp_path)
         geometry = grid._geometry
         np.testing.assert_array_equal(
@@ -279,14 +312,8 @@ class TestMeshArrays:
             arrays["domain_bnd_faces_area"], geometry.domain_bnd_Sf
         )
 
-    def test_cut_faces_match_the_grid(self, tmp_path: Path) -> None:
-        path = tmp_path / "plate.stl"
-        pv.Plane(
-            center=(0.53, 0.5, 0.05),
-            direction=(1, 0, 0),
-            i_size=0.3,
-            j_size=0.4,
-        ).triangulate().save(path)
+    def test_saved_cut_faces_match_grid(self, tmp_path: Path) -> None:
+        path = _plate(tmp_path)
         grid, arrays = self._saved(tmp_path, mesh_path=path)
         assert int(grid.is_immersed.sum()) > 0
         np.testing.assert_array_equal(
@@ -297,29 +324,4 @@ class TestMeshArrays:
         )
         np.testing.assert_allclose(
             arrays["ap.dist_neighbour_to_bnd"], grid.neighbour_side_face.dist
-        )
-
-    def test_two_collapsed_axes_compose(self) -> None:
-        """A refined 1-D rod collapses along ``y`` and then ``z``."""
-        grid = make_grid(
-            (8, 1, 1),
-            upper=(1.0, 0.1, 0.1),
-            empty=(),
-            target_level=1,
-            refinement_regions=[((0.25, 0.0, 0.0), (0.75, 0.1, 0.1), 1)],
-        )
-        empty = (
-            DomainBoundaryPatch.Y_MINUS,
-            DomainBoundaryPatch.Y_PLUS,
-            *_Z,
-        )
-        rod = grid.collapse_empty_axes(empty)
-        assert rod.num_cells == 4 + 4 * 2
-        assert rod.collapse_map is not None
-        assert rod.collapse_map.axes == (1, 2)
-        torch.testing.assert_close(
-            torch.zeros(rod.num_cells, dtype=rod.dtype).index_add(
-                0, rod.collapse_map.cells, grid.cell_volumes
-            ),
-            rod.cell_volumes,
         )

@@ -52,7 +52,7 @@ from gridfoam.runner.interfaces import ICase, IMeshBuilder
 from gridfoam.runner.physics_modules import IPhysicsModule, select_modules
 from gridfoam.runner.state import CaseState, RunState
 
-type AlgorithmFactory = Callable[[Simulation], IFlowAlgorithm]
+type AlgorithmFactory = Callable[["Simulation"], IFlowAlgorithm]
 """Build the flow algorithm of an initialised case.
 
 It receives the case on its current grid, with the configured algorithm

@@ -30,7 +30,9 @@ class TestErrorHandling:
     """The limited scheme rejects a coefficient outside ``[0, 1]``."""
 
     @pytest.mark.parametrize("coeff", [-0.1, 1.5])
-    def test_limited_coefficient(self, coeff: float) -> None:
+    def test_limited_coefficient_outside_unit_interval_raises(
+        self, coeff: float
+    ) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match="limited snGrad"):
             sn_grad(

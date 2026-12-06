@@ -111,7 +111,7 @@ def _evaluate_total_pressure(
 
 
 class TestErrorHandling:
-    def test_inlet_value_shape(self) -> None:
+    def test_inlet_outlet_value_shape_mismatch_raises(self) -> None:
         grid = make_grid()
         field = _field(grid, _uniform(grid, 0.0))
         with pytest.raises(ValueError, match="inlet value"):
@@ -119,7 +119,7 @@ class TestErrorHandling:
                 field, _patch(grid), phi=_phi(grid, _SIGNS)
             )
 
-    def test_pressure_inlet_outlet_needs_vector(self) -> None:
+    def test_pressure_inlet_outlet_rejects_scalar_field(self) -> None:
         grid = make_grid()
         field = _field(grid, _uniform(grid, 0.0))
         with pytest.raises(ValueError, match="vector field"):
@@ -128,7 +128,9 @@ class TestErrorHandling:
             )
 
     @pytest.mark.parametrize("gamma", [0.0, -1.0])
-    def test_total_pressure_gamma_positive(self, gamma: float) -> None:
+    def test_total_pressure_rejects_nonpositive_gamma(
+        self, gamma: float
+    ) -> None:
         with pytest.raises(ValueError, match="gamma"):
             TotalPressureBC(torch.tensor(1.0), gamma=gamma)
 
@@ -136,13 +138,13 @@ class TestErrorHandling:
         ("dimension", "message"),
         [(dimPressure, "needs rho or psi"), (dimless, "pressure dimensions")],
     )
-    def test_total_pressure_dimension(
+    def test_total_pressure_rejects_unsupported_dimension(
         self, dimension: PhlowerDimensionTensor, message: str
     ) -> None:
         with pytest.raises(ValueError, match=message):
             _evaluate_total_pressure(dimension)
 
-    def test_total_pressure_needs_evaluated_velocity(self) -> None:
+    def test_total_pressure_rejects_uncorrected_velocity(self) -> None:
         grid = make_grid()
         pressure = _field(grid, _uniform(grid, 0.0), dimKinematicPressure)
         velocity = _field(grid, _uniform(grid, [1.0, 0.0, 0.0]), dimVelocity)
@@ -154,7 +156,7 @@ class TestErrorHandling:
                 phi=_phi(grid, _SIGNS),
             )
 
-    def test_fixed_flux_pressure_needs_scalar(self) -> None:
+    def test_fixed_flux_pressure_rejects_vector_field(self) -> None:
         grid = make_grid()
         field = _field(grid, _uniform(grid, [0.0, 0.0, 0.0]))
         velocity = _velocity(grid, [1.0, 0.0, 0.0])
@@ -183,7 +185,7 @@ class TestNumerics:
         expected = torch.where(torch.tensor(_INFLOW), 5.0, owner)
         torch.testing.assert_close(face, expected)
 
-    def test_inlet_outlet_vector_inlet_value(self) -> None:
+    def test_inlet_outlet_vector_inlet_value_only_on_inflow_faces(self) -> None:
         grid = make_grid()
         field = _field(grid, _uniform(grid, [1.0, 2.0, 3.0]))
         inlet = torch.tensor([-1.0, 0.0, 0.0])

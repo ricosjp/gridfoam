@@ -68,7 +68,7 @@ def _owner(grid: AxisProjectedGrid, values: Tensor, name: PatchName) -> Tensor:
 
 
 class TestNumerics:
-    def test_field_identity(self) -> None:
+    def test_internal_values_name_and_dimension(self) -> None:
         grid = make_grid()
         hby_a = _predicted(grid)
         field = constrain_hby_a(hby_a, _velocity(grid))
@@ -80,7 +80,7 @@ class TestNumerics:
         ("name", "expected"),
         [(_P.X_MINUS, _INLET), (_P.Y_MINUS, (0.0, 0.0, 0.0))],
     )
-    def test_fixed_patches_copy_velocity(
+    def test_fixed_value_patches_copy_velocity_boundary(
         self, name: DomainBoundaryPatch, expected: tuple[float, ...]
     ) -> None:
         grid = make_grid()
@@ -89,7 +89,7 @@ class TestNumerics:
         torch.testing.assert_close(_faces(field, name), target)
 
     @pytest.mark.parametrize("name", [_P.X_PLUS, _P.Z_PLUS])
-    def test_assignable_patches_extrapolate(
+    def test_assignable_patches_take_owner_cell_value(
         self, name: DomainBoundaryPatch
     ) -> None:
         grid = make_grid()
@@ -99,7 +99,7 @@ class TestNumerics:
             _faces(field, name), _owner(grid, hby_a, name)
         )
 
-    def test_inlet_outlet_is_assignable(self) -> None:
+    def test_inlet_outlet_patch_takes_owner_cell_value(self) -> None:
         grid = make_grid()
         hby_a = _predicted(grid)
         inlet = InletOutletBC(torch.tensor([9.0, 0.0, 0.0]))
@@ -109,7 +109,7 @@ class TestNumerics:
             _faces(field, _P.X_PLUS), _owner(grid, hby_a, _P.X_PLUS)
         )
 
-    def test_slip_patch_copies_velocity(self) -> None:
+    def test_slip_patch_copies_velocity_boundary(self) -> None:
         grid = make_grid()
         velocity = _velocity(grid, SlipBC())
         field = constrain_hby_a(_predicted(grid), velocity)
@@ -117,7 +117,8 @@ class TestNumerics:
             _faces(field, _P.X_PLUS), _faces(velocity, _P.X_PLUS)
         )
 
-    def test_coefficients_stay_zero_gradient(self) -> None:
+    def test_boundary_coefficients_are_zero_gradient(self) -> None:
+        """Even on a fixed-value wall the stored coefficients are ``1``."""
         grid = make_grid()
         field = constrain_hby_a(_predicted(grid), _velocity(grid))
         patch = grid.patches[_P.Y_MINUS][0]
@@ -128,12 +129,12 @@ class TestNumerics:
 
 class TestErrorHandling:
     @pytest.mark.untyped_input
-    def test_shape_mismatch(self) -> None:
+    def test_shape_mismatch_is_rejected(self) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match="does not match"):
             constrain_hby_a(torch.zeros(grid.num_cells, 2), _velocity(grid))
 
-    def test_velocity_needs_corrected_boundary(self) -> None:
+    def test_velocity_without_corrected_boundary_is_rejected(self) -> None:
         grid = make_grid()
         velocity = _velocity(grid)
         uncorrected = velocity.with_data(velocity.data)

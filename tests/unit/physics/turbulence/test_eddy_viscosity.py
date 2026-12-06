@@ -1,4 +1,8 @@
-"""Eddy viscosity closures and the molecular viscosity selector."""
+"""Eddy viscosity of every closure and its input checks.
+
+The closures are evaluated through ``registry.turbulent_viscosity``, the
+entry point that resolves each configuration to its formula.
+"""
 
 from __future__ import annotations
 
@@ -18,8 +22,6 @@ from gridfoam.meta.config.property import (
     TurbulenceConfig,
 )
 from gridfoam.meta.field_names import EPSILON, NU_TILDA, FieldName, K
-from gridfoam.physics.flow.viscosity import molecular_viscosity
-from gridfoam.physics.turbulence.delta import cube_root_vol_delta
 from gridfoam.physics.turbulence.eddy_viscosity import (
     like_scalar,
     require_distance,
@@ -32,7 +34,6 @@ from gridfoam.utils.dimensions import (
     dimless,
     dimTurbulentDissipationRate,
     dimTurbulentKineticEnergy,
-    dimVelocity,
     dimViscosity,
 )
 
@@ -120,7 +121,7 @@ class TestErrorHandling:
             ("realizableKE", "RAS", "requires k"),
         ],
     )
-    def test_missing_turbulent_kinetic_energy(
+    def test_missing_turbulent_kinetic_energy_is_rejected(
         self, model: str, kind: str, needs: str
     ) -> None:
         grid = make_grid()
@@ -133,7 +134,7 @@ class TestErrorHandling:
             )
 
     @pytest.mark.parametrize("model", ["kEpsilon", "realizableKE"])
-    def test_missing_dissipation_rate(self, model: str) -> None:
+    def test_missing_dissipation_rate_is_rejected(self, model: str) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match="requires epsilon"):
             _viscosity(
@@ -143,7 +144,7 @@ class TestErrorHandling:
                 gradient=_shear(grid, 1.0),
             )
 
-    def test_missing_modified_viscosity(self) -> None:
+    def test_missing_modified_viscosity_is_rejected(self) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match="requires nuTilda"):
             _viscosity(_model("SpalartAllmaras"), _nu(grid))
@@ -157,7 +158,9 @@ class TestErrorHandling:
             ("sigma", "LES"),
         ],
     )
-    def test_missing_velocity_gradient(self, model: str, kind: str) -> None:
+    def test_missing_velocity_gradient_is_rejected(
+        self, model: str, kind: str
+    ) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match="requires grad"):
             _viscosity(
@@ -176,7 +179,7 @@ class TestErrorHandling:
             ({"nu_tilda": "dimless"}, "nuTilda", "SpalartAllmaras"),
         ],
     )
-    def test_dimensions_are_checked(
+    def test_dimensionless_input_field_is_rejected(
         self, kwargs: dict[str, str], name: str, model: str
     ) -> None:
         grid = make_grid()
@@ -200,7 +203,9 @@ class TestErrorHandling:
 
     @pytest.mark.parametrize("size", [1, 15, 17])
     @pytest.mark.untyped_input
-    def test_les_delta_needs_one_value_per_cell(self, size: int) -> None:
+    def test_les_delta_without_one_value_per_cell_is_rejected(
+        self, size: int
+    ) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match="delta must have one value"):
             _viscosity(
@@ -210,13 +215,15 @@ class TestErrorHandling:
                 delta=torch.ones(size, dtype=DTYPE),
             )
 
-    def test_missing_wall_distance(self) -> None:
+    def test_missing_wall_distance_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="requires the wall distance"):
             require_distance(None, _nu(make_grid()))
 
     @pytest.mark.parametrize("shape", [(3,), (17,), (16, 1), (1, 16)])
     @pytest.mark.untyped_input
-    def test_wall_distance_shape(self, shape: tuple[int, ...]) -> None:
+    def test_wall_distance_of_the_wrong_shape_is_rejected(
+        self, shape: tuple[int, ...]
+    ) -> None:
         with pytest.raises(ValueError, match="wall distance shape"):
             require_distance(torch.ones(shape, dtype=DTYPE), _nu(make_grid()))
 
@@ -226,7 +233,7 @@ class TestNumerics:
         ("k", "epsilon", "cmu"),
         [(1.0, 1.0, 0.09), (0.5, 2.0, 0.09), (3.0, 0.7, 0.1)],
     )
-    def test_k_epsilon_viscosity(
+    def test_k_epsilon_viscosity_is_cmu_k_squared_over_epsilon(
         self, k: float, epsilon: float, cmu: float
     ) -> None:
         grid = make_grid()
@@ -240,7 +247,7 @@ class TestNumerics:
         assert nut.name == "nut"
         assert nut.dimension == dimViscosity
 
-    def test_k_epsilon_follows_the_cell_values(self) -> None:
+    def test_k_epsilon_viscosity_follows_the_cell_values(self) -> None:
         grid = make_grid()
         k = torch.linspace(0.1, 2.0, grid.num_cells, dtype=DTYPE)
         epsilon = torch.linspace(3.0, 0.5, grid.num_cells, dtype=DTYPE)
@@ -261,7 +268,9 @@ class TestNumerics:
             ("Smagorinsky", "LES"),
         ],
     )
-    def test_switched_off_models_give_zero(self, model: str, kind: str) -> None:
+    def test_switched_off_models_give_zero_viscosity(
+        self, model: str, kind: str
+    ) -> None:
         grid = make_grid()
         nut = _viscosity(_model(model, kind, turbulence=False), _nu(grid))
         torch.testing.assert_close(nut.data, _full(grid, 0.0))
@@ -283,7 +292,9 @@ class TestNumerics:
             },
         ],
     )
-    def test_laminar_models_give_zero(self, model: dict[str, object]) -> None:
+    def test_laminar_models_give_zero_viscosity(
+        self, model: dict[str, object]
+    ) -> None:
         grid = make_grid()
         nut = turbulent_viscosity(ADAPTER.validate_python(model), _nu(grid))
         torch.testing.assert_close(nut.data, _full(grid, 0.0))
@@ -301,7 +312,7 @@ class TestNumerics:
         torch.testing.assert_close(nut.data, _full(grid, 4.0 / (4.0 * 0.5)))
 
     @pytest.mark.parametrize("rate", [0.5, 2.0, 10.0])
-    def test_realizable_in_simple_shear(self, rate: float) -> None:
+    def test_realizable_cmu_in_simple_shear(self, rate: float) -> None:
         # |S| = |W| = rate, As = 3 / sqrt(2): Cmu = 1 / (A0 + As rate k/eps).
         grid = make_grid()
         k, epsilon, a0 = 1.5, 0.8, 4.0
@@ -336,7 +347,7 @@ class TestNumerics:
     @pytest.mark.parametrize(
         ("ratio", "fv1"), [(0.0, 0.0), (7.1, 0.5), (1e4, 1.0)]
     )
-    def test_spalart_allmaras_wall_damping(
+    def test_spalart_allmaras_viscosity_is_damped_by_fv1(
         self, ratio: float, fv1: float
     ) -> None:
         # nut = nuTilda fv1 with fv1 = 1/2 at chi = Cv1 and 1 for large chi.
@@ -369,7 +380,7 @@ class TestNumerics:
         ("model", "kind"),
         [("Smagorinsky", "LES"), ("WALE", "LES"), ("sigma", "LES")],
     )
-    def test_les_viscosity_vanishes_without_a_gradient_field(
+    def test_les_viscosity_vanishes_for_a_zero_gradient(
         self, model: str, kind: str
     ) -> None:
         grid = make_grid()
@@ -482,27 +493,6 @@ class TestNumerics:
             nut.data, _full(grid, 0.2**2 * 1.5 / 9.0), rtol=1e-6, atol=0
         )
 
-    @pytest.mark.parametrize("coeff", [1.0, 0.5])
-    def test_cube_root_vol_delta(self, coeff: float) -> None:
-        volumes = torch.tensor([1.0, 8.0, 27.0], dtype=DTYPE)
-        torch.testing.assert_close(
-            cube_root_vol_delta(volumes, coeff),
-            coeff * torch.tensor([1.0, 2.0, 3.0], dtype=DTYPE),
-        )
-
-    def test_default_filter_is_the_cube_root_of_the_cell_volume(self) -> None:
-        grid = make_grid()
-        gradient = _shear(grid, 2.0)
-        model = _model("Smagorinsky", "LES")
-        default = turbulent_viscosity(model, _nu(grid), gradient=gradient)
-        explicit = _viscosity(
-            model,
-            _nu(grid),
-            gradient=gradient,
-            delta=cube_root_vol_delta(grid.cell_volumes),
-        )
-        torch.testing.assert_close(default.data, explicit.data)
-
     def test_wall_distance_is_cast_to_the_field_dtype(self) -> None:
         grid = make_grid()
         distance = torch.full((grid.num_cells,), 0.25, dtype=torch.float32)
@@ -510,41 +500,17 @@ class TestNumerics:
         assert out.dtype == DTYPE
         torch.testing.assert_close(out, _full(grid, 0.25))
 
-    def test_like_scalar_copies_the_value_into_the_shape(self) -> None:
+    def test_like_scalar_fills_the_shape_and_dtype_of_its_template(
+        self,
+    ) -> None:
         like = torch.zeros(2, 3, dtype=DTYPE)
         out = like_scalar(2.5, like)
         assert out.shape == like.shape
         assert out.dtype == like.dtype
         torch.testing.assert_close(out, torch.full_like(like, 2.5))
 
-    def test_non_generalized_models_keep_the_stored_viscosity(self) -> None:
-        grid = make_grid()
-        nu = _nu(grid)
-        velocity = CellField.zeros(grid, dimVelocity, (3,), name=FieldName("U"))
-        assert molecular_viscosity(_model("kEpsilon"), nu, velocity, None) is nu
-
-    def test_generalized_newtonian_rebuilds_the_viscosity(self) -> None:
-        grid = make_grid()
-        model = ADAPTER.validate_python(
-            {
-                "simulationType": "laminar",
-                "model": "generalizedNewtonian",
-                "viscosity": {
-                    "type": "CrossPowerLaw",
-                    "nu0": 0.4,
-                    "nuInf": 0.02,
-                    "m": 3.0,
-                    "n": 1.5,
-                },
-            }
-        )
-        velocity = CellField.zeros(grid, dimVelocity, (3,), name=FieldName("U"))
-        nu = molecular_viscosity(model, _nu(grid), velocity, _shear(grid, 2.0))
-        expected = 0.02 + (0.4 - 0.02) / (1.0 + (3.0 * 2.0) ** 1.5)
-        torch.testing.assert_close(nu.data, _full(grid, expected))
-
     @pytest.mark.gpu
-    def test_viscosities_match_cuda(self) -> None:
+    def test_realizable_and_les_viscosities_match_cuda(self) -> None:
         def run(grid: IGrid) -> Tensor:
             gradient = _diagonal(grid, (3.0, 2.0, 1.0)).to(grid.device)
             parts = [

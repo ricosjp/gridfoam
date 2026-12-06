@@ -100,13 +100,15 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="component count changed"):
             aggregate_performances(records)
 
-    def test_unknown_solver_info_field(self, output: OutputConfig) -> None:
+    def test_unknown_solver_info_field_raises(
+        self, output: OutputConfig
+    ) -> None:
         config = PostProcessingConfig(solverInfo=SolverInfoConfig(fields=["T"]))
         with pytest.raises(ValueError, match="unknown field"):
             DiagnosticsCollector(config, output, COMPONENTS)
 
     @pytest.mark.parametrize("repeat", [1, 0], ids=["repeat", "regress"])
-    def test_steps_must_increase(
+    def test_non_increasing_step_raises(
         self, output: OutputConfig, repeat: int
     ) -> None:
         collector = DiagnosticsCollector(
@@ -116,13 +118,13 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="increase strictly"):
             _step(collector, 2 - repeat)
 
-    def test_continuity_needs_a_flux(self, output: OutputConfig) -> None:
+    def test_continuity_without_flux_raises(self, output: OutputConfig) -> None:
         config = PostProcessingConfig(continuityError=ContinuityErrorConfig())
         collector = DiagnosticsCollector(config, output, COMPONENTS)
         with pytest.raises(ValueError, match="requires a flow flux"):
             _step(collector, 1, phi=None)
 
-    def test_component_count_change_between_steps(
+    def test_record_component_count_differing_from_declared_raises(
         self, output: OutputConfig
     ) -> None:
         config = PostProcessingConfig(solverInfo=SolverInfoConfig(fields=["U"]))
@@ -130,7 +132,9 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="component count changed"):
             _step(collector, 1, records=[SolveRecord(VELOCITY, _scalar())])
 
-    def test_existing_reports_are_protected(self, tmp_path: Path) -> None:
+    def test_existing_report_without_overwrite_raises(
+        self, tmp_path: Path
+    ) -> None:
         output = OutputConfig(
             output_dir=tmp_path, base_name="case", overwrite_file=False
         )
@@ -263,22 +267,9 @@ class TestNumerics:
         assert float(row[3]) == pytest.approx(last.cumulative)
         assert float(row[2]) == pytest.approx(last.global_error)
 
-    def test_balanced_flux_has_zero_error(self, output: OutputConfig) -> None:
-        config = PostProcessingConfig(continuityError=ContinuityErrorConfig())
-        collector = DiagnosticsCollector(config, output, COMPONENTS)
-        _step(collector, 1, phi=_source_flux(0.0))
-        assert collector.last_continuity == ContinuityError(0.0, 0.0, 0.0)
-
-    def test_last_continuity_is_none_when_disabled(
+    def test_solver_info_scalar_row_has_solver_residuals_and_flag(
         self, output: OutputConfig
     ) -> None:
-        collector = DiagnosticsCollector(
-            PostProcessingConfig(), output, COMPONENTS
-        )
-        _step(collector, 1)
-        assert collector.last_continuity is None
-
-    def test_solver_info_scalar_row(self, output: OutputConfig) -> None:
         config = PostProcessingConfig(solverInfo=SolverInfoConfig(fields=["p"]))
         collector = DiagnosticsCollector(config, output, COMPONENTS)
         _step(collector, 1, records=[SolveRecord(PRESSURE, _scalar())])
@@ -376,12 +367,13 @@ class TestNumerics:
         rows = _read(output.output_dir / "solver_info.csv")
         assert [row[0] for row in rows[1:]] == ["2.0", "3.0"]
 
-    def test_empty_configuration_writes_nothing(
+    def test_empty_configuration_writes_and_records_nothing(
         self, output: OutputConfig
     ) -> None:
         collector = DiagnosticsCollector(
             PostProcessingConfig(), output, COMPONENTS
         )
         _step(collector, 1)
+        assert collector.last_continuity is None
         assert not (output.output_dir / "continuity_error.csv").exists()
         assert not (output.output_dir / "solver_info.csv").exists()

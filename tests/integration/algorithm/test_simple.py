@@ -18,13 +18,13 @@ import pytest
 import torch
 from torch import Tensor
 
+from gridfoam.algorithm import Simple
 from gridfoam.boundary.conditions.basic import DirichletBC
-from gridfoam.boundary.correct import correct_boundary
 from gridfoam.fv.operators.div import gauss_div
-from gridfoam.fv.operators.flux import flux
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import DomainBoundaryPatch
-from gridfoam.meta.field_names import PHI, VELOCITY
+from gridfoam.meta.field_names import VELOCITY
+from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
 from gridfoam.runner.state import RunState
@@ -34,26 +34,6 @@ type StepRunner = Callable[[GridfoamConfig], list[RunState]]
 
 LOOSE = {"p": 1e20, "U": 1e20}
 UNSATISFIABLE = {"p": -1.0}
-
-
-def _perturb(case: Simulation) -> None:
-    """Replace the uniform start by a smooth, non-solenoidal velocity."""
-    velocity = case.fields[VELOCITY]
-    x = velocity.grid.cell_centers
-    bump = 0.3 * torch.sin(3.0 * x[:, 0]) * torch.cos(2.0 * x[:, 1])
-    data = velocity.data + torch.stack(
-        [bump, 0.5 * bump, torch.zeros_like(bump)], dim=1
-    )
-    perturbed = correct_boundary(velocity.with_data(data))
-    case.state = case.state.with_fields({VELOCITY: perturbed}).with_fluxes(
-        {PHI: flux(perturbed).with_name(PHI)}
-    )
-
-
-def _perturbed_run(config: GridfoamConfig) -> list[RunState]:
-    case = Runner.from_config(config).prepare()
-    _perturb(case)
-    return list(Runner.from_config(config).iterate(case))
 
 
 _KOVASZNAY_LAMBDA = 20.0 - math.sqrt(20.0**2 + 4.0 * math.pi**2)
@@ -224,7 +204,7 @@ class TestNumerics:
             pytest.param(UNSATISFIABLE, 2, False, id="unsatisfiable-runs-all"),
         ],
     )
-    def test_residual_control_ends_run(
+    def test_residual_control_decides_when_the_run_stops(
         self,
         flow_case: CaseFactory,
         completed_steps: StepRunner,
@@ -243,7 +223,7 @@ class TestNumerics:
         assert [step.index for step in steps] == list(range(1, n_steps + 1))
 
     def test_corrected_flux_is_divergence_free(
-        self, flow_case: CaseFactory
+        self, flow_case: CaseFactory, perturbed_steps: StepRunner
     ) -> None:
         """Continuity holds to the pressure-solver tolerance.
 
@@ -251,14 +231,15 @@ class TestNumerics:
         divergence is limited only by the ``1e-8`` PCG tolerance, even
         from a start that is not solenoidal.
         """
-        steps = _perturbed_run(flow_case(residual=LOOSE, end_time=2))
+        steps = perturbed_steps(flow_case(residual=LOOSE, end_time=2))
         state = steps[-1]
         divergence = gauss_div(state.phi.grid, state.phi)
         assert torch.isfinite(divergence).all()
-        assert divergence.abs().max() < 1e-4
+        assert divergence.abs().max() < 1e-6
 
     @pytest.mark.slow
     def test_kovasznay_error_is_second_order(self, tmp_path: Path) -> None:
+        """Halving the spacing cuts the velocity L2 error by ``> 2**1.8``."""
         errors = []
         for nx, ny in ((12, 16), (24, 32)):
             config = _kovasznay_case(tmp_path, nx, ny)
@@ -267,9 +248,23 @@ class TestNumerics:
             errors.append(_kovasznay_error(state))
         assert math.log2(errors[0] / errors[1]) > 1.8
 
+    def test_with_turbulence_keeps_the_driver_and_its_settings(
+        self, flow_case: CaseFactory, turbulence_model: ITurbulenceModel
+    ) -> None:
+        """The iteration swap is checked in ``coupling/test_iteration.py``."""
+        config = flow_case()
+        configured = Runner.from_config(config).prepare().algorithm
+        assert isinstance(configured, Simple)
+        swapped = configured.with_turbulence(turbulence_model)
+        assert isinstance(swapped, Simple)
+        assert swapped.iteration.turbulence is turbulence_model
+        assert swapped.config is configured.config
+
 
 @pytest.mark.gpu
-def test_cuda_matches_cpu(flow_case: CaseFactory) -> None:
+def test_cuda_matches_cpu(
+    flow_case: CaseFactory, perturbed_steps: StepRunner
+) -> None:
     """Final ``U`` and ``p`` on CUDA agree with the CPU run.
 
     The linear solves are iterative (PCG and PBiCGStab, stopped at
@@ -281,7 +276,7 @@ def test_cuda_matches_cpu(flow_case: CaseFactory) -> None:
     final = {}
     for device in ("cpu", "cuda"):
         config = flow_case(residual=UNSATISFIABLE, end_time=2, device=device)
-        final[device] = _perturbed_run(config)[-1]
+        final[device] = perturbed_steps(config)[-1]
     for name in ("velocity", "pressure"):
         torch.testing.assert_close(
             getattr(final["cuda"], name).data.cpu(),

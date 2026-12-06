@@ -56,7 +56,9 @@ class TestErrorHandling:
             },
         ],
     )
-    def test_nu_min_above_nu_max(self, payload: dict[str, object]) -> None:
+    def test_rejects_nu_min_above_nu_max(
+        self, payload: dict[str, object]
+    ) -> None:
         with pytest.raises(
             ValueError, match="nuMin must be less than or equal to nuMax"
         ):
@@ -77,11 +79,11 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match=match):
             _TRANSPORT.validate_python({"type": "Newtonian", "nu": nu})
 
-    def test_ras_without_a_model(self) -> None:
+    def test_ras_without_a_model_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="model"):
             _TURBULENCE.validate_python({"simulationType": "RAS"})
 
-    def test_generalized_newtonian_needs_a_viscosity(self) -> None:
+    def test_generalized_newtonian_without_viscosity_is_rejected(self) -> None:
         with pytest.raises(ValueError):
             _TURBULENCE.validate_python(
                 {
@@ -94,7 +96,7 @@ class TestErrorHandling:
         ("field", "value"),
         [("Pr", 0.0), ("Prt", -1.0), ("rhoCpRef", 0.0)],
     )
-    def test_boussinesq_positive_coefficients(
+    def test_boussinesq_rejects_non_positive_coefficient(
         self, field: str, value: float
     ) -> None:
         payload = {
@@ -111,7 +113,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="greater than 0"):
             PropertiesConfig.model_validate(payload)
 
-    def test_negative_absorptivity(self) -> None:
+    def test_rejects_negative_absorptivity(self) -> None:
         with pytest.raises(ValueError, match="greater than or equal to 0"):
             PropertiesConfig.model_validate(
                 {
@@ -125,45 +127,44 @@ class TestErrorHandling:
 class TestNumerics:
     """Parsed coefficients and the laminar model filled in when omitted."""
 
-    @pytest.mark.parametrize(
-        "payload",
-        [
+    def test_power_law_accepts_equal_clip_bounds(self) -> None:
+        """``nuMin == nuMax`` is the inclusive edge of the clip check."""
+        parsed = _TRANSPORT.validate_python(
             {
                 "type": "powerLaw",
                 "k": 0.25,
                 "n": 0.5,
                 "nuMin": 1.0,
                 "nuMax": 1.0,
-            },
+            }
+        )
+        assert isinstance(parsed, PowerLawTransportConfig)
+        assert parsed.k == pytest.approx(0.25)
+        assert parsed.n == pytest.approx(0.5)
+        assert parsed.nu_min == pytest.approx(1.0)
+        assert parsed.nu_max == pytest.approx(1.0)
+
+    def test_casson_keeps_coefficients_and_clip_bounds(self) -> None:
+        parsed = _TRANSPORT.validate_python(
             {
                 "type": "Casson",
                 "m": 0.5,
                 "tau0": 0.25,
                 "nuMin": 1.0,
                 "nuMax": 2.0,
-            },
-        ],
-    )
-    def test_nu_clip_bounds(self, payload: dict[str, float | str]) -> None:
-        parsed = _TRANSPORT.validate_python(payload)
-        if payload["type"] == "powerLaw":
-            assert isinstance(parsed, PowerLawTransportConfig)
-            assert parsed.nu_min == pytest.approx(1.0)
-            assert parsed.k == pytest.approx(0.25)
-            assert parsed.n == pytest.approx(0.5)
-            assert parsed.nu_max == pytest.approx(1.0)
-        else:
-            assert isinstance(parsed, CassonTransportConfig)
-            assert parsed.nu_min == pytest.approx(1.0)
-            assert parsed.m == pytest.approx(0.5)
-            assert parsed.tau0 == pytest.approx(0.25)
-            assert parsed.nu_max == pytest.approx(2.0)
+            }
+        )
+        assert isinstance(parsed, CassonTransportConfig)
+        assert parsed.m == pytest.approx(0.5)
+        assert parsed.tau0 == pytest.approx(0.25)
+        assert parsed.nu_min == pytest.approx(1.0)
+        assert parsed.nu_max == pytest.approx(2.0)
 
     def test_omitted_laminar_model_is_stokes(self) -> None:
         parsed = _TURBULENCE.validate_python({"simulationType": "laminar"})
         assert parsed.model is LaminarModelType.STOKES
 
-    def test_bird_carreau_viscosity(self) -> None:
+    def test_bird_carreau_viscosity_needs_strain_rate(self) -> None:
         parsed = _TURBULENCE.validate_python(
             {
                 "simulationType": "laminar",
@@ -211,7 +212,7 @@ class TestNumerics:
         assert constant.needs_rate is False
         assert function.value == pytest.approx(0.5)
 
-    def test_arrhenius_temperature_field(self) -> None:
+    def test_arrhenius_field_defaults_to_temperature(self) -> None:
         parsed = ArrheniusTransportConfig.model_validate(
             {
                 "type": "ArrheniusNewtonian",
@@ -284,7 +285,7 @@ class TestNumerics:
         assert parsed.model_dump(by_alias=True, mode="json") == flat
         assert _TRANSPORT.validate_python(parsed.model_dump()) == parsed
 
-    def test_k_epsilon_alias(self) -> None:
+    def test_k_epsilon_coefficients_are_read_by_alias(self) -> None:
         parsed = _TURBULENCE.validate_python(
             {
                 "simulationType": "RAS",

@@ -31,7 +31,7 @@ class TestErrorHandling:
             "0 1 -1 0 0 0 0",
         ],
     )
-    def test_rejects_bad_dimension_set(self, value: object) -> None:
+    def test_rejects_malformed_dimension_set(self, value: object) -> None:
         with pytest.raises(ValueError, match="dimensionSet"):
             to_dimensions(value)
 
@@ -44,11 +44,11 @@ class TestErrorHandling:
         with pytest.raises(TypeError, match="dimensionSet"):
             to_dimensions(value)
 
-    def test_mismatch_includes_context(self) -> None:
+    def test_mismatch_message_names_the_context(self) -> None:
         with pytest.raises(DimensionMismatchError, match="grad:"):
             assert_compatible(dimLength, dimTime, "grad")
 
-    def test_mismatch_without_context(self) -> None:
+    def test_mismatch_message_without_context_lists_both(self) -> None:
         with pytest.raises(DimensionMismatchError, match=" and "):
             assert_compatible(dimLength, dimTime)
 
@@ -68,13 +68,15 @@ class TestNumerics:
         assert to_dimensions(value) == dimLength / dimTime
         assert to_dimensions(value) == dimVelocity
 
-    def test_dimensionless_and_derived_products(self) -> None:
+    def test_zero_exponents_are_dimensionless(self) -> None:
         assert to_dimensions("[0 0 0 0 0 0 0]") == dimless
+
+    def test_derived_constants_are_products_of_base_sets(self) -> None:
         assert dimLength * dimLength == dimArea
         assert dimArea / dimTime == dimViscosity
         assert dimPressure / dimDensity == dimKinematicPressure
 
-    def test_existing_tensor_is_returned(self) -> None:
+    def test_dimension_tensor_is_returned_unchanged(self) -> None:
         assert to_dimensions(dimVelocity) is dimVelocity
 
     def test_equal_dimensions_are_compatible(self) -> None:

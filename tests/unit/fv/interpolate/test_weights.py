@@ -37,7 +37,7 @@ def _zero_correction(grid: AxisProjectedGrid) -> Tensor:
 class TestErrorHandling:
     """A hanging-face correction indexes every adjacent cell."""
 
-    def test_short_gradient_is_rejected(self) -> None:
+    def test_short_gradient_raises_index_error(self) -> None:
         grid = refined_grid()
         base = torch.zeros(
             grid.internal.num_single_faces, dtype=grid.dtype, device=grid.device

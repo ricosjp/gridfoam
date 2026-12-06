@@ -76,7 +76,7 @@ class TestNumerics:
         assert performance.final_residual < 1e-11
 
     @pytest.mark.parametrize("scale_correction", [True, False])
-    def test_scale_correction_still_converges(
+    def test_scale_correction_on_or_off_converges(
         self, scale_correction: bool
     ) -> None:
         matrix = _matrix(make_grid((8, 8, 1)))
@@ -89,7 +89,7 @@ class TestNumerics:
         )
         assert performance.converged
 
-    def test_field_solve_returns_source_shape(self) -> None:
+    def test_field_solve_satisfies_matrix_equation(self) -> None:
         matrix = _matrix(make_grid())
         psi, performance = GamgSolver(_config()).solve(matrix)
         assert psi.shape == matrix.source.shape
@@ -135,7 +135,7 @@ class TestErrorHandling:
                 SolverGradMode.UNROLLED,
             )
 
-    def test_preconditioner_has_no_transpose(self) -> None:
+    def test_preconditioner_transpose_raises(self) -> None:
         matrix = _matrix(make_grid())
         system = LduSystem.from_matrix(matrix)
         preconditioner = GamgPreconditioner(

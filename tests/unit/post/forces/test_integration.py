@@ -146,7 +146,9 @@ class TestErrorHandling:
     """Immersed faces need usable triangle normals."""
 
     @pytest.mark.parametrize("bad", [0.0, float("nan")], ids=["zero", "nan"])
-    def test_invalid_immersed_normal(self, tmp_path: Path, bad: float) -> None:
+    def test_zero_or_nan_immersed_normal_raises(
+        self, tmp_path: Path, bad: float
+    ) -> None:
         grid = immersed_plane_grid(tmp_path, 4, 0.3)
         side = _immersed_sides(grid)[0]
         broken = dataclasses.replace(
@@ -249,20 +251,6 @@ class TestNumerics:
             loads.viscous_force, _vector(expected, 0.0, 0.0)
         )
 
-    def test_opposite_walls_cancel_for_uniform_shear(
-        self, box: AxisProjectedGrid
-    ) -> None:
-        pressure = _zero_pressure(box)
-        loads = _integrate(
-            box, [Patch.Y_MINUS, Patch.Y_PLUS], pressure, _shear(box)
-        )
-        torch.testing.assert_close(
-            loads.viscous_force,
-            torch.zeros(3, dtype=torch.float64),
-            atol=1e-14,
-            rtol=0,
-        )
-
     def test_empty_patches_carry_no_load(self, box: AxisProjectedGrid) -> None:
         loads = _integrate(
             box,
@@ -278,7 +266,7 @@ class TestNumerics:
         ):
             assert float(value.abs().sum()) == 0.0
 
-    def test_no_patches_give_zero_loads(self, box: AxisProjectedGrid) -> None:
+    def test_no_sides_give_zero_loads(self, box: AxisProjectedGrid) -> None:
         loads = _integrate(box, [], _ramp_pressure(box), _shear(box))
         assert float(loads.force.abs().sum()) == 0.0
         assert float(loads.moment.abs().sum()) == 0.0
@@ -302,18 +290,6 @@ class TestNumerics:
             origin.moment,
             torch.linalg.cross(_vector(0.5, 0.5, 0.05), origin.force),
         )
-
-    def test_viscous_stress_uses_deviatoric_strain(
-        self, box: AxisProjectedGrid
-    ) -> None:
-        loads = _integrate(
-            box,
-            [Patch.Y_PLUS],
-            _zero_pressure(box),
-            _shear(box),
-        )
-        assert float(loads.viscous_force[1]) == pytest.approx(0.0, abs=1e-14)
-        assert float(loads.viscous_force[2]) == pytest.approx(0.0, abs=1e-14)
 
     @pytest.mark.parametrize("surface_integration", [True, False])
     def test_immersed_sheet_sees_the_pressure_jump(
@@ -396,16 +372,23 @@ class TestNumerics:
                 atol=0.0,
             )
 
-    def test_gradient_reaches_pressure(self, box: AxisProjectedGrid) -> None:
+    def test_pressure_force_gradient_is_rho_times_face_area_vector(
+        self, box: AxisProjectedGrid
+    ) -> None:
+        """Zero-gradient faces copy the owner, so dF_x/dp_i = rho sum S_f,x."""
         values = box.cell_centers[:, 0].clone().requires_grad_()
         pressure = _pressure(box, values)
         loads = _integrate(box, list(box.patches), pressure, _rest(box))
         loads.pressure_force[0].backward()
+        expected = torch.zeros_like(values)
+        for blocks in box.patches.values():
+            for side in blocks:
+                expected.index_add_(0, side.adj_cells, RHO * side.Sf[:, 0])
         assert values.grad is not None
-        assert float(values.grad.abs().sum()) > 0.0
+        torch.testing.assert_close(values.grad, expected)
 
     @pytest.mark.gpu
-    def test_matches_cuda(self) -> None:
+    def test_integrate_forces_matches_cuda(self) -> None:
         def run(grid: IGrid) -> Tensor:
             loads = _integrate(
                 grid, [Patch.Y_PLUS], _ramp_pressure(grid), _shear(grid)

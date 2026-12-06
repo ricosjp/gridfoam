@@ -1,4 +1,4 @@
-"""Field construction from configured conditions and flow initialisation."""
+"""Field construction, boundary overrides and flow initialisation."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import torch
 from tests.helpers.cases import build_flow_case
 from tests.helpers.grids import make_grid
 
-from gridfoam.boundary.conditions.basic import DirichletBC
+from gridfoam.boundary.conditions.basic import DirichletBC, ZeroGradientBC
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.fv.operators.flux import flux
 from gridfoam.meta.config.condition import ConditionConfig
@@ -21,6 +21,7 @@ from gridfoam.runner.fields import (
     create_fields,
     initial_pressure,
     initialise_flow,
+    override_boundaries,
 )
 from gridfoam.utils.dimensions import dimKinematicPressure, dimVelocity
 
@@ -47,9 +48,9 @@ def _with_boundary(
 
 
 class TestErrorHandling:
-    """Incomplete patches and invalid Dirichlet overrides are rejected."""
+    """Incomplete patches and invalid Dirichlet or boundary overrides fail."""
 
-    def test_missing_patch_condition(
+    def test_missing_patch_condition_is_rejected(
         self,
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
@@ -60,7 +61,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="missing boundary conditions"):
             create_fields(grid, broken)
 
-    def test_repeated_patch_condition(
+    def test_repeated_patch_condition_is_rejected(
         self,
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
@@ -112,7 +113,7 @@ class TestErrorHandling:
             "wrong-face-count",
         ],
     )
-    def test_invalid_dirichlet_override(
+    def test_invalid_dirichlet_override_is_rejected(
         self,
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
@@ -121,6 +122,44 @@ class TestErrorHandling:
     ) -> None:
         with pytest.raises(ValueError, match=message):
             create_fields(grid, conditions, dirichlet=overrides)
+
+    @pytest.mark.parametrize(
+        ("overrides", "message"),
+        [
+            pytest.param(
+                {field_name("T"): {INLET: ZeroGradientBC()}},
+                "unknown field T",
+                id="unknown-field",
+            ),
+            pytest.param(
+                {VELOCITY: {"nowhere": ZeroGradientBC()}},
+                "unknown patches",
+                id="unknown-patch",
+            ),
+        ],
+    )
+    def test_boundary_override_of_unknown_target_is_rejected(
+        self,
+        grid: AxisProjectedGrid,
+        conditions: dict[str, ConditionConfig],
+        overrides: dict,
+        message: str,
+    ) -> None:
+        fields = create_fields(grid, conditions)
+        with pytest.raises(ValueError, match=message):
+            override_boundaries(fields, overrides)
+
+    def test_boundary_override_value_of_another_grid_is_rejected(
+        self,
+        grid: AxisProjectedGrid,
+        conditions: dict[str, ConditionConfig],
+    ) -> None:
+        """A per-face value of another grid is rejected, not mis-indexed."""
+        fields = create_fields(grid, conditions)
+        inlet = DirichletBC(torch.zeros(1000, 3, dtype=grid.dtype))
+        with pytest.raises(ValueError, match="does not match") as info:
+            override_boundaries(fields, {VELOCITY: {INLET: inlet}})
+        assert "LocalBoundaryCondition" in "".join(info.value.__notes__)
 
 
 class TestNumerics:

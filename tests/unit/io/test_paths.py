@@ -41,10 +41,14 @@ class TestNumerics:
         ("index", "label"),
         [(0, "000000"), (42, "000042"), (1_234_567, "1234567")],
     )
-    def test_index_label(self, index: int, label: str) -> None:
+    def test_index_label_is_zero_padded_to_six_digits(
+        self, index: int, label: str
+    ) -> None:
         assert format_index_label(index) == label
 
-    def test_series_paths(self, tmp_path: Path) -> None:
+    def test_series_paths_join_output_dir_and_base_name(
+        self, tmp_path: Path
+    ) -> None:
         output = _output(tmp_path)
         assert time_vtu_path(output, 3) == tmp_path / "run_000003.vtu"
         assert time_vtp_path(output, 3) == tmp_path / "run_000003.vtp"
@@ -61,7 +65,9 @@ class TestNumerics:
             tmp_path / "snapshots" / "series.jsonl"
         )
 
-    def test_write_pvd_escapes_the_file_name(self, tmp_path: Path) -> None:
+    def test_write_pvd_lists_steps_and_escapes_file_names(
+        self, tmp_path: Path
+    ) -> None:
         destination = write_pvd(
             tmp_path / "out" / "cells.pvd",
             [(0.1, "a&b.vtu"), (2.0, "c.vtu")],

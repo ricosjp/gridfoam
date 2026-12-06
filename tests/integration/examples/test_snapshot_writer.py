@@ -10,7 +10,9 @@ from examples.extending.snapshot_writer.run import PROBES, run
 
 
 class TestNumerics:
-    def test_rows_hold_the_probed_velocity(self, tmp_path: Path) -> None:
+    def test_rows_hold_the_probed_velocity_of_each_step(
+        self, tmp_path: Path
+    ) -> None:
         summary = run(tmp_path, resolution=8, steps=3)
         with summary.csv.open(newline="", encoding="utf-8") as stream:
             header, *rows = list(csv.reader(stream))

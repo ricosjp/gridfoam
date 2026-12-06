@@ -46,7 +46,9 @@ class TestErrorHandling:
             },
         ],
     )
-    def test_coord_needs_one_axis(self, coord: dict[str, object]) -> None:
+    def test_coord_rejects_both_or_neither_second_axis(
+        self, coord: dict[str, object]
+    ) -> None:
         with pytest.raises(ValueError, match="exactly one of lift_dir"):
             ForceCoeffConfig.model_validate(_force(local_coord=coord))
 
@@ -54,17 +56,19 @@ class TestErrorHandling:
         ("key", "value"),
         [("rho", 0.0), ("magUInf", -1.0), ("Aref", 0.0), ("lRef", 0.0)],
     )
-    def test_references_must_be_positive(self, key: str, value: float) -> None:
+    def test_rejects_non_positive_reference(
+        self, key: str, value: float
+    ) -> None:
         with pytest.raises(ValueError, match="greater than 0"):
             ForceCoeffConfig.model_validate(_force(**{key: value}))
 
-    def test_write_interval_at_least_one(self) -> None:
+    def test_rejects_write_interval_below_one(self) -> None:
         with pytest.raises(ValueError, match="greater than or equal to 1"):
             PostProcessingConfig.model_validate(
                 {"continuityError": {"writeInterval": 0}}
             )
 
-    def test_region_query_cannot_be_named_time(self) -> None:
+    def test_rejects_region_query_named_time(self) -> None:
         with pytest.raises(ValueError, match="reserved"):
             PostProcessingConfig.model_validate(
                 {
@@ -82,7 +86,7 @@ class TestErrorHandling:
                 }
             )
 
-    def test_region_component_and_magnitude_are_exclusive(self) -> None:
+    def test_rejects_region_query_with_component_and_magnitude(self) -> None:
         with pytest.raises(ValueError, match="component or magnitude"):
             PostProcessingConfig.model_validate(
                 {
@@ -135,7 +139,7 @@ class TestNumerics:
         assert config.surface_integration is False
         assert config.patches[1] is DomainBoundaryPatch.Y_MINUS
 
-    def test_reports(self) -> None:
+    def test_all_reports_parse_their_intervals(self) -> None:
         config = PostProcessingConfig.model_validate(
             {
                 "forceCoeff": _force(),

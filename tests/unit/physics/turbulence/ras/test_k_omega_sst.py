@@ -121,7 +121,7 @@ class TestNumerics:
         f1 = blending_f1(SST, *_uniform(2), _full(2, 0.5), cross)
         assert float(f1[1]) < float(f1[0])
 
-    def test_a_centre_on_the_wall_keeps_finite_gradients(
+    def test_cell_centre_on_the_wall_keeps_finite_blending_gradients(
         self, flow: ShearFlow
     ) -> None:
         nu = flow.nu(NU)
@@ -139,7 +139,7 @@ class TestNumerics:
         assert bool(torch.isfinite(k.grad).all())
         assert bool(torch.isfinite(omega.grad).all())
 
-    def test_far_from_walls_in_homogeneous_shear(
+    def test_homogeneous_shear_far_from_walls_uses_the_outer_coefficients(
         self,
         flow: ShearFlow,
         model: ITurbulenceModel,

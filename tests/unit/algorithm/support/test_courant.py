@@ -37,29 +37,28 @@ class TestNumerics:
         ("velocity", "dt", "expected"),
         [
             ((1.0, 0.0, 0.0), 0.1, 0.4),
+            ((1.0, 0.0, 0.0), 0.03, 0.12),
             ((0.0, -2.0, 0.0), 0.05, 0.4),
             ((1.0, 1.0, 0.0), 0.1, 0.8),
             ((0.0, 0.0, 0.0), 0.1, 0.0),
         ],
     )
-    def test_uniform_velocity(
+    def test_uniform_velocity_gives_analytical_courant(
         self,
         velocity: tuple[float, float, float],
         dt: float,
         expected: float,
     ) -> None:
-        # Each cell sees 2 |U_i| |Sf| per direction; 0.5 * dt / V of that.
+        """``Co = 0.5 dt / V sum |phi_f|``, i.e. ``dt sum_i |U_i| / h``.
+
+        The unit cube has ``h = 0.25`` in x and y, so every cell has
+        ``Co = 4 dt (|U_x| + |U_y|)``; the cases cover linearity in ``dt``.
+        """
         result = courant_number(_uniform_flux(make_grid(), velocity), dt)
         assert result.maximum == pytest.approx(expected)
         assert result.mean == pytest.approx(expected)
 
-    def test_courant_scales_with_time_step(self) -> None:
-        phi = _uniform_flux(make_grid(), (1.0, 0.0, 0.0))
-        small = courant_number(phi, 0.01)
-        large = courant_number(phi, 0.03)
-        assert large.maximum == pytest.approx(3.0 * small.maximum)
-
-    def test_single_hot_cell(self) -> None:
+    def test_one_internal_face_flux_counts_for_both_cells(self) -> None:
         grid = make_grid()
         phi = FaceField.zeros(grid, dimVolumetricFlux)
         first = int(grid.internal.owner_s[0])
@@ -102,9 +101,15 @@ class TestNumerics:
             (4.0, 0.5, 0.125),
         ],
     )
-    def test_next_delta_t_factor(
+    def test_next_delta_t_tracks_max_courant(
         self, courant: float, max_co: float, factor: float
     ) -> None:
+        """Shrink to ``maxCo / Co`` at once; grow by ``min(1 + 0.1 f, 1.2)``.
+
+        ``f = maxCo / Co``: ``Co = 0.8`` gives ``1 + 0.125``, ``Co = 0.95``
+        is not damped because ``1 / 0.95 < 1 + 0.1 / 0.95``, and ``Co = 0``
+        is capped at 1.2.
+        """
         assert next_delta_t(0.01, courant, max_co) == pytest.approx(
             0.01 * factor
         )
@@ -112,7 +117,7 @@ class TestNumerics:
     @pytest.mark.parametrize(
         ("max_delta_t", "expected"), [(0.011, 0.011), (1.0, 0.012)]
     )
-    def test_max_delta_t_caps_growth(
+    def test_max_delta_t_caps_the_next_step(
         self, max_delta_t: float, expected: float
     ) -> None:
         step = next_delta_t(0.01, 0.1, 1.0, max_delta_t=max_delta_t)
@@ -120,14 +125,16 @@ class TestNumerics:
 
 
 class TestErrorHandling:
-    def test_vector_flux(self) -> None:
+    def test_vector_flux_is_rejected(self) -> None:
         grid = make_grid()
         phi = FaceField.zeros(grid, dimVolumetricFlux, component_shape=(3,))
         with pytest.raises(ValueError, match="scalar flux"):
             courant_number(phi, 0.1)
 
     @pytest.mark.parametrize("dt", [0.0, -0.1, math.inf, math.nan])
-    def test_invalid_time_step(self, dt: float) -> None:
+    def test_non_positive_or_non_finite_time_step_is_rejected(
+        self, dt: float
+    ) -> None:
         phi = _uniform_flux(make_grid(), (1.0, 0.0, 0.0))
         with pytest.raises(ValueError, match="finite positive"):
             courant_number(phi, dt)

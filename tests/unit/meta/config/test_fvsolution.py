@@ -24,26 +24,33 @@ from gridfoam.meta.enums import (
 class TestErrorHandling:
     """Unsupported solvers and more than one coupling algorithm."""
 
-    def test_unknown_solver(self) -> None:
-        with pytest.raises(ValueError, match="unsupported solver"):
-            parse_solver_config({})
-        with pytest.raises(ValueError):
-            parse_solver_config({"solver": "foo"})
+    @pytest.mark.parametrize(
+        ("entry", "match"),
+        [
+            pytest.param({}, "unsupported solver", id="missing"),
+            pytest.param({"solver": "foo"}, "expected tags", id="unknown"),
+        ],
+    )
+    def test_rejects_missing_or_unknown_solver(
+        self, entry: dict[str, object], match: str
+    ) -> None:
+        with pytest.raises(ValueError, match=match):
+            parse_solver_config(entry)
 
-    def test_pbicg_cannot_precondition_with_gamg(self) -> None:
+    def test_rejects_pbicg_with_gamg_preconditioner(self) -> None:
         """PBiCG needs the transpose of the preconditioner, not a V-cycle."""
         with pytest.raises(ValueError):
             parse_solver_config({"solver": "PBiCG", "preconditioner": "GAMG"})
 
-    def test_omega_above_one(self) -> None:
+    def test_rejects_smoother_omega_above_one(self) -> None:
         with pytest.raises(ValueError, match="less than or equal to 1"):
             parse_solver_config({"solver": "smoothSolver", "omega": 1.5})
 
-    def test_smooth_solver_needs_a_sweep(self) -> None:
+    def test_rejects_smooth_solver_without_sweeps(self) -> None:
         with pytest.raises(ValueError, match="greater than or equal to 1"):
             parse_solver_config({"solver": "smoothSolver", "nSweeps": 0})
 
-    def test_two_algorithms(self) -> None:
+    def test_rejects_two_coupling_algorithms(self) -> None:
         with pytest.raises(ValueError, match="only one of"):
             FvSolutionConfig.model_validate(
                 {
@@ -53,13 +60,13 @@ class TestErrorHandling:
                 }
             )
 
-    def test_transonic_pimple(self) -> None:
+    def test_rejects_transonic_pimple(self) -> None:
         with pytest.raises(
             ValueError, match="transonic PIMPLE is not supported"
         ):
             PIMPLEAlgorithm.model_validate({"transonic": True})
 
-    def test_negative_reference_cell(self) -> None:
+    def test_rejects_negative_reference_cell(self) -> None:
         with pytest.raises(ValueError, match="greater than or equal to 0"):
             FvSolutionConfig.model_validate(
                 {
@@ -68,7 +75,7 @@ class TestErrorHandling:
                 }
             )
 
-    def test_boolean_is_not_a_residual(self) -> None:
+    def test_rejects_boolean_residual(self) -> None:
         with pytest.raises(ValueError):
             FvSolutionConfig.model_validate(
                 {
@@ -77,7 +84,7 @@ class TestErrorHandling:
                 }
             )
 
-    def test_missing_solver_name(self) -> None:
+    def test_missing_solver_key_raises_key_error(self) -> None:
         config = FvSolutionConfig.model_validate(
             {"solvers": {"U": {"solver": "PCG"}}}
         )
@@ -106,7 +113,7 @@ class TestNumerics:
         assert config.algorithm is None
         assert not config.steady
 
-    def test_krylov_defaults_and_round_trip(self) -> None:
+    def test_krylov_config_round_trips_through_parser(self) -> None:
         parsed = parse_solver_config(
             {"solver": "PBiCG", "tolerance": 1.0e-4, "preconditioner": "DILU"}
         )
@@ -144,7 +151,7 @@ class TestNumerics:
         assert parsed.gamg.n_v_cycles == 2
         assert parsed.gamg.omega == pytest.approx(2.0 / 3.0)
 
-    def test_smooth_solver_sweeps(self) -> None:
+    def test_smooth_solver_keeps_sweeps_and_omega(self) -> None:
         parsed = parse_solver_config(
             {"solver": "smoothSolver", "nSweeps": 2, "omega": 0.75}
         )
@@ -152,7 +159,7 @@ class TestNumerics:
         assert parsed.n_sweeps == 2
         assert parsed.omega == pytest.approx(0.75)
 
-    def test_pyamg_norm(self) -> None:
+    def test_pyamg_keeps_norm_and_iteration_limits(self) -> None:
         parsed = parse_solver_config(
             {
                 "solver": "PyAMG",
@@ -169,7 +176,7 @@ class TestNumerics:
         assert parsed.min_iter == 1
         assert parsed.max_iter == 4
 
-    def test_residual_number_and_mapping(self) -> None:
+    def test_residual_accepts_number_or_mapping(self) -> None:
         config = FvSolutionConfig.model_validate(
             {
                 "solvers": {"p": {"solver": "PCG"}},
@@ -194,7 +201,7 @@ class TestNumerics:
         assert config.SIMPLE.p_ref_cell == 3
         assert config.adjust_phi is False
 
-    def test_transonic_false_is_kept(self) -> None:
+    def test_non_transonic_pimple_keeps_correctors(self) -> None:
         config = PIMPLEAlgorithm.model_validate(
             {"transonic": False, "nCorrectors": 2, "nOuterCorrectors": 3}
         )
@@ -202,13 +209,23 @@ class TestNumerics:
         assert config.n_correctors == 2
         assert config.n_outer_correctors == 3
 
-    def test_solver_lookup_prefers_exact_then_final(self) -> None:
-        """``final`` tries ``<name>Final`` and then the plain name."""
+    def test_solver_lookup_prefers_exact_key_over_pattern(self) -> None:
         config = FvSolutionConfig.model_validate(
             {
                 "solvers": {
                     "U": {"solver": "PCG", "tolerance": 1.0e-2},
                     "U.*": {"solver": "PBiCGStab", "tolerance": 1.0e-8},
+                }
+            }
+        )
+        assert config.solver("U").tolerance == pytest.approx(1.0e-2)
+        assert config.solver("Ux").tolerance == pytest.approx(1.0e-8)
+
+    def test_final_lookup_prefers_final_entry_over_plain(self) -> None:
+        """``final`` tries ``<name>Final`` before the plain name."""
+        config = FvSolutionConfig.model_validate(
+            {
+                "solvers": {
                     "pFinal": {
                         "solver": "GAMG",
                         "tolerance": 1.0e-12,
@@ -218,14 +235,13 @@ class TestNumerics:
                 }
             }
         )
-        assert config.solver("U").tolerance == pytest.approx(1.0e-2)
-        assert config.solver("Ux").tolerance == pytest.approx(1.0e-8)
         final = config.solver("p", final=True)
         assert isinstance(final, GamgSolverConfig)
         assert final.tolerance == pytest.approx(1.0e-12)
         assert final.gamg.n_v_cycles == 1
         assert config.solver("p").tolerance == pytest.approx(1.0e-4)
 
+    def test_final_lookup_falls_back_to_plain_name(self) -> None:
         plain = FvSolutionConfig.model_validate(
             {"solvers": {"p": {"solver": "PCG", "tolerance": 1.0e-3}}}
         )

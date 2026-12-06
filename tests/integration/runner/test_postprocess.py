@@ -54,7 +54,7 @@ class TestNumerics:
             ),
         ],
     )
-    def test_solver_info_columns(
+    def test_solver_info_writes_selected_columns_each_step(
         self,
         flow_case: CaseFactory,
         tmp_path: Path,
@@ -73,7 +73,7 @@ class TestNumerics:
             assert float(row["p_initial"]) >= float(row["p_final"])
             assert row["p_converged"] == "1"
 
-    def test_continuity_error_columns(
+    def test_continuity_error_rows_are_near_zero_each_step(
         self, flow_case: CaseFactory, tmp_path: Path
     ) -> None:
         config = _with_reports(flow_case(end_time=2), {"continuityError": {}})
@@ -94,7 +94,9 @@ class TestNumerics:
         rows = _read(tmp_path / "out" / "solver_info.csv")
         assert [float(row["time"]) for row in rows] == [2.0, 3.0]
 
-    def test_state_carries_continuity(self, flow_case: CaseFactory) -> None:
+    def test_final_state_carries_continuity_error(
+        self, flow_case: CaseFactory
+    ) -> None:
         """The final ``RunState`` carries the continuity diagnostic."""
         config = _with_reports(flow_case(), {"continuityError": {}})
         state = Runner.from_config(config).run()
@@ -105,7 +107,7 @@ class TestNumerics:
 class TestErrorHandling:
     """Reports that cannot be built are rejected before the first step."""
 
-    def test_unknown_solver_info_field(
+    def test_unknown_solver_info_field_is_rejected_before_writing(
         self, flow_case: CaseFactory, tmp_path: Path
     ) -> None:
         config = _with_reports(flow_case(), {"solverInfo": {"fields": ["T"]}})

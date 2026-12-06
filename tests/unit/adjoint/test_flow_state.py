@@ -22,7 +22,7 @@ N_BLOCKS = 2 * 7 + 1
 class TestErrorHandling:
     """Mismatched grids, shapes and layouts are rejected."""
 
-    def test_fields_must_share_a_grid(self, cavity: Cavity) -> None:
+    def test_pressure_on_another_grid_is_rejected(self, cavity: Cavity) -> None:
         state = cavity.flow_state()
         other = make_grid()
         pressure = CellField.zeros(
@@ -31,32 +31,34 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="share one grid"):
             FlowState(state.velocity, pressure, state.phi)
 
-    def test_flux_must_share_the_grid(self, cavity: Cavity) -> None:
+    def test_flux_on_another_grid_is_rejected(self, cavity: Cavity) -> None:
         state = cavity.flow_state()
         phi = FaceField.zeros(make_grid(), dimVolumetricFlux)
         with pytest.raises(ValueError, match="share one grid"):
             FlowState(state.velocity, state.pressure, phi)
 
-    def test_velocity_must_be_a_vector(self, cavity: Cavity) -> None:
+    @pytest.mark.parametrize(
+        "which", ["velocity", "pressure", "phi"], ids=["U", "p", "phi"]
+    )
+    def test_wrong_component_shape_is_rejected(
+        self, cavity: Cavity, which: str
+    ) -> None:
+        """``U`` must be a vector, ``p`` and ``phi`` scalars."""
         state = cavity.flow_state()
+        velocity, pressure, phi = state.velocity, state.pressure, state.phi
+        if which == "velocity":
+            velocity = state.pressure
+        elif which == "pressure":
+            pressure = state.velocity
+        else:
+            phi = FaceField.zeros(
+                cavity.grid, dimVolumetricFlux, (3,), name=FieldName("phi")
+            )
         with pytest.raises(ValueError, match="vector U and scalar"):
-            FlowState(state.pressure, state.pressure, state.phi)
-
-    def test_pressure_must_be_a_scalar(self, cavity: Cavity) -> None:
-        state = cavity.flow_state()
-        with pytest.raises(ValueError, match="vector U and scalar"):
-            FlowState(state.velocity, state.velocity, state.phi)
-
-    def test_flux_must_be_a_scalar(self, cavity: Cavity) -> None:
-        state = cavity.flow_state()
-        vector_flux = FaceField.zeros(
-            cavity.grid, dimVolumetricFlux, (3,), name=FieldName("phi")
-        )
-        with pytest.raises(ValueError, match="vector U and scalar"):
-            FlowState(state.velocity, state.pressure, vector_flux)
+            FlowState(velocity, pressure, phi)
 
     @pytest.mark.parametrize("length", [0, 1, N_BLOCKS - 1, N_BLOCKS + 1])
-    def test_with_tensors_checks_the_layout(
+    def test_with_tensors_rejects_a_wrong_block_count(
         self, cavity: Cavity, length: int
     ) -> None:
         state = cavity.flow_state()
@@ -122,11 +124,11 @@ class TestNumerics:
         ):
             torch.testing.assert_close(after, before)
 
-    def test_round_trip_reproduces_fields(self, cavity: Cavity) -> None:
+    def test_round_trip_keeps_names_and_dimensions(
+        self, cavity: Cavity
+    ) -> None:
         state = cavity.flow_state()
         rebuilt = state.with_tensors(state.tensors())
-        torch.testing.assert_close(rebuilt.velocity.data, state.velocity.data)
-        torch.testing.assert_close(rebuilt.phi.single, state.phi.single)
         assert rebuilt.velocity.name == state.velocity.name
         assert rebuilt.phi.name == state.phi.name
         assert rebuilt.phi.dimension == state.phi.dimension

@@ -32,20 +32,15 @@ def _sample(grid: AxisProjectedGrid) -> tuple[FvMatrix, Tensor]:
     return matrix, unknown
 
 
-def _dense_product(matrix: FvMatrix, unknown: Tensor) -> Tensor:
-    count = unknown.shape[0]
-    dense = torch.zeros(
-        count, count, dtype=unknown.dtype, device=unknown.device
-    )
-    index = torch.arange(count, device=unknown.device)
-    dense[index, index] = matrix.diag
+def _dense(matrix: FvMatrix) -> Tensor:
+    dense = torch.diag(matrix.diag.clone())
     owner = matrix.grid.owner
     neighbour = matrix.grid.neighbour
     dense[owner, neighbour] += matrix.upper
     dense[neighbour, owner] += matrix.lower
     for entry in matrix.internal_coeffs:
         dense[entry.cells, entry.cells] += entry.coeffs
-    return dense @ unknown
+    return dense
 
 
 def _product(grid: AxisProjectedGrid) -> Tensor:
@@ -56,7 +51,7 @@ def _product(grid: AxisProjectedGrid) -> Tensor:
 class TestErrorHandling:
     """Coefficient shapes and boundary diagonals that cannot be added."""
 
-    def test_sp_rejects_a_short_coefficient(
+    def test_sp_short_coefficient_raises(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         matrix = FvMatrix.zeros(cartesian_grid, ())
@@ -64,7 +59,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="one value per cell"):
             matrix.sp(coeff)
 
-    def test_susp_rejects_a_mismatched_unknown(
+    def test_susp_mismatched_unknown_raises(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         matrix = FvMatrix.zeros(cartesian_grid, ())
@@ -75,7 +70,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="SuSp unknown shape"):
             matrix.susp(coeff, unknown)
 
-    def test_internal_coefficients_must_share_cells(
+    def test_adding_different_internal_coeff_cells_raises(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         grid = cartesian_grid
@@ -94,29 +89,25 @@ class TestErrorHandling:
 class TestNumerics:
     """``A x``, sources and reference cells against dense algebra."""
 
-    def test_product_matches_a_dense_matrix(
+    def test_product_and_residual_match_dense_matrix(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         matrix, unknown = _sample(cartesian_grid)
-        dense = _dense_product(matrix, unknown)
+        dense = _dense(matrix) @ unknown
         torch.testing.assert_close(matrix.multiply(unknown), dense)
         torch.testing.assert_close(
             matrix.residual(unknown), matrix.source - dense
         )
-        transposed = matrix.transpose().multiply(unknown)
-        count = unknown.shape[0]
-        full = torch.zeros(
-            count, count, dtype=unknown.dtype, device=unknown.device
-        )
-        index = torch.arange(count, device=unknown.device)
-        full[index, index] = matrix.diag
-        full[matrix.grid.owner, matrix.grid.neighbour] += matrix.upper
-        full[matrix.grid.neighbour, matrix.grid.owner] += matrix.lower
-        for entry in matrix.internal_coeffs:
-            full[entry.cells, entry.cells] += entry.coeffs
-        torch.testing.assert_close(transposed, full.T @ unknown)
 
-    def test_sp_and_susp_split_the_sign(
+    def test_transpose_product_matches_dense_transpose(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        matrix, unknown = _sample(cartesian_grid)
+        torch.testing.assert_close(
+            matrix.transpose().multiply(unknown), _dense(matrix).T @ unknown
+        )
+
+    def test_susp_puts_positive_coeff_implicit_and_negative_explicit(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         grid = cartesian_grid
@@ -141,7 +132,7 @@ class TestNumerics:
             mixed.source[1], 2.0 * volume[1] * unknown[1]
         )
 
-    def test_reference_doubles_the_chosen_diagonal(
+    def test_reference_doubles_chosen_diagonal_and_sets_source(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         grid = cartesian_grid
@@ -150,7 +141,7 @@ class TestNumerics:
         torch.testing.assert_close(pinned.diag[1], 2.0 * grid.cell_volumes[1])
         torch.testing.assert_close(pinned.source[1], 3.0 * grid.cell_volumes[1])
 
-    def test_nonpositive_relaxation_leaves_the_diagonal(
+    def test_nonpositive_relaxation_leaves_diagonal_unchanged(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         grid = cartesian_grid

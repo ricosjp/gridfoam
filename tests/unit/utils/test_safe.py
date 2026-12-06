@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from math import sqrt
 
 import pytest
@@ -40,7 +41,7 @@ def _signed() -> Tensor:
 class TestNumerics:
     """Unit vectors, reciprocals and dtype floors on CPU."""
 
-    def test_unit_vector_and_zero(self) -> None:
+    def test_unit_vector_normalises_and_keeps_zero(self) -> None:
         """A zero vector stays zero instead of becoming NaN."""
         result = safe_unit_vector(_vectors())
         expected = torch.tensor(
@@ -61,32 +62,48 @@ class TestNumerics:
         torch.testing.assert_close(result, expected)
 
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
-    def test_small_like(self, dtype: torch.dtype) -> None:
+    @pytest.mark.parametrize(
+        ("floor", "references"),
+        [
+            pytest.param(
+                small_like,
+                {
+                    torch.float32: float(torch.finfo(torch.float32).eps),
+                    torch.float64: float(torch.finfo(torch.float64).eps),
+                },
+                id="small",
+            ),
+            pytest.param(
+                vsmall_like,
+                {torch.float32: FLOAT32_VSMALL, torch.float64: FLOAT64_VSMALL},
+                id="vsmall",
+            ),
+            pytest.param(
+                rootvsmall_like,
+                {
+                    torch.float32: sqrt(FLOAT32_VSMALL),
+                    torch.float64: sqrt(FLOAT64_VSMALL),
+                },
+                id="rootvsmall",
+            ),
+            pytest.param(
+                great_like,
+                {torch.float32: FLOAT32_BIG, torch.float64: FLOAT64_BIG},
+                id="great",
+            ),
+        ],
+    )
+    def test_floor_is_a_scalar_of_the_dtype_constant(
+        self,
+        floor: Callable[[Tensor], Tensor],
+        references: dict[torch.dtype, float],
+        dtype: torch.dtype,
+    ) -> None:
         values = torch.zeros(2, dtype=dtype)
-        expected = torch.tensor(float(torch.finfo(dtype).eps), dtype=dtype)
-        torch.testing.assert_close(small_like(values), expected)
-        assert small_like(values).shape == ()
-
-    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
-    def test_rootvsmall_like(self, dtype: torch.dtype) -> None:
-        floor = FLOAT64_VSMALL if dtype is torch.float64 else FLOAT32_VSMALL
-        values = torch.zeros(1, dtype=dtype)
-        expected = torch.tensor(sqrt(floor), dtype=dtype)
-        torch.testing.assert_close(rootvsmall_like(values), expected)
-
-    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
-    def test_great_like(self, dtype: torch.dtype) -> None:
-        ceiling = FLOAT64_BIG if dtype is torch.float64 else FLOAT32_BIG
-        values = torch.zeros(1, dtype=dtype)
-        expected = torch.tensor(ceiling, dtype=dtype)
-        torch.testing.assert_close(great_like(values), expected)
-
-    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
-    def test_vsmall_like(self, dtype: torch.dtype) -> None:
-        floor = FLOAT64_VSMALL if dtype is torch.float64 else FLOAT32_VSMALL
-        values = torch.zeros(1, dtype=dtype)
-        expected = torch.tensor(floor, dtype=dtype)
-        torch.testing.assert_close(vsmall_like(values), expected)
+        result = floor(values)
+        expected = torch.tensor(references[dtype], dtype=dtype)
+        torch.testing.assert_close(result, expected)
+        assert result.shape == ()
 
     @pytest.mark.gpu
     def test_unit_vector_matches_cuda(self) -> None:

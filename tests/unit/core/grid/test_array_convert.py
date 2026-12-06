@@ -24,7 +24,7 @@ def _as_index(values: Tensor) -> Tensor:
 class TestErrorHandling:
     """Values that cannot become a numeric tensor."""
 
-    def test_float_conversion_rejects_a_null_value(self) -> None:
+    def test_float_conversion_of_none_raises(self) -> None:
         with pytest.raises(TypeError):
             to_float(None, dtype=torch.float64, device=torch.device("cpu"))  # type: ignore[arg-type]
 
@@ -32,7 +32,7 @@ class TestErrorHandling:
 class TestNumerics:
     """Copied dtype, device and independence from the NumPy buffer."""
 
-    def test_float_copy_keeps_values_and_dtype(self) -> None:
+    def test_float_copy_keeps_values_dtype_and_is_independent(self) -> None:
         source = np.array([[1.0, 2.0], [3.0, 4.0]])
         copied = to_float(
             source, dtype=torch.float32, device=torch.device("cpu")
@@ -44,17 +44,21 @@ class TestNumerics:
         source[0, 0] = 99.0
         assert copied[0, 0].item() == pytest.approx(1.0)
 
-    def test_index_and_bool_copies(self) -> None:
+    def test_index_copy_is_int64_and_independent(self) -> None:
         numbers = np.array([2, 5, 7])
-        flags = np.array([True, False, True])
         indexed = to_index(numbers, device=torch.device("cpu"))
-        boolean = to_bool(flags, device=torch.device("cpu"))
         assert indexed.dtype is torch.int64
         torch.testing.assert_close(indexed, torch.tensor(numbers))
-        assert boolean.dtype is torch.bool
-        torch.testing.assert_close(boolean, torch.tensor(flags))
         numbers[0] = 0
         assert int(indexed[0]) == 2
+
+    def test_bool_copy_is_bool_and_independent(self) -> None:
+        flags = np.array([True, False, True])
+        boolean = to_bool(flags, device=torch.device("cpu"))
+        assert boolean.dtype is torch.bool
+        torch.testing.assert_close(boolean, torch.tensor(flags))
+        flags[0] = False
+        assert bool(boolean[0])
 
     @pytest.mark.gpu
     def test_float_copy_matches_cuda(self) -> None:

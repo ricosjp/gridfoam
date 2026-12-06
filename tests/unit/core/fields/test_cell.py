@@ -52,7 +52,7 @@ def _relaxed(grid: AxisProjectedGrid) -> Tensor:
 class TestErrorHandling:
     """Rejected shapes, grids and iteration state."""
 
-    def test_cell_count_must_match_the_grid(
+    def test_wrong_cell_count_raises(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         data = torch.zeros(
@@ -61,7 +61,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="expected"):
             CellField(cartesian_grid, data, dimless)
 
-    def test_on_grid_rejects_a_different_cell_count(
+    def test_on_grid_with_different_cell_count_raises(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         field = CellField.zeros(cartesian_grid, dimless)
@@ -69,7 +69,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="same number of cells"):
             field.on_grid(other)
 
-    def test_relax_requires_a_stored_iteration(
+    def test_relax_without_stored_iteration_raises(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         field = CellField.zeros(cartesian_grid, dimless, name=field_name("c"))
@@ -77,21 +77,12 @@ class TestErrorHandling:
             field.relax(0.5)
 
     @pytest.mark.untyped_input
-    def test_product_rejects_a_nonscalar_tensor(
+    def test_product_with_nonscalar_tensor_raises(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         field = CellField.zeros(cartesian_grid, dimless)
         with pytest.raises(ValueError, match="scalar tensor"):
             _ = field * torch.ones(2)
-
-    def test_boundary_names_must_match_the_grid(
-        self, cartesian_grid: AxisProjectedGrid
-    ) -> None:
-        field = CellField.zeros(cartesian_grid, dimless)
-        with pytest.raises(ValueError, match="boundary patches"):
-            field.with_boundary_conditions(
-                {"missing": DirichletBC(torch.zeros(()))}
-            )
 
 
 class TestNumerics:
@@ -109,7 +100,9 @@ class TestNumerics:
         assert zeros.component_shape == (3,)
         assert not zeros.is_scalar
 
-    def test_field_arithmetic(self, cartesian_grid: AxisProjectedGrid) -> None:
+    def test_cellwise_arithmetic_matches_closed_form(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
         total = _uniform(cartesian_grid, 1.0) + _uniform(cartesian_grid, 2.0)
         difference = _uniform(cartesian_grid, 2.0) - _uniform(
             cartesian_grid, 1.0
@@ -133,7 +126,7 @@ class TestNumerics:
         relaxed = _relaxed(cartesian_grid)
         torch.testing.assert_close(relaxed, torch.full_like(relaxed, 2.0))
 
-    def test_on_grid_moves_history_and_drops_prev_iter(self) -> None:
+    def test_on_grid_keeps_old_time_and_drops_prev_iter(self) -> None:
         grid = make_grid()
         other = make_grid()
         field = _uniform(grid, 3.0).store_old_time(0.2).store_prev_iter()

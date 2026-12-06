@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 
 import fluxel
+import pytest
 import torch
 
 from gridfoam.boundary.conditions.basic import EmptyBC, ZeroGradientBC
@@ -79,7 +80,7 @@ def _gradient_error(cells: int, scheme: GradScheme) -> float:
 class TestNumerics:
     """Seam geometry and second-order operators across it."""
 
-    def test_seam_faces_match_interior_faces(self) -> None:
+    def test_seam_faces_have_interior_spacing_and_image_shift(self) -> None:
         internal = _grid(8).internal
         along_x = internal.delta_s[:, 0] != 0
         torch.testing.assert_close(
@@ -102,8 +103,12 @@ class TestNumerics:
         coarse, fine = _laplacian_error(16), _laplacian_error(32)
         assert math.log2(coarse / fine) > 1.9
 
-    def test_gradients_are_second_order_through_the_seam(self) -> None:
-        for scheme in (GradScheme.GAUSS_LINEAR, GradScheme.LEAST_SQUARES):
-            coarse = _gradient_error(16, scheme)
-            fine = _gradient_error(32, scheme)
-            assert math.log2(coarse / fine) > 1.9, scheme
+    @pytest.mark.parametrize(
+        "scheme", [GradScheme.GAUSS_LINEAR, GradScheme.LEAST_SQUARES]
+    )
+    def test_gradient_is_second_order_through_the_seam(
+        self, scheme: GradScheme
+    ) -> None:
+        coarse = _gradient_error(16, scheme)
+        fine = _gradient_error(32, scheme)
+        assert math.log2(coarse / fine) > 1.9

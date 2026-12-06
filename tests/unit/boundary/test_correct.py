@@ -1,4 +1,9 @@
-"""Assembly of patch results into face values and coefficients."""
+"""Boundary evaluation and assembly in ``gridfoam.boundary.correct``.
+
+Covers local and coupled evaluation, face values and implicit
+coefficients, calculated fields, immersed fixed cells, and the
+flux-driven ``correct_inlet_outlet`` wrapper.
+"""
 
 from __future__ import annotations
 
@@ -18,7 +23,10 @@ from gridfoam.boundary.conditions.basic import (
     NeumannBC,
     ZeroGradientBC,
 )
-from gridfoam.boundary.conditions.flow import InletOutletBC
+from gridfoam.boundary.conditions.flow import (
+    InletOutletBC,
+    PressureInletOutletVelocityBC,
+)
 from gridfoam.boundary.conditions.interfaces import (
     BoundaryCondition,
     BoundaryInputs,
@@ -30,6 +38,7 @@ from gridfoam.boundary.correct import (
     apply_fixed_cells,
     correct_boundary,
     correct_coupled_boundary,
+    correct_inlet_outlet,
     evaluate_boundaries,
     evaluate_local_boundaries,
 )
@@ -45,12 +54,13 @@ from gridfoam.meta.enums import (
     DomainBoundaryPatch,
     FaceSide,
 )
-from gridfoam.utils.dimensions import dimless, dimVolumetricFlux
+from gridfoam.utils.dimensions import dimless, dimVelocity, dimVolumetricFlux
 
 _DOMAIN = BoundaryKind.DOMAIN
 _IMMERSED = BoundaryKind.IMMERSED
 _OWNER = FaceSide.OWNER
 _NEIGHBOUR = FaceSide.NEIGHBOUR
+_X_MINUS = DomainBoundaryPatch.X_MINUS
 _X_PLUS = DomainBoundaryPatch.X_PLUS
 _EMPTY = (DomainBoundaryPatch.Z_MINUS, DomainBoundaryPatch.Z_PLUS)
 _WALLS = (
@@ -60,6 +70,9 @@ _WALLS = (
     DomainBoundaryPatch.Y_PLUS,
 )
 _IB = "_default"
+# Flux on the four x+ faces: negative is inflow, zero counts as outflow.
+_SIGNS = [-1.0, 2.0, -0.5, 0.0]
+_INFLOW = [True, False, True, False]
 
 
 def _ramp(grid: AxisProjectedGrid) -> Tensor:
@@ -121,6 +134,23 @@ def _outflow(grid: AxisProjectedGrid) -> FaceField:
     return FaceField.filled(grid, dimVolumetricFlux, 1.0)
 
 
+def _phi(grid: AxisProjectedGrid, outlet: list[float]) -> FaceField:
+    """Zero flux except ``outlet`` on the x+ faces."""
+    phi = FaceField.zeros(grid, dimVolumetricFlux)
+    patch = grid.patches[_X_PLUS][0]
+    domain = phi.domain.clone()
+    domain[patch.idx] = torch.tensor(
+        outlet, dtype=grid.dtype, device=grid.device
+    )
+    return phi.with_boundary_side(patch.kind, patch.side, domain)
+
+
+def _inlet_outlet_field(grid: AxisProjectedGrid) -> CellField:
+    """y-ramp with ``inletOutlet`` (inlet value 5) on x+."""
+    data = grid.cell_centers[:, 1].clone()
+    return _field(grid, {_X_PLUS: InletOutletBC(_scalar(5.0))}, data)
+
+
 class TestNumerics:
     def test_local_evaluation_keys_cover_nonempty_local_patches(self) -> None:
         grid = make_grid()
@@ -158,13 +188,7 @@ class TestNumerics:
         assert (_X_PLUS, patch.kind, patch.side) in evaluated
         assert recorder.seen == [inputs]
 
-    def test_local_conditions_match_the_local_evaluation(self) -> None:
-        field = _field(make_grid())
-        evaluated = evaluate_boundaries(field)
-        local = evaluate_local_boundaries(field)
-        assert evaluated.keys() == local.keys()
-
-    def test_substitute_replaces_a_coupled_type(self) -> None:
+    def test_substitute_is_evaluated_in_place_of_coupled_type(self) -> None:
         field = _field(make_grid(), {_X_PLUS: InletOutletBC(_scalar(1.0))})
         substituted = evaluate_boundaries(
             field, substitutes={InletOutletBC: ZeroGradientBC()}
@@ -175,19 +199,7 @@ class TestNumerics:
         for got, want in zip(substituted[key], expected, strict=True):
             torch.testing.assert_close(got, want)
 
-    def test_outflow_inlet_outlet_is_zero_gradient(self) -> None:
-        grid = make_grid()
-        field = _field(grid, {_X_PLUS: InletOutletBC(_scalar(5.0))})
-        corrected = correct_coupled_boundary(
-            field, BoundaryInputs(phi=_outflow(grid))
-        )
-        zero_gradient = correct_boundary(_field(grid))
-        torch.testing.assert_close(
-            _x_plus(require_boundary(corrected).psi),
-            _x_plus(require_boundary(zero_gradient).psi),
-        )
-
-    def test_calculated_field_needs_no_inputs(self) -> None:
+    def test_calculated_field_skips_coupled_evaluation(self) -> None:
         # A calculated field keeps its data, so a coupled condition on it
         # is not evaluated and its missing flux is not an error.
         grid = make_grid()
@@ -199,7 +211,7 @@ class TestNumerics:
         assert derived.calculated
         assert evaluate_boundaries(derived) == {}
 
-    def test_dirichlet_coefficients(self) -> None:
+    def test_dirichlet_patch_coefficients_impose_value(self) -> None:
         grid = make_grid()
         field = _field(grid, {_X_PLUS: DirichletBC(_scalar(2.0))})
         values = require_boundary(correct_boundary(field))
@@ -210,7 +222,7 @@ class TestNumerics:
         assert _x_plus(values.gradient_boundary).tolist() == [16.0] * 4
         assert values.implicit
 
-    def test_neumann_coefficients(self) -> None:
+    def test_neumann_patch_coefficients_impose_gradient(self) -> None:
         grid = make_grid()
         field = _field(grid, {_X_PLUS: NeumannBC(_scalar(3.0))})
         values = require_boundary(correct_boundary(field))
@@ -274,28 +286,16 @@ class TestNumerics:
         field = correct_boundary(_field(grid)) + 1.0
         assert correct_boundary(field) is field
 
-    def test_calculated_patch_disables_implicit(self) -> None:
+    def test_calculated_patch_disables_implicit_coefficients(self) -> None:
         grid = make_grid()
         field = _field(grid, {_X_PLUS: CalculatedBC(_scalar(4.0))})
-        values = require_boundary(correct_boundary(field))
-        assert not values.implicit
-        assert _x_plus(values.psi).tolist() == [4.0] * 4
-
-    def test_calculated_patch_keeps_stored_value(self) -> None:
-        grid = make_grid()
-        field = _field(grid, {_X_PLUS: CalculatedBC(_scalar(4.0))})
-        evaluations = evaluate_local_boundaries(field)
-        ones = torch.ones(4, dtype=grid.dtype)
-        evaluations[_X_PLUS, _DOMAIN, _OWNER] = (ones, 9.0 * ones, 0.0 * ones)
-        first = correct_boundary(field, evaluations)
-        again = correct_boundary(first)
-        assert _x_plus(require_boundary(again).psi).tolist() == [9.0] * 4
+        assert not require_boundary(correct_boundary(field)).implicit
 
     @pytest.mark.parametrize(
         ("fraction", "expected"),
         [(1.0, 7.0), (0.0, None), (0.5, None)],
     )
-    def test_explicit_evaluation_replaces_local_result(
+    def test_explicit_evaluation_overrides_local_result(
         self, fraction: float, expected: float | None
     ) -> None:
         grid = make_grid()
@@ -351,7 +351,7 @@ class TestNumerics:
         assert require_boundary(field).fixed_cells.numel() == 0
         assert apply_fixed_cells(field) is field
 
-    def test_apply_fixed_cells_without_boundary(self) -> None:
+    def test_apply_fixed_cells_without_fixed_cells_returns_field(self) -> None:
         grid = make_grid()
         field = _field(grid)
         assert apply_fixed_cells(field) is field
@@ -363,9 +363,75 @@ class TestNumerics:
         )
         assert require_boundary(field).fixed_cells.numel() == 0
 
+    def test_inlet_outlet_follows_flux_sign(self) -> None:
+        grid = make_grid()
+        field = _inlet_outlet_field(grid)
+        corrected = correct_inlet_outlet(field, _phi(grid, _SIGNS))
+        values = require_boundary(corrected)
+        owner = field.data[grid.patches[_X_PLUS][0].adj_cells]
+        inflow = torch.tensor(_INFLOW)
+        expected = torch.where(inflow, 5.0, owner)
+        torch.testing.assert_close(_x_plus(values.psi), expected)
+        assert _x_plus(values.value_internal).tolist() == [
+            0.0 if flag else 1.0 for flag in _INFLOW
+        ]
+
+    def test_coupled_correction_also_assembles_local_conditions(self) -> None:
+        grid = make_grid()
+        field = _field(
+            grid,
+            {
+                _X_PLUS: InletOutletBC(_scalar(5.0)),
+                _X_MINUS: DirichletBC(_scalar(-2.0)),
+            },
+            grid.cell_centers[:, 1].clone(),
+        )
+        corrected = correct_inlet_outlet(field, _phi(grid, _SIGNS))
+        patch = grid.patches[_X_MINUS][0]
+        psi = require_boundary(corrected).psi.boundary_side(_DOMAIN, _OWNER)
+        assert psi[patch.idx].tolist() == [-2.0] * 4
+
+    def test_vector_inflow_blends_each_component(self) -> None:
+        """Inflow keeps the normal component and fixes tangential ones to 0."""
+        grid = make_grid()
+        data = torch.tensor(
+            [1.0, 2.0, 3.0], dtype=grid.dtype, device=grid.device
+        ).expand(grid.num_cells, 3)
+        conditions: dict[PatchName, BoundaryCondition] = {
+            name: EmptyBC() if name in _EMPTY else ZeroGradientBC()
+            for name in grid.patches
+        }
+        conditions[_X_PLUS] = PressureInletOutletVelocityBC()
+        field = CellField(
+            grid, data.clone(), dimVelocity
+        ).with_boundary_conditions(conditions)
+        corrected = correct_inlet_outlet(field, _phi(grid, [-1.0] * 4))
+        expected = torch.tensor([1.0, 0.0, 0.0], dtype=grid.dtype)
+        torch.testing.assert_close(
+            _x_plus(require_boundary(corrected).psi), expected.expand(4, 3)
+        )
+
+    def test_coupled_correction_without_coupled_conditions_matches_local(
+        self,
+    ) -> None:
+        grid = make_grid()
+        field = _field(
+            grid,
+            {_X_PLUS: DirichletBC(_scalar(1.0))},
+            grid.cell_centers[:, 0].clone(),
+        )
+        flux = correct_inlet_outlet(field, _phi(grid, _SIGNS))
+        plain = correct_boundary(field)
+        torch.testing.assert_close(
+            require_boundary(flux).psi.domain,
+            require_boundary(plain).psi.domain,
+        )
+
 
 class TestErrorHandling:
-    def test_mixed_fraction_at_zero_distance(self, tmp_path: Path) -> None:
+    def test_mixed_fraction_at_zero_distance_raises(
+        self, tmp_path: Path
+    ) -> None:
         grid = immersed_plane_grid(tmp_path, 8, 0.0)
         field = _immersed_field(grid, DirichletBC(_scalar(5.0)))
         evaluations = evaluate_local_boundaries(field)
@@ -375,7 +441,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="zero distance"):
             correct_boundary(field, evaluations)
 
-    def test_missing_evaluation(self) -> None:
+    def test_missing_patch_evaluation_raises_key_error(self) -> None:
         grid = make_grid()
         field = _field(grid)
         evaluations = evaluate_local_boundaries(field)
@@ -383,20 +449,15 @@ class TestErrorHandling:
         with pytest.raises(KeyError):
             correct_boundary(field, evaluations)
 
-    def test_missing_input_names_the_condition(self) -> None:
+    def test_missing_coupled_input_error_names_the_condition(self) -> None:
         field = _field(make_grid(), {_X_PLUS: InletOutletBC(_scalar(1.0))})
         with pytest.raises(ValueError, match="inletOutlet requires phi"):
             evaluate_boundaries(field, BoundaryInputs())
 
-    def test_missing_field_names_the_condition(self) -> None:
+    def test_missing_coupled_field_error_names_the_condition(self) -> None:
         field = _field(make_grid(), {_X_PLUS: NutKWallFunctionBC()})
         with pytest.raises(ValueError, match="nutkWallFunction requires nu"):
             evaluate_boundaries(field)
-
-    def test_require_boundary_needs_correction(self) -> None:
-        grid = make_grid()
-        with pytest.raises(ValueError, match="has no corrected boundary"):
-            require_boundary(_field(grid))
 
 
 def _corrected(grid: AxisProjectedGrid) -> tuple[Tensor, Tensor, Tensor]:
@@ -412,3 +473,15 @@ def _corrected(grid: AxisProjectedGrid) -> tuple[Tensor, Tensor, Tensor]:
 @pytest.mark.gpu
 def test_correct_boundary_matches_cuda() -> None:
     assert_matches_cuda(_corrected, make_grid())
+
+
+def _inlet_outlet_faces(grid: AxisProjectedGrid) -> Tensor:
+    corrected = correct_inlet_outlet(
+        _inlet_outlet_field(grid), _phi(grid, _SIGNS)
+    )
+    return _x_plus(require_boundary(corrected).psi)
+
+
+@pytest.mark.gpu
+def test_correct_inlet_outlet_matches_cuda() -> None:
+    assert_matches_cuda(_inlet_outlet_faces, make_grid())

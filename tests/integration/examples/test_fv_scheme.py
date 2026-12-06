@@ -8,7 +8,9 @@ from examples.extending.fv_scheme.run import run
 
 
 class TestNumerics:
-    def test_midpoint_gradient_drives_the_cavity(self, tmp_path: Path) -> None:
+    def test_midpoint_gradient_matches_gauss_linear_on_uniform_grid(
+        self, tmp_path: Path
+    ) -> None:
         summary = run(tmp_path, resolution=8, steps=3)
         # The runner asked the injected factory for its gradients.
         assert summary.gradient_calls > 0

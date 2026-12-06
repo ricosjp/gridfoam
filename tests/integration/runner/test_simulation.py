@@ -1,21 +1,121 @@
-"""Simulation.step on a prepared slip channel."""
+"""Simulation: user code plugged in at creation, and one step of the case.
+
+``Runner.prepare`` forwards its keyword arguments to
+``Simulation.create``, so the hooks are exercised through ``prepare``.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import final, override
 
 import pytest
 import torch
 
-from gridfoam.meta.config import GridfoamConfig
-from gridfoam.meta.field_names import PHI, PRESSURE, VELOCITY
+from gridfoam.algorithm import IFlowAlgorithm
+from gridfoam.algorithm.coupling.interfaces import ICoupledStage
+from gridfoam.boundary.conditions.basic import DirichletBC
+from gridfoam.equation.context import SolverContext
+from gridfoam.fv.discretization import FvDiscretization
+from gridfoam.linalg.solver_provider import SolverProvider
+from gridfoam.meta.config import GridfoamConfig, load_config
+from gridfoam.meta.enums import DomainBoundaryPatch
+from gridfoam.meta.field_names import (
+    PHI,
+    PRESSURE,
+    VELOCITY,
+    FieldName,
+    field_name,
+)
+from gridfoam.runner.fields import BoundaryOverrides
+from gridfoam.runner.physics_modules import (
+    FieldRequirement,
+    IPhysicsModule,
+    ModuleSetup,
+)
 from gridfoam.runner.runner import Runner
+from gridfoam.runner.simulation import Simulation
+from gridfoam.runner.state import CaseState
 
 type CaseFactory = Callable[..., GridfoamConfig]
 
+_TRACER = field_name("tracer")
+_POISSON = (
+    Path(__file__).parents[3] / "examples/extending/custom_equation/case.yaml"
+)
+
+
+@final
+class _Module(IPhysicsModule):
+    """Module that only declares ``required`` and a history of ``tracer``."""
+
+    def __init__(self, required: Mapping[FieldName, FieldRequirement]) -> None:
+        self.required = dict(required)
+        self.initialised = False
+
+    @override
+    def fields(self) -> Mapping[FieldName, FieldRequirement]:
+        return self.required
+
+    @override
+    def memory_fields(self) -> tuple[FieldName, ...]:
+        return (_TRACER,)
+
+    @override
+    def reported_fields(self) -> tuple[FieldName, ...]:
+        return ()
+
+    @override
+    def initialise(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+        self.initialised = True
+        return state
+
+    @override
+    def coupled_stages(
+        self, context: SolverContext
+    ) -> tuple[ICoupledStage, ...]:
+        return ()
+
 
 class TestNumerics:
-    """One step returns a finite state and updates the case in place."""
+    """Hooks replace configured parts; one step updates the case."""
+
+    def test_scheme_and_solution_replace_the_configured_ones(
+        self, flow_case: CaseFactory
+    ) -> None:
+        runner = Runner.from_config(flow_case())
+        sim = runner.config.simulator
+        scheme = FvDiscretization(sim.fv_schemes)
+        solution = SolverProvider(sim.fv_solution)
+        case = runner.prepare(scheme=scheme, solution=solution)
+        assert case.scheme is scheme
+        assert case.solution is solution
+
+    def test_user_module_runs_last_and_gets_a_history(
+        self, flow_case: CaseFactory
+    ) -> None:
+        module = _Module({})
+        case = Runner.from_config(flow_case()).prepare(modules=(module,))
+        assert case.modules[-1] is module
+        assert module.initialised
+        assert _TRACER in case.state.history.memories
+
+    def test_boundary_override_is_attached_at_startup(
+        self, flow_case: CaseFactory
+    ) -> None:
+        """The override replaces only its patch; remeshing is in test_remesh."""
+        inlet = DirichletBC(torch.tensor([0.5, 0.0, 0.0], dtype=torch.float64))
+        overrides: BoundaryOverrides = {
+            VELOCITY: {DomainBoundaryPatch.X_MINUS: inlet}
+        }
+        case = Runner.from_config(flow_case()).prepare(
+            boundary_conditions=overrides
+        )
+        boundary = case.fields[VELOCITY].boundary
+        assert boundary is not None
+        assert boundary.patches[DomainBoundaryPatch.X_MINUS] is inlet
+        assert case.boundary_conditions == overrides
 
     @pytest.mark.parametrize(
         ("options", "dt", "steady"),
@@ -35,7 +135,7 @@ class TestNumerics:
             ),
         ],
     )
-    def test_step_returns_finite_fields(
+    def test_step_returns_finite_state_at_requested_time(
         self,
         flow_case: CaseFactory,
         options: dict[str, object],
@@ -62,9 +162,33 @@ class TestNumerics:
         assert case.fields[PRESSURE] is state.fields[PRESSURE]
         assert case.fluxes[PHI] is state.fluxes[PHI]
 
-    def test_step_records_pressure_solve(self, flow_case: CaseFactory) -> None:
+    def test_step_records_converged_velocity_and_pressure_solves(
+        self, flow_case: CaseFactory
+    ) -> None:
         case = Runner.from_config(flow_case()).prepare()
         state = case.step(1, 1.0, 1.0, 1.0)
         names = [record.name for record in state.records]
         assert names == [VELOCITY, PRESSURE]
         assert all(record.performance.converged for record in state.records)
+
+
+class TestErrorHandling:
+    """Hooks that do not fit the case are rejected at creation."""
+
+    def test_user_module_with_unmet_field_requirement_is_rejected(
+        self, flow_case: CaseFactory
+    ) -> None:
+        """The shared check is ``validate_modules``; this is its caller."""
+        module = _Module({_TRACER: FieldRequirement(shape=())})
+        with pytest.raises(ValueError, match="conditions must include tracer"):
+            Runner.from_config(flow_case()).prepare(modules=(module,))
+
+    def test_algorithm_factory_for_equations_only_case_is_rejected(
+        self,
+    ) -> None:
+        def factory(case: Simulation) -> IFlowAlgorithm:
+            raise AssertionError("not called")
+
+        runner = Runner.from_config(load_config(_POISSON))
+        with pytest.raises(ValueError, match="no flow algorithm"):
+            runner.prepare(algorithm_factory=factory)

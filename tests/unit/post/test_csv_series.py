@@ -16,16 +16,18 @@ def _read(path: Path) -> list[list[str]]:
 
 
 class TestErrorHandling:
-    """Existing files are protected when overwriting is disabled."""
+    """Existing files and unwritable targets raise instead of writing."""
 
-    def test_existing_file_is_not_replaced(self, tmp_path: Path) -> None:
+    def test_existing_file_without_overwrite_raises_and_is_kept(
+        self, tmp_path: Path
+    ) -> None:
         path = tmp_path / "series.csv"
         path.write_text("keep")
         with pytest.raises(FileExistsError):
             CsvSeries(path, ["a"], overwrite=False)
         assert path.read_text() == "keep"
 
-    def test_append_to_unwritable_target_fails(self, tmp_path: Path) -> None:
+    def test_append_to_directory_target_raises(self, tmp_path: Path) -> None:
         series = CsvSeries(tmp_path / "series.csv", ["a"])
         series.path.unlink()
         series.path.mkdir()

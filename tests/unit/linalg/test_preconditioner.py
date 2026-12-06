@@ -1,4 +1,4 @@
-"""LDU preconditioners and the Krylov preconditioner factory."""
+"""Diagonal, DIC, FDIC and DILU preconditioners on LDU systems."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from torch import Tensor
 
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.linalg.gamg import GamgPreconditioner
 from gridfoam.linalg.interfaces import IPreconditioner
 from gridfoam.linalg.ldu import LduSystem
 from gridfoam.linalg.preconditioner import (
@@ -20,12 +19,6 @@ from gridfoam.linalg.preconditioner import (
     FdicPreconditioner,
     NoPreconditioner,
 )
-from gridfoam.linalg.preconditioner_factory import PreconditionerFactory
-from gridfoam.meta.config.fvsolution import (
-    KrylovGamgConfig,
-    KrylovSolverConfig,
-)
-from gridfoam.meta.enums import PreconditionerType, SolverType
 
 
 def _matrix(grid: AxisProjectedGrid, *, skew: float = 0.0) -> FvMatrix:
@@ -103,7 +96,7 @@ def _residual() -> Tensor:
 
 
 class TestNumerics:
-    def test_none_returns_a_copy(self) -> None:
+    def test_none_returns_copy_of_residual(self) -> None:
         residual = _residual()
         preconditioner = NoPreconditioner()
         for result in (
@@ -119,7 +112,7 @@ class TestNumerics:
         result = DiagonalPreconditioner(system).apply(residual)
         torch.testing.assert_close(result, residual / 3.0)
 
-    def test_diagonal_keeps_zero_diagonal_finite(self) -> None:
+    def test_diagonal_zero_entry_gives_zero_correction(self) -> None:
         empty = torch.empty(0, dtype=torch.int64)
         values = torch.empty(0, dtype=torch.float64)
         diag = torch.tensor([2.0, 0.0], dtype=torch.float64)
@@ -144,7 +137,9 @@ class TestNumerics:
         result = kind(system).apply(residual)  # type: ignore[call-arg]
         torch.testing.assert_close(result, expected)
 
-    def test_dilu_on_asymmetric_chain_inverts_both_ways(self) -> None:
+    def test_dilu_on_asymmetric_chain_inverts_matrix_and_transpose(
+        self,
+    ) -> None:
         system = _chain(5, skew=0.4)
         dense = _dense(system)
         residual = _residual()
@@ -159,7 +154,7 @@ class TestNumerics:
         )
 
     @pytest.mark.parametrize("kind", [DicPreconditioner, FdicPreconditioner])
-    def test_symmetric_transpose_matches_apply(
+    def test_symmetric_factor_transpose_matches_apply(
         self, kind: type[IPreconditioner]
     ) -> None:
         system = LduSystem.from_matrix(_matrix(make_grid()))
@@ -172,7 +167,7 @@ class TestNumerics:
             preconditioner.apply(residual),
         )
 
-    def test_fdic_equals_dic_on_grid(self) -> None:
+    def test_fdic_matches_dic_on_grid(self) -> None:
         system = LduSystem.from_matrix(_matrix(make_grid()))
         residual = torch.cos(torch.arange(system.n_cells, dtype=torch.float64))
         torch.testing.assert_close(
@@ -218,43 +213,12 @@ class TestNumerics:
         torch.testing.assert_close(actual, expected, rtol=1e-12, atol=1e-12)
         assert len(system.graph.forward_levels) < system.n_cells // 10
 
-    def test_factor_is_detached_from_coefficients(self) -> None:
+    def test_correction_does_not_track_coefficient_gradient(self) -> None:
         system = _chain(5)
         diag = system.diag.clone().requires_grad_(True)
         tracked = LduSystem(diag, system.upper, system.lower, system.graph)
         result = DiluPreconditioner(tracked).apply(_residual())
         assert not result.requires_grad
-
-    @pytest.mark.parametrize(
-        ("preconditioner", "expected"),
-        [
-            (PreconditionerType.NONE, NoPreconditioner),
-            (PreconditionerType.DIAGONAL, DiagonalPreconditioner),
-            (PreconditionerType.DIC, DicPreconditioner),
-            (PreconditionerType.DILU, DiluPreconditioner),
-            (PreconditionerType.FDIC, FdicPreconditioner),
-        ],
-    )
-    def test_factory_krylov_entry_selects_preconditioner(
-        self, preconditioner: PreconditionerType, expected: type
-    ) -> None:
-        matrix = _matrix(make_grid())
-        config = KrylovSolverConfig(
-            solver=SolverType.PCG,
-            preconditioner=preconditioner,  # type: ignore[arg-type]
-        )
-        made = PreconditionerFactory().make(
-            LduSystem.from_matrix(matrix), matrix, config
-        )
-        assert type(made) is expected
-
-    def test_factory_gamg_entry_selects_gamg(self) -> None:
-        matrix = _matrix(make_grid())
-        config = KrylovGamgConfig(solver=SolverType.PCG)
-        made = PreconditionerFactory().make(
-            LduSystem.from_matrix(matrix), matrix, config
-        )
-        assert isinstance(made, GamgPreconditioner)
 
 
 def _dilu(grid: AxisProjectedGrid, residual: Tensor) -> tuple[Tensor, Tensor]:

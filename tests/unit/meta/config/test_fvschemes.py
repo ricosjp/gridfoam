@@ -21,33 +21,33 @@ class TestErrorHandling:
     """Empty lines, ``none`` with arguments, and missing lookups."""
 
     @pytest.mark.parametrize("value", ["", {"tokens": []}])
-    def test_empty_scheme_line(self, value: object) -> None:
+    def test_rejects_empty_scheme_line(self, value: object) -> None:
         with pytest.raises(ValueError, match="scheme entry is empty"):
             SchemeLine.model_validate(value)
 
-    def test_none_does_not_take_arguments(self) -> None:
+    def test_rejects_none_with_arguments(self) -> None:
         with pytest.raises(ValueError, match="none stands alone"):
             FvSchemesConfig.model_validate(
                 {"ddtSchemes": {"default": "none extra"}}
             )
 
-    def test_interpolation_other_than_linear(self) -> None:
+    def test_rejects_interpolation_other_than_linear(self) -> None:
         with pytest.raises(ValueError, match="only linear is implemented"):
             FvSchemesConfig.model_validate(
                 {"interpolationSchemes": {"default": "harmonic"}}
             )
 
-    def test_div_gradient_key_must_exist(self) -> None:
+    def test_rejects_div_naming_a_missing_gradient_key(self) -> None:
         with pytest.raises(ValueError, match="no scheme for grad\\(U\\)"):
             FvSchemesConfig.model_validate(
                 {"divSchemes": {"div(phi,U)": "Gauss linearUpwind grad(U)"}}
             )
 
-    def test_select_missing_entry(self) -> None:
+    def test_select_without_entry_or_default_raises(self) -> None:
         with pytest.raises(ValueError, match="no scheme for U"):
             select_scheme({}, "U", "gradSchemes")
 
-    def test_select_explicit_none(self) -> None:
+    def test_select_explicit_none_raises_despite_default(self) -> None:
         """An explicit ``none`` wins over a usable default."""
         table: dict[str, GradSelection | None] = {
             "U": None,
@@ -56,11 +56,19 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="selects none for U"):
             select_scheme(table, "U", "gradSchemes")
 
+    def test_select_falls_back_to_none_default_and_raises(self) -> None:
+        """A field without its own entry inherits a ``none`` default."""
+        schemes = FvSchemesConfig.model_validate(
+            {"ddtSchemes": {"default": "none", "T": "Euler"}}
+        )
+        with pytest.raises(ValueError, match="selects none for U"):
+            select_scheme(schemes.parsed_ddt, "U", "ddtSchemes")
+
 
 class TestNumerics:
     """Parsed tables and comma-normalised keys."""
 
-    def test_scheme_line_tokens(self) -> None:
+    def test_scheme_line_splits_name_and_arguments(self) -> None:
         line = SchemeLine.model_validate("Gauss linear")
         assert line.name == "Gauss"
         assert line.arguments == ("linear",)
@@ -90,21 +98,23 @@ class TestNumerics:
         assert parsed.bounded is True
         assert parsed.grad_scheme is GradScheme.LEAST_SQUARES
 
-    def test_none_and_named_ddt(self) -> None:
+    def test_none_default_parses_to_none_beside_named_entry(self) -> None:
         schemes = FvSchemesConfig.model_validate(
-            {
-                "ddtSchemes": {"default": "none", "T": "Euler"},
-                "interpolationSchemes": {"default": "linear"},
-                "fluxRequired": {"p": True},
-            }
+            {"ddtSchemes": {"default": "none", "T": "Euler"}}
         )
         assert schemes.parsed_ddt["default"] is None
         named = schemes.parsed_ddt["T"]
         assert named is not None
         assert named.scheme is DdtScheme.EULER
-        assert schemes.parsed_interpolation["default"] == "linear"
-        assert schemes.flux_required["p"] is True
         selected = select_scheme(schemes.parsed_ddt, "T", "ddtSchemes")
         assert selected.scheme is DdtScheme.EULER
-        with pytest.raises(ValueError, match="selects none"):
-            select_scheme(schemes.parsed_ddt, "U", "ddtSchemes")
+
+    def test_linear_interpolation_and_flux_required_are_kept(self) -> None:
+        schemes = FvSchemesConfig.model_validate(
+            {
+                "interpolationSchemes": {"default": "linear"},
+                "fluxRequired": {"p": True},
+            }
+        )
+        assert schemes.parsed_interpolation["default"] == "linear"
+        assert schemes.flux_required["p"] is True

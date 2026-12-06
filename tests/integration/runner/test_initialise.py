@@ -60,8 +60,11 @@ def _perturb_velocity(case: Simulation) -> None:
 class TestNumerics:
     """Flux, algorithm and turbulence state are built from the fields."""
 
-    def test_flow_state_is_finite(self, flow_case: CaseFactory) -> None:
-        """U and phi are finite and the uniform flux is divergence free."""
+    def test_uniform_start_gives_solenoidal_flux_and_models(
+        self, flow_case: CaseFactory
+    ) -> None:
+        """U and phi are finite, the uniform flux is divergence free, and
+        the algorithm and turbulence state are built."""
         case = _fresh_case(flow_case())
         case = initialise_models(case)
         assert torch.isfinite(case.fields[VELOCITY].data).all()
@@ -73,7 +76,9 @@ class TestNumerics:
         assert isinstance(case.algorithm, Simple)
         assert case.state.turbulence_state is not None
 
-    def test_flux_follows_velocity(self, flow_case: CaseFactory) -> None:
+    def test_non_solenoidal_start_gives_divergent_flux(
+        self, flow_case: CaseFactory
+    ) -> None:
         """A start that is not solenoidal gives a flux with divergence."""
         case = _fresh_case(flow_case())
         _perturb_velocity(case)
@@ -81,7 +86,7 @@ class TestNumerics:
         phi = case.fluxes[PHI]
         assert gauss_div(phi.grid, phi).abs().max() > 1e-2
 
-    def test_potential_flow_solenoidalises_start(
+    def test_potential_flow_makes_perturbed_start_solenoidal(
         self, flow_case: CaseFactory
     ) -> None:
         """``potential=True`` replaces a perturbed U by an irrotational one.
@@ -102,7 +107,7 @@ class TestNumerics:
         assert not torch.allclose(velocity, start, atol=1e-3)
         assert (velocity[:, 0] - 1.0).abs().max() < 0.1
 
-    def test_potential_flow_is_skipped_by_default(
+    def test_potential_flow_is_skipped_without_request(
         self, flow_case: CaseFactory
     ) -> None:
         """Without ``potential=True`` a configured solve does not run.

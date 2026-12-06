@@ -151,20 +151,20 @@ class TestErrorHandling:
     """Steps, history and local rates the time scheme refuses."""
 
     @pytest.mark.parametrize("dt", [0.0, -1.0, math.inf])
-    def test_nonpositive_step_is_rejected(
+    def test_nonpositive_or_infinite_step_raises(
         self, cartesian_grid: AxisProjectedGrid, dt: float
     ) -> None:
         field = linear_scalar_field(cartesian_grid)
         with pytest.raises(ValueError, match="finite and positive"):
             ddt(field, dt, DdtScheme.EULER)
 
-    def test_euler_requires_old_time(
+    def test_euler_without_old_time_raises(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         with pytest.raises(ValueError, match="store_old_time"):
             ddt(linear_scalar_field(cartesian_grid), 0.1, DdtScheme.EULER)
 
-    def test_local_euler_requires_one_rate_per_cell(
+    def test_local_euler_without_one_rate_per_cell_raises(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         field = _archived(cartesian_grid, 1.0, 2.0)
@@ -174,7 +174,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="one value per cell"):
             ddt(field, 0.1, DdtScheme.LOCAL_EULER, r_delta_t=short)
 
-    def test_crank_nicolson_coefficient_and_memory(
+    def test_crank_nicolson_without_advanced_memory_raises(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         field = _archived(cartesian_grid, 1.0, 2.0)
@@ -187,6 +187,11 @@ class TestErrorHandling:
                 DdtScheme.CRANK_NICOLSON,
                 memory=CrankNicolsonMemory(),
             )
+
+    def test_crank_nicolson_coefficient_above_one_raises(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        field = _archived(cartesian_grid, 1.0, 2.0)
         with pytest.raises(ValueError, match="coefficient"):
             CrankNicolsonMemory().advance(field, 2.0)
         with pytest.raises(ValueError, match="coefficient"):
@@ -198,14 +203,16 @@ class TestErrorHandling:
                 memory=CrankNicolsonMemory().advance(field, 1.0),
             )
 
-    def test_flux_correction_checks_history_and_rank(self) -> None:
+    def test_ddt_corr_without_old_time_raises(self) -> None:
         grid = make_grid()
-        velocity = _unit_velocity(grid)
         phi = FaceField.zeros(
             grid, dimVelocity * dimArea, name=field_name("phi")
         )
         with pytest.raises(ValueError, match="store_old_time"):
-            ddt_corr(velocity, phi, 0.1)
+            ddt_corr(_unit_velocity(grid), phi, 0.1)
+
+    def test_ddt_corr_of_tensor_field_raises(self) -> None:
+        grid = make_grid()
         data = torch.zeros(
             grid.num_cells, 3, 3, dtype=grid.dtype, device=grid.device
         )
@@ -225,15 +232,20 @@ class TestErrorHandling:
         area_flux = FaceField.zeros(grid, dimArea).store_old_time(0.1)
         with pytest.raises(ValueError, match="velocity"):
             ddt_corr(tensor, area_flux, 0.1)
+
+    def test_ddt_corr_with_area_flux_raises_dimension_mismatch(self) -> None:
+        grid = make_grid()
+        velocity = _unit_velocity(grid).store_old_time(0.1)
+        area_flux = FaceField.zeros(grid, dimArea).store_old_time(0.1)
         with pytest.raises(DimensionMismatchError):
-            ddt_corr(velocity.store_old_time(0.1), area_flux, 0.1)
+            ddt_corr(velocity, area_flux, 0.1)
 
 
 class TestNumerics:
     """Euler, backward and local rates from the cell volume."""
 
     @pytest.mark.parametrize("scheme", [DdtScheme.EULER, DdtScheme.BACKWARD])
-    def test_one_stored_level_is_euler(
+    def test_one_stored_level_gives_euler_coefficients(
         self, cartesian_grid: AxisProjectedGrid, scheme: DdtScheme
     ) -> None:
         matrix = ddt(_archived(cartesian_grid, 2.0, 5.0), 0.2, scheme)
@@ -241,7 +253,7 @@ class TestNumerics:
         torch.testing.assert_close(matrix.diag, volume / 0.2)
         torch.testing.assert_close(matrix.source, volume * 2.0 / 0.2)
 
-    def test_local_euler_uses_the_cell_rate(
+    def test_local_euler_uses_cell_rate(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         grid = cartesian_grid
@@ -285,7 +297,7 @@ class TestNumerics:
         later = field.store_old_time(0.2, levels=2)
         assert advanced.advance(later, 0.9).steps == 2
 
-    def test_ddt_corr_history_is_read_after_one_advance(self) -> None:
+    def test_ddt_corr_memory_advances_once_per_step(self) -> None:
         grid = make_grid()
         velocity = _unit_velocity(grid).store_old_time(0.1)
         phi = flux(velocity).store_old_time(0.1)
@@ -316,17 +328,24 @@ class TestNumerics:
                 memory=memory,
             )
 
-    def test_steady_state_is_zero(
+    def test_steady_state_is_zero_operator(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         matrix = ddt(
             linear_scalar_field(cartesian_grid), 0.2, DdtScheme.STEADY_STATE
         )
         torch.testing.assert_close(matrix.diag, torch.zeros_like(matrix.diag))
-        assert old_time_levels(DdtScheme.STEADY_STATE) == 0
-        assert old_time_levels(DdtScheme.BACKWARD) == 2
 
-    def test_consistent_flux_needs_no_correction(self) -> None:
+    @pytest.mark.parametrize(
+        ("scheme", "levels"),
+        [(DdtScheme.STEADY_STATE, 0), (DdtScheme.BACKWARD, 2)],
+    )
+    def test_old_time_levels_match_scheme_history(
+        self, scheme: DdtScheme, levels: int
+    ) -> None:
+        assert old_time_levels(scheme) == levels
+
+    def test_consistent_flux_has_zero_correction(self) -> None:
         correction = _correction(make_grid())
         torch.testing.assert_close(correction, torch.zeros_like(correction))
 

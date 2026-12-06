@@ -57,19 +57,33 @@ def _snapshot(directory: Path) -> dict[str, bytes]:
     }
 
 
-def test_patch_block_mesh_and_end_time() -> None:
-    """Only the hex resolution and endTime change."""
+def test_patch_block_mesh_replaces_only_the_hex_resolution() -> None:
     patched = patch_block_mesh(BLOCK_MESH, (5, 2, 3))
-    assert "hex (0 1 2 3 4 5 6 7) (5 2 3) simpleGrading (1 1 1)" in patched
-    assert "endTime         2;" in patch_end_time(CONTROL, 2.0)
+    assert patched == BLOCK_MESH.replace("(20 8 8)", "(5 2 3)")
+
+
+def test_patch_end_time_replaces_only_end_time() -> None:
+    patched = patch_end_time(CONTROL, 2.0)
+    assert patched == CONTROL.replace(
+        "endTime         500;", "endTime         2;"
+    )
+
+
+def test_read_delta_t_parses_control_dict() -> None:
     assert read_delta_t(CONTROL) == 1.0
+
+
+def test_patch_block_mesh_without_hex_block_raises() -> None:
     with pytest.raises(ValueError):
         patch_block_mesh("blocks ();", (1, 1, 1))
+
+
+def test_patch_end_time_without_end_time_raises() -> None:
     with pytest.raises(ValueError):
         patch_end_time("deltaT 1;", 1.0)
 
 
-def test_parse_cells_takes_last_count() -> None:
+def test_parse_cells_takes_last_count_or_none() -> None:
     """The final ``cells:`` line of checkMesh wins."""
     text = "Mesh stats\n    cells:            20\n...\n    cells:  160\n"
     assert parse_cells(text) == 160

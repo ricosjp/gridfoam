@@ -157,33 +157,26 @@ def _put(
 class TestErrorHandling:
     """Cross-field rules that reject a case dictionary."""
 
-    def test_missing_file(self, tmp_path: Path) -> None:
+    def test_load_config_missing_file_raises(self, tmp_path: Path) -> None:
         with pytest.raises(FileNotFoundError):
             load_config(tmp_path / "missing.yaml")
 
-    def test_incomplete_yaml(self, tmp_path: Path) -> None:
+    def test_load_config_rejects_incomplete_yaml(self, tmp_path: Path) -> None:
         path = tmp_path / "case.yaml"
         path.write_text("simulator: {}\nfluxel: {}\n", encoding="utf-8")
         with pytest.raises(ValueError):
             load_config(path)
 
-    def test_flow_requires_properties(self) -> None:
+    def test_flow_without_properties_is_rejected(self) -> None:
         case = _put(_laminar_dict(), "simulator", "properties", value=None)
         with pytest.raises(ValueError, match="requires properties"):
             GridfoamConfig.model_validate(case)
 
-    def test_flow_requires_one_algorithm(self) -> None:
+    def test_flow_without_algorithm_is_rejected(self) -> None:
         case = _put(
             _laminar_dict(), "simulator", "fvSolution", "SIMPLE", value=None
         )
         with pytest.raises(ValueError, match="exactly one of"):
-            GridfoamConfig.model_validate(case)
-
-    def test_flow_rejects_two_algorithms(self) -> None:
-        case = _put(
-            _laminar_dict(), "simulator", "fvSolution", "PISO", value={}
-        )
-        with pytest.raises(ValueError, match="only one of"):
             GridfoamConfig.model_validate(case)
 
     @pytest.mark.parametrize(
@@ -206,7 +199,7 @@ class TestErrorHandling:
         ],
         ids=["adjust", "fractional-write"],
     )
-    def test_simple_counts_iterations(
+    def test_simple_rejects_adjustable_or_fractional_schedule(
         self, overrides: dict[str, object], match: str
     ) -> None:
         """SIMPLE steps and writes are whole iteration counts."""
@@ -238,7 +231,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="requires boussinesq"):
             GridfoamConfig.model_validate(case)
 
-    def test_repeated_equation_name(self) -> None:
+    def test_rejects_repeated_equation_name(self) -> None:
         case = _equations_dict()
         simulator = _simulator(case)
         conditions = simulator["conditions"]
@@ -254,7 +247,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="passive is repeated"):
             GridfoamConfig.model_validate(case)
 
-    def test_two_equations_one_field(self) -> None:
+    def test_rejects_two_equations_for_one_field(self) -> None:
         case = _equations_dict()
         _simulator(case)["equations"] = [
             _scalar("passive", "psi"),
@@ -263,7 +256,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="multiple equations solve psi"):
             GridfoamConfig.model_validate(case)
 
-    def test_equation_needs_a_cell_field(self) -> None:
+    def test_rejects_equation_without_its_cell_field(self) -> None:
         case = _put(
             _equations_dict(),
             "simulator",
@@ -273,7 +266,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="needs cell field missing"):
             GridfoamConfig.model_validate(case)
 
-    def test_reserved_equation_name(self) -> None:
+    def test_rejects_equation_named_like_a_flow_stage(self) -> None:
         case = _laminar_dict()
         simulator = _simulator(case)
         conditions = simulator["conditions"]
@@ -347,7 +340,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="has no flux"):
             GridfoamConfig.model_validate(case)
 
-    def test_flow_properties_requires_a_properties_block(self) -> None:
+    def test_flow_properties_raises_without_properties_block(self) -> None:
         config = GridfoamConfig.model_validate(_equations_dict())
         with pytest.raises(ValueError, match="no flow properties"):
             _ = config.simulator.flow_properties
@@ -356,7 +349,7 @@ class TestErrorHandling:
 class TestNumerics:
     """A valid laminar case and its parsed controls."""
 
-    def test_laminar_dict(self) -> None:
+    def test_laminar_case_parses_properties_and_controls(self) -> None:
         config = GridfoamConfig.model_validate(_laminar_dict())
         properties = config.simulator.flow_properties
         assert (
@@ -373,7 +366,7 @@ class TestNumerics:
         assert config.simulator.torch_device == torch.device("cpu")
         assert config.fluxel.root_resolution == (4, 2, 1)
 
-    def test_load_config(self, tmp_path: Path) -> None:
+    def test_load_config_reads_yaml_case(self, tmp_path: Path) -> None:
         path = tmp_path / "case.yaml"
         path.write_text(
             yaml.safe_dump(_laminar_dict()),
@@ -414,7 +407,7 @@ class TestNumerics:
         assert heat.radiation.model is RadiationModelType.P1
         assert heat.radiation.absorptivity == pytest.approx(0.2)
 
-    def test_user_scalar_beside_laminar_flow(self) -> None:
+    def test_user_scalar_equation_is_accepted_beside_flow(self) -> None:
         case = _laminar_dict()
         simulator = _simulator(case)
         conditions = simulator["conditions"]

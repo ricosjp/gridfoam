@@ -46,7 +46,7 @@ def _jump(grid: AxisProjectedGrid) -> Tensor:
 class TestErrorHandling:
     """Missing patches and boundaries that cannot enter a matrix."""
 
-    def test_patch_names_must_match_the_grid(
+    def test_patch_names_not_matching_grid_raise(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         with pytest.raises(ValueError, match="boundary patches"):
@@ -54,14 +54,14 @@ class TestErrorHandling:
                 cartesian_grid, {"missing": ZeroGradientBC()}
             )
 
-    def test_require_boundary_needs_a_correction(
+    def test_require_boundary_before_correction_raises(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         field = CellField.zeros(cartesian_grid, dimless, name=field_name("c"))
         with pytest.raises(ValueError, match="correct_boundary"):
             require_boundary(field)
 
-    def test_calculated_boundary_is_not_implicit(
+    def test_require_implicit_on_calculated_boundary_raises(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         base = CellField.zeros(cartesian_grid, dimless, name=field_name("c"))
@@ -70,7 +70,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="calculatedFvPatchField"):
             require_implicit_boundary(derived)
 
-    def test_combine_needs_both_boundaries(
+    def test_combine_with_uncorrected_operand_raises(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         left = linear_scalar_field(cartesian_grid)
@@ -82,7 +82,7 @@ class TestErrorHandling:
 class TestNumerics:
     """Calculated ``snGrad`` is the face jump over the wall distance."""
 
-    def test_empty_conditions_leave_the_boundary_unset(
+    def test_empty_conditions_give_no_boundary(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         assert BoundaryField.create_conditions_only(cartesian_grid, {}) is None

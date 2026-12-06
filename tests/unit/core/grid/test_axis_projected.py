@@ -20,7 +20,7 @@ class TestErrorHandling:
     """``create`` accepts only a fluxel axis-projected mesh."""
 
     @pytest.mark.untyped_input
-    def test_create_rejects_a_foreign_mesh(self) -> None:
+    def test_create_with_foreign_mesh_raises(self) -> None:
         with pytest.raises(TypeError, match="CfdAxisProjectedMesh"):
             AxisProjectedGrid.create(
                 object(),  # type: ignore[arg-type]
@@ -32,7 +32,7 @@ class TestErrorHandling:
 class TestNumerics:
     """Cell counts, box volume, empty areas and device copies."""
 
-    def test_uniform_cell_count(self) -> None:
+    def test_uniform_mesh_cell_count_and_centre_shape(self) -> None:
         grid = make_grid((4, 4, 1))
         assert grid.num_cells == 16
         assert grid.cell_centers.shape == (16, 3)
@@ -45,7 +45,7 @@ class TestNumerics:
         torch.testing.assert_close(total, expected)
         assert cartesian_grid.num_cells == cartesian_grid.cell_centers.shape[0]
 
-    def test_empty_patches_zero_the_area_vectors(self) -> None:
+    def test_with_empty_patches_zeroes_areas_on_a_copy(self) -> None:
         grid = make_grid(empty=())
         patch = DomainBoundaryPatch.Z_MINUS
         assert grid.patches[patch][0].Sf.abs().sum() > 0

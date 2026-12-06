@@ -94,7 +94,9 @@ class TestNumerics:
         ("solver", "preconditioner"),
         [("PCG", "DIC"), ("PBiCGStab", "DILU"), ("GAMG", "none")],
     )
-    def test_linear_channel(self, solver: str, preconditioner: str) -> None:
+    def test_linear_channel_recovers_p_equals_x(
+        self, solver: str, preconditioner: str
+    ) -> None:
         grid = make_grid()
         result = solve_poisson(
             _channel(grid),
@@ -108,7 +110,7 @@ class TestNumerics:
         assert result.phi is None
         assert len(result.performances) == 1
 
-    def test_boundary_is_corrected(self) -> None:
+    def test_returned_field_has_corrected_boundary_values(self) -> None:
         grid = make_grid()
         result = solve_poisson(
             _channel(grid), _scheme(), _solver(), n_non_orthogonal=0
@@ -118,36 +120,19 @@ class TestNumerics:
         side = psi.boundary_side(BoundaryKind.DOMAIN, FaceSide.OWNER)
         assert side[patch.idx].tolist() == [1.0] * 4
 
-    def test_flux_is_reduced_by_diffusive_flux(self) -> None:
-        grid = make_grid()
-        phi = FaceField.zeros(grid, dimLength)
-        result = solve_poisson(
-            _channel(grid),
-            _scheme(),
-            _solver(),
-            n_non_orthogonal=0,
-            phi=phi,
-        )
-        assert result.phi is not None
-        # grad p = e_x, so phi -= |Sf| snGrad p is -Sf_x on every face.
-        torch.testing.assert_close(
-            result.phi.single, -grid.internal.Sf_s[:, 0], atol=1e-10, rtol=0
-        )
-        domain_sf = grid.boundary_Sf(BoundaryKind.DOMAIN, FaceSide.OWNER)
-        torch.testing.assert_close(
-            result.phi.domain, -domain_sf[:, 0], atol=1e-10, rtol=0
-        )
-
-    @pytest.mark.parametrize("gamma", [0.5, 2.0])
-    def test_flux_scales_with_gamma(self, gamma: float) -> None:
+    @pytest.mark.parametrize("gamma", [1.0, 0.5, 2.0])
+    def test_flux_is_reduced_by_gamma_times_diffusive_flux(
+        self, gamma: float
+    ) -> None:
+        """``grad p = e_x``, so ``phi -= gamma |Sf| snGrad p = -gamma Sf_x``."""
         grid = make_grid()
         result = solve_poisson(
             _channel(grid),
             _scheme(),
             _solver(),
             n_non_orthogonal=0,
-            gamma=gamma,
             phi=FaceField.zeros(grid, dimLength),
+            gamma=gamma,
         )
         assert result.phi is not None
         torch.testing.assert_close(
@@ -156,8 +141,12 @@ class TestNumerics:
             atol=1e-10,
             rtol=0,
         )
+        domain_sf = grid.boundary_Sf(BoundaryKind.DOMAIN, FaceSide.OWNER)
+        torch.testing.assert_close(
+            result.phi.domain, -gamma * domain_sf[:, 0], atol=1e-10, rtol=0
+        )
 
-    def test_source_term(self) -> None:
+    def test_uniform_source_matches_dense_1d_solve(self) -> None:
         grid = make_grid()
         rhs = torch.full((grid.num_cells,), 2.0, dtype=grid.dtype)
         zero_ends = _unknown(
@@ -191,7 +180,9 @@ class TestNumerics:
         assert float((result.field.data - x * (x - 1.0)).abs().max()) < 0.02
 
     @pytest.mark.parametrize("value", [0.0, 3.0])
-    def test_reference_sets_level(self, value: float) -> None:
+    def test_reference_cell_fixes_level_of_all_neumann_problem(
+        self, value: float
+    ) -> None:
         grid = make_grid()
         result = solve_poisson(
             _unknown(grid),
@@ -208,7 +199,9 @@ class TestNumerics:
         )
 
     @pytest.mark.parametrize("n_non_orthogonal", [0, 1, 3])
-    def test_one_record_per_iteration(self, n_non_orthogonal: int) -> None:
+    def test_one_record_per_non_orthogonal_pass(
+        self, n_non_orthogonal: int
+    ) -> None:
         grid = make_grid()
         result = solve_poisson(
             _channel(grid),
@@ -219,7 +212,10 @@ class TestNumerics:
         solvers = [record.solver for record in result.performances]
         assert solvers == ["PCG"] * (n_non_orthogonal + 1)
 
-    def test_boundary_value_gradient(self) -> None:
+    def test_gradient_wrt_dirichlet_value_matches_linear_solution(
+        self,
+    ) -> None:
+        """``p = level * x`` exactly, so ``d sum(p) / d level = sum(x)``."""
         grid = make_grid()
         level = torch.tensor(1.0, dtype=grid.dtype, requires_grad=True)
         unknown = _unknown(
@@ -238,14 +234,14 @@ class TestNumerics:
 
 
 class TestErrorHandling:
-    def test_negative_correctors(self) -> None:
+    def test_negative_non_orthogonal_correctors_are_rejected(self) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match="nNonOrthogonalCorrectors"):
             solve_poisson(
                 _channel(grid), _scheme(), _solver(), n_non_orthogonal=-1
             )
 
-    def test_vector_flux(self) -> None:
+    def test_vector_flux_is_rejected(self) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match="scalar"):
             solve_poisson(
@@ -256,7 +252,7 @@ class TestErrorHandling:
                 phi=FaceField.zeros(grid, dimLength, (3,)),
             )
 
-    def test_flux_dimension_mismatch(self) -> None:
+    def test_flux_with_wrong_dimension_is_rejected(self) -> None:
         grid = make_grid()
         with pytest.raises(DimensionMismatchError):
             solve_poisson(

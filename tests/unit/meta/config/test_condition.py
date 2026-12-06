@@ -19,7 +19,7 @@ from gridfoam.utils.dimensions import dimVelocity, dimViscosity
 
 
 class TestErrorHandling:
-    """Missing fields and inconsistent wall-layer lists."""
+    """Missing fields, unknown types and inconsistent wall-layer lists."""
 
     @pytest.mark.parametrize("gamma", [0.0, -1.0])
     def test_total_pressure_gamma_must_be_positive(self, gamma: float) -> None:
@@ -33,7 +33,7 @@ class TestErrorHandling:
                 }
             )
 
-    def test_fixed_value_requires_value(self) -> None:
+    def test_fixed_value_without_value_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="Field required"):
             ConditionConfig.model_validate(
                 {
@@ -48,7 +48,7 @@ class TestErrorHandling:
                 }
             )
 
-    def test_unknown_boundary_type(self) -> None:
+    def test_rejects_unknown_boundary_type(self) -> None:
         with pytest.raises(ValueError):
             ConditionConfig.model_validate(
                 {
@@ -58,12 +58,6 @@ class TestErrorHandling:
                         "wall": {"type": "slippery", "patches": ["wall"]}
                     },
                 }
-            )
-
-    def test_dimension_string_must_have_seven_exponents(self) -> None:
-        with pytest.raises(ValueError, match="dimensionSet"):
-            ConditionConfig.model_validate(
-                {"internal": 0.0, "dimension": "[0 1]"}
             )
 
     @pytest.mark.parametrize(
@@ -86,7 +80,7 @@ class TestErrorHandling:
             ),
         ],
     )
-    def test_external_wall_mode_fields(
+    def test_external_wall_mode_requires_its_fields(
         self, payload: dict[str, object], match: str
     ) -> None:
         data = {
@@ -101,7 +95,7 @@ class TestErrorHandling:
 class TestNumerics:
     """Parsed values, patches and dimensions."""
 
-    def test_velocity_condition(self) -> None:
+    def test_velocity_condition_parses_patches_and_values(self) -> None:
         config = ConditionConfig.model_validate(
             {
                 "internal": [1.0, 0.0, 0.0],
@@ -131,7 +125,7 @@ class TestNumerics:
         assert wall.type is BoundaryConditionType.ZERO_GRADIENT
         assert wall.patches == [DomainBoundaryPatch.Y_MINUS]
 
-    def test_symbol_map_dimension(self) -> None:
+    def test_symbol_map_dimension_is_parsed(self) -> None:
         config = ConditionConfig.model_validate(
             {
                 "internal": 1.0e-3,
@@ -141,7 +135,7 @@ class TestNumerics:
         assert config.dimension == dimViscosity
         assert config.internal == pytest.approx(1.0e-3)
 
-    def test_optional_inlet_velocity(self) -> None:
+    def test_optional_inlet_velocity_value_may_be_omitted(self) -> None:
         omitted = OptionalValueBoundaryConfig.model_validate(
             {
                 "type": "pressureInletOutletVelocity",
@@ -158,7 +152,7 @@ class TestNumerics:
         assert omitted.value is None
         assert supplied.value == [0.0, 1.0, 0.0]
 
-    def test_total_pressure_gamma(self) -> None:
+    def test_total_pressure_keeps_value_and_gamma(self) -> None:
         config = TotalPressureBoundaryConfig.model_validate(
             {
                 "type": "totalPressure",
@@ -170,7 +164,7 @@ class TestNumerics:
         assert config.value == pytest.approx(12.5)
         assert config.gamma == pytest.approx(1.4)
 
-    def test_wall_function_coefficient(self) -> None:
+    def test_wall_function_keeps_its_coefficients(self) -> None:
         config = ConditionConfig.model_validate(
             {
                 "internal": 0.0,
@@ -190,7 +184,7 @@ class TestNumerics:
         assert wall.Cmu == pytest.approx(0.08)
         assert wall.kappa == pytest.approx(0.4)
 
-    def test_external_wall_flux(self) -> None:
+    def test_external_wall_flux_mode_parses_layers(self) -> None:
         config = ExternalWallHeatFluxTemperatureConfig.model_validate(
             {
                 "type": "externalWallHeatFluxTemperature",

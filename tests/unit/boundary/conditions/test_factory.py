@@ -97,7 +97,7 @@ class TestErrorHandling:
             )
 
     @pytest.mark.untyped_input
-    def test_unregistered_type(self) -> None:
+    def test_unregistered_type_raises(self) -> None:
         config = SimpleNamespace(type="unknownCondition")
         with pytest.raises(ValueError, match="has no builder"):
             create_boundary_condition(
@@ -118,7 +118,9 @@ class TestErrorHandling:
             },
         ],
     )
-    def test_missing_heat_mode_field(self, entry: dict[str, object]) -> None:
+    def test_heat_mode_without_required_field_raises(
+        self, entry: dict[str, object]
+    ) -> None:
         with pytest.raises(ValueError, match="requires"):
             _build(entry)
 
@@ -170,7 +172,9 @@ class TestNumerics:
         assert type(_build(entry)) is expected
 
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
-    def test_value_tensor_follows_dtype(self, dtype: torch.dtype) -> None:
+    def test_value_tensor_uses_requested_dtype(
+        self, dtype: torch.dtype
+    ) -> None:
         condition = _build(
             {"type": "fixedValue", "value": [1.0, 2.0, 3.0]}, dtype
         )

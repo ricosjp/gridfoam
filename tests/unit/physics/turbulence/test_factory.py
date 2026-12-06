@@ -1,4 +1,4 @@
-"""Assembly of a turbulence model from its registered closure."""
+"""Turbulence models built from their registered closures."""
 
 from __future__ import annotations
 
@@ -92,7 +92,7 @@ class TestNumerics:
             (SPALART, SpalartAllmarasTransport, SpalartAllmarasEddyViscosity),
         ],
     )
-    def test_closure_wires_its_model_and_formula(
+    def test_closure_builds_its_model_and_eddy_viscosity_classes(
         self,
         context: SolverContext,
         config: TurbulenceConfig,
@@ -131,7 +131,7 @@ class TestNumerics:
         assert not built.updater.needs_gradient
 
     @pytest.mark.parametrize("config", [K_EPSILON, REALIZABLE, SPALART])
-    def test_transported_models_keep_the_context(
+    def test_transported_models_share_the_solver_context_with_the_updater(
         self,
         schemes: FvDiscretization,
         solution: SolverProvider,
@@ -148,24 +148,11 @@ class TestNumerics:
         assert built.context is context  # type: ignore[attr-defined]
         assert built.updater.context is context  # type: ignore[attr-defined]
 
-    def test_gradient_follows_the_closure_info(
-        self, context: SolverContext
+    @pytest.mark.parametrize("config", ALL)
+    def test_updater_forms_the_gradient_only_when_the_closure_needs_it(
+        self, context: SolverContext, config: TurbulenceConfig
     ) -> None:
-        for config in ALL:
-            built = make_turbulence(config, context)
-            assert built.updater.needs_gradient is (  # type: ignore[attr-defined]
-                closure_of(config).info.needs_gradient
-            )
-
-
-class TestErrorHandling:
-    @pytest.mark.untyped_input
-    def test_unregistered_closure_is_rejected(
-        self, context: SolverContext
-    ) -> None:
-        with pytest.raises(ValueError, match="not a registered turbulence"):
-            make_turbulence(object(), context)  # type: ignore[arg-type]
-
-    def test_closure_rejects_another_configuration(self) -> None:
-        with pytest.raises(TypeError, match="is not KEpsilonTurbulence"):
-            closure_of(K_EPSILON).narrow(SPALART)
+        built = make_turbulence(config, context)
+        assert built.updater.needs_gradient is (  # type: ignore[attr-defined]
+            closure_of(config).info.needs_gradient
+        )

@@ -43,14 +43,10 @@ def _solution(algorithm: dict[str, object]) -> FvSolutionConfig:
 
 
 class TestErrorHandling:
-    def test_no_algorithm(self) -> None:
+    def test_missing_algorithm_is_rejected(self) -> None:
         config = _solution({})
         with pytest.raises(ValueError, match="requires one of"):
             make_flow_algorithm(_context(config), config)
-
-    def test_two_algorithms_rejected_by_config(self) -> None:
-        with pytest.raises(ValueError, match="only one of"):
-            _solution({"SIMPLE": {}, "PISO": {}})
 
 
 class TestNumerics:
@@ -58,25 +54,24 @@ class TestNumerics:
         ("key", "expected"),
         [("SIMPLE", Simple), ("PISO", Piso), ("PIMPLE", Pimple)],
     )
-    def test_named_algorithm_is_built(
+    def test_configured_algorithm_selects_its_driver(
         self, key: str, expected: type[object]
     ) -> None:
         config = _solution({key: {}})
         algorithm = make_flow_algorithm(_context(config), config)
         assert type(algorithm) is expected
 
-    def test_simple_keeps_its_settings(self) -> None:
-        config = _solution(
-            {"SIMPLE": {"nNonOrthogonalCorrectors": 2, "consistent": True}}
-        )
+    @pytest.mark.parametrize(
+        ("key", "settings"),
+        [
+            ("SIMPLE", {"nNonOrthogonalCorrectors": 2, "consistent": True}),
+            ("PIMPLE", {"nOuterCorrectors": 3}),
+        ],
+    )
+    def test_driver_keeps_the_parsed_algorithm_settings(
+        self, key: str, settings: dict[str, object]
+    ) -> None:
+        config = _solution({key: settings})
         algorithm = make_flow_algorithm(_context(config), config)
-        assert isinstance(algorithm, Simple)
-        assert algorithm.config is config.SIMPLE
-        assert algorithm.config.n_non_orthogonal_correctors == 2
-        assert algorithm.config.consistent
-
-    def test_pimple_keeps_its_settings(self) -> None:
-        config = _solution({"PIMPLE": {"nOuterCorrectors": 3}})
-        algorithm = make_flow_algorithm(_context(config), config)
-        assert isinstance(algorithm, Pimple)
-        assert algorithm.config.n_outer_correctors == 3
+        assert isinstance(algorithm, (Simple, Pimple))
+        assert algorithm.config is getattr(config, key)

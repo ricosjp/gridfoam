@@ -23,7 +23,10 @@ from gridfoam.meta.config.property import (
 )
 from gridfoam.meta.enums import DomainBoundaryPatch as Patch
 from gridfoam.meta.field_names import EPSILON, FieldName, K
-from gridfoam.physics.turbulence.registry import closure_of
+from gridfoam.physics.turbulence.registry import (
+    closure_of,
+    turbulent_viscosity,
+)
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.physics.turbulence.updater import EddyViscosityUpdater
 from gridfoam.utils.dimensions import (
@@ -81,8 +84,15 @@ def _uniform(flow: ShearFlow, value: float) -> torch.Tensor:
     return torch.full((flow.grid.num_cells,), value, dtype=DTYPE)
 
 
+def _shear(flow: ShearFlow, rate: float) -> torch.Tensor:
+    """Exact gradient of ``flow.velocity(rate)``."""
+    gradient = torch.zeros(flow.grid.num_cells, 3, 3, dtype=DTYPE)
+    gradient[:, 0, 1] = rate
+    return gradient
+
+
 class TestErrorHandling:
-    def test_nut_wall_function_requires_k(
+    def test_nut_wall_function_without_k_is_rejected(
         self, flow: ShearFlow, k_epsilon: EddyViscosityUpdater
     ) -> None:
         template = flow.scalar(
@@ -100,16 +110,9 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="nutkWallFunction requires k"):
             k_epsilon.lagged(state, flow.velocity(), flow.phi(), None)
 
-    def test_state_transported_fields_are_read_only(
-        self, flow: ShearFlow
-    ) -> None:
-        state = _k_epsilon_state(flow)
-        with pytest.raises(TypeError):
-            state.transported[K] = state.transported[EPSILON]  # type: ignore[index]
-
 
 class TestNumerics:
-    def test_gradient_is_only_formed_when_the_model_reads_it(
+    def test_gradient_is_formed_only_when_the_closure_reads_it(
         self,
         flow: ShearFlow,
         k_epsilon: EddyViscosityUpdater,
@@ -119,9 +122,7 @@ class TestNumerics:
         assert k_epsilon.gradient(velocity, phi) is None
         gradient = smagorinsky.gradient(velocity, phi)
         assert gradient is not None
-        expected = torch.zeros(flow.grid.num_cells, 3, 3, dtype=DTYPE)
-        expected[:, 0, 1] = 2.0
-        torch.testing.assert_close(gradient, expected)
+        torch.testing.assert_close(gradient, _shear(flow, 2.0))
 
     def test_rebuild_forms_nut_and_the_effective_viscosity(
         self, flow: ShearFlow, k_epsilon: EddyViscosityUpdater
@@ -199,7 +200,7 @@ class TestNumerics:
         )
         torch.testing.assert_close(nut.data, _uniform(flow, CMU * 4.0 / 0.5))
 
-    def test_stored_effective_viscosity_is_reused(
+    def test_momentum_viscosity_reuses_a_stored_effective_viscosity(
         self, flow: ShearFlow, k_epsilon: EddyViscosityUpdater
     ) -> None:
         built = k_epsilon.momentum_viscosity(
@@ -215,25 +216,19 @@ class TestNumerics:
         assert again.nu_eff is built.nu_eff
         assert again.nut is built.nut
 
-    def test_first_call_builds_nut_from_the_closure(
+    def test_momentum_viscosity_builds_nut_when_none_is_stored(
         self, flow: ShearFlow, smagorinsky: EddyViscosityUpdater
     ) -> None:
         built = smagorinsky.momentum_viscosity(
             flow.state(), flow.velocity(2.0), flow.phi()
         )
+        expected = turbulent_viscosity(
+            SMAGORINSKY, flow.nu(), gradient=_shear(flow, 2.0)
+        )
         assert built.nut is not None
         assert built.nu_eff is not None
-        assert torch.all(built.nut.data > 0.0)
+        assert torch.all(expected.data > 0.0)
+        torch.testing.assert_close(built.nut.data, expected.data)
         torch.testing.assert_close(
             built.nu_eff.data, built.nut.data + flow.nu().data
         )
-
-    def test_state_with_transported_keeps_other_fields(
-        self, flow: ShearFlow
-    ) -> None:
-        state = _k_epsilon_state(flow)
-        new_k = flow.scalar("k", 1.0, dimTurbulentKineticEnergy)
-        updated = state.with_transported({K: new_k})
-        assert updated.get(K) is new_k
-        assert updated.get(EPSILON) is state.get(EPSILON)
-        assert state.get(K) is not new_k

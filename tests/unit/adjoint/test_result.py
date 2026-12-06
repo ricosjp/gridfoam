@@ -1,4 +1,4 @@
-"""Iteration control and convergence records."""
+"""Iteration control, convergence reports and the adjoint result types."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="finite and nonnegative"):
             IterationControl(atol=atol, rtol=rtol)
 
-    def test_a_positive_tolerance_is_required(self) -> None:
+    def test_both_tolerances_zero_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="must be positive"):
             IterationControl(atol=0.0, rtol=0.0)
 
@@ -80,7 +80,7 @@ class TestErrorHandling:
 class TestNumerics:
     """Per-block convergence checks and the records they produce."""
 
-    def test_iteration_control_defaults(self) -> None:
+    def test_default_limits(self) -> None:
         control = IterationControl()
         assert control.max_iterations == 1000
         assert control.atol == 1e-9
@@ -106,7 +106,7 @@ class TestNumerics:
         ("delta", "converged"),
         [(0.5, True), (1.0, True), (1.5, False)],
     )
-    def test_convergence_threshold_is_the_tolerance_scale(
+    def test_update_up_to_the_tolerance_converges(
         self, delta: float, converged: bool
     ) -> None:
         control = IterationControl(atol=1.0, rtol=0.0)
@@ -121,7 +121,7 @@ class TestNumerics:
         assert large.converged
         assert large.scaled_residual == pytest.approx(0.5 / (1e-3 * 1000.5))
 
-    def test_slowest_block_decides(self) -> None:
+    def test_slowest_block_decides_convergence(self) -> None:
         control = IterationControl(atol=1.0, rtol=0.0)
         report = control.check(
             (_vector(0.0), _vector(0.0)),
@@ -132,7 +132,7 @@ class TestNumerics:
         assert report.scaled_residual == pytest.approx(3.0)
         assert not report.converged
 
-    def test_empty_blocks_do_not_contribute(self) -> None:
+    def test_empty_blocks_have_zero_residual(self) -> None:
         control = IterationControl(atol=1.0, rtol=0.0)
         report = control.check(
             (torch.zeros(0, dtype=DTYPE), _vector(1.0)),
@@ -142,7 +142,7 @@ class TestNumerics:
         assert report.residuals == (0.0, 0.0)
         assert report.converged
 
-    def test_inputs_keep_their_autograd_graph(self) -> None:
+    def test_check_does_not_detach_its_inputs(self) -> None:
         leaf = _vector(1.0).requires_grad_()
         current = leaf * 2.0
         IterationControl().check((leaf,), (current,), 1)
@@ -150,9 +150,12 @@ class TestNumerics:
         current.sum().backward()
         assert leaf.grad is not None
 
-    def test_convergence_error_names_the_stage(self) -> None:
+    def test_convergence_error_is_a_runtime_error_naming_the_stage(
+        self,
+    ) -> None:
         report = IterationReport(12, False, (0.5,), 4.25)
         error = AdjointConvergenceError("forward fixed point", report)
+        assert isinstance(error, RuntimeError)
         assert error.stage == "forward fixed point"
         assert error.report is report
         message = str(error)
@@ -160,19 +163,11 @@ class TestNumerics:
         assert "12 iterations" in message
         assert "4.25" in message
 
-    def test_convergence_error_is_a_runtime_error(self) -> None:
-        report = IterationReport(1, False, (), math.inf)
-        with pytest.raises(RuntimeError):
-            raise AdjointConvergenceError("stage", report)
-
-    def test_backward_report_is_initially_absent(self) -> None:
+    def test_backward_report_starts_absent_and_is_set_later(self) -> None:
         forward = IterationReport(3, True, (0.0,), 0.0)
         diagnostics = AdjointDiagnostics(forward)
         assert diagnostics.forward is forward
         assert diagnostics.backward is None
-
-    def test_diagnostics_accept_a_later_backward_report(self) -> None:
-        diagnostics = AdjointDiagnostics(IterationReport(3, True, (0.0,), 0.0))
         backward = IterationReport(5, True, (0.0,), 0.0)
         diagnostics.backward = backward
         assert diagnostics.backward is backward

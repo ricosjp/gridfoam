@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import replace
 from typing import override
 
@@ -10,7 +9,6 @@ import pytest
 import torch
 
 from gridfoam.algorithm import CouplingState, StepTime
-from gridfoam.algorithm.coupling.archive import OldTimeArchive
 from gridfoam.algorithm.coupling.corrector import (
     PressureCorrector,
     PressureOptions,
@@ -21,6 +19,7 @@ from gridfoam.algorithm.coupling.iteration import (
     coupling_iteration,
     make_turbulence_model,
 )
+from gridfoam.algorithm.coupling.predictor import TurbulentViscosity
 from gridfoam.algorithm.interfaces import IAfterPressureCorrection
 from gridfoam.algorithm.result import StageResult
 from gridfoam.equation.context import SolvePass, SolverContext
@@ -30,18 +29,9 @@ from gridfoam.linalg.performance import (
     SolveRecord,
     SolverPerformance,
 )
-from gridfoam.meta.config import GridfoamConfig
-from gridfoam.meta.field_names import PHI, PRESSURE, VELOCITY, FieldName
-from gridfoam.runner.runner import Runner
+from gridfoam.meta.field_names import PRESSURE, VELOCITY, FieldName
+from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
 from gridfoam.runner.simulation import Simulation
-
-type CaseFactory = Callable[..., GridfoamConfig]
-
-
-@pytest.fixture
-def case(flow_case: CaseFactory) -> Simulation:
-    """Prepared SIMPLE slip channel."""
-    return Runner.from_config(flow_case()).prepare()
 
 
 @pytest.fixture
@@ -66,23 +56,8 @@ def iteration(case: Simulation) -> CouplingIteration:
     )
 
 
-@pytest.fixture
-def state(case: Simulation) -> CouplingState:
-    """Flow at the start of the first iteration."""
-    assert case.state.turbulence_state is not None
-    nu = case.molecular_viscosity(case.fields, case.state.turbulence_state.nu)
-    turbulence = replace(case.state.turbulence_state, nu=nu, nu_eff=None)
-    return CouplingState(
-        case.fields[VELOCITY],
-        case.fields[PRESSURE],
-        case.fluxes[PHI],
-        nu,
-        turbulence_state=turbulence,
-    )
-
-
 class _Marker(ICoupledStage):
-    """Coupled stage that adds a uniform field and logs its calls."""
+    """Coupled stage that adds a uniform field and logs what it sees."""
 
     def __init__(self, name: str, log: list[str]) -> None:
         self.name = FieldName(name)
@@ -90,7 +65,6 @@ class _Marker(ICoupledStage):
 
     @override
     def archive(self, state: CouplingState, time: StepTime) -> CouplingState:
-        self.log.append(f"archive {self.name}")
         return state
 
     @override
@@ -107,22 +81,10 @@ class _Marker(ICoupledStage):
         return StageResult(state.with_fields({self.name: marker}))
 
 
-class TestErrorHandling:
-    """Writes to the read-only state are rejected."""
-
-    def test_coupling_state_named_fields_are_read_only(
-        self, state: CouplingState
-    ) -> None:
-        with pytest.raises(TypeError):
-            state.fields[FieldName("x")] = state.pressure  # type: ignore[index]
-        with pytest.raises(TypeError):
-            state.fluxes[FieldName("x")] = state.phi  # type: ignore[index]
-
-
 class TestNumerics:
     """Stages run in order, plug in, and return a consistent flow."""
 
-    def test_iteration_returns_finite_flow(
+    def test_iteration_returns_finite_flow_on_the_input_grid(
         self, iteration: CouplingIteration, state: CouplingState
     ) -> None:
         result = iteration.run(state, StepTime.steady())
@@ -209,17 +171,7 @@ class TestNumerics:
         assert log == ["solve a sees []", "solve b sees ['a']"]
         assert {"a", "b"} <= set(result.state.fields)
 
-    def test_archive_calls_every_coupled_stage_in_order(
-        self, case: Simulation, state: CouplingState
-    ) -> None:
-        log: list[str] = []
-        stages = (_Marker("a", log), _Marker("b", log))
-        archive = OldTimeArchive(case.scheme, stages)
-        archived = archive.archive(state, StepTime.transient(0.1))
-        assert log == ["archive a", "archive b"]
-        assert archived.velocity.grid is state.velocity.grid
-
-    def test_after_pressure_hook_may_return_the_fields_it_solved(
+    def test_fields_added_by_the_hook_reach_the_result(
         self, iteration: CouplingIteration, state: CouplingState
     ) -> None:
         class _Hook(IAfterPressureCorrection):
@@ -231,3 +183,18 @@ class TestNumerics:
 
         result = iteration.run(state, StepTime.steady(), after_pressure=_Hook())
         assert FieldName("s") in result.state.fields
+
+    def test_with_turbulence_swaps_viscosity_and_model_only(
+        self,
+        iteration: CouplingIteration,
+        turbulence_model: ITurbulenceModel,
+    ) -> None:
+        """Momentum reads the new model's ``nuEff``; other stages are kept."""
+        swapped = iteration.with_turbulence(turbulence_model)
+        assert swapped.turbulence is turbulence_model
+        assert isinstance(swapped.viscosity, TurbulentViscosity)
+        assert swapped.viscosity.turbulence_model is turbulence_model
+        assert swapped.pressure is iteration.pressure
+        assert swapped.predictor is iteration.predictor
+        assert swapped.coupled == iteration.coupled
+        assert iteration.turbulence is not turbulence_model

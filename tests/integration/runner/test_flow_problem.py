@@ -117,7 +117,7 @@ class TestNumerics:
             result.velocity.data, expected, rtol=0.0, atol=1e-8
         )
 
-    def test_transient_solve_advances_time(
+    def test_transient_solve_advances_time_by_delta_t(
         self, flow_case: CaseFactory
     ) -> None:
         """PISO steps from time zero with the configured fixed ``deltaT``."""
@@ -127,7 +127,7 @@ class TestNumerics:
         assert result.time == pytest.approx(0.2)
         assert torch.isfinite(result.velocity.data).all()
 
-    def test_initial_velocity_enters_the_solve(
+    def test_perturbed_initial_velocity_relaxes_toward_steady_flow(
         self, problem: FlowProblem
     ) -> None:
         """A perturbed start relaxes toward the uniform steady flow."""
@@ -138,7 +138,7 @@ class TestNumerics:
         error_after = (result.velocity.data[:, 0] - 1.0).abs().max()
         assert error_after < error_before
 
-    def test_convergence_control_stops_a_steady_field(
+    def test_convergence_control_stops_steady_field_after_one_iteration(
         self, problem: FlowProblem
     ) -> None:
         """An already steady field meets the update tolerance at once."""
@@ -197,7 +197,7 @@ class TestErrorHandling:
             ),
         ],
     )
-    def test_unsupported_case(
+    def test_unsupported_case_is_rejected_at_preparation(
         self,
         flow_case: CaseFactory,
         options: dict[str, object],
@@ -223,7 +223,7 @@ class TestErrorHandling:
             ),
         ],
     )
-    def test_invalid_solve_arguments(
+    def test_invalid_solve_arguments_are_rejected(
         self,
         problem: FlowProblem,
         kwargs: dict[str, Any],
@@ -232,18 +232,24 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match=message):
             problem.solve(**kwargs)
 
-    def test_convergence_requires_simple(self, flow_case: CaseFactory) -> None:
+    def test_convergence_control_on_transient_case_is_rejected(
+        self, flow_case: CaseFactory
+    ) -> None:
         config = flow_case(algorithm="PISO", end_time=0.1, delta_t=0.1)
         problem = prepare_flow_problem(config)
         with pytest.raises(ValueError, match=r"requires a steady algorithm"):
             problem.solve(convergence=IterationControl())
 
-    def test_initial_velocity_shape(self, problem: FlowProblem) -> None:
+    def test_initial_velocity_with_wrong_shape_is_rejected(
+        self, problem: FlowProblem
+    ) -> None:
         wrong = torch.zeros(problem.grid.num_cells, 2, dtype=torch.float64)
         with pytest.raises(ValueError, match="shape"):
             problem.solve(wrong, steps=1)
 
-    def test_unmet_tolerance_raises(self, problem: FlowProblem) -> None:
+    def test_unmet_tolerance_raises_convergence_error(
+        self, problem: FlowProblem
+    ) -> None:
         """One iteration from a perturbed field cannot reach a tight limit."""
         control = IterationControl(max_iterations=1, atol=1e-14, rtol=0.0)
         with pytest.raises(FlowConvergenceError, match="did not converge"):
