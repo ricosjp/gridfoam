@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 import fluxel
 
@@ -98,16 +98,20 @@ class ICase(ABC):
         Validated case settings.
     mesh : IMeshBuilder
         Owner of the current grid.
-    fields : dict of FieldName to CellField
-        Current cell fields, replaced by each step.
-    fluxes : dict of FieldName to FaceField
-        Current face fluxes, replaced by each step.
     """
 
     config: GridfoamConfig
     mesh: IMeshBuilder
-    fields: dict[FieldName, CellField]
-    fluxes: dict[FieldName, FaceField]
+
+    @property
+    @abstractmethod
+    def fields(self) -> Mapping[FieldName, CellField]:
+        """Current cell fields, read-only and replaced by each step."""
+
+    @property
+    @abstractmethod
+    def fluxes(self) -> Mapping[FieldName, FaceField]:
+        """Current face fluxes, read-only and replaced by each step."""
 
     @abstractmethod
     def step(self, index: int, time: float, dt: float, dt0: float) -> RunState:

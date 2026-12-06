@@ -25,7 +25,6 @@ from gridfoam.fv.operators.flux import flux
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.meta.field_names import PHI, VELOCITY
-from gridfoam.runner.fields import initialise_flow
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
 from gridfoam.runner.state import RunState
@@ -46,8 +45,9 @@ def _perturb(case: Simulation) -> None:
         [bump, 0.5 * bump, torch.zeros_like(bump)], dim=1
     )
     perturbed = correct_boundary(velocity.with_data(data))
-    case.fields[VELOCITY] = perturbed
-    case.fluxes[PHI] = flux(perturbed).with_name(PHI)
+    case.state = case.state.with_fields({VELOCITY: perturbed}).with_fluxes(
+        {PHI: flux(perturbed).with_name(PHI)}
+    )
 
 
 def _perturbed_run(config: GridfoamConfig) -> list[RunState]:
@@ -198,8 +198,9 @@ def _exact_walls(case: Simulation, index: int, time: float) -> None:
         block = grid.patches[patch][0]
         faces = grid.cell_centers[block.adj_cells] + block.d_vec
         patches[patch.value] = DirichletBC(_kovasznay_velocity(faces))
-    case.fields[VELOCITY] = velocity.with_boundary_conditions(patches)
-    case.fluxes[PHI] = initialise_flow(case.fields, case.pressure_name)
+    case.state = case.state.with_fields(
+        {VELOCITY: velocity.with_boundary_conditions(patches)}
+    ).with_initial_flow(case.pressure_name)
 
 
 def _kovasznay_error(state: RunState) -> float:

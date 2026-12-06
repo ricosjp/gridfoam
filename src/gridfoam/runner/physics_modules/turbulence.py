@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING, final, override
 
 from gridfoam.algorithm.support.wall_distance import (
@@ -20,13 +21,14 @@ from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.runner.physics_modules.interfaces import (
     FieldRequirement,
     IPhysicsModule,
+    ModuleSetup,
 )
+from gridfoam.runner.state import CaseState
 from gridfoam.utils.dimensions import dimViscosity
 
 if TYPE_CHECKING:
     from gridfoam.algorithm.coupling.interfaces import ICoupledStage
     from gridfoam.meta.config.property import TurbulenceConfig
-    from gridfoam.runner.physics_modules.interfaces import IModuleCase
 
 
 @final
@@ -63,26 +65,26 @@ class TurbulenceModule(IPhysicsModule):
         return self.info.transported if self.transports else ()
 
     @override
-    def initialise(self, case: IModuleCase) -> None:
-        fields = case.fields
+    def initialise(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+        fields = state.fields
         distance = (
-            wall_distance(case.mesh.grid, wall_patch_names(fields))
+            wall_distance(setup.grid, wall_patch_names(fields))
             if self.info.needs_wall_distance and self.transports
             else None
         )
-        state = TurbulenceState(
+        turbulence = TurbulenceState(
             fields[NU],
             {n: fields[n] for n in self.info.transported if n in fields},
             nut=fields.get(NUT),
             wall_distance=distance,
         )
         model = make_turbulence(
-            self.model, SolverContext(case.scheme, case.solution)
+            self.model, SolverContext(setup.scheme, setup.solution)
         )
-        case.turbulence_state = model.momentum_viscosity(
-            state, fields[VELOCITY], case.fluxes[PHI]
+        turbulence = model.momentum_viscosity(
+            turbulence, fields[VELOCITY], state.fluxes[PHI]
         )
-        case.sync_models()
+        return replace(state, turbulence_state=turbulence).with_models()
 
     @override
     def coupled_stages(

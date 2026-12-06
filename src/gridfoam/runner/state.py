@@ -30,6 +30,7 @@ from gridfoam.meta.field_names import (
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.post.diagnostics import ContinuityError
 from gridfoam.post.forces import ForceResult
+from gridfoam.runner.fields import initialise_flow
 
 
 @dataclass(frozen=True, eq=False)
@@ -74,6 +75,42 @@ class CaseState:
             The updated state.
         """
         return replace(self, fields={**self.fields, **updates})
+
+    def with_fluxes(self, updates: Mapping[FieldName, FaceField]) -> CaseState:
+        """Copy with ``updates`` replacing or adding face fluxes.
+
+        Parameters
+        ----------
+        updates : mapping of FieldName to FaceField
+            New values; other fluxes are kept.
+
+        Returns
+        -------
+        CaseState
+            The updated state.
+        """
+        return replace(self, fluxes={**self.fluxes, **updates})
+
+    def with_initial_flow(self, pressure_name: FieldName) -> CaseState:
+        """Copy with ``phi`` formed from the velocity, as at startup.
+
+        Inlet/outlet conditions are seeded with zero flux, the velocity
+        is corrected and the pressure boundary evaluated; see
+        :func:`~gridfoam.runner.fields.initialise_flow`.
+
+        Parameters
+        ----------
+        pressure_name : FieldName
+            Solved pressure, ``p`` or ``p_rgh``.
+
+        Returns
+        -------
+        CaseState
+            State with the corrected velocity, initialised pressure and
+            the new ``phi``.
+        """
+        fields, phi = initialise_flow(self.fields, pressure_name)
+        return self.with_fields(fields).with_fluxes({PHI: phi})
 
     def coupling(
         self, pressure_name: FieldName, turbulence: TurbulenceState

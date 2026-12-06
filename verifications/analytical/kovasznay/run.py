@@ -27,9 +27,8 @@ from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config import load_config
 from gridfoam.meta.enums import DomainBoundaryPatch
-from gridfoam.meta.field_names import PHI, VELOCITY
+from gridfoam.meta.field_names import VELOCITY
 from gridfoam.runner import Runner, RunState, Simulation
-from gridfoam.runner.fields import initialise_flow
 
 _RE = 40.0
 _NU = 1.0 / _RE
@@ -122,8 +121,9 @@ def _set_walls(case: Simulation, index: int, time: float) -> None:
             for name, value in _walls(case.mesh.grid).items()
         }
     )
-    case.fields[VELOCITY] = velocity.with_boundary_conditions(patches)
-    case.fluxes[PHI] = initialise_flow(case.fields, case.pressure_name)
+    case.state = case.state.with_fields(
+        {VELOCITY: velocity.with_boundary_conditions(patches)}
+    ).with_initial_flow(case.pressure_name)
 
 
 def _walls(mesh: IGrid) -> dict[str, Tensor]:

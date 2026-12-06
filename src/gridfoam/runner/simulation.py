@@ -13,7 +13,7 @@ stage and stores the result once::
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import final, override
 
 import fluxel
@@ -47,7 +47,7 @@ from gridfoam.runner._equations import R_DELTA_T, UserEquations
 from gridfoam.runner._remesh import transfer_simulation
 from gridfoam.runner.interfaces import ICase, IMeshBuilder
 from gridfoam.runner.physics_modules import IPhysicsModule, select_modules
-from gridfoam.runner.state import CaseState, RunState, model_fields
+from gridfoam.runner.state import CaseState, RunState
 
 
 @final
@@ -94,10 +94,11 @@ class _AfterPressureEquations(IAfterPressureCorrection):
 
 @dataclass
 class Simulation(ICase):
-    """Case dependencies and the current fields, owned by one run.
+    """Case dependencies and the current state, owned by one run.
 
-    Build with :meth:`create`; ``initialise_models`` then sets the flux,
-    models and ``algorithm``.
+    Build with :meth:`create`; ``initialise_models`` then returns the case
+    with its flux, models and ``algorithm``. ``state`` is the only value
+    that changes between steps, and each step or remesh replaces it once.
 
     Attributes
     ----------
@@ -105,23 +106,16 @@ class Simulation(ICase):
         Validated case settings.
     mesh : IMeshBuilder
         Owner of the current grid.
-    fields : dict of FieldName to CellField
-        Current cell fields.
+    state : CaseState
+        Current fields, fluxes, model state and Crank-Nicolson histories.
     scheme : FvDiscretization
         ``fvSchemes`` lookup.
     solution : SolverProvider
         Linear solvers and relaxation factors.
     algorithm : IFlowAlgorithm or None
         Pressure–velocity driver; ``None`` for an equations-only case.
-    fluxes : dict of FieldName to FaceField
-        Current face fluxes.
-    turbulence_state : TurbulenceState or None
-        Molecular viscosity and transported turbulence fields.
     modules : tuple of IPhysicsModule
         Physical models the case enables, in initialisation order.
-    history : TimeHistory
-        Crank-Nicolson histories of the flow, model and user unknowns.
-        Replaced, never mutated, each step.
     pressure_name : FieldName
         Solved pressure, ``p`` or ``p_rgh``.
     initial_residuals : dict of str to float or None
@@ -130,14 +124,11 @@ class Simulation(ICase):
 
     config: GridfoamConfig
     mesh: IMeshBuilder
-    fields: dict[FieldName, CellField]
+    state: CaseState
     scheme: FvDiscretization
     solution: SolverProvider
     algorithm: IFlowAlgorithm | None = None
-    fluxes: dict[FieldName, FaceField] = field(default_factory=dict)
-    turbulence_state: TurbulenceState | None = None
     modules: tuple[IPhysicsModule, ...] = ()
-    history: TimeHistory = field(default_factory=TimeHistory)
     pressure_name: FieldName = PRESSURE
     initial_residuals: dict[str, float] | None = None
 
@@ -166,16 +157,16 @@ class Simulation(ICase):
         """
         sim = config.simulator
         modules = select_modules(config)
+        history = TimeHistory.fresh(
+            name for module in modules for name in module.memory_fields()
+        )
         return cls(
             config,
             mesh,
-            fields,
+            CaseState(fields, history=history),
             FvDiscretization(sim.fv_schemes),
             SolverProvider(sim.fv_solution),
             modules=modules,
-            history=TimeHistory.fresh(
-                name for module in modules for name in module.memory_fields()
-            ),
         )
 
     @property
@@ -245,15 +236,33 @@ class Simulation(ICase):
             rotation_quaternion=rotation_quaternion,
             warn_outside_refinement=warn_outside_refinement,
         )
-        transfer_simulation(self)
+        rebuilt = transfer_simulation(self)
+        self.state, self.algorithm = rebuilt.state, rebuilt.algorithm
+        self.pressure_name = rebuilt.pressure_name
+        self.initial_residuals = None
         return grid
 
     @property
-    def state(self) -> CaseState:
-        """Fields, fluxes, model state and histories of the case now."""
-        return CaseState(
-            self.fields, self.fluxes, self.turbulence_state, self.history
-        )
+    @override
+    def fields(self) -> Mapping[FieldName, CellField]:
+        """Current cell fields, read-only."""
+        return self.state.fields
+
+    @property
+    @override
+    def fluxes(self) -> Mapping[FieldName, FaceField]:
+        """Current face fluxes, read-only."""
+        return self.state.fluxes
+
+    @property
+    def turbulence_state(self) -> TurbulenceState | None:
+        """Current molecular viscosity and transported turbulence fields."""
+        return self.state.turbulence_state
+
+    @property
+    def history(self) -> TimeHistory:
+        """Current Crank-Nicolson histories."""
+        return self.state.history
 
     @property
     def user_equations(self) -> UserEquations:
@@ -299,10 +308,6 @@ class Simulation(ICase):
             previous=previous,
         )
 
-    def sync_models(self) -> None:
-        """Expose updated model fields for user equations and VTK output."""
-        self.fields.update(model_fields(self.turbulence_state))
-
     @override
     def step(self, index: int, time: float, dt: float, dt0: float) -> RunState:
         """Pass the case state through every stage, then store it once.
@@ -339,7 +344,7 @@ class Simulation(ICase):
             state, EquationStage.AFTER_TURBULENCE, dt
         )
         records += solved
-        self._store(state)
+        self.state = state
         converged = False
         simple = self.config.simulator.fv_solution.SIMPLE
         if simple is not None:
@@ -357,8 +362,8 @@ class Simulation(ICase):
             index,
             time,
             dt,
-            dict(self.fields),
-            dict(self.fluxes),
+            dict(state.fields),
+            dict(state.fluxes),
             records,
             converged,
             self.pressure_name,
@@ -384,10 +389,3 @@ class Simulation(ICase):
         return state.with_coupling(result.state, name).with_models(), (
             result.records
         )
-
-    def _store(self, state: CaseState) -> None:
-        """Make ``state`` the current state of the case."""
-        self.fields = dict(state.fields)
-        self.fluxes = dict(state.fluxes)
-        self.turbulence_state = state.turbulence_state
-        self.history = state.history

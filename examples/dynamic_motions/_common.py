@@ -16,7 +16,7 @@ from gridfoam.io import write_pvd
 from gridfoam.io.paths import format_index_label
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.base import Float3
-from gridfoam.meta.field_names import PHI, VELOCITY
+from gridfoam.meta.field_names import VELOCITY
 from gridfoam.runner import (
     ICase,
     Runner,
@@ -24,7 +24,6 @@ from gridfoam.runner import (
     Simulation,
     SnapshotWriter,
 )
-from gridfoam.runner.fields import initialise_flow
 
 
 def configure_run_logger(
@@ -94,12 +93,14 @@ def set_immersed_wall_velocity(
     assert field.boundary is not None
     patches = dict(field.boundary.patches)
     patches[patch_name] = DirichletBC(field.data.new_tensor(velocity))
-    case.fields[VELOCITY] = field.with_boundary_conditions(patches)
+    case.state = case.state.with_fields(
+        {VELOCITY: field.with_boundary_conditions(patches)}
+    )
 
 
 def refresh_flux(case: Simulation) -> None:
     """Rebuild phi from U and evaluate coupled velocity/pressure boundaries."""
-    case.fluxes[PHI] = initialise_flow(case.fields, case.pressure_name)
+    case.state = case.state.with_initial_flow(case.pressure_name)
 
 
 class SurfaceSnapshotWriter(SnapshotWriter):

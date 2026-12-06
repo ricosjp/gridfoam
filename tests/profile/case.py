@@ -427,8 +427,9 @@ def run_case(config: GridfoamConfig) -> CaseResult:
 
     mesh = CaseMesh.from_config(config)
     fields = create_fields(mesh.grid, config.simulator.conditions)
-    case = Simulation.create(config, mesh, fields)
-    initialise_models(case, potential=True)
+    case = initialise_models(
+        Simulation.create(config, mesh, fields), potential=True
+    )
     synchronize(device)
     setup_s = time.perf_counter() - start
 

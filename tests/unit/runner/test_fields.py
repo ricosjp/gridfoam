@@ -288,8 +288,7 @@ class TestNumerics:
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
     ) -> None:
-        fields = create_fields(grid, conditions)
-        phi = initialise_flow(fields, PRESSURE)
+        fields, phi = initialise_flow(create_fields(grid, conditions), PRESSURE)
         local, global_error = compute_continuity_error(phi, 1.0)
         assert phi.name == PHI
         assert local == pytest.approx(0.0, abs=1e-12)
@@ -300,8 +299,7 @@ class TestNumerics:
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
     ) -> None:
-        fields = create_fields(grid, conditions)
-        phi = initialise_flow(fields, PRESSURE)
+        fields, phi = initialise_flow(create_fields(grid, conditions), PRESSURE)
         expected = flux(fields[VELOCITY])
         torch.testing.assert_close(phi.single, expected.single)
 
@@ -310,8 +308,7 @@ class TestNumerics:
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
     ) -> None:
-        fields = create_fields(grid, conditions)
-        phi = initialise_flow(fields, PRESSURE)
+        fields, phi = initialise_flow(create_fields(grid, conditions), PRESSURE)
         (block,) = grid.patches[INLET]
         inlet = phi.boundary_side(block.kind, block.side)
         inflow = inlet[inlet < 0.0]
@@ -323,8 +320,9 @@ class TestNumerics:
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
     ) -> None:
-        fields = create_fields(grid, conditions)
-        initialise_flow(fields, PRESSURE)
+        start = create_fields(grid, conditions)
+        fields, _ = initialise_flow(start, PRESSURE)
+        assert fields is not start
         pressure_boundary = fields[PRESSURE].boundary
         velocity_boundary = fields[VELOCITY].boundary
         assert pressure_boundary is not None
@@ -337,8 +335,7 @@ class TestNumerics:
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
     ) -> None:
-        fields = create_fields(grid, conditions)
-        phi = initialise_flow(fields, PRESSURE)
+        fields, phi = initialise_flow(create_fields(grid, conditions), PRESSURE)
         pressure = initial_pressure(fields[PRESSURE], fields[VELOCITY], phi)
         torch.testing.assert_close(pressure.data, fields[PRESSURE].data)
         updated = pressure.boundary

@@ -79,7 +79,10 @@ none:
 ``reported_fields``
    Fields whose residuals ``solverInfo`` reports by default.
 ``initialise``
-   Field preparation once velocity, pressure, ``phi`` and ``nu`` exist.
+   Field preparation once velocity, pressure, ``phi`` and ``nu`` exist. It
+   receives the ``CaseState`` and a ``ModuleSetup`` and returns a new
+   ``CaseState``; a module with nothing to prepare returns the state it
+   received.
 ``coupled_stages``
    ``ICoupledStage`` instances solved before the pressure equation.
 

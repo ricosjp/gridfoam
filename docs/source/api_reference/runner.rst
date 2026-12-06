@@ -31,6 +31,7 @@ Case execution
 
    Runner
    Simulation
+   CaseState
    RunState
    CaseMesh
    TimeControl
@@ -47,6 +48,7 @@ Physics modules
    :template: autosummary/class.rst
 
    IPhysicsModule
+   ModuleSetup
    FieldRequirement
 
 .. autosummary::

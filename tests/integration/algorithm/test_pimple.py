@@ -32,8 +32,9 @@ def _perturb(case: Simulation) -> None:
         [bump, 0.5 * bump, torch.zeros_like(bump)], dim=1
     )
     perturbed = correct_boundary(velocity.with_data(data))
-    case.fields[VELOCITY] = perturbed
-    case.fluxes[PHI] = flux(perturbed).with_name(PHI)
+    case.state = case.state.with_fields({VELOCITY: perturbed}).with_fluxes(
+        {PHI: flux(perturbed).with_name(PHI)}
+    )
 
 
 def _perturbed_run(config: GridfoamConfig) -> list[RunState]:

@@ -10,14 +10,15 @@ from gridfoam.meta.field_names import FieldName, field_name
 from gridfoam.runner.physics_modules.interfaces import (
     FieldRequirement,
     IPhysicsModule,
+    ModuleSetup,
 )
+from gridfoam.runner.state import CaseState
 from gridfoam.utils.dimensions import dimViscosity
 
 if TYPE_CHECKING:
     from gridfoam.algorithm.coupling.interfaces import ICoupledStage
     from gridfoam.equation.context import SolverContext
     from gridfoam.meta.config import GridfoamConfig
-    from gridfoam.runner.physics_modules.interfaces import IModuleCase
 
 
 @final
@@ -68,9 +69,9 @@ class EquationsModule(IPhysicsModule):
         return tuple(field_name(spec.field) for spec in self.specs)
 
     @override
-    def initialise(self, case: IModuleCase) -> None:
+    def initialise(self, state: CaseState, setup: ModuleSetup) -> CaseState:
         # User fields are initialised from their conditions.
-        return
+        return state
 
     @override
     def coupled_stages(

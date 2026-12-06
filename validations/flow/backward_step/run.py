@@ -27,9 +27,8 @@ from torch import Tensor
 from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.enums import DomainBoundaryPatch
-from gridfoam.meta.field_names import PHI, VELOCITY
+from gridfoam.meta.field_names import VELOCITY
 from gridfoam.runner import Runner, RunState, Simulation
-from gridfoam.runner.fields import initialise_flow
 
 _STEP = 2.0
 _HEIGHT = 1.0
@@ -69,8 +68,9 @@ def _set_inlet(case: Simulation, index: int, time: float) -> None:
     assert velocity.boundary is not None
     patches = dict(velocity.boundary.patches)
     patches[DomainBoundaryPatch.X_MINUS] = DirichletBC(_inlet(case.mesh.grid))
-    case.fields[VELOCITY] = velocity.with_boundary_conditions(patches)
-    case.fluxes[PHI] = initialise_flow(case.fields, case.pressure_name)
+    case.state = case.state.with_fields(
+        {VELOCITY: velocity.with_boundary_conditions(patches)}
+    ).with_initial_flow(case.pressure_name)
 
 
 def _inlet(mesh: IGrid) -> Tensor:

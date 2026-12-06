@@ -52,7 +52,9 @@ def _perturb_velocity(case: Simulation) -> None:
     data = velocity.data.clone()
     data[:, 0] += bump
     data[:, 1] += 0.5 * bump
-    case.fields[VELOCITY] = correct_boundary(velocity.with_data(data))
+    case.state = case.state.with_fields(
+        {VELOCITY: correct_boundary(velocity.with_data(data))}
+    )
 
 
 class TestNumerics:
@@ -61,7 +63,7 @@ class TestNumerics:
     def test_flow_state_is_finite(self, flow_case: CaseFactory) -> None:
         """U and phi are finite and the uniform flux is divergence free."""
         case = _fresh_case(flow_case())
-        initialise_models(case)
+        case = initialise_models(case)
         assert torch.isfinite(case.fields[VELOCITY].data).all()
         phi = case.fluxes[PHI]
         assert torch.isfinite(phi.single).all()
@@ -75,7 +77,7 @@ class TestNumerics:
         """A start that is not solenoidal gives a flux with divergence."""
         case = _fresh_case(flow_case())
         _perturb_velocity(case)
-        initialise_models(case)
+        case = initialise_models(case)
         phi = case.fluxes[PHI]
         assert gauss_div(phi.grid, phi).abs().max() > 1e-2
 
@@ -92,7 +94,7 @@ class TestNumerics:
         case = _fresh_case(_with_potential(flow_case()))
         _perturb_velocity(case)
         start = case.fields[VELOCITY].data.clone()
-        initialise_models(case, potential=True)
+        case = initialise_models(case, potential=True)
         velocity = case.fields[VELOCITY].data
         phi = case.fluxes[PHI]
         assert gauss_div(phi.grid, phi).abs().max() < 1e-8
@@ -110,6 +112,6 @@ class TestNumerics:
         case = _fresh_case(_with_potential(flow_case()))
         _perturb_velocity(case)
         start = case.fields[VELOCITY].data.clone()
-        initialise_models(case)
+        case = initialise_models(case)
         torch.testing.assert_close(case.fields[VELOCITY].data, start)
         assert VELOCITY_POTENTIAL not in case.fields

@@ -106,7 +106,7 @@ def solve(
         )
     fields = create_fields(grid, sim.conditions, dirichlet=dirichlet)
     pressure_name = P_RGH if P_RGH in fields else PRESSURE
-    phi = initialise_flow(fields, pressure_name)
+    fields, phi = initialise_flow(fields, pressure_name)
     if TEMPERATURE in fields:
         fields[TEMPERATURE] = correct_boundary(fields[TEMPERATURE])
     scheme = FvDiscretization(sim.fv_schemes)

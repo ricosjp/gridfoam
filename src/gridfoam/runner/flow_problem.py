@@ -261,7 +261,7 @@ class FlowProblem:
             fields[VELOCITY] = fields[VELOCITY].with_data(
                 initial_velocity.to(dtype=self.grid.dtype).clone()
             )
-        phi = initialise_flow(fields, PRESSURE)
+        fields, phi = initialise_flow(fields, PRESSURE)
         viscosity = kinematic_viscosity(
             sim.flow_properties.transport, fields[VELOCITY]
         )

@@ -26,7 +26,7 @@ from gridfoam.runner.output import SnapshotWriter
 from gridfoam.runner.postprocess import PostProcessor
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
-from gridfoam.runner.state import RunState
+from gridfoam.runner.state import CaseState, RunState
 from gridfoam.runner.time_control import TimeControl
 
 __all__ = [
@@ -38,6 +38,7 @@ __all__ = [
     "IMeshBuilder",
     "ISnapshotWriter",
     "PostProcessor",
+    "CaseState",
     "RunState",
     "Runner",
     "Simulation",

@@ -25,7 +25,9 @@ from gridfoam.physics.heat.temperature import (
 from gridfoam.runner.physics_modules.interfaces import (
     FieldRequirement,
     IPhysicsModule,
+    ModuleSetup,
 )
+from gridfoam.runner.state import CaseState
 from gridfoam.utils.dimensions import (
     dimEnergyFlux,
     dimTemperature,
@@ -35,10 +37,10 @@ from gridfoam.utils.dimensions import (
 
 if TYPE_CHECKING:
     from gridfoam.algorithm.coupling.interfaces import ICoupledStage
+    from gridfoam.core.fields import CellField
     from gridfoam.equation.context import SolverContext
     from gridfoam.meta.config import BoussinesqConfig
     from gridfoam.meta.config.property import RadiationConfig
-    from gridfoam.runner.physics_modules.interfaces import IModuleCase
 
 
 @final
@@ -89,15 +91,16 @@ class HeatModule(IPhysicsModule):
         return (TEMPERATURE, INCIDENT_RADIATION)
 
     @override
-    def initialise(self, case: IModuleCase) -> None:
-        fields, phi = case.fields, case.fluxes[PHI]
+    def initialise(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+        fields, phi = state.fields, state.fluxes[PHI]
         radiation = create_radiation_state(
-            case.mesh.grid, self.radiation, fields.get(INCIDENT_RADIATION)
+            setup.grid, self.radiation, fields.get(INCIDENT_RADIATION)
         )
+        updates: dict[FieldName, CellField] = {}
         if radiation is not None:
-            fields[INCIDENT_RADIATION] = radiation.G
-            case.fluxes[QR] = radiation.qr
-        turbulence = case.turbulence_state
+            updates[INCIDENT_RADIATION] = radiation.G
+            state = state.with_fluxes({QR: radiation.qr})
+        turbulence = state.turbulence_state
         eddy = None if turbulence is None else turbulence.nut
         nu = fields[NU]
         alphat = fields.get(ALPHA_T)
@@ -105,9 +108,9 @@ class HeatModule(IPhysicsModule):
             alphat = refresh_alphat(
                 alphat, phi, nu, eddy, fields.get(K), self.heat
             )
-            fields[ALPHA_T] = alphat
-        fields[TEMPERATURE] = TemperatureEquation(
-            case.scheme,
+            updates[ALPHA_T] = alphat
+        updates[TEMPERATURE] = TemperatureEquation(
+            setup.scheme,
             phi,
             nu,
             eddy,
@@ -115,6 +118,7 @@ class HeatModule(IPhysicsModule):
             alphat=alphat,
             radiation=radiation,
         ).correct(fields[TEMPERATURE])
+        return state.with_fields(updates)
 
     @override
     def coupled_stages(

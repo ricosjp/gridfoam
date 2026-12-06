@@ -32,9 +32,8 @@ from gridfoam.meta.config.condition import ValueBoundaryConfig
 from gridfoam.meta.config.mesh import CartesianDomainConfig
 from gridfoam.meta.config.property import NewtonianTransportConfig
 from gridfoam.meta.enums import BoundaryConditionType, DomainBoundaryPatch
-from gridfoam.meta.field_names import PHI, VELOCITY
+from gridfoam.meta.field_names import VELOCITY
 from gridfoam.runner import Runner, RunState, Simulation
-from gridfoam.runner.fields import initialise_flow
 
 _LEADING_EDGE = 0.0
 _STATION = 0.6
@@ -127,8 +126,9 @@ def _set_plate(case: Simulation, index: int, time: float) -> None:
     assert velocity.boundary is not None
     patches = dict(velocity.boundary.patches)
     patches[DomainBoundaryPatch.Y_MINUS] = _PlateBoundary()
-    case.fields[VELOCITY] = velocity.with_boundary_conditions(patches)
-    case.fluxes[PHI] = initialise_flow(case.fields, case.pressure_name)
+    case.state = case.state.with_fields(
+        {VELOCITY: velocity.with_boundary_conditions(patches)}
+    ).with_initial_flow(case.pressure_name)
 
 
 def _profile(

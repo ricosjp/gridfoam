@@ -120,10 +120,13 @@ when the loop ends. Time history follows the same rule: the archive returns
 a new ``TimeHistory`` once per step and stores it in
 ``CouplingState.history``; no operator updates state as a side effect of
 being called, so calling it twice gives the same matrix. The runner keeps
-the rule for a whole step: ``Simulation.step`` passes a frozen ``CaseState``
+the rule for a whole run: ``Simulation.step`` passes a frozen ``CaseState``
 through the user equations and the flow algorithm, each stage returning a
-new one, and stores the last one on the case once. A stage never writes to
-the case while the algorithm runs.
+new one, and stores the last one on the case once. Initialisation and
+remesh return a new case the same way. ``Simulation.state`` is the only
+value that changes between steps; ``fields`` and ``fluxes`` are read-only
+views of it. To change a field from a script, replace the state, for
+example ``case.state = case.state.with_fields({...}).with_initial_flow(p)``.
 
 Group values by how often they change. ``SolverContext`` is fixed for a
 case, ``TimeLevel`` (``dt``, ``r_delta_t`` and the histories) changes per
@@ -179,12 +182,11 @@ Place the value objects an interface uses by who shares them:
    * - shared by many packages, such as ``CellField`` or ``FvMatrix``
      - the owning module of its layer (``core/fields``, ``fv/matrix``)
 
-When an interface needs only part of a larger concrete object, declare that
-part as an interface instead of naming the concrete class. If the concrete
-class is a dataclass, make the declared part a ``typing.Protocol``, which
-the dataclass satisfies without inheriting it.
-``runner/physics_modules/interfaces.py`` declares ``IModuleCase`` this way,
-so physics modules do not depend on ``Simulation``.
+When an interface needs only part of a larger concrete object, pass that
+part as a value instead of the object. ``IPhysicsModule.initialise`` takes a
+``CaseState`` and a ``ModuleSetup`` (grid, schemes and solvers) and returns a
+new ``CaseState``, so physics modules neither depend on ``Simulation`` nor
+change it.
 
 Place enumerations by who selects and uses them:
 

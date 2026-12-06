@@ -10,23 +10,31 @@ from gridfoam.equation.context import TimeHistory
 from gridfoam.meta.field_names import NU
 from gridfoam.runner._initialise import initialise_models
 from gridfoam.runner.fields import create_fields
+from gridfoam.runner.state import CaseState
 
 if TYPE_CHECKING:
     from gridfoam.runner.simulation import Simulation
 
 
-def transfer_simulation(case: Simulation) -> None:
+def transfer_simulation(case: Simulation) -> Simulation:
     """Transfer all cell fields and rebuild flux, models and time histories.
 
     Nearest-cell transfer preserves constants and bounds, not volume
     integrals. New phi is interpolated U dot Sf; the next pressure solve
     enforces continuity. Time histories and CN derivative memory restart
     together, using Euler startup for backward/CN after topology changes.
+    ``case`` is not changed.
 
     Parameters
     ----------
     case : Simulation
-        Case whose cell fields are transferred onto the current grid.
+        Case whose cell fields are transferred onto its mesh's current
+        grid.
+
+    Returns
+    -------
+    Simulation
+        Copy of ``case`` initialised on the current grid.
     """
     grid = case.mesh.grid
     templates = create_fields(grid, case.config.simulator.conditions)
@@ -38,18 +46,8 @@ def transfer_simulation(case: Simulation) -> None:
     fields = transfer_cell_fields(
         case.fields, grid, boundary_conditions=conditions
     )
-    candidate = replace(
-        case,
-        fields=fields,
-        fluxes={},
-        algorithm=None,
-        turbulence_state=None,
-        history=TimeHistory.fresh(case.history.memories),
-        initial_residuals=None,
+    fresh = CaseState(fields, history=TimeHistory.fresh(case.history.memories))
+    return initialise_models(
+        replace(case, state=fresh, algorithm=None, initial_residuals=None),
+        previous_nu=fields.get(NU),
     )
-    initialise_models(candidate, previous_nu=fields.get(NU))
-    case.fields, case.fluxes = candidate.fields, candidate.fluxes
-    case.algorithm = candidate.algorithm
-    case.turbulence_state = candidate.turbulence_state
-    case.history = candidate.history
-    case.initial_residuals = None

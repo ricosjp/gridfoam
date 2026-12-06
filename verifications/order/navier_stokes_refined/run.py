@@ -35,9 +35,8 @@ from torch import Tensor
 from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import DomainBoundaryPatch
-from gridfoam.meta.field_names import PHI, VELOCITY
+from gridfoam.meta.field_names import VELOCITY
 from gridfoam.runner import Runner, RunState, Simulation
-from gridfoam.runner.fields import initialise_flow
 
 _RE = 40.0
 _LAMBDA = _RE / 2.0 - math.sqrt((_RE / 2.0) ** 2 + 4.0 * math.pi**2)
@@ -154,8 +153,9 @@ def _set_walls(case: Simulation, index: int, time: float) -> None:
         block = grid.patches[patch][0]
         center = grid.cell_centers[block.adj_cells] + block.d_vec
         patches[patch] = DirichletBC(_velocity(center))
-    case.fields[VELOCITY] = velocity.with_boundary_conditions(patches)
-    case.fluxes[PHI] = initialise_flow(case.fields, case.pressure_name)
+    case.state = case.state.with_fields(
+        {VELOCITY: velocity.with_boundary_conditions(patches)}
+    ).with_initial_flow(case.pressure_name)
 
 
 def _velocity(points: Tensor) -> Tensor:

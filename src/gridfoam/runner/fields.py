@@ -120,19 +120,22 @@ def create_fields(
 
 
 def initialise_flow(
-    fields: dict[FieldName, CellField], pressure_name: FieldName
-) -> FaceField:
+    fields: Mapping[FieldName, CellField], pressure_name: FieldName
+) -> tuple[dict[FieldName, CellField], FaceField]:
     """Seed inlet/outlet conditions with zero flux, then form ``Sf & U``.
 
     Parameters
     ----------
-    fields : dict of FieldName to CellField
-        Case fields, with velocity replaced and pressure initialised.
+    fields : mapping of FieldName to CellField
+        Case fields with the starting velocity and pressure; not changed.
     pressure_name : FieldName
-        Pressure field updated in ``fields``.
+        Pressure field initialised from the flux.
 
     Returns
     -------
+    dict of FieldName to CellField
+        Copy of ``fields`` with the corrected velocity and initialised
+        pressure.
     FaceField
         Volumetric flux formed from the corrected velocity.
     """
@@ -144,11 +147,8 @@ def initialise_flow(
     phi = flux(velocity).with_name(PHI)
     velocity = apply_fixed_cells(correct_inlet_outlet(velocity, phi))
     phi = flux(velocity).with_name(PHI)
-    fields[VELOCITY] = velocity
-    fields[pressure_name] = initial_pressure(
-        fields[pressure_name], velocity, phi
-    )
-    return phi
+    pressure = initial_pressure(fields[pressure_name], velocity, phi)
+    return {**fields, VELOCITY: velocity, pressure_name: pressure}, phi
 
 
 def initial_pressure(

@@ -35,9 +35,8 @@ import torch
 import yaml
 
 from gridfoam.meta.config import GridfoamConfig
-from gridfoam.meta.field_names import PHI, VELOCITY
+from gridfoam.meta.field_names import VELOCITY
 from gridfoam.runner import Runner, Simulation
-from gridfoam.runner.fields import initialise_flow
 
 _HERE = Path(__file__).resolve().parent
 _CASE = _HERE.parent / "cylinder" / "case.yaml"
@@ -137,8 +136,9 @@ def _disturb(case: Simulation, index: int, time: float) -> None:
     bump = torch.exp(-((x_coord - 2.0) ** 2 + y_coord**2))
     data = velocity.data.clone()
     data[:, 1] = data[:, 1] + 0.2 * bump
-    case.fields[VELOCITY] = velocity.with_data(data)
-    case.fluxes[PHI] = initialise_flow(case.fields, case.pressure_name)
+    case.state = case.state.with_fields(
+        {VELOCITY: velocity.with_data(data)}
+    ).with_initial_flow(case.pressure_name)
 
 
 def _period(times: np.ndarray, lift: np.ndarray) -> tuple[float, int]:
