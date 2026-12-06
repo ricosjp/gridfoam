@@ -12,16 +12,16 @@ sequential OpenFOAM loop up to the order of floating-point additions.
 built in :mod:`gridfoam.linalg.gamg` so this module does not import the
 multigrid solver.
 
-The sweeps use detached factors, so each one is a fixed linear map of the
-residual. The sweep runs without autograd, and
-:func:`_with_transpose_gradient` attaches the transposed sweep as its
-gradient, so an unrolled Krylov recurrence still differentiates through
-the preconditioned step.
+Each ILU variant builds :class:`_IluSweep` values from detached factors,
+so a sweep is a fixed linear map of the residual. The sweep runs without
+autograd, and :func:`_with_transpose_gradient` attaches the transposed
+sweep as its gradient, so an unrolled Krylov recurrence still
+differentiates through the preconditioned step.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, cast, final, override
 
 import torch
@@ -132,12 +132,13 @@ class DicPreconditioner(IPreconditioner):
     OpenFOAM name: ``DICPreconditioner``.
     """
 
-    _system: LduSystem
-    _reciprocal: Float[Tensor, " C"]
+    _sweep: _IluSweep
 
     def __init__(self, system: LduSystem) -> None:
-        self._system = system
-        self._reciprocal = _symmetric_reciprocal(system)
+        upper = system.upper.detach()
+        self._sweep = _IluSweep.of(
+            system, _symmetric_reciprocal(system), upper, upper
+        )
 
     @override
     def apply(self, residual: Float[Tensor, " C"]) -> Float[Tensor, " C"]:
@@ -174,36 +175,23 @@ class DicPreconditioner(IPreconditioner):
         """
         return self.apply(residual)
 
-    def _sweep(self, residual: Float[Tensor, " C"]) -> Tensor:
-        """Forward and reverse ``upper`` sweeps."""
-        return _sweep(
-            self._system,
-            self._reciprocal,
-            residual,
-            forward=self._system.upper.detach(),
-            backward=self._system.upper.detach(),
-        )
-
 
 @final
 class FdicPreconditioner(IPreconditioner):
-    """Faster DIC variant that caches scaled off-diagonals.
+    """DIC with the off-diagonals scaled by ``rD`` once, at construction.
 
+    Every :class:`_IluSweep` caches its scaled weights, so this gives the
+    same result as :class:`DicPreconditioner`.
     OpenFOAM name: ``FDICPreconditioner``.
     """
 
-    _system: LduSystem
-    _reciprocal: Float[Tensor, " C"]
-    _upper_scale: Float[Tensor, " F"]
-    _lower_scale: Float[Tensor, " F"]
+    _sweep: _IluSweep
 
     def __init__(self, system: LduSystem) -> None:
-        self._system = system
-        reciprocal = _symmetric_reciprocal(system)
         upper = system.upper.detach()
-        self._reciprocal = reciprocal
-        self._upper_scale = reciprocal[system.upper_addr] * upper
-        self._lower_scale = reciprocal[system.lower_addr] * upper
+        self._sweep = _IluSweep.of(
+            system, _symmetric_reciprocal(system), upper, upper
+        )
 
     @override
     def apply(self, residual: Float[Tensor, " C"]) -> Float[Tensor, " C"]:
@@ -240,17 +228,6 @@ class FdicPreconditioner(IPreconditioner):
         """
         return self.apply(residual)
 
-    def _sweep(self, residual: Float[Tensor, " C"]) -> Tensor:
-        """Forward ``rDuUpper`` and reverse ``rDlUpper`` sweeps."""
-        return _sweep(
-            self._system,
-            self._reciprocal,
-            residual,
-            forward=self._upper_scale,
-            backward=self._lower_scale,
-            scaled=True,
-        )
-
 
 @final
 class DiluPreconditioner(IPreconditioner):
@@ -259,12 +236,14 @@ class DiluPreconditioner(IPreconditioner):
     OpenFOAM name: ``DILUPreconditioner``.
     """
 
-    _system: LduSystem
-    _reciprocal: Float[Tensor, " C"]
+    _lower_first: _IluSweep
+    _upper_first: _IluSweep
 
     def __init__(self, system: LduSystem) -> None:
-        self._system = system
-        self._reciprocal = _dilu_reciprocal(system)
+        reciprocal = _dilu_reciprocal(system)
+        lower, upper = system.lower.detach(), system.upper.detach()
+        self._lower_first = _IluSweep.of(system, reciprocal, lower, upper)
+        self._upper_first = _IluSweep.of(system, reciprocal, upper, lower)
 
     @override
     def apply(self, residual: Float[Tensor, " C"]) -> Float[Tensor, " C"]:
@@ -304,29 +283,6 @@ class DiluPreconditioner(IPreconditioner):
             residual, self._upper_first, self._lower_first
         )
 
-    def _lower_first(self, residual: Float[Tensor, " C"]) -> Tensor:
-        """Forward ``lower`` sweep and reverse ``upper`` sweep."""
-        return _sweep(
-            self._system,
-            self._reciprocal,
-            residual,
-            forward=self._system.lower.detach(),
-            backward=self._system.upper.detach(),
-        )
-
-    def _upper_first(self, residual: Float[Tensor, " C"]) -> Tensor:
-        """Forward ``upper`` sweep and reverse ``lower`` sweep."""
-        return _sweep(
-            self._system,
-            self._reciprocal,
-            residual,
-            forward=self._system.upper.detach(),
-            backward=self._system.lower.detach(),
-        )
-
-
-type _Sweep = Callable[[Tensor], Tensor]
-
 
 class _LinearSweep(torch.autograd.Function):
     """Linear map whose gradient is the given transposed map."""
@@ -334,19 +290,19 @@ class _LinearSweep(torch.autograd.Function):
     @staticmethod
     @override
     def forward(
-        ctx: Any, residual: Tensor, sweep: _Sweep, transpose: _Sweep
+        ctx: Any, residual: Tensor, sweep: _IluSweep, transpose: _IluSweep
     ) -> Tensor:
         ctx.transpose = transpose
-        return sweep(residual.detach())
+        return sweep.apply(residual.detach())
 
     @staticmethod
     @override
     def backward(ctx: Any, *grad_outputs: Tensor) -> tuple[Tensor | None, ...]:
-        return ctx.transpose(grad_outputs[0]), None, None
+        return ctx.transpose.apply(grad_outputs[0]), None, None
 
 
 def _with_transpose_gradient(
-    residual: Float[Tensor, " C"], sweep: _Sweep, transpose: _Sweep
+    residual: Float[Tensor, " C"], sweep: _IluSweep, transpose: _IluSweep
 ) -> Float[Tensor, " C"]:
     """Apply ``sweep`` with ``transpose`` as its gradient.
 
@@ -354,18 +310,18 @@ def _with_transpose_gradient(
     ----------
     residual : Tensor
         Residual to precondition, shape ``[C]``.
-    sweep : callable
+    sweep : _IluSweep
         Linear map applied to the detached residual.
-    transpose : callable
+    transpose : _IluSweep
         Transpose of ``sweep``, applied to the incoming gradient.
 
     Returns
     -------
     Tensor
-        ``sweep(residual)``, differentiable in ``residual``.
+        ``sweep.apply(residual)``, differentiable in ``residual``.
     """
     if not residual.requires_grad:
-        return sweep(residual)
+        return sweep.apply(residual)
     return cast(Tensor, _LinearSweep.apply(residual, sweep, transpose))
 
 
@@ -397,30 +353,84 @@ def _factor_reciprocal(
     return 1.0 / reciprocal
 
 
-def _sweep(
-    system: LduSystem,
-    reciprocal: Float[Tensor, " C"],
-    residual: Float[Tensor, " C"],
-    *,
-    forward: Float[Tensor, " F"],
-    backward: Float[Tensor, " F"],
-    scaled: bool = False,
-) -> Float[Tensor, " C"]:
-    """One ILU substitution on the residual's device.
+@final
+@dataclass(frozen=True)
+class _IluSweep:
+    """One ILU substitution with face weights scaled by ``rD``.
 
-    ``scaled`` means the face arrays already include the reciprocal diagonal.
+    Attributes
+    ----------
+    system : LduSystem
+        Addressing and wavefront levels of the matrix.
+    reciprocal : Tensor
+        Reciprocal factored diagonal ``rD``.
+    forward : Tensor
+        ``rD[upper] * coefficient`` of each face in the forward sweep.
+    backward : Tensor
+        ``rD[lower] * coefficient`` of each face in the reverse sweep.
     """
-    work = reciprocal * residual.detach()
-    if system.n_faces == 0:
+
+    system: LduSystem
+    reciprocal: Float[Tensor, " C"]
+    forward: Float[Tensor, " F"]
+    backward: Float[Tensor, " F"]
+
+    @classmethod
+    def of(
+        cls,
+        system: LduSystem,
+        reciprocal: Float[Tensor, " C"],
+        forward: Float[Tensor, " F"],
+        backward: Float[Tensor, " F"],
+    ) -> _IluSweep:
+        """Scale the face coefficients of both sweeps by ``rD``.
+
+        Parameters
+        ----------
+        system : LduSystem
+            Addressing and wavefront levels of the matrix.
+        reciprocal : Tensor
+            Reciprocal factored diagonal ``rD``.
+        forward : Tensor
+            Face coefficient of the forward sweep.
+        backward : Tensor
+            Face coefficient of the reverse sweep.
+
+        Returns
+        -------
+        _IluSweep
+            The sweep with OpenFOAM's ``rDuUpper`` / ``rDlUpper`` weights.
+        """
+        return cls(
+            system,
+            reciprocal,
+            reciprocal[system.upper_addr] * forward,
+            reciprocal[system.lower_addr] * backward,
+        )
+
+    def apply(self, residual: Float[Tensor, " C"]) -> Float[Tensor, " C"]:
+        """Substitute forward then in reverse on the residual's device.
+
+        Parameters
+        ----------
+        residual : Tensor
+            Residual to precondition, shape ``[C]``.
+
+        Returns
+        -------
+        Tensor
+            Preconditioned residual.
+        """
+        work = self.reciprocal * residual.detach()
+        system = self.system
+        if system.n_faces == 0:
+            return work
+        lower_addr = system.lower_addr
+        upper_addr = system.upper_addr
+        for faces in system.graph.forward_levels:
+            delta = self.forward[faces] * work[lower_addr[faces]]
+            work.index_add_(0, upper_addr[faces], -delta)
+        for faces in system.graph.backward_levels:
+            delta = self.backward[faces] * work[upper_addr[faces]]
+            work.index_add_(0, lower_addr[faces], -delta)
         return work
-    lower_addr = system.lower_addr
-    upper_addr = system.upper_addr
-    forward_w = forward if scaled else reciprocal[upper_addr] * forward
-    backward_w = backward if scaled else reciprocal[lower_addr] * backward
-    for faces in system.graph.forward_levels:
-        delta = forward_w[faces] * work[lower_addr[faces]]
-        work.index_add_(0, upper_addr[faces], -delta)
-    for faces in system.graph.backward_levels:
-        delta = backward_w[faces] * work[upper_addr[faces]]
-        work.index_add_(0, lower_addr[faces], -delta)
-    return work

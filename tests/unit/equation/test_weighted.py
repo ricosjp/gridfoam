@@ -2,8 +2,7 @@
 
 A scalar-transport equation with zero diffusivity supplies the terms, so
 the time term alone sets the expected diagonal. The steady ``2 T = 3``
-stub checks weights, relaxation, fixed cells and the finishing step on a
-known answer of 1.5.
+stub checks weights and relaxation on a known answer of 1.5.
 """
 
 from __future__ import annotations
@@ -22,7 +21,7 @@ from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.equation.context import TimeLevel
 from gridfoam.equation.interfaces import IEquation
 from gridfoam.equation.scalar import ScalarTransportEquation
-from gridfoam.equation.weighted import FixedCells, WeightedEquation
+from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.solver_provider import SolverProvider
@@ -126,11 +125,10 @@ def _solve(
     weights: OperatorWeights | None = None,
     *,
     relaxation: float | None = None,
-    fixed: FixedCells | None = None,
 ) -> CellField:
     """Solve ``2 T = 3`` from a uniform ``T = 1``."""
     field = _uniform(make_grid(), 1.0)
-    equation = WeightedEquation(_Balance(), weights, fixed=fixed)
+    equation = WeightedEquation(_Balance(), weights)
     return equation.solve(field, _provider(relaxation)).field
 
 
@@ -199,26 +197,4 @@ class TestNumerics:
         solved = _solve(relaxation=0.5)
         torch.testing.assert_close(
             solved.data, torch.full_like(solved.data, 0.5 * 1.5 + 0.5 * 1.0)
-        )
-
-    def test_fixed_cells_keep_their_values(self) -> None:
-        cells = torch.tensor([0, 7], dtype=torch.long)
-        values = torch.tensor([7.0, 9.0], dtype=torch.float64)
-        solved = _solve(fixed=(cells, values))
-        torch.testing.assert_close(solved.data[cells], values)
-        others = torch.ones(solved.data.shape[0], dtype=torch.bool)
-        others[cells] = False
-        torch.testing.assert_close(
-            solved.data[others],
-            torch.full((int(others.sum()),), 1.5, dtype=torch.float64),
-        )
-
-    def test_finish_replaces_the_equation_correction(self) -> None:
-        field = _uniform(make_grid(), 1.0)
-        equation = WeightedEquation(
-            _Balance(), finish=lambda solved: solved.with_data(solved.data + 1)
-        )
-        solved = equation.solve(field, _provider()).field
-        torch.testing.assert_close(
-            solved.data, torch.full_like(solved.data, 2.5)
         )

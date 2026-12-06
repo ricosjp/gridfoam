@@ -12,13 +12,13 @@ with the discrete ``fvm.laplacian`` operator in ``gridfoam.fv``.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from jaxtyping import Float
 from torch import Tensor
 
-from gridfoam.boundary.correct import correct_boundary
+from gridfoam.boundary.conditions.interfaces import BoundaryInputs
+from gridfoam.boundary.correct import Substitutes, correct_coupled_boundary
 from gridfoam.core.fields import CellField, FaceField, require_boundary
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.operators.laplacian import boundary_flux
@@ -64,7 +64,8 @@ def solve_poisson(
     rhs: Float[Tensor, " C *s"] | None = None,
     reference: tuple[int, float] | None = None,
     phi: FaceField | None = None,
-    correct_boundaries: Callable[[CellField], CellField] = correct_boundary,
+    boundary_inputs: BoundaryInputs | None = None,
+    substitutes: Substitutes | None = None,
     grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
 ) -> PoissonSolution:
     """Solve the Poisson equation ``fvm::laplacian(gamma, psi) == rhs``.
@@ -92,9 +93,13 @@ def solve_poisson(
         Flux updated on the last iteration by ``phi -= flux(psi)``.
         Internal faces use ``fvMatrix::flux``.  Boundary faces use
         ``gamma |Sf| snGrad``.
-    correct_boundaries : callable, optional
-        Evaluate the current field before assembly and after the last solve.
-        The default evaluates local conditions only.
+    boundary_inputs : BoundaryInputs, optional
+        Fields and fluxes read by coupled patch conditions when the
+        boundary is evaluated, before assembly and after the last solve.
+        Omitted, only local conditions can be evaluated.
+    substitutes : Substitutes, optional
+        Local conditions evaluated in place of coupled condition types
+        whose inputs are not available yet.
     grad_mode : SolverGradMode, optional
         ``adjoint`` differentiates with one transposed solve.
         ``unrolled`` records a Krylov iteration.
@@ -116,7 +121,9 @@ def solve_poisson(
     # correction. The flux is reduced only on the last pass.
     for correction in range(last + 1):
         # Boundary coefficients depend on the latest cell values.
-        current = correct_boundaries(current)
+        current = correct_coupled_boundary(
+            current, boundary_inputs, substitutes=substitutes
+        )
         matrix = scheme.fvm.laplacian(gamma, current)
         if rhs is not None:
             volume = broadcast_to(current.grid.cell_volumes, rhs)
@@ -154,4 +161,10 @@ def solve_poisson(
                 ),
             )
         current = current.with_data(solution)
-    return PoissonSolution(correct_boundaries(current), updated, tuple(records))
+    return PoissonSolution(
+        correct_coupled_boundary(
+            current, boundary_inputs, substitutes=substitutes
+        ),
+        updated,
+        tuple(records),
+    )

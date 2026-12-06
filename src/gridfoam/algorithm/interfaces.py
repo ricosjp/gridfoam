@@ -25,7 +25,7 @@ class IAfterPressureCorrection(ABC):
     """
 
     @abstractmethod
-    def __call__(self, state: CouplingState) -> StageResult:
+    def apply(self, state: CouplingState) -> StageResult:
         """Receive the flow immediately after the pressure correction.
 
         Parameters

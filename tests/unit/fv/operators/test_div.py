@@ -1,4 +1,8 @@
-"""Gauss divergence of a linear velocity and of a closed area flux."""
+"""Gauss divergence of a linear velocity and of a closed area flux.
+
+The ``bounded`` wrapper is checked against a flux with a continuity
+error, where it must cancel the convection of a uniform field.
+"""
 
 from __future__ import annotations
 
@@ -18,7 +22,13 @@ from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.fv.operators.div import div, gauss_div, implicit_div
+from gridfoam.fv.operators.div import (
+    BoundedDiv,
+    GaussDiv,
+    div,
+    gauss_div,
+    implicit_div,
+)
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import BoundaryKind, DivScheme, FaceSide
 from gridfoam.meta.field_names import field_name
@@ -147,3 +157,35 @@ class TestNumerics:
     @pytest.mark.gpu
     def test_upwind_diagonal_matches_cuda(self) -> None:
         assert_matches_cuda(_upwind_diagonal, make_grid())
+
+
+class TestBounded:
+    """``bounded`` removes ``div(phi) psi`` from the inner scheme."""
+
+    def test_explicit_convection_of_a_uniform_field_vanishes(self) -> None:
+        grid = make_grid()
+        velocity = uniform_velocity(grid, (1.0, 2.0, 3.0))
+        phi = FaceField.filled(grid, dimless, 1.0)
+        inner = GaussDiv(DivScheme.GAUSS_LINEAR)
+        assert inner.evaluate(velocity, phi).abs().max() > 0.1
+        bounded = BoundedDiv(inner).evaluate(velocity, phi)
+        torch.testing.assert_close(bounded, torch.zeros_like(bounded))
+
+    def test_implicit_diagonal_subtracts_the_flux_divergence(self) -> None:
+        grid = make_grid()
+        field = linear_scalar_field(grid)
+        phi = FaceField.filled(grid, dimless, 1.0)
+        inner = GaussDiv(DivScheme.GAUSS_UPWIND)
+        bounded = BoundedDiv(inner).assemble(phi, field)
+        expected = inner.assemble(
+            phi, field
+        ).diag - grid.cell_volumes * gauss_div(grid, phi)
+        torch.testing.assert_close(bounded.diag, expected)
+
+    def test_without_a_flux_the_inner_divergence_is_returned(self) -> None:
+        grid = make_grid()
+        velocity = _linear_velocity(grid)
+        inner = GaussDiv(DivScheme.GAUSS_LINEAR)
+        torch.testing.assert_close(
+            BoundedDiv(inner).evaluate(velocity), inner.evaluate(velocity)
+        )

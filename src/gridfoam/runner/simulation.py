@@ -39,12 +39,13 @@ from gridfoam.meta.config.property import ArrheniusTransportConfig
 from gridfoam.meta.enums import ApplicationType, EquationStage
 from gridfoam.meta.field_names import (
     PRESSURE,
+    R_DELTA_T,
     VELOCITY,
     FieldName,
     field_name,
 )
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
-from gridfoam.runner._equations import R_DELTA_T, UserEquations
+from gridfoam.runner._equations import UserEquations
 from gridfoam.runner._remesh import transfer_simulation
 from gridfoam.runner._validation import validate_modules
 from gridfoam.runner.fields import BoundaryOverrides, override_boundaries
@@ -83,7 +84,7 @@ class _AfterPressureEquations(IAfterPressureCorrection):
         self.dt = dt
 
     @override
-    def __call__(self, state: CouplingState) -> StageResult:
+    def apply(self, state: CouplingState) -> StageResult:
         """Solve the equations on the corrected flow and return them."""
         view = self.base.with_coupling(state, self.pressure_name)
         stage = EquationStage.AFTER_PRESSURE

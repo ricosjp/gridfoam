@@ -13,7 +13,7 @@ from gridfoam.fv.interfaces import (
 )
 from gridfoam.fv.interpolate.interpolate import LinearInterpolation
 from gridfoam.fv.operators.ddt import TimeDerivative
-from gridfoam.fv.operators.div import GaussDiv
+from gridfoam.fv.operators.div import BoundedDiv, GaussDiv
 from gridfoam.fv.operators.grad import make_gradient
 from gridfoam.fv.operators.laplacian import GaussLaplacian
 from gridfoam.fv.operators.sn_grad import SnGrad
@@ -43,14 +43,14 @@ class FiniteVolumeOperatorFactory(IOperatorFactory):
 
     @override
     def div(self, selection: DivSelection) -> IDivOperator:
-        return GaussDiv(
+        gauss = GaussDiv(
             selection.scheme,
             coeff=selection.coeff,
             grad_scheme=selection.grad_scheme,
             grad_coeff=selection.grad_coeff,
             grad_base=selection.grad_base,
-            bounded=selection.bounded,
         )
+        return BoundedDiv(gauss) if selection.bounded else gauss
 
     @override
     def laplacian(self, selection: LaplacianSelection) -> ILaplacianOperator:

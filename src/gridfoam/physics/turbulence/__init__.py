@@ -35,7 +35,8 @@ Package contents:
     ``AlgebraicTurbulence`` and the laminar, generalized-Newtonian and LES
     closures.
 ``ras``
-    Transported RAS closures, ``k_epsilon`` and ``spalart_allmaras``.
+    Transported RAS closures, ``k_epsilon``, ``k_omega_sst`` and
+    ``spalart_allmaras``.
 ``_kinematics``, ``_fields``, ``_wall``, ``_tensor``
     Velocity kinematics, bounding and helper fields, the wall treatment,
     and batched 3 by 3 tensor algebra.

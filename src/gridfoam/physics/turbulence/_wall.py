@@ -9,6 +9,9 @@ the wall-shear work. ``nut`` wall functions are evaluated here as well.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import final, override
+
 import torch
 from jaxtyping import Float, Int
 from torch import Tensor
@@ -25,6 +28,7 @@ from gridfoam.boundary.correct import (
 from gridfoam.core.fields import CellField, FaceField, require_boundary
 from gridfoam.meta.field_names import NUT
 from gridfoam.physics.turbulence._fields import extrapolated
+from gridfoam.physics.turbulence.interfaces import IFieldBoundary
 
 
 def correct_wall_cells(
@@ -50,12 +54,37 @@ def correct_wall_cells(
     """
     # Every wall face reads the same wall-cell values: compute once.
     wall = wall_cell_values(field, nu=nu, k=k)
-    cell_values = (
-        None if wall is None else torch.where(wall[1], wall[0], field.data)
-    )
+    cell_values = None
+    if wall is not None:
+        values, has_wall = wall
+        cell_values = torch.where(has_wall, values, field.data)
     return correct_coupled_boundary(
         field, BoundaryInputs(phi=phi, nu=nu, k=k, wall_cell_values=cell_values)
     )
+
+
+@final
+@dataclass(frozen=True)
+class WallCellBoundary(IFieldBoundary):
+    """Boundary update of ``epsilon`` or ``omega`` with wall functions.
+
+    Attributes
+    ----------
+    phi : FaceField
+        Scalar volume flux used by ``inletOutlet`` patches.
+    nu : CellField
+        Molecular viscosity read by the wall functions.
+    k : CellField
+        Turbulent kinetic energy read by the wall functions.
+    """
+
+    phi: FaceField
+    nu: CellField
+    k: CellField
+
+    @override
+    def correct(self, field: CellField) -> CellField:
+        return correct_wall_cells(field, phi=self.phi, nu=self.nu, k=self.k)
 
 
 def wall_generation(
@@ -140,7 +169,7 @@ type PinnedCells = tuple[Int[Tensor, " K"], Float[Tensor, " K *s"]]
 
 
 def pin_wall_cells(
-    field: CellField, phi: FaceField, *, nu: CellField, k: CellField
+    field: CellField, walls: WallCellBoundary
 ) -> tuple[CellField, PinnedCells | None]:
     """Write wall-function cell values and return the cells to constrain.
 
@@ -148,12 +177,9 @@ def pin_wall_cells(
     ----------
     field : CellField
         ``epsilon`` or ``omega``, updated in cells adjacent to a wall.
-    phi : FaceField
-        Scalar volume flux used while correcting the boundary.
-    nu : CellField
-        Molecular viscosity read by the wall function.
-    k : CellField
-        Turbulent kinetic energy read by the wall function.
+    walls : WallCellBoundary
+        Flux, viscosity and ``k`` read by the wall functions; also
+        corrects the boundary of the updated field.
 
     Returns
     -------
@@ -164,12 +190,12 @@ def pin_wall_cells(
         Indices and values of the pinned cells, or ``None`` when no
         wall cell is constrained.
     """
-    fixed = _wall_fixed_values(field, nu=nu, k=k)
+    fixed = _wall_fixed_values(field, nu=walls.nu, k=walls.k)
     if fixed is None:
         return field, None
     cells, values = fixed
     updated = field.with_data(field.data.index_copy(0, cells, values))
-    return correct_wall_cells(updated, phi=phi, nu=nu, k=k), fixed
+    return walls.correct(updated), fixed
 
 
 def _wall_fixed_values(

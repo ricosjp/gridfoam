@@ -17,6 +17,7 @@ from gridfoam.core.fields import CellField
 from gridfoam.meta.enums import DomainBoundaryPatch as Patch
 from gridfoam.meta.field_names import FieldName
 from gridfoam.physics.turbulence._wall import (
+    WallCellBoundary,
     correct_wall_cells,
     pin_wall_cells,
     wall_generation,
@@ -71,7 +72,9 @@ class TestNumerics:
     def test_without_walls_nothing_is_pinned(self, flow: ShearFlow) -> None:
         epsilon = flow.scalar("epsilon", 1.0, dimTurbulentDissipationRate)
         k = flow.scalar("k", 1.0, dimTurbulentKineticEnergy)
-        out, fixed = pin_wall_cells(epsilon, flow.phi(), nu=flow.nu(), k=k)
+        out, fixed = pin_wall_cells(
+            epsilon, WallCellBoundary(flow.phi(), flow.nu(), k)
+        )
         assert fixed is None
         torch.testing.assert_close(out.data, epsilon.data)
 
@@ -81,7 +84,9 @@ class TestNumerics:
         epsilon = _eps_wall(flow, 1.0)
         k = flow.scalar("k", 1.0, dimTurbulentKineticEnergy)
         nu = flow.nu()
-        out, fixed = pin_wall_cells(epsilon, flow.phi(), nu=nu, k=k)
+        out, fixed = pin_wall_cells(
+            epsilon, WallCellBoundary(flow.phi(), nu, k)
+        )
         wall = wall_cell_values(epsilon, nu=nu, k=k)
         assert fixed is not None
         assert wall is not None

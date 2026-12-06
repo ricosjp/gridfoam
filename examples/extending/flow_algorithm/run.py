@@ -68,7 +68,7 @@ class FrozenFlow(IFlowAlgorithm):
     ) -> AlgorithmResult:
         if after_pressure is None:
             return AlgorithmResult(state, (), converged=True, n_iterations=1)
-        result = after_pressure(state)
+        result = after_pressure.apply(state)
         return AlgorithmResult(
             result.state, result.records, converged=True, n_iterations=1
         )

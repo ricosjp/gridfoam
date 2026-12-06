@@ -163,7 +163,7 @@ class CouplingIteration:
 
         # The hook sees the corrected flow before turbulence changes it.
         if after_pressure is not None:
-            hooked = after_pressure(state)
+            hooked = after_pressure.apply(state)
             state = hooked.state
             records.extend(hooked.records)
 

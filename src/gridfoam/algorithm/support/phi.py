@@ -20,6 +20,12 @@ from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.utils.safe import small_like, vsmall_like
 
+_CONTINUITY_TOLERANCE = 1.0e-8
+"""Relative imbalance ``adjustPhi`` accepts when no outflow can absorb it.
+
+OpenFOAM ``adjustPhi`` uses the same literal.
+"""
+
 
 def needs_reference(field: CellField) -> bool:
     """Whether a singular field needs a reference cell.
@@ -187,7 +193,7 @@ def _mass_correction(
     if adjustable_mag > tiny and adjustable_mag / total_value > small:
         return (mass_in - fixed_out) / adjustable_out
     imbalance = abs(_python_float(fixed_out - mass_in)) / total_value
-    if imbalance > 1.0e-8:
+    if imbalance > _CONTINUITY_TOLERANCE:
         raise ValueError(
             "continuity error cannot be removed by adjusting the outflow; "
             + f"total flux {total_value}, "

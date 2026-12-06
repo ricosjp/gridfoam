@@ -27,6 +27,8 @@ RHOK = FieldName("rhok")
 GH = FieldName("gh")
 GHF = FieldName("ghf")
 VISCOSITY = FieldName("viscosity")
+# Local time-step reciprocal of the localEuler scheme.
+R_DELTA_T = FieldName("rDeltaT")
 
 # Heat and radiation
 TEMPERATURE = FieldName("T")

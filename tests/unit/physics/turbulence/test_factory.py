@@ -31,8 +31,8 @@ from gridfoam.physics.turbulence.ras.k_epsilon import (
     EpsilonEquation,
     KEpsilonEddyViscosity,
     RealizableEddyViscosity,
-    RealizableEpsilonSources,
-    StandardEpsilonSources,
+    RealizableEpsilonModel,
+    StandardEpsilonModel,
 )
 from gridfoam.physics.turbulence.ras.spalart_allmaras import (
     SpalartAllmarasEddyViscosity,
@@ -104,8 +104,8 @@ class TestNumerics:
     @pytest.mark.parametrize(
         ("config", "sources"),
         [
-            (K_EPSILON, StandardEpsilonSources),
-            (REALIZABLE, RealizableEpsilonSources),
+            (K_EPSILON, StandardEpsilonModel),
+            (REALIZABLE, RealizableEpsilonModel),
         ],
     )
     def test_k_epsilon_variants_differ_only_in_their_sources(
@@ -114,7 +114,7 @@ class TestNumerics:
         built = make_turbulence(config, context)
         assert isinstance(built, TwoEquationTransport)
         assert isinstance(built.second, EpsilonEquation)
-        assert built.second.epsilon_sources is sources
+        assert type(built.second.epsilon_sources) is sources
 
     @pytest.mark.parametrize("config", [K_EPSILON, REALIZABLE, SPALART])
     def test_switched_off_ras_keeps_zero_eddy_viscosity(

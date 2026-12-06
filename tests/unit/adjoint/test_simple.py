@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
 import pytest
 import torch
@@ -15,8 +15,7 @@ from gridfoam.adjoint import (
     SimpleInputs,
     TensorState,
 )
-from gridfoam.algorithm import AlgorithmResult, Simple
-from gridfoam.algorithm.interfaces import IFlowAlgorithm
+from gridfoam.algorithm import Simple
 from gridfoam.fv.operators.div import gauss_div
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import FvSolutionConfig
@@ -38,12 +37,6 @@ def _parameters(
     )
 
 
-class _OtherAlgorithm(IFlowAlgorithm):
-    @override
-    def step(self, *args: object, **kwargs: object) -> AlgorithmResult:
-        raise AssertionError("not called")
-
-
 def _upper_mean(
     cavity: Cavity, state: TensorState, params: TensorState
 ) -> torch.Tensor:
@@ -61,15 +54,7 @@ def _solve_mean(cavity: Cavity, nu: float, lid: float) -> float:
 
 
 class TestErrorHandling:
-    """Unsupported algorithms and inconsistent bindings are rejected."""
-
-    def test_non_simple_algorithm_is_rejected(self, cavity: Cavity) -> None:
-        def setup(parameters: TensorState) -> SimpleInputs:
-            bound = cavity.inputs(parameters)
-            return dataclasses.replace(bound, algorithm=_OtherAlgorithm())
-
-        with pytest.raises(TypeError, match="requires a Simple"):
-            cavity.problem(setup).initial_state(_parameters())
+    """Non-laminar iterations and inconsistent bindings are rejected."""
 
     @pytest.mark.parametrize(
         ("stage", "value"),

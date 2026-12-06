@@ -8,11 +8,7 @@ shares: weight and sum the terms, relax, impose fixed cells and solve.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import final
-
-from jaxtyping import Float, Int
-from torch import Tensor
 
 from gridfoam.core.fields.cell import CellField
 from gridfoam.equation.context import SolvePass, TimeLevel
@@ -26,8 +22,6 @@ from gridfoam.meta.term_names import OperatorWeights
 _DEFAULT_PASS = SolvePass()
 _STEADY = TimeLevel()
 
-type FixedCells = tuple[Int[Tensor, " K"], Float[Tensor, " K *s"]]
-
 
 @final
 class WeightedEquation:
@@ -39,26 +33,15 @@ class WeightedEquation:
         Boundary update and term matrices of the unknown.
     operators : mapping of (equation name, term) to Tensor, optional
         Weights for ``equation.name``. Unbound terms keep weight one.
-    fixed : tuple of Tensor, optional
-        Cell indices and values imposed after relaxation, in addition to
-        the boundary's own fixed cells, such as wall-function cells.
-    finish : callable, optional
-        Applied to the solved field, such as a bound followed by a
-        boundary update. ``equation.correct`` when omitted.
     """
 
     def __init__(
         self,
         equation: IEquation,
         operators: OperatorWeights | None = None,
-        *,
-        fixed: FixedCells | None = None,
-        finish: Callable[[CellField], CellField] | None = None,
     ) -> None:
         self.equation = equation
         self.operators: OperatorWeights = {} if operators is None else operators
-        self.fixed = fixed
-        self.finish = equation.correct if finish is None else finish
 
     def matrix(self, field: CellField, time: TimeLevel = _STEADY) -> FvMatrix:
         """Correct ``field``, assemble the terms and apply the weights.
@@ -105,7 +88,7 @@ class WeightedEquation:
         Returns
         -------
         EquationResult
-            Finished field, linear-solve report and unweighted terms.
+            Corrected solution, linear-solve report and unweighted terms.
         """
         equation = self.equation
         field = equation.correct(field)
@@ -115,6 +98,5 @@ class WeightedEquation:
             field,
             solution,
             solve_pass,
-            fixed=self.fixed,
         )
-        return EquationResult(self.finish(solved), performance, terms)
+        return EquationResult(equation.correct(solved), performance, terms)

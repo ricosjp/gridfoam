@@ -11,7 +11,6 @@ import torch
 from gridfoam.adjoint.flow_state import FlowState
 from gridfoam.adjoint.interfaces import IFixedPointProblem
 from gridfoam.adjoint.state import TensorState
-from gridfoam.algorithm.interfaces import IFlowAlgorithm
 from gridfoam.algorithm.simple import Simple
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.core.fields import CellField, require_boundary
@@ -28,7 +27,7 @@ class SimpleInputs:
     ``nu_eff`` directly as its prescribed laminar viscosity.
     """
 
-    algorithm: IFlowAlgorithm
+    algorithm: Simple
     state: FlowState
     nu_eff: CellField
 
@@ -56,10 +55,7 @@ class SimpleProblem(IFixedPointProblem):
 
     def _inputs(self, parameters: TensorState) -> SimpleInputs:
         inputs = self.setup(parameters)
-        algorithm = inputs.algorithm
-        if not isinstance(algorithm, Simple):
-            raise TypeError("SimpleProblem requires a Simple algorithm")
-        iteration = algorithm.iteration
+        iteration = inputs.algorithm.iteration
         if iteration.turbulence is not None or iteration.coupled:
             raise NotImplementedError(
                 "SimpleProblem currently supports model-free laminar flow"

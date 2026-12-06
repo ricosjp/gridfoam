@@ -10,7 +10,6 @@ epsilon sources and ``nut`` formula.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import ClassVar, final, override
 
@@ -19,6 +18,7 @@ from jaxtyping import Float
 from torch import Tensor
 
 from gridfoam.core.fields import CellField
+from gridfoam.equation.context import SolverContext
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.meta.config.property import (
     KEpsilonTurbulence,
@@ -53,44 +53,23 @@ from gridfoam.physics.turbulence.info import TurbulenceModelInfo
 from gridfoam.physics.turbulence.interfaces import (
     IEddyViscosity,
     ISourceTerms,
+    ITurbulenceModel,
     NutInputs,
 )
 from gridfoam.physics.turbulence.ras.interfaces import (
+    EpsilonSourceInputs,
+    IEpsilonSourceModel,
     ISecondEquation,
     TwoEquationInputs,
     TwoEquationTerms,
 )
 from gridfoam.physics.turbulence.ras.two_equation import TwoEquationTransport
+from gridfoam.physics.turbulence.updater import EddyViscosityUpdater
 from gridfoam.utils.dimensions import (
     dimTurbulentDissipationRate,
     dimTurbulentKineticEnergy,
 )
 from gridfoam.utils.safe import small_like
-
-
-@dataclass(frozen=True)
-class EpsilonSourceInputs:
-    """Fields an epsilon source reads, fixed before the epsilon solve.
-
-    Attributes
-    ----------
-    gradient : Tensor
-        ``grad(U)`` of shape ``(cells, 3, 3)``.
-    divergence : Tensor
-        ``div(phi)`` per cell.
-    k : CellField
-        Bounded turbulent kinetic energy.
-    generation : Tensor
-        Production ``G`` of the k equation, wall cells included.
-    nu : Tensor
-        Molecular viscosity per cell.
-    """
-
-    gradient: Float[Tensor, " C 3 3"]
-    divergence: Float[Tensor, " C"]
-    k: CellField
-    generation: Float[Tensor, " C"]
-    nu: Float[Tensor, " C"]
 
 
 @final
@@ -226,6 +205,8 @@ class RealizableEpsilonSources(ISourceTerms):
         k, epsilon = inputs.k.data, field.data
         mag_s = torch.sqrt(2.0 * mag_sqr(dev_symm(inputs.gradient)))
         eta = mag_s * k / epsilon
+        # Shih et al. (1995), as in OpenFOAM realizableKE: C1 = max(eta /
+        # (5 + eta), 0.43).
         c1 = torch.maximum(eta / (5.0 + eta), like_scalar(0.43, eta))
         c2 = inputs.nu.new_full((), model.C2)
         nu = torch.clamp(inputs.nu, min=0.0)
@@ -240,8 +221,40 @@ class RealizableEpsilonSources(ISourceTerms):
         }
 
 
-type EpsilonSourcesFactory[C] = Callable[[C, EpsilonSourceInputs], ISourceTerms]
-"""Epsilon source class of one closure, built from its configuration."""
+@final
+@dataclass(frozen=True)
+class StandardEpsilonModel(IEpsilonSourceModel):
+    """Builds :class:`StandardEpsilonSources` from the closure constants.
+
+    Attributes
+    ----------
+    config : KEpsilonTurbulence
+        ``C1``, ``C2`` and ``C3``.
+    """
+
+    config: KEpsilonTurbulence
+
+    @override
+    def sources(self, inputs: EpsilonSourceInputs) -> ISourceTerms:
+        return StandardEpsilonSources(self.config, inputs)
+
+
+@final
+@dataclass(frozen=True)
+class RealizableEpsilonModel(IEpsilonSourceModel):
+    """Builds :class:`RealizableEpsilonSources` from the closure constants.
+
+    Attributes
+    ----------
+    config : RealizableKETurbulence
+        ``C2``.
+    """
+
+    config: RealizableKETurbulence
+
+    @override
+    def sources(self, inputs: EpsilonSourceInputs) -> ISourceTerms:
+        return RealizableEpsilonSources(self.config, inputs)
 
 
 @final
@@ -295,9 +308,7 @@ class RealizableEddyViscosity(IEddyViscosity):
 
 
 @final
-class EpsilonEquation[C: (KEpsilonTurbulence, RealizableKETurbulence)](
-    ISecondEquation
-):
+class EpsilonEquation(ISecondEquation):
     """Epsilon as the second field of the k-epsilon closures.
 
     The sequence follows OpenFOAM ``kEpsilon::correct``. Standard and
@@ -308,16 +319,15 @@ class EpsilonEquation[C: (KEpsilonTurbulence, RealizableKETurbulence)](
     ----------
     config : KEpsilonTurbulence or RealizableKETurbulence
         Bounds and diffusion coefficients shared by both closures.
-    epsilon_sources : callable
-        Epsilon source class of the closure, such as
-        :class:`StandardEpsilonSources`, called with ``config`` and the
-        fields fixed before the epsilon solve.
+    epsilon_sources : IEpsilonSourceModel
+        Epsilon sources of the closure, such as
+        :class:`StandardEpsilonModel`.
     """
 
     def __init__(
         self,
-        config: C,
-        epsilon_sources: EpsilonSourcesFactory[C],
+        config: KEpsilonTurbulence | RealizableKETurbulence,
+        epsilon_sources: IEpsilonSourceModel,
     ) -> None:
         self.config = config
         self.epsilon_sources = epsilon_sources
@@ -358,11 +368,10 @@ class EpsilonEquation[C: (KEpsilonTurbulence, RealizableKETurbulence)](
         return TwoEquationTerms(
             second_diffusivity=nut / sigma_eps,
             k_diffusivity=nut / sigmak,
-            second_sources=self.epsilon_sources(
-                model,
+            second_sources=self.epsilon_sources.sources(
                 EpsilonSourceInputs(
                     inputs.gradient, divergence, inputs.k, generation, nu
-                ),
+                )
             ),
         )
 
@@ -371,6 +380,26 @@ class EpsilonEquation[C: (KEpsilonTurbulence, RealizableKETurbulence)](
         self, inputs: TwoEquationInputs, solved: CellField
     ) -> ISourceTerms:
         return KSourceTerms(inputs.generation, inputs.divergence, solved)
+
+
+def _standard_transport(
+    config: KEpsilonTurbulence,
+    context: SolverContext,
+    updater: EddyViscosityUpdater,
+) -> ITurbulenceModel:
+    """Run standard k-epsilon on the shared two-equation sequence."""
+    epsilon = EpsilonEquation(config, StandardEpsilonModel(config))
+    return TwoEquationTransport(epsilon, context, updater)
+
+
+def _realizable_transport(
+    config: RealizableKETurbulence,
+    context: SolverContext,
+    updater: EddyViscosityUpdater,
+) -> ITurbulenceModel:
+    """Run realizable k-epsilon on the shared two-equation sequence."""
+    epsilon = EpsilonEquation(config, RealizableEpsilonModel(config))
+    return TwoEquationTransport(epsilon, context, updater)
 
 
 K_EPSILON = TurbulenceClosure(
@@ -391,11 +420,7 @@ K_EPSILON = TurbulenceClosure(
         },
     ),
     KEpsilonEddyViscosity,
-    lambda config, context, updater: TwoEquationTransport(
-        EpsilonEquation(config, StandardEpsilonSources),
-        context,
-        updater,
-    ),
+    _standard_transport,
 )
 
 REALIZABLE_KE = TurbulenceClosure(
@@ -417,9 +442,5 @@ REALIZABLE_KE = TurbulenceClosure(
         },
     ),
     RealizableEddyViscosity,
-    lambda config, context, updater: TwoEquationTransport(
-        EpsilonEquation(config, RealizableEpsilonSources),
-        context,
-        updater,
-    ),
+    _realizable_transport,
 )

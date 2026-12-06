@@ -80,7 +80,6 @@ def div(
     grad_scheme: GradScheme = GradScheme.GAUSS_LINEAR,
     grad_coeff: float = 1.0,
     grad_base: GradScheme = GradScheme.GAUSS_LINEAR,
-    bounded: bool = False,
 ) -> Float[Tensor, " C *s"]:
     """Explicit divergence of a field, optionally with a convection flux.
 
@@ -106,9 +105,6 @@ def div(
         Coefficient in ``[0, 1]`` when ``grad_scheme`` is ``cellLimited``.
     grad_base : GradScheme, optional
         Unlimited base gradient when ``grad_scheme`` is ``cellLimited``.
-    bounded : bool, optional
-        Subtract ``div(phi) psi``, the explicit half of
-        ``boundedConvectionScheme``.
 
     Returns
     -------
@@ -122,7 +118,6 @@ def div(
         grad_scheme=grad_scheme,
         grad_coeff=grad_coeff,
         grad_base=grad_base,
-        bounded=bounded,
     ).evaluate(field, phi)
 
 
@@ -138,14 +133,12 @@ class GaussDiv(IDivOperator):
         grad_scheme: GradScheme = GradScheme.GAUSS_LINEAR,
         grad_coeff: float = 1.0,
         grad_base: GradScheme = GradScheme.GAUSS_LINEAR,
-        bounded: bool = False,
     ) -> None:
         self.scheme = scheme
         self.coeff = coeff
         self.grad_scheme = grad_scheme
         self.grad_coeff = grad_coeff
         self.grad_base = grad_base
-        self.bounded = bounded
 
     @override
     def assemble(self, phi: FaceField, field: CellField) -> FvMatrix:
@@ -155,7 +148,6 @@ class GaussDiv(IDivOperator):
             self.grad_coeff,
             self.grad_base,
         )
-        bounded = self.bounded
         if phi.component_shape != ():
             raise ValueError("the convection flux phi must be a scalar")
         grid = field.grid
@@ -193,10 +185,7 @@ class GaussDiv(IDivOperator):
             source = source.index_add(0, internal.owner_s, -correction)
             source = source.index_add(0, internal.neighbour_s, correction)
         matrix = FvMatrix(grid, diag, upper, lower, source, correction)
-        matrix = _convection_boundary(matrix, field, phi)
-        if not bounded:
-            return matrix
-        return matrix.sp(-gauss_div(grid, phi))
+        return _convection_boundary(matrix, field, phi)
 
     @override
     def evaluate(
@@ -208,7 +197,6 @@ class GaussDiv(IDivOperator):
             self.grad_coeff,
             self.grad_base,
         )
-        bounded = self.bounded
         psi_f = surface_interpolate(
             field,
             scheme,
@@ -229,8 +217,38 @@ class GaussDiv(IDivOperator):
             return gauss_div(field.grid, psi_f.dot_Sf())
         if phi.component_shape != ():
             raise ValueError("the convection flux phi must be a scalar")
-        convective = gauss_div(field.grid, psi_f * phi)
-        if not bounded:
+        return gauss_div(field.grid, psi_f * phi)
+
+
+@final
+class BoundedDiv(IDivOperator):
+    """OpenFOAM ``bounded``: subtract ``div(phi) psi`` from a convection.
+
+    ``boundedConvectionScheme`` removes the continuity error of ``phi``
+    from the convected term, implicitly as ``fvm::Sp(div(phi), psi)``
+    and explicitly as ``div(phi) psi``. Without a flux the inner
+    divergence is returned unchanged.
+
+    Parameters
+    ----------
+    inner : IDivOperator
+        The convection scheme being bounded.
+    """
+
+    def __init__(self, inner: IDivOperator) -> None:
+        self.inner = inner
+
+    @override
+    def assemble(self, phi: FaceField, field: CellField) -> FvMatrix:
+        matrix = self.inner.assemble(phi, field)
+        return matrix.sp(-gauss_div(field.grid, phi))
+
+    @override
+    def evaluate(
+        self, field: CellField, phi: FaceField | None = None
+    ) -> Tensor:
+        convective = self.inner.evaluate(field, phi)
+        if phi is None:
             return convective
         divergence = gauss_div(field.grid, phi)
         return convective - broadcast_to(divergence, convective) * field.data
@@ -245,7 +263,6 @@ def implicit_div(
     grad_scheme: GradScheme = GradScheme.GAUSS_LINEAR,
     grad_coeff: float = 1.0,
     grad_base: GradScheme = GradScheme.GAUSS_LINEAR,
-    bounded: bool = False,
 ) -> FvMatrix:
     """Implicit convection matrix from the Gauss face scheme.
 
@@ -267,8 +284,6 @@ def implicit_div(
         Coefficient in ``[0, 1]`` when ``grad_scheme`` is ``cellLimited``.
     grad_base : GradScheme, optional
         Unlimited base gradient when ``grad_scheme`` is ``cellLimited``.
-    bounded : bool, optional
-        Subtract ``fvm::Sp(div(phi), field)``.
     """
     return GaussDiv(
         scheme,
@@ -276,7 +291,6 @@ def implicit_div(
         grad_scheme=grad_scheme,
         grad_coeff=grad_coeff,
         grad_base=grad_base,
-        bounded=bounded,
     ).assemble(phi, field)
 
 

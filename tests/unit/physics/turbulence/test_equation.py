@@ -1,18 +1,20 @@
-"""Turbulence transport equations: declared terms and term weights.
+"""Turbulence transport equations: declared terms, solve and weights.
 
-The term-weight check solves every RAS equation through
+The bounded solve uses a steady ``2 k = 3`` source with no flux or
+diffusion. The term-weight check solves every RAS equation through
 ``make_turbulence``, so it covers the terms each closure assembles.
 """
 
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 import pytest
 import torch
 from pydantic import TypeAdapter
 from tests.helpers.term_weights import assert_weights_partition, unit_weights
+from torch import Tensor
 
 from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.conditions.wall import (
@@ -20,8 +22,10 @@ from gridfoam.boundary.conditions.wall import (
     KqRWallFunctionBC,
     OmegaWallFunctionBC,
 )
-from gridfoam.equation.context import SolverContext, TimeLevel
+from gridfoam.core.fields import CellField
+from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
 from gridfoam.fv.discretization import FvDiscretization
+from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.config.property import (
@@ -41,12 +45,16 @@ from gridfoam.meta.field_names import (
     FieldName,
     K,
 )
-from gridfoam.physics.turbulence._fields import extrapolated
+from gridfoam.meta.term_names import TermName
+from gridfoam.physics.turbulence._fields import (
+    InletOutletBoundary,
+    extrapolated,
+)
 from gridfoam.physics.turbulence.equation import TurbulenceTransportEquation
 from gridfoam.physics.turbulence.factory import make_turbulence
 from gridfoam.physics.turbulence.interfaces import ISourceTerms
+from gridfoam.physics.turbulence.ras.interfaces import EpsilonSourceInputs
 from gridfoam.physics.turbulence.ras.k_epsilon import (
-    EpsilonSourceInputs,
     KSourceTerms,
     RealizableEpsilonSources,
     StandardEpsilonSources,
@@ -110,6 +118,49 @@ def _sources(
             DNU_TILDA_EFF,
         ),
     }
+
+
+class _Balance(ISourceTerms):
+    """Steady ``2 k = 3`` as a sink and a source."""
+
+    SINK = TermName("sink")
+    SOURCE = TermName("source")
+
+    @property
+    @override
+    def term_names(self) -> frozenset[TermName]:
+        return frozenset({self.SINK, self.SOURCE})
+
+    @override
+    def terms(self, field: CellField) -> dict[TermName, FvMatrix]:
+        zero = FvMatrix.zeros(field.grid, ())
+        volume = field.grid.cell_volumes
+        return {
+            self.SINK: zero.sp(torch.full_like(volume, 2.0)),
+            self.SOURCE: zero.add_source(3.0 * volume),
+        }
+
+
+def _balance_equation(
+    flow: ShearFlow,
+    schemes: FvDiscretization,
+    solution: SolverProvider,
+    field: CellField,
+    *,
+    floor: float,
+    fixed: tuple[Tensor, Tensor] | None = None,
+) -> TurbulenceTransportEquation:
+    """``2 k = 3`` with no flux and no diffusion."""
+    return TurbulenceTransportEquation(
+        EquationName.TURBULENT_KINETIC_ENERGY,
+        SolverContext(schemes, solution),
+        flow.phi(),
+        extrapolated(field, torch.zeros_like(field.data), DK_EFF),
+        _Balance(),
+        floor=floor,
+        boundary=InletOutletBoundary(flow.phi()),
+        fixed=fixed,
+    )
 
 
 DIMENSIONS: dict[FieldName, PhlowerDimensionTensor] = {
@@ -191,10 +242,53 @@ class TestNumerics:
             gamma,
             sources,
             floor=0.0,
+            boundary=InletOutletBoundary(flow.phi()),
         )
         assembled = equation.assemble(field)
         assert set(assembled) == equation.term_names(name)
         assert set(sources.terms(field)) == sources.term_names
+
+    @pytest.mark.parametrize(
+        ("floor", "expected"),
+        [(0.0, 1.5), (2.0, 2.0)],
+        ids=["above-floor", "raised-to-floor"],
+    )
+    def test_solve_bounds_the_solution_and_corrects_its_boundary(
+        self,
+        flow: ShearFlow,
+        schemes: FvDiscretization,
+        solution: SolverProvider,
+        floor: float,
+        expected: float,
+    ) -> None:
+        field = flow.scalar("k", 1.0, dimTurbulentKineticEnergy)
+        equation = _balance_equation(
+            flow, schemes, solution, field, floor=floor
+        )
+        solved, record = equation.solve(field, SolvePass(), TimeLevel())
+        torch.testing.assert_close(
+            solved.data, torch.full_like(solved.data, expected)
+        )
+        assert record.name == K
+        assert record.performance.converged
+        assert solved.boundary is not None
+        assert solved.boundary.values is not None
+
+    def test_solve_imposes_the_fixed_cells(
+        self,
+        flow: ShearFlow,
+        schemes: FvDiscretization,
+        solution: SolverProvider,
+    ) -> None:
+        field = flow.scalar("k", 1.0, dimTurbulentKineticEnergy)
+        cells = torch.tensor([0, 7])
+        values = torch.tensor([7.0, 9.0], dtype=torch.float64)
+        equation = _balance_equation(
+            flow, schemes, solution, field, floor=0.0, fixed=(cells, values)
+        )
+        solved, _ = equation.solve(field, SolvePass(), TimeLevel())
+        expected = torch.full_like(solved.data, 1.5).index_put((cells,), values)
+        torch.testing.assert_close(solved.data, expected)
 
     @pytest.mark.parametrize(("config", "equation"), RAS_EQUATIONS)
     def test_term_weight_sensitivities_of_one_equation_sum_to_zero(

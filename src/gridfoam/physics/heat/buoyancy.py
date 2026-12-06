@@ -1,4 +1,4 @@
-"""Boussinesq buoyancy and the temperature equation.
+"""Boussinesq buoyancy: density ratio, ``gh``, hydrostatic flux and source.
 
 The expressions follow OpenFOAM 2412 ``buoyantBoussinesqSimpleFoam`` and
 ``buoyantBoussinesqPimpleFoam``.  ``rhok = 1 - beta*(T - TRef)``.

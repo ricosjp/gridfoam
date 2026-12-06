@@ -27,6 +27,8 @@ class TimeControl:
         Width of the current step.
     next_write : float
         Next scheduled write time for run-time write control.
+    sample_due : bool
+        Whether the current step reached a scheduled write.
     """
 
     config: ControlConfig
@@ -34,6 +36,7 @@ class TimeControl:
     time: float = 0.0
     delta_t: float | None = None
     next_write: float = 0.0
+    sample_due: bool = False
 
     def __post_init__(self) -> None:
         self.delta_t = self.config.delta_t
@@ -90,10 +93,11 @@ class TimeControl:
         self.time += dt
         self.index += 1
         self.delta_t = dt
+        self.sample_due = self._reach_write_schedule()
         return dt, dt if self.index == 1 else previous
 
     def should_write(self, *, converged: bool) -> bool:
-        """Write scheduled samples and the final state on termination.
+        """Return whether this step writes a sample or the final state.
 
         Parameters
         ----------
@@ -103,15 +107,19 @@ class TimeControl:
         Returns
         -------
         bool
-            True when a sample or the final state should be written.
+            True when a sample is scheduled, the end time is reached or the
+            run has converged.
         """
+        return self.sample_due or self.finished or converged
+
+    def _reach_write_schedule(self) -> bool:
+        """Report a scheduled write and move run-time writes to the next."""
         if self.config.write_control is WriteControl.TIME_STEP:
-            due = self.index % int(self.config.write_interval) == 0
-        else:
-            due = self.time >= self.next_write - self.tolerance
-            if due:
-                interval = self.config.write_interval
-                self.next_write = (
-                    math.floor((self.time + self.tolerance) / interval) + 1
-                ) * interval
-        return due or self.finished or converged
+            return self.index % int(self.config.write_interval) == 0
+        if self.time < self.next_write - self.tolerance:
+            return False
+        interval = self.config.write_interval
+        self.next_write = (
+            math.floor((self.time + self.tolerance) / interval) + 1
+        ) * interval
+        return True

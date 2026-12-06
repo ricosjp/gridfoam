@@ -21,9 +21,10 @@ Package contents:
     Cell-to-face interpolation, convection surface schemes, and
     two-point ``weights``.
 
-Importing from this package gives the operator surface. Time-scheme
-branches are written directly in ``ddt`` and ``ddt_corr``; spatial schemes
-are implemented in their respective operator and interpolation modules.
+Importing from this package gives the operator surface. Time schemes are
+selected in ``TimeDerivative``, which ``ddt`` and ``ddt_corr`` call; spatial
+schemes are implemented in their respective operator and interpolation
+modules.
 """
 
 from gridfoam.fv.discretization import Fvc, FvDiscretization, Fvm

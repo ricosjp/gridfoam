@@ -150,10 +150,10 @@ class TestNumerics:
         seen: list[float] = []
 
         class _Hook(IAfterPressureCorrection):
-            def __call__(self, corrected: CouplingState) -> StageResult:
-                divergence = gauss_div(corrected.phi.grid, corrected.phi)
+            def apply(self, state: CouplingState) -> StageResult:
+                divergence = gauss_div(state.phi.grid, state.phi)
                 seen.append(float(divergence.abs().max()))
-                return StageResult(corrected)
+                return StageResult(state)
 
         iteration.run(state, StepTime.steady(), after_pressure=_Hook())
         assert len(seen) == 1
@@ -168,8 +168,8 @@ class TestNumerics:
         )
 
         class _Hook(IAfterPressureCorrection):
-            def __call__(self, corrected: CouplingState) -> StageResult:
-                return StageResult(corrected, (extra,))
+            def apply(self, state: CouplingState) -> StageResult:
+                return StageResult(state, (extra,))
 
         result = iteration.run(state, StepTime.steady(), after_pressure=_Hook())
         assert [record.name for record in result.records] == [
@@ -193,11 +193,9 @@ class TestNumerics:
         self, iteration: CouplingIteration, state: CouplingState
     ) -> None:
         class _Hook(IAfterPressureCorrection):
-            def __call__(self, corrected: CouplingState) -> StageResult:
-                extra = corrected.pressure.with_name(FieldName("s"))
-                return StageResult(
-                    corrected.with_fields({FieldName("s"): extra})
-                )
+            def apply(self, state: CouplingState) -> StageResult:
+                extra = state.pressure.with_name(FieldName("s"))
+                return StageResult(state.with_fields({FieldName("s"): extra}))
 
         result = iteration.run(state, StepTime.steady(), after_pressure=_Hook())
         assert FieldName("s") in result.state.fields

@@ -4,7 +4,8 @@
 its fields after the pressure equation. ``IEddyViscosity`` is the ``nut``
 formula of one closure, reading its fields through ``NutInputs``.
 ``ISourceTerms`` gives the model-specific sources of one transport
-equation. Each concrete model implements these contracts itself.
+equation and ``IFieldBoundary`` the boundary update of its unknown. Each
+concrete model implements these contracts itself.
 """
 
 from __future__ import annotations
@@ -246,4 +247,23 @@ class ISourceTerms(ABC):
         -------
         dict of TermName to FvMatrix
             Volume-integrated source matrices.
+        """
+
+
+class IFieldBoundary(ABC):
+    """Boundary update of one turbulence transport field."""
+
+    @abstractmethod
+    def correct(self, field: CellField) -> CellField:
+        """Evaluate the boundary values of ``field``.
+
+        Parameters
+        ----------
+        field : CellField
+            Field whose internal values are current.
+
+        Returns
+        -------
+        CellField
+            ``field`` with its boundary values evaluated.
         """

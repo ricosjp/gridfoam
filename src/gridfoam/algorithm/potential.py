@@ -309,50 +309,63 @@ def _zero_internal(velocity: CellField, initialise_boundary: bool) -> CellField:
 
 
 def _pressure_field(velocity: CellField) -> CellField:
-    """Pressure whose patch types are inferred from the velocity."""
+    """Pressure whose patch types are inferred from the velocity.
+
+    A patch that fixes ``U`` gets ``zeroGradient``; any other gets
+    ``fixedValue`` zero.
+    """
+    zero = velocity.data.new_zeros(())
     return CellField.zeros(
         velocity.grid,
-        boundary_conditions=_inverted(velocity, fixed_becomes_gradient=True),
+        boundary_conditions=_by_fixed_value(
+            velocity, fixed=ZeroGradientBC(), other=DirichletBC(zero)
+        ),
         name=PRESSURE,
         dimension=dimKinematicPressure,
     )
 
 
 def _potential_field(pressure: CellField) -> CellField:
-    """Velocity potential whose patch types are inferred from pressure."""
+    """Velocity potential whose patch types are inferred from pressure.
+
+    A patch that fixes ``p`` gets ``fixedValue`` zero; any other gets
+    ``zeroGradient``.
+    """
+    zero = pressure.data.new_zeros(())
     return CellField.zeros(
         pressure.grid,
-        boundary_conditions=_inverted(pressure, fixed_becomes_gradient=False),
+        boundary_conditions=_by_fixed_value(
+            pressure, fixed=DirichletBC(zero), other=ZeroGradientBC()
+        ),
         name=VELOCITY_POTENTIAL,
         dimension=dimVelocityPotential,
     )
 
 
-def _inverted(
-    field: CellField, *, fixed_becomes_gradient: bool
+def _by_fixed_value(
+    field: CellField,
+    *,
+    fixed: BoundaryCondition,
+    other: BoundaryCondition,
 ) -> dict[PatchName, BoundaryCondition]:
-    """Swap fixed-value and zero-gradient patch types.
+    """Choose each patch condition by whether ``field`` fixes its value.
 
-    ``fixed_becomes_gradient`` is the pressure inference from velocity:
-    a patch that fixes the source becomes ``zeroGradient``.  The opposite
-    flag is the potential inference from pressure.  A patch without face
-    values (``evaluated`` false, such as ``empty``) keeps its condition,
-    as OpenFOAM keeps constraint patch types.
+    A patch without face values (``evaluated`` false, such as ``empty``)
+    keeps its condition, as OpenFOAM keeps constraint patch types.
     """
     boundary = field.boundary
     if boundary is None:
         raise ValueError(
             (field.name or "field") + " has no boundary conditions"
         )
-    zero = field.data.new_zeros(())
     conditions: dict[PatchName, BoundaryCondition] = {}
     for name, condition in boundary.patches.items():
         if not condition.evaluated:
             conditions[name] = condition
-        elif condition.fixes_value == fixed_becomes_gradient:
-            conditions[name] = ZeroGradientBC()
+        elif condition.fixes_value:
+            conditions[name] = fixed
         else:
-            conditions[name] = DirichletBC(zero)
+            conditions[name] = other
     return conditions
 
 
@@ -391,16 +404,6 @@ def _euler_pressure(
     # Right-hand side of laplacian(p) = -div(filtered).
     divergence = scheme.fvc.div(carrier)
 
-    def correct_pressure(current: CellField) -> CellField:
-        # The momentum flux constraint is not available during
-        # potential-flow initialisation; fixedFluxPressure starts as
-        # zero gradient.
-        return correct_coupled_boundary(
-            current,
-            BoundaryInputs(phi=phi, velocity=velocity),
-            substitutes={FixedFluxPressureBC: ZeroGradientBC()},
-        )
-
     solved = solve_poisson(
         pressure,
         scheme,
@@ -410,7 +413,11 @@ def _euler_pressure(
         reference=reference_cell(
             pressure, config.p_ref_cell, config.p_ref_value, "p"
         ),
-        correct_boundaries=correct_pressure,
+        boundary_inputs=BoundaryInputs(phi=phi, velocity=velocity),
+        # The momentum flux constraint is not available during
+        # potential-flow initialisation; fixedFluxPressure starts as
+        # zero gradient.
+        substitutes={FixedFluxPressureBC: ZeroGradientBC()},
     )
     return solved.field, solved
 

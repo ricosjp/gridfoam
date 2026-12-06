@@ -83,14 +83,12 @@ class MomentumEquation(IEquation):
         ValueError
             The velocity field is not named ``U``.
         """
-        velocity = field
         scheme, phi, nu_eff = self.scheme, self.phi, self.nu_eff
-        if velocity.name != VELOCITY:
+        if field.name != VELOCITY:
             raise ValueError("momentum requires the field name U")
-        assert_compatible(velocity.dimension, dimVelocity, VELOCITY)
+        assert_compatible(field.dimension, dimVelocity, VELOCITY)
         assert_compatible(phi.dimension, dimVolumetricFlux, "momentum phi")
         assert_compatible(nu_eff.dimension, dimViscosity, NU_EFF)
-        field = velocity
         fvm = scheme.fvm
         return {
             ddt_name(VELOCITY): time.ddt(fvm, field),

@@ -17,7 +17,7 @@ from gridfoam.adjoint import (
 )
 from gridfoam.algorithm import (
     CouplingState,
-    IFlowAlgorithm,
+    Simple,
     StepTime,
     make_flow_algorithm,
 )
@@ -178,8 +178,10 @@ class FlowProblem:
         convergence: IterationControl | None,
         evaluate_forces: bool,
     ) -> FlowResult:
-        algorithm, velocity, pressure, phi, viscosity = self._initialise(
-            initial_velocity
+        velocity, pressure, phi, viscosity = self._initialise(initial_velocity)
+        algorithm = make_flow_algorithm(
+            SolverContext(self.scheme, self.solution),
+            self._config.simulator.fv_solution,
         )
         limit = steps if convergence is None else convergence.max_iterations
         assert limit is not None
@@ -245,7 +247,7 @@ class FlowProblem:
 
     def _initialise(
         self, initial_velocity: Tensor | None
-    ) -> tuple[IFlowAlgorithm, CellField, CellField, FaceField, CellField]:
+    ) -> tuple[CellField, CellField, FaceField, CellField]:
         sim = self._config.simulator
         fields = create_fields(self.grid, sim.conditions)
         if initial_velocity is not None:
@@ -272,11 +274,7 @@ class FlowProblem:
                 {patch: ZeroGradientBC() for patch in self.grid.patches}
             )
         )
-        fv = sim.fv_solution
-        algorithm = make_flow_algorithm(
-            SolverContext(self.scheme, self.solution), fv
-        )
-        return algorithm, fields[VELOCITY], fields[PRESSURE], phi, viscosity
+        return fields[VELOCITY], fields[PRESSURE], phi, viscosity
 
     def as_fixed_point(self) -> SimpleProblem:
         """Adapt the same preparation for a stationary SIMPLE adjoint.
@@ -284,14 +282,16 @@ class FlowProblem:
         This adapter differentiates the initial flow state. It takes no
         parameter tensors; a nonempty parameter tuple is rejected.
         """
-        if self._config.simulator.fv_solution.SIMPLE is None:
+        simple = self._config.simulator.fv_solution.SIMPLE
+        if simple is None:
             raise ValueError("fixed-point adjoints require SIMPLE")
 
         def setup(parameters: TensorState) -> SimpleInputs:
             if parameters:
                 raise ValueError("this adapter takes no parameters")
-            algorithm, velocity, pressure, phi, viscosity = self._initialise(
-                None
+            velocity, pressure, phi, viscosity = self._initialise(None)
+            algorithm = Simple.from_config(
+                SolverContext(self.scheme, self.solution), simple
             )
             return SimpleInputs(
                 algorithm, FlowState(velocity, pressure, phi), viscosity

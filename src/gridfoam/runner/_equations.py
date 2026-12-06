@@ -18,10 +18,8 @@ from gridfoam.meta.config.user_defined_eq import (
     ScalarTransportConfig,
 )
 from gridfoam.meta.enums import EquationStage
-from gridfoam.meta.field_names import FieldName, field_name
+from gridfoam.meta.field_names import R_DELTA_T, FieldName, field_name
 from gridfoam.runner.state import CaseState
-
-R_DELTA_T = field_name("rDeltaT")
 
 
 @final
@@ -137,7 +135,7 @@ class UserEquations:
                 spec = spec.model_copy(update={"is_transient": False})
             label = field_name(spec.field)
             time = TimeLevel(
-                None if self.steady or not spec.is_transient else dt,
+                dt if spec.is_transient else None,
                 state.fields.get(R_DELTA_T),
                 state.history,
             )

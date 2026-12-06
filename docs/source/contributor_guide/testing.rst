@@ -54,7 +54,8 @@ rejected inputs and numerical values, put them in ``TestErrorHandling`` and
 CPU. Mark the CUDA agreement test with ``gpu`` and use
 ``tests.helpers.devices.assert_matches_cuda``; for a case built from a
 configuration, pass a function of the device to ``assert_case_matches_cuda``.
-Share ``cartesian_grid`` and the slip-channel ``flow_case`` fixture. Use
+Build the slip channel with ``tests.helpers.cases.build_flow_case(tmp_path)``
+and share the parametrized ``cartesian_grid`` fixture. Use
 ``pytest.mark.parametrize`` for independent examples of one rule.
 
 Share builders as plain functions in ``tests/helpers`` and import them. Keep

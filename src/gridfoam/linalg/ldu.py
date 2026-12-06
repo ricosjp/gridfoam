@@ -140,7 +140,7 @@ class GridFaceOrder:
             Cached order for ``grid``.
         """
         cached = grid.cache.ldu_face_order
-        if isinstance(cached, cls) and cached.order.device == grid.device:
+        if cached is not None and cached.order.device == grid.device:
             return cached
         internal = grid.internal
         owner, neighbour = internal.owner_s, internal.neighbour_s

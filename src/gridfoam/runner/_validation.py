@@ -12,6 +12,7 @@ from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.case import load_config
 from gridfoam.meta.enums import DdtScheme
 from gridfoam.meta.field_names import (
+    R_DELTA_T,
     FieldName,
 )
 from gridfoam.runner.physics_modules import IPhysicsModule, select_modules
@@ -103,14 +104,15 @@ def validate_modules(
             if requirement.dimension is not None and name in conditions:
                 _require_dimension(config, name, requirement.dimension)
             if requirement.solved:
+                # Raises when fvSolution has no solver entry for ``name``.
                 solution.solver(name)
             if requirement.transient:
                 transient_fields.add(name)
     if not solution.steady:
         for name in transient_fields:
             if scheme.ddt_scheme(name).scheme is DdtScheme.LOCAL_EULER:
-                _require_shape(config, "rDeltaT", ())
-                _require_dimension(config, "rDeltaT", dimless / dimTime)
+                _require_shape(config, R_DELTA_T, ())
+                _require_dimension(config, R_DELTA_T, dimless / dimTime)
 
 
 def _require_dimension(

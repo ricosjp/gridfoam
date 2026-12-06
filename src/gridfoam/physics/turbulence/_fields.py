@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from dataclasses import dataclass
+from typing import final, override
 
 import torch
 from jaxtyping import Float
@@ -19,15 +20,31 @@ from gridfoam.fv.interpolate.weights import linear_face_values
 from gridfoam.meta.field_names import (
     FieldName,
 )
+from gridfoam.physics.turbulence.interfaces import IFieldBoundary
 from gridfoam.utils.dimensions import dimViscosity
 from gridfoam.utils.safe import small_like
 
 
+@final
+@dataclass(frozen=True)
+class InletOutletBoundary(IFieldBoundary):
+    """Boundary update with ``inletOutlet`` patches switched by ``phi``.
+
+    Attributes
+    ----------
+    phi : FaceField
+        Scalar volume flux that selects inflow and outflow faces.
+    """
+
+    phi: FaceField
+
+    @override
+    def correct(self, field: CellField) -> CellField:
+        return correct_inlet_outlet(field, self.phi)
+
+
 def clamp_and_correct(
-    field: CellField,
-    floor: float,
-    phi: FaceField,
-    correct_boundaries: Callable[[CellField], CellField] | None = None,
+    field: CellField, floor: float, boundary: IFieldBoundary
 ) -> CellField:
     """Bound the internal field from below, then correct its boundary.
 
@@ -41,10 +58,8 @@ def clamp_and_correct(
         Scalar field bounded from below in the internal cells.
     floor : float
         Lower limit, raised to a tiny positive value when positive.
-    phi : FaceField
-        Scalar volume flux used by the default boundary correction.
-    correct_boundaries : callable, optional
-        Boundary update used instead of the inlet and outlet correction.
+    boundary : IFieldBoundary
+        Boundary update applied to the bounded field.
 
     Returns
     -------
@@ -57,10 +72,7 @@ def clamp_and_correct(
     clamped = torch.clamp(field.data, min=limit)
     average = torch.maximum(_face_average(field.grid, clamped), limit)
     data = torch.where(field.data > 0, clamped, average)
-    bounded = field.with_data(data)
-    if correct_boundaries is None:
-        return correct_inlet_outlet(bounded, phi)
-    return correct_boundaries(bounded)
+    return boundary.correct(field.with_data(data))
 
 
 def _face_average(grid: IGrid, values: Float[Tensor, " C"]) -> Tensor:

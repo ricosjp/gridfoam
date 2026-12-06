@@ -22,6 +22,7 @@ from jaxtyping import Float
 from torch import Tensor
 
 from gridfoam.core.fields import CellField
+from gridfoam.equation.context import SolverContext
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.meta.config.property import KOmegaSSTTurbulence
@@ -48,6 +49,7 @@ from gridfoam.physics.turbulence.info import TurbulenceModelInfo
 from gridfoam.physics.turbulence.interfaces import (
     IEddyViscosity,
     ISourceTerms,
+    ITurbulenceModel,
     NutInputs,
 )
 from gridfoam.physics.turbulence.ras.interfaces import (
@@ -56,6 +58,7 @@ from gridfoam.physics.turbulence.ras.interfaces import (
     TwoEquationTerms,
 )
 from gridfoam.physics.turbulence.ras.two_equation import TwoEquationTransport
+from gridfoam.physics.turbulence.updater import EddyViscosityUpdater
 from gridfoam.utils.dimensions import (
     dimSpecificDissipationRate,
     dimTurbulentKineticEnergy,
@@ -267,6 +270,8 @@ def blending_f1(
     Tensor
         ``tanh(arg1^4)`` per cell.
     """
+    # Menter's constants as in OpenFOAM kOmegaSSTBase::F1. The cap of 10
+    # only keeps arg1^4 finite: tanh is already 1 there.
     y2 = distance * distance
     cross_plus = torch.clamp(cross, min=_CD_K_OMEGA_MIN)
     near = torch.maximum(
@@ -305,6 +310,8 @@ def blending_f23(
     Tensor
         ``F2`` or ``F2 F3`` per cell.
     """
+    # Menter's constants as in OpenFOAM kOmegaSSTBase::F2 and F3. The caps
+    # of 100 and 10 only keep the powers finite: tanh is already 1 there.
     y2 = distance * distance
     viscous = 500.0 * nu / (y2 * omega)
     argument = torch.clamp(
@@ -460,6 +467,16 @@ class OmegaEquation(ISecondEquation):
         )
 
 
+def _sst_transport(
+    config: KOmegaSSTTurbulence,
+    context: SolverContext,
+    updater: EddyViscosityUpdater,
+) -> ITurbulenceModel:
+    """Run k-omega SST on the shared two-equation sequence."""
+    omega = OmegaEquation(config, context.scheme)
+    return TwoEquationTransport(omega, context, updater)
+
+
 K_OMEGA_SST = TurbulenceClosure(
     KOmegaSSTTurbulence,
     TurbulenceModelInfo(
@@ -480,7 +497,5 @@ K_OMEGA_SST = TurbulenceClosure(
         },
     ),
     KOmegaSSTEddyViscosity,
-    lambda config, context, updater: TwoEquationTransport(
-        OmegaEquation(config, context.scheme), context, updater
-    ),
+    _sst_transport,
 )

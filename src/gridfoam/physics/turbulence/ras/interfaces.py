@@ -2,7 +2,8 @@
 
 :class:`~gridfoam.physics.turbulence.ras.two_equation.TwoEquationTransport`
 runs the shared sequence; an :class:`ISecondEquation` supplies the second
-field, both diffusivities and both source sets.
+field, both diffusivities and both source sets. The k-epsilon closures
+differ only in their :class:`IEpsilonSourceModel`.
 """
 
 from __future__ import annotations
@@ -140,3 +141,47 @@ class ISecondEquation(ABC):
             Production, dilatation and dissipation of ``k``.
         """
         ...
+
+
+@dataclass(frozen=True)
+class EpsilonSourceInputs:
+    """Fields an epsilon source reads, fixed before the epsilon solve.
+
+    Attributes
+    ----------
+    gradient : Tensor
+        ``grad(U)`` of shape ``(cells, 3, 3)``.
+    divergence : Tensor
+        ``div(phi)`` per cell.
+    k : CellField
+        Bounded turbulent kinetic energy.
+    generation : Tensor
+        Production ``G`` of the k equation, wall cells included.
+    nu : Tensor
+        Molecular viscosity per cell.
+    """
+
+    gradient: Float[Tensor, " C 3 3"]
+    divergence: Float[Tensor, " C"]
+    k: CellField
+    generation: Float[Tensor, " C"]
+    nu: Float[Tensor, " C"]
+
+
+class IEpsilonSourceModel(ABC):
+    """Epsilon sources of one k-epsilon closure."""
+
+    @abstractmethod
+    def sources(self, inputs: EpsilonSourceInputs) -> ISourceTerms:
+        """Build the epsilon sources from the fields of this iteration.
+
+        Parameters
+        ----------
+        inputs : EpsilonSourceInputs
+            Fields fixed before the epsilon solve.
+
+        Returns
+        -------
+        ISourceTerms
+            Source matrices of the epsilon equation.
+        """

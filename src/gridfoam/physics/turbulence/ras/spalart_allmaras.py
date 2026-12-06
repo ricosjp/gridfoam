@@ -28,6 +28,7 @@ from gridfoam.meta.term_names import (
     production_name,
 )
 from gridfoam.physics.turbulence._fields import (
+    InletOutletBoundary,
     clamp_and_correct,
     extrapolated,
     require_scalar,
@@ -222,8 +223,9 @@ class SpalartAllmarasTransport(ITurbulenceModel):
         """
         scheme = self.context.scheme
         model = self.config
+        boundary = InletOutletBoundary(phi)
         nu_tilda = clamp_and_correct(
-            require_scalar(state.get(NU_TILDA), NU_TILDA), 0.0, phi
+            require_scalar(state.get(NU_TILDA), NU_TILDA), 0.0, boundary
         )
         distance = require_distance(state.wall_distance, state.nu)
         grad_u = velocity_gradient(velocity, phi, scheme)
@@ -248,6 +250,7 @@ class SpalartAllmarasTransport(ITurbulenceModel):
             gamma,
             NuTildaSourceTerms(production, cross, destruction, deferred),
             floor=0.0,
+            boundary=boundary,
         )
         nu_tilda, record = equation.solve(nu_tilda, solve_pass, time)
         return self.updater.rebuild(
@@ -402,6 +405,7 @@ def _fw(
     cw3 = nu_tilda.new_full((), model.Cw3) ** 6
     length = torch.square(kappa * distance)
     argument = torch.maximum(stilda, small_like(stilda)) * length
+    # OpenFOAM SpalartAllmaras::fw caps r at 10; fw is flat there.
     ratio = torch.minimum(nu_tilda / argument, like_scalar(10.0, nu_tilda))
     g = ratio + cw2 * (torch.pow(ratio, 6) - ratio)
     return g * torch.pow((1.0 + cw3) / (torch.pow(g, 6) + cw3), 1.0 / 6.0)

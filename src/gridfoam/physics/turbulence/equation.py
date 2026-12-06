@@ -10,16 +10,12 @@ differ only in their diffusivity, sources, floor and wall treatment.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import final, override
 
-from gridfoam.boundary.correct import (
-    correct_inlet_outlet,
-)
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
 from gridfoam.equation.interfaces import IEquation
-from gridfoam.equation.weighted import WeightedEquation
+from gridfoam.equation.solve import solve_relaxed, weighted_sum
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.enums import EquationName
@@ -35,7 +31,10 @@ from gridfoam.meta.term_names import (
 )
 from gridfoam.physics.turbulence._fields import clamp_and_correct
 from gridfoam.physics.turbulence._wall import PinnedCells
-from gridfoam.physics.turbulence.interfaces import ISourceTerms
+from gridfoam.physics.turbulence.interfaces import (
+    IFieldBoundary,
+    ISourceTerms,
+)
 
 _STEADY = TimeLevel()
 
@@ -82,9 +81,9 @@ class TurbulenceTransportEquation(IEquation):
         Model-specific sources.
     floor : float
         Lower bound applied after the solve.
-    boundary : callable, optional
-        Boundary update of the field; ``inletOutlet`` correction when
-        omitted.
+    boundary : IFieldBoundary
+        Boundary update of the field, before assembly and after the
+        bound.
     fixed : PinnedCells, optional
         Cells imposed after relaxation, such as epsilon wall cells.
     """
@@ -98,7 +97,7 @@ class TurbulenceTransportEquation(IEquation):
         sources: ISourceTerms,
         *,
         floor: float,
-        boundary: Callable[[CellField], CellField] | None = None,
+        boundary: IFieldBoundary,
         fixed: PinnedCells | None = None,
     ) -> None:
         self._name = name
@@ -134,9 +133,7 @@ class TurbulenceTransportEquation(IEquation):
 
     @override
     def correct(self, field: CellField) -> CellField:
-        if self.boundary is not None:
-            return self.boundary(field)
-        return correct_inlet_outlet(field, self.phi)
+        return self.boundary.correct(field)
 
     @override
     def assemble(
@@ -153,25 +150,6 @@ class TurbulenceTransportEquation(IEquation):
             **self.sources.terms(field),
         }
 
-    def weighted(self) -> WeightedEquation:
-        """Solve path of this equation: weights, wall cells and the bound.
-
-        The solved field is clamped at ``floor`` and its boundary updated;
-        ``fixed`` cells are imposed after relaxation, including rows with
-        a zero diagonal.
-
-        Returns
-        -------
-        WeightedEquation
-            This equation with the case's term weights.
-        """
-        return WeightedEquation(
-            self,
-            self.context.operators,
-            fixed=self.fixed,
-            finish=self.bound,
-        )
-
     def bound(self, field: CellField) -> CellField:
         """Clamp the solved field at ``floor`` and correct its boundary.
 
@@ -185,7 +163,7 @@ class TurbulenceTransportEquation(IEquation):
         CellField
             Bounded field with its boundary corrected.
         """
-        return clamp_and_correct(field, self.floor, self.phi, self.boundary)
+        return clamp_and_correct(field, self.floor, self.boundary)
 
     def solve(
         self,
@@ -193,7 +171,11 @@ class TurbulenceTransportEquation(IEquation):
         solve_pass: SolvePass,
         time: TimeLevel,
     ) -> tuple[CellField, SolveRecord]:
-        """Solve with the case's solvers and this step's history.
+        """Correct, weight, relax and solve, then bound the solution.
+
+        ``fixed`` cells are imposed after relaxation, including rows with
+        a zero diagonal; the solution is clamped at ``floor`` and its
+        boundary updated by :meth:`bound`.
 
         Parameters
         ----------
@@ -212,7 +194,12 @@ class TurbulenceTransportEquation(IEquation):
         record : SolveRecord
             Linear-solve report under the field's name.
         """
-        solved = self.weighted().solve(
-            field, self.context.solution, solve_pass, time
+        field = self.correct(field)
+        matrix = weighted_sum(
+            self.name, self.assemble(field, time), self.context.operators
         )
-        return solved.field, SolveRecord(solved.field.name, solved.performance)
+        solved, performance = solve_relaxed(
+            matrix, field, self.context.solution, solve_pass, fixed=self.fixed
+        )
+        bounded = self.bound(solved)
+        return bounded, SolveRecord(bounded.name, performance)

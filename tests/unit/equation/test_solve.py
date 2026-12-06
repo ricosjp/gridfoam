@@ -53,16 +53,22 @@ def _weighted_diagonal(grid: AxisProjectedGrid) -> Tensor:
     return total.diag
 
 
-def _solved(grid: AxisProjectedGrid) -> Tensor:
-    old = torch.linspace(
+def _old(grid: AxisProjectedGrid) -> Tensor:
+    return torch.linspace(
         0.5, 1.5, grid.num_cells, dtype=grid.dtype, device=grid.device
     )
+
+
+def _solved(
+    grid: AxisProjectedGrid, fixed: tuple[Tensor, Tensor] | None = None
+) -> Tensor:
+    """Solve ``T = old`` cell by cell, with ``fixed`` cells imposed."""
     ones = torch.ones(grid.num_cells, dtype=grid.dtype, device=grid.device)
     matrix = FvMatrix.zeros(grid, ()).sp(ones)
-    matrix = matrix.add_source(grid.cell_volumes * old)
+    matrix = matrix.add_source(grid.cell_volumes * _old(grid))
     field = CellField.zeros(grid, dimless, name=field_name("T"))
     solved, _performance = solve_relaxed(
-        matrix, field, _provider(), SolvePass()
+        matrix, field, _provider(), SolvePass(), fixed=fixed
     )
     return solved.data
 
@@ -104,14 +110,23 @@ class TestNumerics:
     def test_diagonal_solve_returns_source_over_volume(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
-        old = torch.linspace(
-            0.5,
-            1.5,
-            cartesian_grid.num_cells,
+        torch.testing.assert_close(
+            _solved(cartesian_grid), _old(cartesian_grid)
+        )
+
+    def test_fixed_cells_keep_their_values(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        cells = torch.tensor([0, 7], device=cartesian_grid.device)
+        values = torch.tensor(
+            [7.0, 9.0],
             dtype=cartesian_grid.dtype,
             device=cartesian_grid.device,
         )
-        torch.testing.assert_close(_solved(cartesian_grid), old)
+        expected = _old(cartesian_grid).index_put((cells,), values)
+        torch.testing.assert_close(
+            _solved(cartesian_grid, (cells, values)), expected
+        )
 
     @pytest.mark.gpu
     def test_weighted_diagonal_matches_cuda(

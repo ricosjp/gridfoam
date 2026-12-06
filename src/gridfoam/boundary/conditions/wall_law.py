@@ -21,6 +21,13 @@ from torch import Tensor
 
 from gridfoam.utils.safe import rootvsmall_like
 
+_Y_PLUS_SUBLAYER_EDGE = 11.0
+"""Approximate edge of the viscous sublayer, ``y+`` about 11.
+
+It seeds the sublayer-edge solves and, in a cold Spalding solve, marks the
+cells that start from the log law instead of the laminar value.
+"""
+
 
 def y_plus_laminar(*, kappa: float, E: float, like: Tensor) -> Tensor:
     """Intersection of ``u+ = y+`` and the log law ``u+ = ln(E y+)/kappa``.
@@ -39,7 +46,7 @@ def y_plus_laminar(*, kappa: float, E: float, like: Tensor) -> Tensor:
     Tensor
         Scalar ``y+_lam``, about 11.53 for the default constants.
     """
-    value = like.new_full((), 11.0)
+    value = like.new_full((), _Y_PLUS_SUBLAYER_EDGE)
     for _ in range(10):
         value = torch.log(torch.clamp(E * value, min=1.0)) / kappa
     return value
@@ -353,16 +360,12 @@ def y_plus_thermal(
     like: Tensor,
 ) -> Tensor:
     """Thermal sublayer edge ``y+`` of the Jayatilleke wall function."""
-    ypt = like.new_tensor(11.0)
+    ypt = like.new_tensor(_Y_PLUS_SUBLAYER_EDGE)
     for _ in range(10):
         f = ypt - (torch.log(e_coeff * ypt) / kappa + jay) / prat
         df = 1.0 - 1.0 / (ypt * kappa * prat)
         ypt = torch.clamp(ypt - f / df, min=1.0e-6)
     return ypt
-
-
-_Y_PLUS_LAMINAR = 11.0
-"""Laminar ``y+`` above which a cold Spalding solve seeds from the log law."""
 
 
 def _log_law_u_tau(
@@ -408,7 +411,7 @@ def spalding_u_tau(
     floor = rootvsmall_like(speed)
     seed = torch.zeros_like(speed) if nut is None else nut
     ut = torch.sqrt(torch.clamp((seed + nu) * grad, min=0.0))
-    cold = (seed <= 0.0) & (ut * distance / nu > _Y_PLUS_LAMINAR)
+    cold = (seed <= 0.0) & (ut * distance / nu > _Y_PLUS_SUBLAYER_EDGE)
     ut = torch.where(
         cold, _log_law_u_tau(speed, distance, nu, ut, kappa, E), ut
     )

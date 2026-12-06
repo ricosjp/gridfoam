@@ -2,8 +2,8 @@
 
 A :class:`TurbulenceClosure` is the value the registry stores for each
 configuration class. It names the closure's setup metadata, its ``nut``
-formula and the model that solves it, and wires them together; it is the
-only place a concrete turbulence class is chosen.
+formula and the builder of the model that solves it; each closure module
+defines one, so a concrete turbulence class is chosen only there.
 """
 
 from __future__ import annotations

@@ -19,6 +19,7 @@ from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import DK_EFF, K
 from gridfoam.physics.turbulence._fields import (
+    InletOutletBoundary,
     clamp_and_correct,
     extrapolated,
     require_scalar,
@@ -29,7 +30,7 @@ from gridfoam.physics.turbulence._kinematics import (
     velocity_gradient,
 )
 from gridfoam.physics.turbulence._wall import (
-    correct_wall_cells,
+    WallCellBoundary,
     pin_wall_cells,
     wall_generation,
 )
@@ -116,15 +117,13 @@ class TwoEquationTransport(ITurbulenceModel):
         name = second.field
         grad_u = velocity_gradient(velocity, phi, context.scheme)
         # Bound k, evaluate the second field's walls with that k, lag nut.
+        k_boundary = InletOutletBoundary(phi)
         k = clamp_and_correct(
-            require_scalar(state.get(K), K), second.k_floor, phi
+            require_scalar(state.get(K), K), second.k_floor, k_boundary
         )
-
-        def walls(second_field: CellField) -> CellField:
-            return correct_wall_cells(second_field, phi=phi, nu=state.nu, k=k)
-
+        walls = WallCellBoundary(phi, state.nu, k)
         field = clamp_and_correct(
-            require_scalar(state.get(name), name), second.floor, phi, walls
+            require_scalar(state.get(name), name), second.floor, walls
         )
         bounded = state.with_transported({K: k, name: field})
         nut = self.updater.lagged(bounded, velocity, phi, grad_u)
@@ -151,7 +150,7 @@ class TwoEquationTransport(ITurbulenceModel):
             field, nu + terms.second_diffusivity, second.diffusivity
         )
         k_gamma = extrapolated(k, nu + terms.k_diffusivity, DK_EFF)
-        field, fixed = pin_wall_cells(field, phi, nu=state.nu, k=k)
+        field, fixed = pin_wall_cells(field, walls)
         field, field_record = TurbulenceTransportEquation(
             second.equation,
             context,
@@ -169,6 +168,7 @@ class TwoEquationTransport(ITurbulenceModel):
             k_gamma,
             second.k_sources(inputs, field),
             floor=second.k_floor,
+            boundary=k_boundary,
         ).solve(k, solve_pass, time)
         return self.updater.rebuild(
             state,
