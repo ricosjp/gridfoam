@@ -26,12 +26,11 @@ from gridfoam.boundary.correct import (
 )
 from gridfoam.core.fields import CellField, FaceField, require_boundary
 from gridfoam.core.grid.interfaces import IGrid
-from gridfoam.equation.context import SolvePass, SolverContext
+from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
 from gridfoam.equation.interfaces import IEquation
 from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.linalg.performance import SolverPerformance
 from gridfoam.meta.config.property import (
     BoussinesqConfig,
@@ -74,6 +73,8 @@ class RadiationState:
     G: CellField
     qr: FaceField
     gamma: CellField | None = None
+
+_STEADY = TimeLevel()
 
 
 def create_radiation_state(
@@ -175,12 +176,7 @@ class RadiationEquation(IEquation):
         )
 
     def assemble(
-        self,
-        field: CellField,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
+        self, field: CellField, time: TimeLevel = _STEADY
     ) -> dict[TermName, FvMatrix]:
         if field.name != INCIDENT_RADIATION:
             raise ValueError("radiation requires the field name G")

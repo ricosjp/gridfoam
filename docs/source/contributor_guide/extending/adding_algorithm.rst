@@ -41,8 +41,10 @@ linear solvers and the term weights of the case. What changes from step to
 step travels in the state instead: ``CouplingState.memories`` holds the
 Crank–Nicolson histories, and ``state.time_level(time)`` gives the
 ``TimeLevel`` (step width, local time steps and histories) that equation
-solves read. The time archive advances each history once per step; a stage
-that archives its own unknown needs no extra code. The pressure
+solves read. The time archive advances the history of each unknown it
+archived, once per step; a stage that archives its own unknown needs no extra
+code. Histories of fields archived elsewhere, such as user scalars, are
+advanced by their owner. The pressure
 settings that tell the drivers apart (number of correctors, pressure
 relaxation, ``ddtCorr``, SIMPLEC and its floor, final-solver policy) are one
 ``PressureOptions`` value; a new driver adds a factory next to

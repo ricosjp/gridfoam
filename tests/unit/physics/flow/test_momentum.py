@@ -186,7 +186,7 @@ class TestNumerics:
     ) -> None:
         grid = make_grid()
         velocity = _step_ready(_velocity(grid), 0.1)
-        terms = _equation(schemes, grid).assemble(velocity, dt=0.1)
+        terms = _equation(schemes, grid).assemble(velocity, TimeLevel(0.1))
         assert set(terms) == _MOMENTUM_TERMS
 
     def test_equation_identity_selects_the_momentum_weights(
@@ -200,7 +200,7 @@ class TestNumerics:
     ) -> None:
         grid = make_grid()
         velocity = _step_ready(_velocity(grid), dt)
-        terms = _equation(schemes, grid).assemble(velocity, dt=dt)
+        terms = _equation(schemes, grid).assemble(velocity, TimeLevel(dt))
         torch.testing.assert_close(
             terms[ddt_name(FieldName("U"))].D(), grid.cell_volumes / dt
         )

@@ -47,6 +47,7 @@ from gridfoam.fv.interpolate import (
 from gridfoam.fv.matrix import FvMatrix, InternalCoeffs
 from gridfoam.fv.operators.ddt import (
     CrankNicolsonMemory,
+    DdtCorrMemory,
     ddt,
     ddt_corr,
     old_time_levels,
@@ -73,6 +74,7 @@ __all__ = [
     "ILaplacianOperator",
     "IDdtOperator",
     "CrankNicolsonMemory",
+    "DdtCorrMemory",
     "Fvc",
     "Fvm",
     "FvMatrix",

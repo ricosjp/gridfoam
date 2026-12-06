@@ -80,7 +80,7 @@ def _uniform(grid: AxisProjectedGrid, value: float) -> CellField:
 def _source(grid: AxisProjectedGrid) -> Tensor:
     field = _uniform(grid, 1.0).store_old_time(0.1)
     equation = ScalarTransportEquation(_scheme(), _config(), None, 0.0)
-    terms = equation.assemble(field, dt=0.1)
+    terms = equation.assemble(field, TimeLevel(0.1))
     return terms[source_name(field_name("T"))].source
 
 
@@ -132,7 +132,7 @@ class TestNumerics:
         grid = make_grid()
         field = _uniform(grid, 2.0).store_old_time(0.1)
         equation = ScalarTransportEquation(_scheme(), _config(), None, 0.0)
-        terms = equation.assemble(field, dt=0.1)
+        terms = equation.assemble(field, TimeLevel(0.1))
         label = field_name("T")
         volume = grid.cell_volumes
         torch.testing.assert_close(

@@ -21,11 +21,11 @@ from gridfoam.boundary.correct import (
 )
 from gridfoam.core.fields import CellField, FaceField, require_boundary
 from gridfoam.core.grid.interfaces import IGrid
+from gridfoam.equation.context import TimeLevel
 from gridfoam.equation.interfaces import IEquation
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.interpolate.weights import linear_face_values
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.meta.config.property import BoussinesqConfig
 from gridfoam.meta.enums import (
     BoundaryKind,
@@ -58,6 +58,8 @@ from gridfoam.utils.dimensions import (
     dimViscosity,
     dimVolumetricFlux,
 )
+
+_STEADY = TimeLevel()
 
 
 def refresh_alphat(
@@ -162,12 +164,7 @@ class TemperatureEquation(IEquation):
         )
 
     def assemble(
-        self,
-        field: CellField,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
+        self, field: CellField, time: TimeLevel = _STEADY
     ) -> dict[TermName, FvMatrix]:
         if field.name != TEMPERATURE:
             raise ValueError("temperature requires the field name T")
@@ -182,9 +179,7 @@ class TemperatureEquation(IEquation):
         # ddt(T) + div(phi,T) - laplacian(alphaEff,T) = radiation source.
         fvm = scheme.fvm
         terms = {
-            ddt_name(TEMPERATURE): fvm.ddt(
-                field, dt, r_delta_t=r_delta_t, memory=memory
-            ),
+            ddt_name(TEMPERATURE): time.ddt(fvm, field),
             div_name(TEMPERATURE): fvm.div(phi, field),
             laplacian_name(TEMPERATURE, ALPHA_EFF): -fvm.laplacian(
                 alpha, field

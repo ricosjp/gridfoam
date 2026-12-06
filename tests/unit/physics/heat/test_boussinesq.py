@@ -421,7 +421,9 @@ class TestNumerics:
         equation = TemperatureEquation(
             schemes, _phi(grid), uniform_viscosity(grid, 1.0), None, _heat()
         )
-        terms = equation.assemble(_uniform_t(grid).store_old_time(0.1), dt=0.1)
+        terms = equation.assemble(
+            _uniform_t(grid).store_old_time(0.1), TimeLevel(0.1)
+        )
         assert equation.name is EquationName.TEMPERATURE
         assert set(terms) == {
             ddt_name(FieldName("T")),

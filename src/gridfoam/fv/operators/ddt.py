@@ -77,53 +77,31 @@ OLD_TIME_LEVELS: Mapping[DdtScheme, int] = MappingProxyType(
 """``old_time`` depth read by each ``ddtSchemes`` entry."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class CrankNicolsonMemory:
     """Stored ``ddt0`` history of one Crank-Nicolson unknown.
 
-    OpenFOAM keeps these on the object registry and updates each once per
-    time index. Here the history is a value: after ``store_old_time``,
-    :meth:`advance` (and :meth:`advance_flux` for ``ddtCorr``) returns the
-    history of the new step, and every ``ddt`` and ``ddt_corr`` call of
-    that step only reads it. ``ddt0`` and ``steps`` belong to ``fvm::ddt``.
-    ``corr_ddt0``, ``corr_dphi0`` and ``corr_steps`` belong to
-    ``fvc::ddtCorr``. The first step (``steps == 1``) is Euler. The next
-    step blends with the first-order derivative. Later steps use the
-    off-centred derivative from the previous step.
+    OpenFOAM keeps it on the object registry and updates it once per time
+    index. Here the history is a value: after ``store_old_time``,
+    :meth:`advance` returns the history of the new step, and every
+    ``ddt`` call of that step only reads it. The first step
+    (``steps == 1``) is Euler. The next step blends with the first-order
+    derivative. Later steps use the off-centred derivative from the
+    previous step.
 
     Attributes
     ----------
     ddt0 : Tensor or None
         Previous time derivative of the volume field, ``[C, *s]``.
     steps : int
-        Number of time steps the ``ddt`` history was advanced.
-    corr_ddt0 : Tensor or None
-        Previous derivative of the cell velocity.
-    corr_dphi0 : FaceField or None
-        Previous derivative of the face flux, including the boundary.
-    corr_ub : FaceField or None
-        Previous derivative of the boundary velocity.
-    corr_steps : int
-        Number of time steps the ``ddtCorr`` history was advanced.
+        Number of time steps the history was advanced.
     old : CellField or None
-        ``old_time`` snapshot the ``ddt`` history was advanced for.
-    corr_old : tuple of CellField and FaceField, or None
-        ``old_time`` snapshots of velocity and flux the ``ddtCorr``
-        history was advanced for.
+        ``old_time`` snapshot the history was advanced for.
     """
 
     ddt0: Float[Tensor, " C *s"] | None = None
     steps: int = 0
-    corr_ddt0: Float[Tensor, " C 3"] | None = None
-    corr_dphi0: FaceField | None = None
-    corr_ub: FaceField | None = None
-    corr_steps: int = 0
-    old: CellField | None = dataclass_field(
-        default=None, repr=False, compare=False
-    )
-    corr_old: tuple[CellField, FaceField] | None = dataclass_field(
-        default=None, repr=False, compare=False
-    )
+    old: CellField | None = dataclass_field(default=None, repr=False)
 
     def advance(self, field: CellField, oc_coeff: float) -> CrankNicolsonMemory:
         """History of the step whose old level ``field`` has just stored.
@@ -138,31 +116,67 @@ class CrankNicolsonMemory:
         Returns
         -------
         CrankNicolsonMemory
-            This history with ``ddt0`` and ``steps`` of the new step, or
-            this history itself when it was already advanced for
-            ``field.old_time``.
+            This history with ``ddt0`` and ``steps`` of the new step.
 
         Raises
         ------
         ValueError
-            ``field`` has no old level, or ``oc_coeff`` is out of range.
+            ``field`` has no old level, the history was already advanced
+            for ``field.old_time``, or ``oc_coeff`` is out of range.
         """
         _off_centre_scale(oc_coeff)
         old = field.old_time
         if old is None:
             raise ValueError("CrankNicolson history needs store_old_time")
         if self.old is old:
-            return self
+            raise ValueError(
+                "CrankNicolson history was already advanced for this "
+                "old level; store_old_time first"
+            )
         older = None if old.old_time is None else old.old_time.data
         derivative = _cn_old_derivative(
             old.data, older, field.delta_t0, self.ddt0, self.steps, oc_coeff
         )
         return replace(self, ddt0=derivative, steps=self.steps + 1, old=old)
 
-    def advance_flux(
+
+@dataclass(frozen=True, eq=False)
+class DdtCorrMemory:
+    """Stored history of the Crank-Nicolson ``ddtCorr`` of ``U`` and ``phi``.
+
+    The flux counterpart of :class:`CrankNicolsonMemory`, kept apart
+    because only the velocity has it and ``fvc::ddtCorr`` advances it
+    from both ``U`` and ``phi``. After ``store_old_time`` on both,
+    :meth:`advance` returns the history of the new step, and every
+    ``ddt_corr`` call of that step only reads it.
+
+    Attributes
+    ----------
+    ddt0 : Tensor or None
+        Previous derivative of the cell velocity, ``[C, 3]``.
+    dphi0 : FaceField or None
+        Previous derivative of the face flux, including the boundary.
+    ub : FaceField or None
+        Previous derivative of the boundary velocity.
+    steps : int
+        Number of time steps the history was advanced.
+    old : tuple of CellField and FaceField, or None
+        ``old_time`` snapshots of velocity and flux the history was
+        advanced for.
+    """
+
+    ddt0: Float[Tensor, " C 3"] | None = None
+    dphi0: FaceField | None = None
+    ub: FaceField | None = None
+    steps: int = 0
+    old: tuple[CellField, FaceField] | None = dataclass_field(
+        default=None, repr=False
+    )
+
+    def advance(
         self, velocity: CellField, phi: FaceField, oc_coeff: float
-    ) -> CrankNicolsonMemory:
-        """``ddtCorr`` history of the step just stored on ``U`` and ``phi``.
+    ) -> DdtCorrMemory:
+        """History of the step just stored on ``U`` and ``phi``.
 
         Parameters
         ----------
@@ -175,24 +189,26 @@ class CrankNicolsonMemory:
 
         Returns
         -------
-        CrankNicolsonMemory
-            This history with the ``corr_*`` entries of the new step, or
-            this history itself when it was already advanced for these
-            old levels.
+        DdtCorrMemory
+            This history with the derivatives of the new step.
 
         Raises
         ------
         ValueError
-            The old levels are missing or out of step.
+            The old levels are missing or out of step, or the history was
+            already advanced for them.
         """
         _off_centre_scale(oc_coeff)
         velocity0, phi0 = velocity.old_time, phi.old_time
         if velocity0 is None or phi0 is None:
             raise ValueError("ddtCorr requires store_old_time on U and phi")
-        if self.corr_old is not None and (
-            self.corr_old[0] is velocity0 and self.corr_old[1] is phi0
+        if self.old is not None and (
+            self.old[0] is velocity0 or self.old[1] is phi0
         ):
-            return self
+            raise ValueError(
+                "ddtCorr history was already advanced for these old "
+                "levels; store_old_time first"
+            )
         dt0, phi_dt0 = velocity.delta_t0, phi.delta_t0
         older = velocity0.old_time
         older_phi = phi0.old_time
@@ -203,20 +219,19 @@ class CrankNicolsonMemory:
             raise ValueError(
                 "CrankNicolson ddtCorr needs synchronised U/phi history"
             )
-        steps = self.corr_steps
-        return replace(
-            self,
-            corr_ddt0=_cn_old_derivative(
-                velocity0.data, older_u, dt0, self.corr_ddt0, steps, oc_coeff
+        steps = self.steps
+        return DdtCorrMemory(
+            ddt0=_cn_old_derivative(
+                velocity0.data, older_u, dt0, self.ddt0, steps, oc_coeff
             ),
-            corr_dphi0=_cn_face(
-                phi0, older_phi, phi_dt0, self.corr_dphi0, steps, oc_coeff
+            dphi0=_cn_face(
+                phi0, older_phi, phi_dt0, self.dphi0, steps, oc_coeff
             ),
-            corr_ub=_cn_boundary_velocity(
-                velocity0, older, dt0, self.corr_ub, steps, oc_coeff
+            ub=_cn_boundary_velocity(
+                velocity0, older, dt0, self.ub, steps, oc_coeff
             ),
-            corr_steps=steps + 1,
-            corr_old=(velocity0, phi0),
+            steps=steps + 1,
+            old=(velocity0, phi0),
         )
 
 
@@ -303,7 +318,7 @@ class TimeDerivative(IDdtOperator):
         dt: float,
         *,
         r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
+        memory: DdtCorrMemory | None = None,
     ) -> FaceField:
         scheme, oc_coeff = self.scheme, self.oc_coeff
         _assert_positive_dt(dt)
@@ -411,7 +426,7 @@ def ddt_corr(
     *,
     oc_coeff: float = 1.0,
     r_delta_t: Float[Tensor, " C"] | CellField | None = None,
-    memory: CrankNicolsonMemory | None = None,
+    memory: DdtCorrMemory | None = None,
 ) -> FaceField:
     """Face flux correction that keeps ``phi`` consistent with ``ddt(U)``.
 
@@ -421,7 +436,7 @@ def ddt_corr(
     ``r_delta_t``.  ``CrankNicolson`` uses the same coupling on
     ``(rDt phi0 + offCentre(dphidt0)) - (rDt U0 + offCentre(ddt0))_f · Sf``
     and reads those derivatives from ``memory``, advanced with
-    :meth:`CrankNicolsonMemory.advance_flux`.  ``steadyState`` is zero.
+    :meth:`DdtCorrMemory.advance`.  ``steadyState`` is zero.
     The old velocity and flux are ``U.old_time`` and ``phi.old_time``.
     Internal faces interpolate the cell velocity.  Boundary faces use
     the stored boundary velocity, including ``offCentre(ddt0)`` for
@@ -444,9 +459,9 @@ def ddt_corr(
         Crank-Nicolson off-centering coefficient in ``[0, 1]``.
     r_delta_t : Tensor or CellField, optional
         Reciprocal local time step, one value per cell.
-    memory : CrankNicolsonMemory, optional
-        Required for Crank-Nicolson: the velocity history advanced for
-        this step's ``old_time`` of ``U`` and ``phi``.
+    memory : DdtCorrMemory, optional
+        Required for Crank-Nicolson: the ``ddtCorr`` history advanced
+        for this step's ``old_time`` of ``U`` and ``phi``.
 
     Returns
     -------
@@ -646,30 +661,26 @@ def _cn_corr(
     phi0: FaceField,
     dt: float,
     oc_coeff: float,
-    memory: CrankNicolsonMemory | None,
+    memory: DdtCorrMemory | None,
 ) -> FaceField:
     """Crank-Nicolson flux difference, including boundary ``offCentre``."""
     if memory is None:
-        raise ValueError("CrankNicolson ddtCorr requires the velocity history")
-    if memory.corr_old is None or (
-        memory.corr_old[0] is not velocity0 or memory.corr_old[1] is not phi0
+        raise ValueError("CrankNicolson ddtCorr requires its history")
+    if memory.old is None or (
+        memory.old[0] is not velocity0 or memory.old[1] is not phi0
     ):
         raise ValueError(
             "CrankNicolson ddtCorr history was not advanced after "
             "store_old_time"
         )
     scale = _off_centre_scale(oc_coeff)
-    updated_u, updated_phi, updated_ub = (
-        memory.corr_ddt0,
-        memory.corr_dphi0,
-        memory.corr_ub,
-    )
+    updated_u, updated_phi, updated_ub = memory.ddt0, memory.dphi0, memory.ub
     assert (
         updated_u is not None
         and updated_phi is not None
         and updated_ub is not None
     )
-    r_dt = (1.0 if memory.corr_steps == 1 else 1.0 + oc_coeff) / dt
+    r_dt = (1.0 if memory.steps == 1 else 1.0 + oc_coeff) / dt
     cell = r_dt * velocity0.data + scale * updated_u
     phi_face = _cn_weighted_sum(phi0, updated_phi, r_dt, scale)
     boundary = _boundary_velocity(velocity0)

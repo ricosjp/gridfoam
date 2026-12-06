@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import pytest
+import torch
+from tests.helpers.fields import linear_scalar_field
+from tests.helpers.grids import make_grid
 
 from gridfoam.equation.context import SolverContext, TimeLevel
 from gridfoam.fv.discretization import FvDiscretization
@@ -12,11 +15,11 @@ from gridfoam.meta.config import FvSchemesConfig, FvSolutionConfig
 from gridfoam.meta.field_names import TEMPERATURE, VELOCITY
 
 
-def _scheme() -> FvDiscretization:
+def _scheme(ddt: str = "Euler") -> FvDiscretization:
     return FvDiscretization(
         FvSchemesConfig.model_validate(
             {
-                "ddtSchemes": {"default": "Euler"},
+                "ddtSchemes": {"default": ddt},
                 "gradSchemes": {"default": "Gauss linear"},
                 "divSchemes": {"default": "Gauss linear"},
                 "laplacianSchemes": {"default": "Gauss linear corrected"},
@@ -48,6 +51,21 @@ class TestNumerics:
         assert time.r_delta_t is None
         with pytest.raises(TypeError):
             time.memories[VELOCITY] = CrankNicolsonMemory()  # type: ignore[index]
+
+    def test_ddt_reads_the_history_of_the_unknown(self) -> None:
+        grid = make_grid()
+        field = linear_scalar_field(grid).with_name(TEMPERATURE)
+        archived = field.store_old_time(0.1, levels=2)
+        steady = TimeLevel().ddt(_scheme().fvm, archived)
+        torch.testing.assert_close(steady.diag, torch.zeros_like(steady.diag))
+        euler = TimeLevel(0.1).ddt(_scheme().fvm, archived)
+        torch.testing.assert_close(euler.diag, grid.cell_volumes / 0.1)
+        scheme = _scheme("CrankNicolson 0.9")
+        with pytest.raises(ValueError, match="history of its unknown"):
+            TimeLevel(0.1).ddt(scheme.fvm, archived)
+        memories = {TEMPERATURE: CrankNicolsonMemory().advance(archived, 0.9)}
+        cn = TimeLevel(0.1, memories=memories).ddt(scheme.fvm, archived)
+        torch.testing.assert_close(cn.diag, euler.diag)
 
     def test_defaults_are_empty_and_read_only(self) -> None:
         context = SolverContext(_scheme(), _solution())

@@ -10,16 +10,13 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
-
-from torch import Tensor
 
 from gridfoam.core.fields.cell import CellField
+from gridfoam.equation.context import TimeLevel
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.meta.term_names import EquationKey, TermName
 
-if TYPE_CHECKING:
-    from gridfoam.fv.operators.ddt import CrankNicolsonMemory
+_STEADY = TimeLevel()
 
 
 class IEquation(ABC):
@@ -49,29 +46,22 @@ class IEquation(ABC):
 
     @abstractmethod
     def assemble(
-        self,
-        field: CellField,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
+        self, field: CellField, time: TimeLevel = _STEADY
     ) -> Mapping[TermName, FvMatrix]:
         """Return unweighted matrices with signs as written in the equation.
 
         ``field`` must have corrected boundary coefficients. Term keys
         select this equation's operator weights. Each matrix stores a
-        volume-integrated contribution. ``dt=None`` omits transient terms.
+        volume-integrated contribution. A steady ``time`` (``dt=None``)
+        gives a zero transient term.
 
         Parameters
         ----------
         field : CellField
             Unknown with corrected boundary coefficients.
-        dt : float, optional
-            Current time-step width, or ``None`` to omit transient terms.
-        r_delta_t : Tensor or CellField, optional
-            Cell-wise inverse time steps for ``localEuler``.
-        memory : CrankNicolsonMemory, optional
-            Persistent derivative history for this equation.
+        time : TimeLevel, optional
+            Step width, local time steps and histories, applied with
+            :meth:`TimeLevel.ddt`. The default is steady.
 
         Returns
         -------

@@ -136,7 +136,7 @@ class TestNumerics:
     ) -> None:
         equation, field = build(schemes, grid, temperature)
         names = equation.assemble(
-            equation.correct(field.store_old_time(1.0)), dt=1.0
+            equation.correct(field.store_old_time(1.0)), TimeLevel(1.0)
         )
         weights = unit_weights(equation.name, names)
         if dt is not None:

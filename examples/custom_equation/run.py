@@ -27,12 +27,12 @@ from matplotlib.tri import Triangulation
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.grid.interfaces import IGrid
+from gridfoam.equation.context import TimeLevel
 from gridfoam.equation.interfaces import IEquation
 from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv import FvDiscretization
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.io import (
     export_snapshots,
     start_snapshot_series,
@@ -63,6 +63,8 @@ from gridfoam.runner.fields import create_fields
 _CASE = Path("examples/custom_equation/case.yaml")
 _PLOT = Path("examples/custom_equation/plots/solution.png")
 _EMPTY = (DomainBoundaryPatch.Z_MINUS, DomainBoundaryPatch.Z_PLUS)
+
+_STEADY = TimeLevel()
 
 
 class PoissonEquation(IEquation):
@@ -109,12 +111,7 @@ class PoissonEquation(IEquation):
         return correct_boundary(field)
 
     def assemble(
-        self,
-        field: CellField,
-        *,
-        dt: float | None = None,
-        r_delta_t: torch.Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
+        self, field: CellField, time: TimeLevel = _STEADY
     ) -> dict[TermName, FvMatrix]:
         """Assemble ``-laplacian(gamma, psi)`` and the manufactured source.
 
@@ -122,11 +119,7 @@ class PoissonEquation(IEquation):
         ----------
         field : CellField
             Scalar unknown named by this equation's configuration.
-        dt : float, optional
-            Ignored. This equation is steady.
-        r_delta_t : Tensor or CellField, optional
-            Ignored. This equation is steady.
-        memory : CrankNicolsonMemory, optional
+        time : TimeLevel, optional
             Ignored. This equation is steady.
 
         Returns
@@ -140,7 +133,7 @@ class PoissonEquation(IEquation):
             A time derivative was requested, or ``field`` is not the
             configured scalar unknown.
         """
-        if dt is not None or r_delta_t is not None or memory is not None:
+        if time.dt is not None:
             raise ValueError(f"{self.spec.name} has no time derivative")
         label = field_name(self.spec.field)
         if field.name != label:

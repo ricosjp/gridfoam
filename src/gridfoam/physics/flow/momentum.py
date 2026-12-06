@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from torch import Tensor
-
 from gridfoam.boundary.correct import correct_inlet_outlet
 from gridfoam.core.fields import CellField, FaceField
+from gridfoam.equation.context import TimeLevel
 from gridfoam.equation.interfaces import IEquation
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import NU_EFF, VELOCITY
 from gridfoam.meta.term_names import (
@@ -26,6 +24,8 @@ from gridfoam.utils.dimensions import (
     dimViscosity,
     dimVolumetricFlux,
 )
+
+_STEADY = TimeLevel()
 
 
 class MomentumEquation(IEquation):
@@ -50,12 +50,7 @@ class MomentumEquation(IEquation):
         return correct_inlet_outlet(field, self.phi)
 
     def assemble(
-        self,
-        field: CellField,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
+        self, field: CellField, time: TimeLevel = _STEADY
     ) -> dict[TermName, FvMatrix]:
         """Assemble the pressure-free momentum operator directly.
 
@@ -71,12 +66,9 @@ class MomentumEquation(IEquation):
         ----------
         field : CellField
             Velocity unknown, which must be named ``U``.
-        dt : float, optional
-            Time-step width passed to ``ddt``, or ``None`` to omit it.
-        r_delta_t : Tensor or CellField, optional
-            Cell-wise inverse time steps for ``localEuler``.
-        memory : CrankNicolsonMemory, optional
-            Persistent derivative history for ``ddt``.
+        time : TimeLevel, optional
+            Step width, local time steps and history of ``ddt``; the
+            default steady level omits it.
 
         Returns
         -------
@@ -98,9 +90,7 @@ class MomentumEquation(IEquation):
         field = velocity
         fvm = scheme.fvm
         return {
-            ddt_name(VELOCITY): fvm.ddt(
-                field, dt, r_delta_t=r_delta_t, memory=memory
-            ),
+            ddt_name(VELOCITY): time.ddt(fvm, field),
             div_name(VELOCITY): fvm.div(phi, field),
             laplacian_name(VELOCITY, NU_EFF): -fvm.laplacian(nu_eff, field),
             stress_divergence_name(VELOCITY): -viscous_stress_divergence(

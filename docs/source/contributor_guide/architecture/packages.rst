@@ -33,7 +33,8 @@ solver selection, residual records, and the implicit adjoint of a linear solve.
 
 ``equation`` composes term matrices and manages relaxation and solving.
 ``IEquation`` is the interface for an equation: it corrects its unknown and
-assembles named term matrices. ``WeightedEquation`` holds one, applies the
+assembles named term matrices from a ``TimeLevel``, whose ``ddt`` method
+applies the step width, local time steps and history of the unknown. ``WeightedEquation`` holds one, applies the
 operator weights, relaxes and calls the configured linear solver.
 
 Physics and coupling

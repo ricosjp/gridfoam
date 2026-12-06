@@ -14,8 +14,6 @@ from collections.abc import Callable
 from functools import partial
 from typing import final, override
 
-from torch import Tensor
-
 from gridfoam.boundary.correct import (
     correct_inlet_outlet,
 )
@@ -24,7 +22,6 @@ from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
 from gridfoam.equation.interfaces import IEquation
 from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import (
@@ -40,6 +37,8 @@ from gridfoam.meta.term_names import (
 from gridfoam.physics.turbulence._fields import clamp_and_correct
 from gridfoam.physics.turbulence._wall import PinnedCells
 from gridfoam.physics.turbulence.interfaces import ISourceTerms
+
+_STEADY = TimeLevel()
 
 
 def transport_term_names(
@@ -142,19 +141,12 @@ class TurbulenceTransportEquation(IEquation):
 
     @override
     def assemble(
-        self,
-        field: CellField,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
+        self, field: CellField, time: TimeLevel = _STEADY
     ) -> dict[TermName, FvMatrix]:
         fvm = self.context.scheme.fvm
         gamma = self.diffusivity
         return {
-            ddt_name(field.name): fvm.ddt(
-                field, dt, r_delta_t=r_delta_t, memory=memory
-            ),
+            ddt_name(field.name): time.ddt(fvm, field),
             div_name(field.name): fvm.div(self.phi, field),
             laplacian_name(field.name, gamma.name): -fvm.laplacian(
                 gamma, field

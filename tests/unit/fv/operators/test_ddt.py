@@ -24,6 +24,7 @@ from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.fv.operators.ddt import (
     CrankNicolsonMemory,
+    DdtCorrMemory,
     ddt,
     ddt_corr,
     old_time_levels,
@@ -279,9 +280,41 @@ class TestNumerics:
         advanced = start.advance(field, 0.9)
         assert start.steps == 0
         assert advanced.steps == 1
-        assert advanced.advance(field, 0.9) is advanced
+        with pytest.raises(ValueError, match="already advanced"):
+            advanced.advance(field, 0.9)
         later = field.store_old_time(0.2, levels=2)
         assert advanced.advance(later, 0.9).steps == 2
+
+    def test_ddt_corr_history_is_read_after_one_advance(self) -> None:
+        grid = make_grid()
+        velocity = _unit_velocity(grid).store_old_time(0.1)
+        phi = flux(velocity).store_old_time(0.1)
+        with pytest.raises(ValueError, match="requires its history"):
+            ddt_corr(velocity, phi, 0.1, DdtScheme.CRANK_NICOLSON)
+        memory = DdtCorrMemory().advance(velocity, phi, 0.9)
+        assert memory.steps == 1
+        with pytest.raises(ValueError, match="already advanced"):
+            memory.advance(velocity, phi, 0.9)
+        correction = ddt_corr(
+            velocity,
+            phi,
+            0.1,
+            DdtScheme.CRANK_NICOLSON,
+            oc_coeff=0.9,
+            memory=memory,
+        ).single
+        # The first Crank-Nicolson step is Euler.
+        torch.testing.assert_close(correction, _correction(grid))
+        later = velocity.store_old_time(0.1)
+        with pytest.raises(ValueError, match="not advanced"):
+            ddt_corr(
+                later,
+                phi.store_old_time(0.1),
+                0.1,
+                DdtScheme.CRANK_NICOLSON,
+                oc_coeff=0.9,
+                memory=memory,
+            )
 
     def test_steady_state_is_zero(
         self, cartesian_grid: AxisProjectedGrid

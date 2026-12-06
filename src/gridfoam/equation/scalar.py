@@ -2,18 +2,16 @@
 
 from __future__ import annotations
 
-from torch import Tensor
-
 from gridfoam.boundary.conditions.interfaces import BoundaryInputs
 from gridfoam.boundary.correct import (
     correct_coupled_boundary,
 )
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
+from gridfoam.equation.context import TimeLevel
 from gridfoam.equation.interfaces import IEquation
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.meta.config.user_defined_eq import ScalarTransportConfig
 from gridfoam.meta.field_names import field_name
 from gridfoam.meta.term_names import (
@@ -25,13 +23,15 @@ from gridfoam.meta.term_names import (
     source_name,
 )
 
+_STEADY = TimeLevel()
+
 
 class ScalarTransportEquation(IEquation):
     """``ddt(psi) + div(flux, psi) - laplacian(gamma, psi) = Su``.
 
     ``name`` is the configuration name and selects operator weights.
     The linear solver and relaxation are selected by ``field.name``.
-    A steady equation, or a solve with ``dt=None``, omits ``ddt``.
+    A steady equation, or a steady ``TimeLevel``, omits ``ddt``.
     ``flux=None`` omits convection.
     """
 
@@ -78,12 +78,7 @@ class ScalarTransportEquation(IEquation):
         return correct_coupled_boundary(field, BoundaryInputs(phi=self.flux))
 
     def assemble(
-        self,
-        field: CellField,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
+        self, field: CellField, time: TimeLevel = _STEADY
     ) -> dict[TermName, FvMatrix]:
         """Assemble unweighted ``ddt``, ``div``, ``laplacian`` and source.
 
@@ -91,13 +86,9 @@ class ScalarTransportEquation(IEquation):
         ----------
         field : CellField
             Scalar unknown named by this equation's configuration.
-        dt : float, optional
-            Time-step width, ignored when the equation is steady or this
-            is ``None``.
-        r_delta_t : Tensor or CellField, optional
-            Cell-wise inverse time steps for ``localEuler``.
-        memory : CrankNicolsonMemory, optional
-            Persistent derivative history for ``ddt``.
+        time : TimeLevel, optional
+            Step width, local time steps and history of ``ddt``, ignored
+            when the equation is steady or ``time.dt`` is ``None``.
 
         Returns
         -------
@@ -118,10 +109,8 @@ class ScalarTransportEquation(IEquation):
             raise ValueError(f"{label}: scalar transport requires a scalar")
         terms: dict[TermName, FvMatrix] = {}
         fvm = self.scheme.fvm
-        if self.config.is_transient and dt is not None:
-            terms[ddt_name(label)] = fvm.ddt(
-                field, dt, r_delta_t=r_delta_t, memory=memory
-            )
+        if self.config.is_transient and time.dt is not None:
+            terms[ddt_name(label)] = time.ddt(fvm, field)
         flux = self.flux
         if flux is not None and self.config.flux is not None:
             terms[div_name(label, field_name(self.config.flux))] = fvm.div(

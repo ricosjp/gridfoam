@@ -19,11 +19,11 @@ from gridfoam.boundary.conditions.wall import (
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
+from gridfoam.equation.context import TimeLevel
 from gridfoam.equation.interfaces import IEquation
 from gridfoam.equation.weighted import FixedCells, WeightedEquation
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.fv.operators.flux import flux
 from gridfoam.linalg.performance import SolverPerformance
 from gridfoam.linalg.solver_provider import SolverProvider
@@ -65,6 +65,8 @@ if TYPE_CHECKING:
 DTYPE = torch.float64
 SOURCE = TermName("source")
 SINK = TermName("sink")
+
+_STEADY = TimeLevel()
 
 
 def _eps_wall(flow: ShearFlow, value: float = 1.0) -> CellField:
@@ -118,12 +120,7 @@ class _Terms(IEquation):
 
     @override
     def assemble(
-        self,
-        field: CellField,
-        *,
-        dt: float | None = None,
-        r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
+        self, field: CellField, time: TimeLevel = _STEADY
     ) -> dict[TermName, FvMatrix]:
         return self.terms
 

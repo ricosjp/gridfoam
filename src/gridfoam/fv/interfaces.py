@@ -23,7 +23,7 @@ from gridfoam.meta.config.scheme_lines import (
 )
 
 if TYPE_CHECKING:
-    from gridfoam.fv.operators.ddt import CrankNicolsonMemory
+    from gridfoam.fv.operators.ddt import CrankNicolsonMemory, DdtCorrMemory
 
 
 class IGradOperator(ABC):
@@ -209,7 +209,7 @@ class IDdtOperator(ABC):
 
         ``field.old_time`` supplies the required history. ``dt`` is the
         current step width. Local Euler uses cell-wise inverse time steps
-        from ``r_delta_t``; Crank-Nicolson updates ``memory`` when supplied.
+        from ``r_delta_t``; Crank-Nicolson reads ``memory``.
         Matrix sources have units ``[field] * volume / time``.
 
         Parameters
@@ -221,7 +221,7 @@ class IDdtOperator(ABC):
         r_delta_t : Tensor or CellField, optional
             Cell-wise inverse time steps used by local Euler.
         memory : CrankNicolsonMemory, optional
-            State updated by Crank-Nicolson when supplied.
+            History read by Crank-Nicolson.
 
         Returns
         -------
@@ -239,7 +239,7 @@ class IDdtOperator(ABC):
         dt: float,
         *,
         r_delta_t: Tensor | CellField | None = None,
-        memory: CrankNicolsonMemory | None = None,
+        memory: DdtCorrMemory | None = None,
     ) -> FaceField:
         """Return the time correction from archived velocity and face flux.
 
@@ -257,8 +257,8 @@ class IDdtOperator(ABC):
             Current step width.
         r_delta_t : Tensor or CellField, optional
             Cell-wise inverse time steps used by local Euler.
-        memory : CrankNicolsonMemory, optional
-            Archived state used by Crank-Nicolson.
+        memory : DdtCorrMemory, optional
+            ``ddtCorr`` history read by Crank-Nicolson.
 
         Returns
         -------

@@ -15,7 +15,7 @@ from torch import Tensor
 
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.equation.context import TimeLevel
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
+from gridfoam.fv.operators.ddt import CrankNicolsonMemory, DdtCorrMemory
 from gridfoam.meta.field_names import FieldName
 from gridfoam.physics.turbulence.state import TurbulenceState
 
@@ -50,6 +50,9 @@ class CouplingState:
     memories : mapping of FieldName to CrankNicolsonMemory
         Crank-Nicolson histories keyed by the unknown's name. The time
         archive advances them once per step; solves only read them.
+    ddt_corr : DdtCorrMemory or None
+        Crank-Nicolson ``ddtCorr`` history of ``U`` and ``phi``, created
+        by the time archive on the first step that needs it.
     """
 
     velocity: CellField
@@ -66,6 +69,7 @@ class CouplingState:
     memories: Mapping[FieldName, CrankNicolsonMemory] = field(
         default_factory=lambda: MappingProxyType({})
     )
+    ddt_corr: DdtCorrMemory | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "fields", MappingProxyType(dict(self.fields)))
@@ -87,7 +91,9 @@ class CouplingState:
         TimeLevel
             ``time.dt``, ``time.r_delta_t`` and this state's histories.
         """
-        return TimeLevel(time.dt, time.r_delta_t, self.memories)
+        return TimeLevel(
+            time.dt, time.r_delta_t, self.memories, self.ddt_corr
+        )
 
     def with_fields(
         self, updates: Mapping[FieldName, CellField]

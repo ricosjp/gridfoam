@@ -45,6 +45,7 @@ def transfer_simulation(case: Simulation) -> None:
         algorithm=None,
         turbulence_state=None,
         memories={name: CrankNicolsonMemory() for name in case.memories},
+        ddt_corr_memory=None,
         initial_residuals=None,
     )
     initialise_models(candidate, previous_nu=fields.get(NU))
@@ -52,4 +53,5 @@ def transfer_simulation(case: Simulation) -> None:
     case.algorithm = candidate.algorithm
     case.turbulence_state = candidate.turbulence_state
     case.memories = candidate.memories
+    case.ddt_corr_memory = None
     case.initial_residuals = None

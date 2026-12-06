@@ -34,7 +34,7 @@ from gridfoam.equation.solve import find_relaxation_factor
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.interpolate import interpolate
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
+from gridfoam.fv.operators.ddt import DdtCorrMemory
 from gridfoam.fv.operators.div import gauss_div
 from gridfoam.fv.operators.flux import flux
 from gridfoam.fv.operators.laplacian import boundary_flux
@@ -303,7 +303,7 @@ class PressureCorrector(IPressureCorrector):
                 context.scheme,
                 time.dt,
                 r_delta_t=time.r_delta_t,
-                memory=time.memory(velocity.name or VELOCITY),
+                memory=time.ddt_corr,
             )
         if context.solution.adjust_phi:
             phi_hby_a, _closed = adjust_phi(phi_hby_a, velocity, pressure)
@@ -486,7 +486,7 @@ def _add_ddt_corr(
     dt: float,
     *,
     r_delta_t: Float[Tensor, " C"] | CellField | None,
-    memory: CrankNicolsonMemory | None,
+    memory: DdtCorrMemory | None,
 ) -> FaceField:
     """``phiHbyA += interpolate(rAU) * ddtCorr(U, phi)``."""
     selected = scheme.ddt_scheme(velocity.name or VELOCITY)

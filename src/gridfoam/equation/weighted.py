@@ -8,7 +8,7 @@ shares: weight and sum the terms, relax, impose fixed cells and solve.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import final
 
 from jaxtyping import Float, Int
@@ -21,7 +21,7 @@ from gridfoam.equation.result import EquationResult
 from gridfoam.equation.solve import solve_relaxed, weighted_sum
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.interfaces import ISolverProvider
-from gridfoam.meta.term_names import OperatorWeights, TermName
+from gridfoam.meta.term_names import OperatorWeights
 
 _DEFAULT_PASS = SolvePass()
 _STEADY = TimeLevel()
@@ -78,7 +78,7 @@ class WeightedEquation:
         """
         equation = self.equation
         field = equation.correct(field)
-        terms = _assemble(equation, field, time)
+        terms = equation.assemble(field, time)
         return weighted_sum(equation.name, terms, self.operators)
 
     def solve(
@@ -109,7 +109,7 @@ class WeightedEquation:
         """
         equation = self.equation
         field = equation.correct(field)
-        terms = _assemble(equation, field, time)
+        terms = equation.assemble(field, time)
         solved, performance = solve_relaxed(
             weighted_sum(equation.name, terms, self.operators),
             field,
@@ -118,15 +118,3 @@ class WeightedEquation:
             fixed=self.fixed,
         )
         return EquationResult(self.finish(solved), performance, terms)
-
-
-def _assemble(
-    equation: IEquation, field: CellField, time: TimeLevel
-) -> Mapping[TermName, FvMatrix]:
-    """Assemble ``equation`` with the time inputs of ``field``."""
-    return equation.assemble(
-        field,
-        dt=time.dt,
-        r_delta_t=time.r_delta_t,
-        memory=time.memory(field.name),
-    )

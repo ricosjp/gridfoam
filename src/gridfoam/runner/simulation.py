@@ -27,7 +27,7 @@ from gridfoam.algorithm.result import StageResult, residuals_met
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.discretization import FvDiscretization
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory
+from gridfoam.fv.operators.ddt import CrankNicolsonMemory, DdtCorrMemory
 from gridfoam.linalg.performance import SolveRecord
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import GridfoamConfig
@@ -111,6 +111,9 @@ class Simulation(ICase):
     memories : dict of FieldName to CrankNicolsonMemory
         Crank-Nicolson histories of the flow, model and user unknowns,
         keyed by the unknown's name. Replaced, never mutated, each step.
+    ddt_corr_memory : DdtCorrMemory or None
+        Crank-Nicolson ``ddtCorr`` history of ``U`` and ``phi``, created
+        by the time archive on the first step that needs it.
     pressure_name : FieldName
         Solved pressure, ``p`` or ``p_rgh``.
     initial_residuals : dict of str to float or None
@@ -127,6 +130,7 @@ class Simulation(ICase):
     turbulence_state: TurbulenceState | None = None
     modules: tuple[IPhysicsModule, ...] = ()
     memories: dict[FieldName, CrankNicolsonMemory] = field(default_factory=dict)
+    ddt_corr_memory: DdtCorrMemory | None = None
     pressure_name: FieldName = PRESSURE
     initial_residuals: dict[str, float] | None = None
 
@@ -346,6 +350,7 @@ class Simulation(ICase):
             fields={n: f for n, f in self.fields.items() if n not in flow},
             fluxes={n: f for n, f in self.fluxes.items() if n != PHI},
             memories=self.memories,
+            ddt_corr=self.ddt_corr_memory,
         )
         result = self.algorithm.step(
             state,
@@ -354,6 +359,7 @@ class Simulation(ICase):
         )
         self.store_coupling_state(result.state)
         self.memories.update(result.state.memories)
+        self.ddt_corr_memory = result.state.ddt_corr
         self.turbulence_state = result.state.turbulence_state
         self.sync_models()
         return result.records
