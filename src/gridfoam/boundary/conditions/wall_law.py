@@ -13,6 +13,7 @@ cells are read, so thin bodies and narrow gaps need no special handling.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import torch
@@ -360,6 +361,30 @@ def y_plus_thermal(
     return ypt
 
 
+_Y_PLUS_LAMINAR = 11.0
+"""Laminar ``y+`` above which a cold Spalding solve seeds from the log law."""
+
+
+def _log_law_u_tau(
+    speed: Tensor,
+    distance: Tensor,
+    nu: Tensor,
+    laminar: Tensor,
+    kappa: float,
+    E: float,
+) -> Tensor:
+    """Friction velocity of ``u+ = ln(E y+) / kappa`` by fixed point.
+
+    Four steps from the laminar value are enough as a Newton seed: the
+    map contracts like ``1 / ln(E y+)``.
+    """
+    ut = laminar
+    for _ in range(4):
+        y_plus = torch.clamp(E * distance * ut / nu, min=math.e)
+        ut = kappa * speed / torch.log(y_plus)
+    return ut
+
+
 def spalding_u_tau(
     speed: Tensor,
     distance: Tensor,
@@ -373,14 +398,20 @@ def spalding_u_tau(
 ) -> Tensor:
     """Friction velocity of the Spalding law, OpenFOAM ``calcUTau``.
 
-    Cold starts from a laminar seed can need more than OpenFOAM's default
-    ten Newton steps before ``kappa u+`` leaves the ``exp`` overflow
-    clamp, so the default iteration count is 25.
+    Newton starts from the stored ``nut`` as in OpenFOAM. Where no ``nut``
+    is stored yet, the laminar seed lies far below the root once ``y+``
+    leaves the viscous sublayer, and ``kappa u+`` sits on the ``exp``
+    overflow clamp for many steps. Such cells start from the log law
+    instead, so the iteration converges in a few steps at any ``y+``.
     """
     grad = speed / distance
     floor = rootvsmall_like(speed)
     seed = torch.zeros_like(speed) if nut is None else nut
     ut = torch.sqrt(torch.clamp((seed + nu) * grad, min=0.0))
+    cold = (seed <= 0.0) & (ut * distance / nu > _Y_PLUS_LAMINAR)
+    ut = torch.where(
+        cold, _log_law_u_tau(speed, distance, nu, ut, kappa, E), ut
+    )
     active = ut > floor
     for _ in range(n_iterations):
         if not active.any():

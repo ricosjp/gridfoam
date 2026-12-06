@@ -197,6 +197,37 @@ class TestNumerics:
         result = DiluPreconditioner(tracked).apply(_residual())
         assert not result.requires_grad
 
+    @pytest.mark.parametrize(
+        ("kind", "skew"),
+        [
+            (DicPreconditioner, 0.0),
+            (FdicPreconditioner, 0.0),
+            (DiluPreconditioner, 0.3),
+        ],
+    )
+    @pytest.mark.parametrize("transpose", [False, True])
+    def test_residual_gradient_is_the_transposed_sweep(
+        self, kind: type[IPreconditioner], skew: float, transpose: bool
+    ) -> None:
+        """An unrolled solve differentiates through the residual.
+
+        The factors are detached, so the sweep is a fixed linear map ``S``
+        of the residual and its vector-Jacobian product is ``S^T g``.
+        """
+        system = LduSystem.from_matrix(
+            five_point_matrix(make_grid(), skew=skew)
+        )
+        preconditioner = kind(system)  # type: ignore[call-arg]
+        apply = (
+            preconditioner.apply_transpose
+            if transpose
+            else preconditioner.apply
+        )
+        residual = torch.sin(
+            torch.arange(system.n_cells, dtype=torch.float64)
+        ).requires_grad_(True)
+        assert torch.autograd.gradcheck(apply, (residual,))
+
 
 def _dilu(grid: AxisProjectedGrid, residual: Tensor) -> tuple[Tensor, Tensor]:
     system = LduSystem.from_matrix(five_point_matrix(grid, skew=0.3))

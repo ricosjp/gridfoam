@@ -72,17 +72,8 @@ _GRADIENT_CASES = [
     (_UNROLLED, "PCG", "none", 0.0),
     (_UNROLLED, "PBiCG", "none", 0.3),
     (_UNROLLED, "PBiCGStab", "none", 0.3),
-    pytest.param(
-        _UNROLLED,
-        "PBiCGStab",
-        "DILU",
-        0.3,
-        marks=pytest.mark.xfail(
-            strict=True,
-            reason="the DIC/DILU sweep detaches the residual it is given, "
-            "so the unrolled recurrence loses the preconditioned step",
-        ),
-    ),
+    (_UNROLLED, "PCG", "DIC", 0.0),
+    (_UNROLLED, "PBiCGStab", "DILU", 0.3),
 ]
 
 

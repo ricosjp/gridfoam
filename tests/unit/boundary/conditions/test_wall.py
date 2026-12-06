@@ -372,23 +372,16 @@ class TestNumerics:
 
     @pytest.mark.parametrize(
         ("speed", "n_iterations"),
-        [
-            (0.5, 200),
-            (5.0, 200),
-            pytest.param(
-                5.0,
-                25,
-                marks=pytest.mark.xfail(
-                    strict=True,
-                    reason="from the laminar seed the default 25 Newton "
-                    "steps stop far short of the Spalding root",
-                ),
-            ),
-        ],
+        [(0.5, 200), (5.0, 200), (1e-6, 10), (0.5, 10), (5.0, 10), (50.0, 10)],
     )
     def test_spalding_friction_velocity_satisfies_the_law(
         self, grid: AxisProjectedGrid, speed: float, n_iterations: int
     ) -> None:
+        """A cold start reaches the root within OpenFOAM's ten steps.
+
+        No ``nut`` is stored, so the solve seeds from the log law where the
+        laminar ``y+`` is above the sublayer.
+        """
         _, nut, _ = NutUSpaldingWallFunctionBC(
             n_iterations=n_iterations, tolerance=1e-10
         ).evaluate(
