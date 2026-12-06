@@ -27,7 +27,9 @@ PIMPLE archive the transient state once per time step.
 A Crank–Nicolson derivative history is a frozen ``CrankNicolsonMemory`` keyed
 by the unknown's name. The ``ddtCorr`` history of ``U`` and ``phi`` is a
 separate ``DdtCorrMemory``. Both travel together as one frozen
-``TimeHistory`` in ``CouplingState.history`` and ``Simulation.history``. Right after ``store_old_time``, ``advance``
+``TimeHistory`` in ``CouplingState.history`` and ``Simulation.history``;
+its docstring lists, per unknown, who stores the old level and who advances
+the history. Right after ``store_old_time``, ``advance``
 returns the history of the new step. Whoever stores the old level
 advances the history, exactly once: advancing twice for the same stored level
 raises. ``ddt`` and ``ddtCorr`` only read it and reject a history that was

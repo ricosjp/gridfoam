@@ -51,6 +51,20 @@ class TestNumerics:
         with pytest.raises(TypeError):
             start.memories[VELOCITY] = memory  # type: ignore[index]
 
+    def test_history_advances_only_crank_nicolson_unknowns(self) -> None:
+        grid = make_grid()
+        field = linear_scalar_field(grid).with_name(TEMPERATURE)
+        archived = field.store_old_time(0.1, levels=2)
+        start = TimeHistory.fresh((TEMPERATURE,))
+        euler = _scheme().ddt_scheme(TEMPERATURE)
+        assert start.advance(archived, euler) is start
+        cn = _scheme("CrankNicolson 0.9").ddt_scheme(TEMPERATURE)
+        advanced = start.advance(archived, cn)
+        assert advanced.memories[TEMPERATURE].steps == 1
+        assert start.memories[TEMPERATURE].steps == 0
+        with pytest.raises(ValueError, match="already advanced"):
+            advanced.advance(archived, cn)
+
     def test_time_level_defaults_to_steady(self) -> None:
         time = TimeLevel()
         assert time.dt is None

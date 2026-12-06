@@ -19,11 +19,13 @@ from types import MappingProxyType
 from torch import Tensor
 
 from gridfoam.core.fields.cell import CellField
+from gridfoam.core.fields.face import FaceField
 from gridfoam.fv.interfaces import IDiscretization, IImplicitOperators
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory, DdtCorrMemory
 from gridfoam.linalg.interfaces import ISolverProvider
-from gridfoam.meta.enums import SolverGradMode
+from gridfoam.meta.config.scheme_lines import DdtSelection
+from gridfoam.meta.enums import DdtScheme, SolverGradMode
 from gridfoam.meta.field_names import FieldName
 from gridfoam.meta.term_names import OperatorWeights
 
@@ -65,8 +67,29 @@ class SolvePass:
 class TimeHistory:
     """Crank-Nicolson histories carried from one step to the next.
 
-    Whoever stores an unknown's old level advances its history once and
-    returns a new :class:`TimeHistory`; solves only read it.
+    A history is a value. Whoever stores an unknown's old level advances
+    its history once with :meth:`advance` (or :meth:`advance_ddt_corr`)
+    and keeps the returned copy; every solve of the step only reads it.
+
+    ========================  =========================  =================
+    Unknown                   Old level stored by        History advanced
+    ========================  =========================  =================
+    ``U`` and ``ddtCorr``     ``OldTimeArchive``         ``OldTimeArchive``
+    ``k``, ``epsilon``, ...   ``OldTimeArchive``         ``OldTimeArchive``
+    ``T``                     ``BoussinesqEnergy``       ``OldTimeArchive``
+    user scalars              ``archive_equations``      ``archive_equations``
+    ========================  =========================  =================
+
+    ``OldTimeArchive`` advances the history of each unknown whose old
+    level changed during its ``archive`` call, so ``T`` is advanced
+    after the energy stage stores it and user scalars, stored before the
+    flow step, are left to the runner.
+
+    The value lives on ``Simulation.history`` between steps (created by
+    ``Simulation.create`` from ``IPhysicsModule.memory_fields`` and reset
+    by remesh) and on ``CouplingState.history`` inside a flow step.
+    :meth:`TimeLevel.ddt` reads the ``ddt`` histories; the pressure
+    corrector reads ``ddt_corr``.
 
     Attributes
     ----------
@@ -121,6 +144,60 @@ class TimeHistory:
             The updated histories.
         """
         return replace(self, memories={**self.memories, **updates})
+
+    def advance(self, field: CellField, selection: DdtSelection) -> TimeHistory:
+        """Advance the history of ``field`` after its old level was stored.
+
+        Parameters
+        ----------
+        field : CellField
+            Unknown right after ``store_old_time``; its name selects the
+            history.
+        selection : DdtSelection
+            ``ddt`` scheme of ``field``.
+
+        Returns
+        -------
+        TimeHistory
+            A copy with the advanced history, or this value when the
+            scheme is not Crank-Nicolson.
+
+        Raises
+        ------
+        ValueError
+            The history was already advanced for ``field.old_time``.
+        """
+        if selection.scheme is not DdtScheme.CRANK_NICOLSON:
+            return self
+        memory = self.memories[field.name].advance(field, selection.oc_coeff)
+        return self.with_memories({field.name: memory})
+
+    def advance_ddt_corr(
+        self, velocity: CellField, phi: FaceField, selection: DdtSelection
+    ) -> TimeHistory:
+        """Advance the ``ddtCorr`` history after ``U`` and ``phi`` were stored.
+
+        Parameters
+        ----------
+        velocity : CellField
+            Velocity right after ``store_old_time``.
+        phi : FaceField
+            Flux right after ``store_old_time``.
+        selection : DdtSelection
+            ``ddt`` scheme of the velocity.
+
+        Returns
+        -------
+        TimeHistory
+            A copy with the advanced ``ddt_corr``, created on first use,
+            or this value when the scheme is not Crank-Nicolson.
+        """
+        if selection.scheme is not DdtScheme.CRANK_NICOLSON:
+            return self
+        memory = self.ddt_corr or DdtCorrMemory()
+        return replace(
+            self, ddt_corr=memory.advance(velocity, phi, selection.oc_coeff)
+        )
 
 
 @dataclass(frozen=True, eq=False)

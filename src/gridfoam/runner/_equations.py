@@ -13,7 +13,7 @@ from gridfoam.meta.config.user_defined_eq import (
     FieldDiffusivity,
     ScalarTransportConfig,
 )
-from gridfoam.meta.enums import DdtScheme, EquationStage
+from gridfoam.meta.enums import EquationStage
 from gridfoam.meta.field_names import field_name
 
 if TYPE_CHECKING:
@@ -39,11 +39,7 @@ def archive_equations(case: Simulation, dt0: float) -> None:
             dt0, levels=old_time_levels(selection.scheme)
         )
         case.fields[label] = archived
-        if selection.scheme is DdtScheme.CRANK_NICOLSON:
-            memory = case.history.memories[label]
-            case.history = case.history.with_memories(
-                {label: memory.advance(archived, selection.oc_coeff)}
-            )
+        case.history = case.history.advance(archived, selection)
 
 
 def solve_equations(
