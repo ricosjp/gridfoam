@@ -3,10 +3,10 @@
 ``BOUNDARY_CONDITION_BUILDERS`` maps every ``type`` value of the
 ``BoundaryConditionConfig`` union to the function that instantiates
 the matching ``BoundaryCondition``.  Adding a condition means a
-config class in ``gridfoam.config.condition``, a runtime class in
+config class in ``gridfoam.meta.config.condition``, a runtime class in
 one of the ``conditions`` modules and one entry in that table;
-``tests/unit/test_boundary_registry.py`` checks that the table and the
-``BoundaryConditionType`` enum stay in step.
+``tests/unit/boundary/conditions/test_factory.py`` checks that the
+table and the ``BoundaryConditionType`` enum stay in step.
 """
 
 from __future__ import annotations

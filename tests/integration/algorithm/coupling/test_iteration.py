@@ -84,13 +84,31 @@ class _Marker(ICoupledStage):
 class TestNumerics:
     """Stages run in order, plug in, and return a consistent flow."""
 
-    def test_iteration_returns_finite_flow_on_the_input_grid(
+    def test_uniform_slip_flow_is_unchanged_by_one_iteration(
         self, iteration: CouplingIteration, state: CouplingState
     ) -> None:
+        """``U = (1, 0, 0)`` and ``p = 0`` solve the slip channel exactly.
+
+        Every stage starts from a zero residual, so the predictor,
+        pressure solve and flux correction change nothing beyond
+        round-off. ``1e-12`` is far below the ``1e-8`` solver tolerance,
+        so a stage that moves the exact solution fails the test.
+        """
         result = iteration.run(state, StepTime.steady())
-        assert torch.isfinite(result.state.velocity.data).all()
-        assert torch.isfinite(result.state.pressure.data).all()
-        assert torch.isfinite(result.state.phi.single).all()
+        expected = torch.zeros_like(state.velocity.data)
+        expected[:, 0] = 1.0
+        torch.testing.assert_close(
+            result.state.velocity.data, expected, rtol=0.0, atol=1e-12
+        )
+        torch.testing.assert_close(
+            result.state.pressure.data,
+            torch.zeros_like(state.pressure.data),
+            rtol=0.0,
+            atol=1e-12,
+        )
+        torch.testing.assert_close(
+            result.state.phi.pack(), state.phi.pack(), rtol=0.0, atol=1e-12
+        )
         assert result.state.velocity.grid is state.velocity.grid
 
     def test_records_follow_stage_order(

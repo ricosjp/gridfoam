@@ -14,6 +14,7 @@ import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import immersed_plane_grid, make_grid
+from tests.unit.boundary.conftest import outlet_flux
 from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import (
@@ -132,17 +133,6 @@ class _RecordingBC(CoupledBoundaryCondition):
 def _outflow(grid: AxisProjectedGrid) -> FaceField:
     """Unit flux leaving through every face."""
     return FaceField.filled(grid, dimVolumetricFlux, 1.0)
-
-
-def _phi(grid: AxisProjectedGrid, outlet: list[float]) -> FaceField:
-    """Zero flux except ``outlet`` on the x+ faces."""
-    phi = FaceField.zeros(grid, dimVolumetricFlux)
-    patch = grid.patches[_X_PLUS][0]
-    domain = phi.domain.clone()
-    domain[patch.idx] = torch.tensor(
-        outlet, dtype=grid.dtype, device=grid.device
-    )
-    return phi.with_boundary_side(patch.kind, patch.side, domain)
 
 
 def _inlet_outlet_field(grid: AxisProjectedGrid) -> CellField:
@@ -366,7 +356,7 @@ class TestNumerics:
     def test_inlet_outlet_follows_flux_sign(self) -> None:
         grid = make_grid()
         field = _inlet_outlet_field(grid)
-        corrected = correct_inlet_outlet(field, _phi(grid, _SIGNS))
+        corrected = correct_inlet_outlet(field, outlet_flux(grid, _SIGNS))
         values = require_boundary(corrected)
         owner = field.data[grid.patches[_X_PLUS][0].adj_cells]
         inflow = torch.tensor(_INFLOW)
@@ -386,7 +376,7 @@ class TestNumerics:
             },
             grid.cell_centers[:, 1].clone(),
         )
-        corrected = correct_inlet_outlet(field, _phi(grid, _SIGNS))
+        corrected = correct_inlet_outlet(field, outlet_flux(grid, _SIGNS))
         patch = grid.patches[_X_MINUS][0]
         psi = require_boundary(corrected).psi.boundary_side(_DOMAIN, _OWNER)
         assert psi[patch.idx].tolist() == [-2.0] * 4
@@ -405,7 +395,7 @@ class TestNumerics:
         field = CellField(
             grid, data.clone(), dimVelocity
         ).with_boundary_conditions(conditions)
-        corrected = correct_inlet_outlet(field, _phi(grid, [-1.0] * 4))
+        corrected = correct_inlet_outlet(field, outlet_flux(grid, [-1.0] * 4))
         expected = torch.tensor([1.0, 0.0, 0.0], dtype=grid.dtype)
         torch.testing.assert_close(
             _x_plus(require_boundary(corrected).psi), expected.expand(4, 3)
@@ -420,7 +410,7 @@ class TestNumerics:
             {_X_PLUS: DirichletBC(_scalar(1.0))},
             grid.cell_centers[:, 0].clone(),
         )
-        flux = correct_inlet_outlet(field, _phi(grid, _SIGNS))
+        flux = correct_inlet_outlet(field, outlet_flux(grid, _SIGNS))
         plain = correct_boundary(field)
         torch.testing.assert_close(
             require_boundary(flux).psi.domain,
@@ -477,7 +467,7 @@ def test_correct_boundary_matches_cuda() -> None:
 
 def _inlet_outlet_faces(grid: AxisProjectedGrid) -> Tensor:
     corrected = correct_inlet_outlet(
-        _inlet_outlet_field(grid), _phi(grid, _SIGNS)
+        _inlet_outlet_field(grid), outlet_flux(grid, _SIGNS)
     )
     return _x_plus(require_boundary(corrected).psi)
 

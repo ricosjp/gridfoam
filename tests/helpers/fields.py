@@ -13,7 +13,7 @@ from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import BoundaryKind
 from gridfoam.meta.field_names import field_name
-from gridfoam.utils.dimensions import dimless, dimViscosity
+from gridfoam.utils.dimensions import dimless, dimVelocity, dimViscosity
 
 
 def linear_scalar_field(grid: IGrid, *, slope: float = 1.0) -> CellField:
@@ -54,6 +54,39 @@ def interior_mask(grid: IGrid) -> Tensor:
             if block.kind is BoundaryKind.DOMAIN and block.Sf.abs().sum() > 0:
                 mask[block.adj_cells] = False
     return mask
+
+
+def uniform_velocity(
+    grid: IGrid, value: tuple[float, float, float]
+) -> CellField:
+    """Velocity ``value`` in every cell with matching Dirichlet patches.
+
+    Patches whose area vectors are all zero get an empty condition.
+
+    Parameters
+    ----------
+    grid : IGrid
+        Grid that owns the cells.
+    value : tuple of float
+        Velocity vector ``(Ux, Uy, Uz)``.
+
+    Returns
+    -------
+    CellField
+        Corrected vector field named ``U``.
+    """
+    vector = torch.tensor(value, dtype=grid.dtype, device=grid.device)
+    data = vector.expand(grid.num_cells, 3).clone()
+    field = CellField(grid, data, dimVelocity, name=field_name("U"))
+    patches: dict[PatchName, DirichletBC | EmptyBC] = {}
+    for name, blocks in grid.patches.items():
+        if not blocks:
+            continue
+        if all(block.Sf.abs().sum() == 0 for block in blocks):
+            patches[name] = EmptyBC()
+        else:
+            patches[name] = DirichletBC(vector)
+    return correct_boundary(field.with_boundary_conditions(patches))
 
 
 def _dirichlet_scalar(grid: IGrid, data: Tensor, *, name: str) -> CellField:

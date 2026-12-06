@@ -72,7 +72,9 @@ def _implementation_bases() -> dict[str, set[str]]:
     return found
 
 
-class TestNumerics:
+class TestInheritance:
+    """Classes inherit only interfaces, with no stale exceptions."""
+
     def test_classes_inherit_only_interfaces(self) -> None:
         found = _implementation_bases()
         unexpected = {

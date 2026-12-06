@@ -13,7 +13,7 @@ import math
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
-from tests.helpers.fields import linear_scalar_field
+from tests.helpers.fields import linear_scalar_field, uniform_velocity
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
@@ -65,24 +65,8 @@ def _euler_diagonal(grid: AxisProjectedGrid) -> Tensor:
     return ddt(_archived(grid, 2.0, 5.0), 0.2, DdtScheme.EULER).diag
 
 
-def _unit_velocity(grid: AxisProjectedGrid) -> CellField:
-    data = torch.zeros(grid.num_cells, 3, dtype=grid.dtype, device=grid.device)
-    data[:, 0] = 1.0
-    field = CellField(grid, data, dimVelocity, name=field_name("U"))
-    value = torch.tensor([1.0, 0.0, 0.0], dtype=grid.dtype, device=grid.device)
-    patches: dict[PatchName, DirichletBC | EmptyBC] = {}
-    for name, blocks in grid.patches.items():
-        if not blocks:
-            continue
-        if all(block.Sf.abs().sum() == 0 for block in blocks):
-            patches[name] = EmptyBC()
-        else:
-            patches[name] = DirichletBC(value)
-    return correct_boundary(field.with_boundary_conditions(patches))
-
-
 def _correction(grid: AxisProjectedGrid) -> Tensor:
-    velocity = _unit_velocity(grid).store_old_time(0.1)
+    velocity = uniform_velocity(grid, (1.0, 0.0, 0.0)).store_old_time(0.1)
     phi = flux(velocity).store_old_time(0.1)
     return ddt_corr(velocity, phi, 0.1, DdtScheme.EULER).single
 
@@ -209,7 +193,7 @@ class TestErrorHandling:
             grid, dimVelocity * dimArea, name=field_name("phi")
         )
         with pytest.raises(ValueError, match="store_old_time"):
-            ddt_corr(_unit_velocity(grid), phi, 0.1)
+            ddt_corr(uniform_velocity(grid, (1.0, 0.0, 0.0)), phi, 0.1)
 
     def test_ddt_corr_of_tensor_field_raises(self) -> None:
         grid = make_grid()
@@ -235,7 +219,7 @@ class TestErrorHandling:
 
     def test_ddt_corr_with_area_flux_raises_dimension_mismatch(self) -> None:
         grid = make_grid()
-        velocity = _unit_velocity(grid).store_old_time(0.1)
+        velocity = uniform_velocity(grid, (1.0, 0.0, 0.0)).store_old_time(0.1)
         area_flux = FaceField.zeros(grid, dimArea).store_old_time(0.1)
         with pytest.raises(DimensionMismatchError):
             ddt_corr(velocity, area_flux, 0.1)
@@ -299,7 +283,7 @@ class TestNumerics:
 
     def test_ddt_corr_memory_advances_once_per_step(self) -> None:
         grid = make_grid()
-        velocity = _unit_velocity(grid).store_old_time(0.1)
+        velocity = uniform_velocity(grid, (1.0, 0.0, 0.0)).store_old_time(0.1)
         phi = flux(velocity).store_old_time(0.1)
         with pytest.raises(ValueError, match="requires its history"):
             ddt_corr(velocity, phi, 0.1, DdtScheme.CRANK_NICOLSON)

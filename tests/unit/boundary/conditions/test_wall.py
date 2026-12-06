@@ -100,6 +100,30 @@ def _y_plus(k: float, cmu: float = 0.09) -> float:
     return cmu**0.25 * math.sqrt(k) * _Y / _NU
 
 
+def _jayatilleke_alphat(k: float, *, pr: float, prt: float) -> float:
+    """Wall ``alphat`` from the Jayatilleke law averaged over ``[0, 2 y]``.
+
+    The law is ``Pr y+`` below the thermal sublayer edge and
+    ``Prt (ln(E y+) / kappa + P)`` above it; the wall flux turns the mean
+    of that law over the domain wall cell into ``alphat``.
+    """
+    prat = pr / prt
+    jay = 9.24 * (prat**0.75 - 1.0) * (1.0 + 0.28 * math.exp(-0.007 * prat))
+    like = torch.zeros((), dtype=torch.float64)
+    edge = float(
+        y_plus_thermal(0.41, 9.8, torch.tensor(jay), torch.tensor(prat), like)
+    )
+    y_plus = _y_plus(k)
+    top = 2.0 * y_plus
+    assert top > edge
+
+    def primitive(y: float) -> float:
+        return prt * (y * (math.log(9.8 * y) - 1.0) / 0.41 + jay * y)
+
+    mean = (pr * 0.5 * edge**2 + primitive(top) - primitive(edge)) / top
+    return _NU * (y_plus / mean - 1.0 / pr)
+
+
 def _vector(grid: AxisProjectedGrid) -> CellField:
     return _uniform(grid, [1.0, 1.0, 1.0])
 
@@ -407,22 +431,7 @@ class TestNumerics:
             nu=_uniform(grid, _NU),
             k=_uniform(grid, k),
         )
-        prat = 0.7 / 0.85
-        jay = 9.24 * (prat**0.75 - 1.0) * (1.0 + 0.28 * math.exp(-0.007 * prat))
-        edge = float(
-            y_plus_thermal(
-                0.41, 9.8, torch.tensor(jay), torch.tensor(prat), value
-            )
-        )
-        y_plus = _y_plus(k)
-        top = 2.0 * y_plus
-        assert top > edge
-
-        def primitive(y: float) -> float:
-            return 0.85 * (y * (math.log(9.8 * y) - 1.0) / 0.41 + jay * y)
-
-        mean = (0.7 * 0.5 * edge**2 + primitive(top) - primitive(edge)) / top
-        expected = _NU * (y_plus / mean - 1.0 / 0.7)
+        expected = _jayatilleke_alphat(k, pr=0.7, prt=0.85)
         torch.testing.assert_close(value, torch.full_like(value, expected))
 
     def test_alphat_defaults_match_explicit_prandtl_numbers(
@@ -440,7 +449,8 @@ class TestNumerics:
             _uniform(grid, 0.0), _patch(grid), pr=5.0, nu=nu, k=k
         )
         torch.testing.assert_close(default, explicit)
-        assert not torch.allclose(default, other)
+        expected = _jayatilleke_alphat(0.1, pr=5.0, prt=0.85)
+        torch.testing.assert_close(other, torch.full_like(other, expected))
 
 
 def _nut(grid: AxisProjectedGrid) -> Tensor:

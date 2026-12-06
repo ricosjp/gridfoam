@@ -5,39 +5,19 @@ from __future__ import annotations
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
+from tests.helpers.fields import uniform_velocity
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
-from gridfoam.boundary.conditions.basic import DirichletBC, EmptyBC
-from gridfoam.boundary.correct import correct_boundary
-from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.fv.operators.flux import flux
 from gridfoam.fv.operators.reconstruct import reconstruct
-from gridfoam.meta.config.patch_name import PatchName
-from gridfoam.meta.field_names import field_name
 from gridfoam.utils.dimensions import dimVelocity
 
 
-def _unit_velocity(grid: AxisProjectedGrid) -> CellField:
-    data = torch.zeros(grid.num_cells, 3, dtype=grid.dtype, device=grid.device)
-    data[:, 0] = 1.0
-    field = CellField(grid, data, dimVelocity, name=field_name("U"))
-    value = torch.tensor([1.0, 0.0, 0.0], dtype=grid.dtype, device=grid.device)
-    patches: dict[PatchName, DirichletBC | EmptyBC] = {}
-    for name, blocks in grid.patches.items():
-        if not blocks:
-            continue
-        if all(block.Sf.abs().sum() == 0 for block in blocks):
-            patches[name] = EmptyBC()
-        else:
-            patches[name] = DirichletBC(value)
-    return correct_boundary(field.with_boundary_conditions(patches))
-
-
 def _recovered(grid: AxisProjectedGrid) -> Tensor:
-    return reconstruct(flux(_unit_velocity(grid)))
+    return reconstruct(flux(uniform_velocity(grid, (1.0, 0.0, 0.0))))
 
 
 class TestErrorHandling:

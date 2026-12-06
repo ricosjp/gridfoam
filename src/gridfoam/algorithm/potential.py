@@ -17,7 +17,11 @@ from torch import Tensor
 
 from gridfoam.algorithm.support.phi import adjust_phi, reference_cell
 from gridfoam.algorithm.support.poisson import PoissonSolution, solve_poisson
-from gridfoam.boundary.conditions.basic import DirichletBC, ZeroGradientBC
+from gridfoam.boundary.conditions.basic import (
+    DirichletBC,
+    EmptyBC,
+    ZeroGradientBC,
+)
 from gridfoam.boundary.conditions.flow import (
     FixedFluxPressureBC,
     InletOutletBC,
@@ -335,7 +339,8 @@ def _inverted(
 
     ``fixed_becomes_gradient`` is the pressure inference from velocity:
     a patch that fixes the source becomes ``zeroGradient``.  The opposite
-    flag is the potential inference from pressure.
+    flag is the potential inference from pressure.  An ``empty`` patch
+    stays ``empty``, as OpenFOAM keeps constraint patch types.
     """
     boundary = field.boundary
     if boundary is None:
@@ -345,7 +350,9 @@ def _inverted(
     zero = field.data.new_zeros(())
     conditions: dict[PatchName, BoundaryCondition] = {}
     for name, condition in boundary.patches.items():
-        if condition.fixes_value == fixed_becomes_gradient:
+        if isinstance(condition, EmptyBC):
+            conditions[name] = EmptyBC()
+        elif condition.fixes_value == fixed_becomes_gradient:
             conditions[name] = ZeroGradientBC()
         else:
             conditions[name] = DirichletBC(zero)

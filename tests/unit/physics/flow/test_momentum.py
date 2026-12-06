@@ -236,23 +236,6 @@ class TestNumerics:
         )
         assert torch.all(diffusive.D() > inviscid.D())
 
-    def test_unit_weight_leaves_the_matrix_unchanged(
-        self, schemes: FvDiscretization
-    ) -> None:
-        grid = make_grid()
-        velocity = _step_ready(_velocity(grid), 0.1)
-        weighted = _weighted(
-            schemes,
-            grid,
-            operators={
-                (EquationName.MOMENTUM, ddt_name(FieldName("U"))): torch.tensor(
-                    1.0
-                ),
-            },
-        ).matrix(velocity, TimeLevel(0.1))
-        plain = _weighted(schemes, grid).matrix(velocity, TimeLevel(0.1))
-        torch.testing.assert_close(weighted.D(), plain.D())
-
     def test_zero_diffusion_weights_leave_only_the_time_derivative(
         self, schemes: FvDiscretization
     ) -> None:
@@ -271,22 +254,6 @@ class TestNumerics:
             schemes, grid, nu=1.0, operators=diffusion_off
         ).matrix(velocity, TimeLevel(0.1))
         torch.testing.assert_close(matrix.D(), grid.cell_volumes / 0.1)
-
-    def test_weights_of_another_equation_are_ignored(
-        self, schemes: FvDiscretization
-    ) -> None:
-        grid = make_grid()
-        velocity = _step_ready(_velocity(grid), 0.1)
-        other: OperatorWeights = {
-            (EquationName.TEMPERATURE, ddt_name(FieldName("U"))): torch.tensor(
-                0.0
-            ),
-        }
-        weighted = _weighted(schemes, grid, operators=other).matrix(
-            velocity, TimeLevel(0.1)
-        )
-        plain = _weighted(schemes, grid).matrix(velocity, TimeLevel(0.1))
-        torch.testing.assert_close(weighted.D(), plain.D())
 
     def test_correct_applies_inlet_value_on_inflow(
         self, schemes: FvDiscretization

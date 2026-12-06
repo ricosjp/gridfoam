@@ -9,6 +9,7 @@ import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import make_grid
+from tests.helpers.matrices import dense_ldu, five_point_matrix
 from torch import Tensor
 
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
@@ -41,34 +42,10 @@ def _matrix(
     skew: float = 0.0,
     shape: tuple[int, ...] = (),
 ) -> FvMatrix:
-    """Diagonally dominant five-point operator on ``grid``."""
-    internal = grid.internal
-    opts = {"dtype": grid.dtype, "device": grid.device}
-    ones = torch.ones(internal.num_single_faces, **opts)
-    degree = (
-        torch.zeros(grid.num_cells, **opts)
-        .index_add(0, internal.owner_s, ones)
-        .index_add(0, internal.neighbour_s, ones)
-    )
-    upper = torch.zeros(grid.num_internal_faces, **opts)
-    lower = torch.zeros(grid.num_internal_faces, **opts)
-    upper[internal.single_idx] = -1.0 - skew
-    lower[internal.single_idx] = -1.0 + skew
+    """Five-point operator with a source that varies in x and y."""
     x, y = grid.cell_centers[:, 0], grid.cell_centers[:, 1]
     source = torch.sin(3.0 * x + 7.0 * y * y) + 0.5
-    if shape:
-        source = source[:, None] * torch.arange(1, shape[0] + 1, **opts)
-    return FvMatrix(grid, degree + 2.0, upper, lower, source)
-
-
-def _dense(system: LduSystem) -> Tensor:
-    dense = torch.diag(system.diag)
-    dense = dense.index_put(
-        (system.upper_addr, system.lower_addr), system.lower, accumulate=True
-    )
-    return dense.index_put(
-        (system.lower_addr, system.upper_addr), system.upper, accumulate=True
-    )
+    return five_point_matrix(grid, skew=skew, source=source, shape=shape)
 
 
 def _entry(**entry: object) -> SolverConfig:
@@ -124,7 +101,7 @@ class TestNumerics:
         matrix = _matrix(make_grid())
         psi, performance = solve(matrix, _entry(**entry))
         expected = torch.linalg.solve(
-            _dense(LduSystem.from_matrix(matrix)), matrix.source
+            dense_ldu(LduSystem.from_matrix(matrix)), matrix.source
         )
         torch.testing.assert_close(psi, expected, rtol=1e-7, atol=1e-7)
         assert performance.converged
@@ -166,7 +143,7 @@ class TestNumerics:
         )
         assert psi.shape == matrix.source.shape
         assert performance.n_components == 3
-        dense = _dense(LduSystem.from_matrix(matrix, (0,)))
+        dense = dense_ldu(LduSystem.from_matrix(matrix, (0,)))
         torch.testing.assert_close(
             psi, torch.linalg.solve(dense, matrix.source), rtol=1e-9, atol=1e-9
         )
@@ -178,7 +155,7 @@ class TestNumerics:
         matrix = matrix.with_internal_coeffs(torch.tensor([3]), coeffs)
         psi, _ = solve(matrix, _entry(solver="PCG", preconditioner="DIC"))
         for column in range(2):
-            dense = _dense(LduSystem.from_matrix(matrix, (column,)))
+            dense = dense_ldu(LduSystem.from_matrix(matrix, (column,)))
             torch.testing.assert_close(
                 psi[:, column],
                 torch.linalg.solve(dense, matrix.source[:, column]),
@@ -221,7 +198,7 @@ class TestNumerics:
         ref_diag = base.diag.clone().requires_grad_(True)
         ref_source = base.source.clone().requires_grad_(True)
         system = LduSystem.from_matrix(replace(base, diag=ref_diag))
-        reference = torch.linalg.solve(_dense(system), ref_source)
+        reference = torch.linalg.solve(dense_ldu(system), ref_source)
         (weights * reference).sum().backward()
         atol = 1e-10 if mode is _ADJOINT else 1e-5
         for got, expected in ((diag, ref_diag), (source, ref_source)):

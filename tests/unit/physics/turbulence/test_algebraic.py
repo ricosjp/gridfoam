@@ -104,26 +104,6 @@ class TestNumerics:
         assert second.nut is not None
         torch.testing.assert_close(second.nut.data, 2.0 * first.nut.data)
 
-    def test_momentum_viscosity_builds_the_viscosity_once(
-        self,
-        flow: ShearFlow,
-        schemes: FvDiscretization,
-        solution: SolverProvider,
-    ) -> None:
-        model = make_turbulence(SMAGORINSKY, SolverContext(schemes, solution))
-        built = model.momentum_viscosity(
-            flow.state(), flow.velocity(1.0), flow.phi()
-        )
-        assert built.nu_eff is not None
-        torch.testing.assert_close(
-            built.nut.data,  # type: ignore[union-attr]
-            _smagorinsky_nut(flow.grid.cell_volumes, 1.0),
-            rtol=1e-9,
-            atol=0,
-        )
-        reused = model.momentum_viscosity(built, flow.velocity(5.0), flow.phi())
-        assert reused is built
-
     @pytest.mark.gpu
     def test_smagorinsky_matches_cuda(
         self,

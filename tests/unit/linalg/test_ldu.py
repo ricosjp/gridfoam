@@ -8,10 +8,10 @@ import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import make_grid
+from tests.helpers.matrices import five_point_matrix
 from torch import Tensor
 
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.ldu import (
     GridFaceOrder,
     LduGraph,
@@ -20,38 +20,11 @@ from gridfoam.linalg.ldu import (
 )
 
 
-def _matrix(
-    grid: AxisProjectedGrid,
-    *,
-    skew: float = 0.0,
-    shape: tuple[int, ...] = (),
-) -> FvMatrix:
-    """Diagonally dominant five-point operator on ``grid``."""
-    internal = grid.internal
-    opts = {"dtype": grid.dtype, "device": grid.device}
-    ones = torch.ones(internal.num_single_faces, **opts)
-    degree = (
-        torch.zeros(grid.num_cells, **opts)
-        .index_add(0, internal.owner_s, ones)
-        .index_add(0, internal.neighbour_s, ones)
-    )
-    upper = torch.zeros(grid.num_internal_faces, **opts)
-    lower = torch.zeros(grid.num_internal_faces, **opts)
-    upper[internal.single_idx] = -1.0 - skew
-    lower[internal.single_idx] = -1.0 + skew
-    x = grid.cell_centers[:, 0]
-    source = torch.sin(3.0 * x) + 0.5
-    if shape:
-        scale = torch.arange(1, shape[0] + 1, **opts)
-        source = source[:, None] * scale
-    return FvMatrix(grid, degree + 2.0, upper, lower, source)
-
-
 class TestNumerics:
     @pytest.mark.parametrize("skew", [0.0, 0.3])
     def test_amul_matches_fv_matrix_product(self, skew: float) -> None:
         grid = make_grid()
-        matrix = _matrix(grid, skew=skew)
+        matrix = five_point_matrix(grid, skew=skew)
         psi = torch.linspace(-1.0, 2.0, grid.num_cells, dtype=grid.dtype)
         system = LduSystem.from_matrix(matrix)
         torch.testing.assert_close(system.amul(psi), matrix.multiply(psi))
@@ -59,7 +32,7 @@ class TestNumerics:
     @pytest.mark.parametrize("skew", [0.0, 0.3])
     def test_tmul_is_adjoint_of_amul(self, skew: float) -> None:
         grid = make_grid()
-        system = LduSystem.from_matrix(_matrix(grid, skew=skew))
+        system = LduSystem.from_matrix(five_point_matrix(grid, skew=skew))
         generator = torch.Generator().manual_seed(0)
         x = torch.rand(grid.num_cells, generator=generator, dtype=grid.dtype)
         y = torch.rand(grid.num_cells, generator=generator, dtype=grid.dtype)
@@ -69,7 +42,7 @@ class TestNumerics:
 
     def test_transposed_amul_equals_tmul(self) -> None:
         grid = make_grid()
-        system = LduSystem.from_matrix(_matrix(grid, skew=0.4))
+        system = LduSystem.from_matrix(five_point_matrix(grid, skew=0.4))
         psi = grid.cell_centers[:, 1] ** 2
         torch.testing.assert_close(
             system.transposed().amul(psi), system.tmul(psi)
@@ -77,13 +50,13 @@ class TestNumerics:
 
     def test_sum_a_equals_product_with_ones(self) -> None:
         grid = make_grid()
-        system = LduSystem.from_matrix(_matrix(grid, skew=0.2))
+        system = LduSystem.from_matrix(five_point_matrix(grid, skew=0.2))
         ones = torch.ones(grid.num_cells, dtype=grid.dtype)
         torch.testing.assert_close(system.sum_a(), system.amul(ones))
 
     def test_fine_graph_is_grouped_by_lower_cell(self) -> None:
         grid = make_grid()
-        system = LduSystem.from_matrix(_matrix(grid))
+        system = LduSystem.from_matrix(five_point_matrix(grid))
         assert bool((system.lower_addr < system.upper_addr).all())
         assert bool((system.lower_addr.diff() >= 0).all())
         assert system.n_cells == grid.num_cells
@@ -121,7 +94,7 @@ class TestNumerics:
 
     def test_shared_internal_coeffs_add_to_diagonal(self) -> None:
         grid = make_grid()
-        matrix = _matrix(grid)
+        matrix = five_point_matrix(grid)
         cells = torch.tensor([0, 0, 5])
         coeffs = torch.tensor([1.0, 2.0, 0.5], dtype=grid.dtype)
         system = LduSystem.from_matrix(
@@ -137,7 +110,7 @@ class TestNumerics:
         self, component: int
     ) -> None:
         grid = make_grid()
-        matrix = _matrix(grid, shape=(3,))
+        matrix = five_point_matrix(grid, shape=(3,))
         coeffs = torch.tensor([[1.0, 2.0, 3.0]], dtype=grid.dtype)
         system = LduSystem.from_matrix(
             matrix.with_internal_coeffs(torch.tensor([4]), coeffs),
@@ -150,17 +123,17 @@ class TestNumerics:
         self, component: int
     ) -> None:
         grid = make_grid()
-        matrix = _matrix(grid, shape=(3,))
+        matrix = five_point_matrix(grid, shape=(3,))
         source = scalar_source(matrix, (component,))
         assert source.is_contiguous()
         torch.testing.assert_close(source, matrix.source[:, component])
 
     def test_scalar_source_of_scalar_field_is_source(self) -> None:
-        matrix = _matrix(make_grid())
+        matrix = five_point_matrix(make_grid())
         assert scalar_source(matrix) is matrix.source
 
     def test_without_grad_detaches_coefficients(self) -> None:
-        matrix = _matrix(make_grid())
+        matrix = five_point_matrix(make_grid())
         diag = matrix.diag.clone().requires_grad_(True)
         system = LduSystem.from_matrix(replace(matrix, diag=diag))
         detached = system.without_grad()
@@ -190,7 +163,7 @@ class TestNumerics:
 class TestErrorHandling:
     def test_component_coeffs_without_component_raise(self) -> None:
         grid = make_grid()
-        matrix = _matrix(grid, shape=(3,))
+        matrix = five_point_matrix(grid, shape=(3,))
         coeffs = torch.ones((1, 3), dtype=grid.dtype)
         with pytest.raises(ValueError, match="need a component"):
             LduSystem.from_matrix(
@@ -199,7 +172,7 @@ class TestErrorHandling:
 
 
 def _products(grid: AxisProjectedGrid, psi: Tensor) -> tuple[Tensor, ...]:
-    system = LduSystem.from_matrix(_matrix(grid, skew=0.3))
+    system = LduSystem.from_matrix(five_point_matrix(grid, skew=0.3))
     return system.amul(psi), system.tmul(psi), system.sum_a()
 
 

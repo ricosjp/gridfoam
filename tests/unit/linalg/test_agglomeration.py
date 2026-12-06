@@ -6,39 +6,14 @@ import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import make_grid
+from tests.helpers.matrices import dense_ldu, five_point_matrix
 from torch import Tensor
 
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg._agglomeration import CachedAgglomeration, build_levels
 from gridfoam.linalg.ldu import LduSystem
 from gridfoam.meta.config.fvsolution import GamgControls
 from gridfoam.meta.enums import AgglomeratorType
-
-
-def _matrix(grid: AxisProjectedGrid, *, skew: float = 0.0) -> FvMatrix:
-    """Diagonally dominant five-point operator on ``grid``."""
-    internal = grid.internal
-    opts = {"dtype": grid.dtype, "device": grid.device}
-    ones = torch.ones(internal.num_single_faces, **opts)
-    degree = (
-        torch.zeros(grid.num_cells, **opts)
-        .index_add(0, internal.owner_s, ones)
-        .index_add(0, internal.neighbour_s, ones)
-    )
-    upper = torch.zeros(grid.num_internal_faces, **opts)
-    lower = torch.zeros(grid.num_internal_faces, **opts)
-    upper[internal.single_idx] = -1.0 - skew
-    lower[internal.single_idx] = -1.0 + skew
-    source = torch.sin(3.0 * grid.cell_centers[:, 0]) + 0.5
-    return FvMatrix(grid, degree + 2.0, upper, lower, source)
-
-
-def _dense(system: LduSystem) -> Tensor:
-    dense = torch.diag(system.diag)
-    dense[system.upper_addr, system.lower_addr] += system.lower
-    dense[system.lower_addr, system.upper_addr] += system.upper
-    return dense
 
 
 def _controls(**entry: object) -> GamgControls:
@@ -57,7 +32,7 @@ class TestNumerics:
     def test_coarse_levels_are_galerkin_products(
         self, agglomerator: AgglomeratorType, skew: float
     ) -> None:
-        matrix = _matrix(make_grid((8, 8, 1)), skew=skew)
+        matrix = five_point_matrix(make_grid((8, 8, 1)), skew=skew)
         system = LduSystem.from_matrix(matrix)
         levels, maps = build_levels(
             system,
@@ -72,11 +47,13 @@ class TestNumerics:
             assert coarse.n_cells < fine.n_cells
             assert int(parent.max()) + 1 == coarse.n_cells
             p = _prolongation(parent, coarse.n_cells)
-            torch.testing.assert_close(_dense(coarse), p.T @ _dense(fine) @ p)
+            torch.testing.assert_close(
+                dense_ldu(coarse), p.T @ dense_ldu(fine) @ p
+            )
 
     @pytest.mark.parametrize("requested", [2, 4, 8])
     def test_coarsest_level_respects_target(self, requested: int) -> None:
-        matrix = _matrix(make_grid((8, 8, 1)))
+        matrix = five_point_matrix(make_grid((8, 8, 1)))
         system = LduSystem.from_matrix(matrix)
         levels, _ = build_levels(
             system, matrix, _controls(nCellsInCoarsestLevel=requested)
@@ -85,7 +62,7 @@ class TestNumerics:
         assert levels[0] is system
 
     def test_merge_levels_composes_maps(self) -> None:
-        matrix = _matrix(make_grid((8, 8, 1)))
+        matrix = five_point_matrix(make_grid((8, 8, 1)))
         system = LduSystem.from_matrix(matrix)
         single, single_maps = build_levels(
             system, matrix, _controls(nCellsInCoarsestLevel=2)
@@ -102,12 +79,12 @@ class TestNumerics:
         assert len(merged) < len(single)
         composed = single_maps[1][single_maps[0]]
         torch.testing.assert_close(merged_maps[0], composed)
-        torch.testing.assert_close(_dense(merged[1]), _dense(single[2]))
+        torch.testing.assert_close(dense_ldu(merged[1]), dense_ldu(single[2]))
 
     def test_cached_maps_rebuild_current_coefficients(self) -> None:
         grid = make_grid()
         controls = _controls(nCellsInCoarsestLevel=2)
-        first = _matrix(grid)
+        first = five_point_matrix(grid)
         build_levels(LduSystem.from_matrix(first), first, controls)
         cached = grid.cache.gamg_agglomeration
         assert isinstance(cached, CachedAgglomeration)
@@ -123,11 +100,13 @@ class TestNumerics:
             scaled,
             _controls(nCellsInCoarsestLevel=2, cacheAgglomeration=False),
         )
-        torch.testing.assert_close(_dense(levels[-1]), _dense(uncached[-1]))
+        torch.testing.assert_close(
+            dense_ldu(levels[-1]), dense_ldu(uncached[-1])
+        )
 
     def test_disabled_cache_clears_grid_entry(self) -> None:
         grid = make_grid()
-        matrix = _matrix(grid)
+        matrix = five_point_matrix(grid)
         build_levels(
             LduSystem.from_matrix(matrix),
             matrix,
@@ -138,7 +117,7 @@ class TestNumerics:
 
 class TestErrorHandling:
     def test_uncoupled_system_raises_no_coarse_level(self) -> None:
-        matrix = _matrix(make_grid())
+        matrix = five_point_matrix(make_grid())
         empty = torch.empty(0, dtype=torch.int64)
         values = torch.empty(0, dtype=torch.float64)
         system = LduSystem.from_couplings(
@@ -153,7 +132,7 @@ class TestErrorHandling:
 
 
 def _coarsest_diag(grid: AxisProjectedGrid) -> Tensor:
-    matrix = _matrix(grid, skew=0.3)
+    matrix = five_point_matrix(grid, skew=0.3)
     levels, _ = build_levels(
         LduSystem.from_matrix(matrix),
         matrix,

@@ -1,13 +1,15 @@
-"""Snapshot records, field archives and the series manifest."""
+"""Snapshot records, field and mesh archives, and the series manifest."""
 
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 import fluxel
 import numpy as np
 import pytest
+import pyvista as pv
 import torch
 from tests.helpers.grids import make_grid
 from torch import Tensor
@@ -24,8 +26,12 @@ from gridfoam.io.snapshot import (
     write_fluxel_mesh_snapshot,
 )
 from gridfoam.meta.config import OutputConfig
+from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.meta.field_names import field_name
 from gridfoam.utils.dimensions import dimless, dimVelocity
+
+_Point = tuple[float, float, float]
+_Regions = Sequence[tuple[_Point, _Point, int]]
 
 
 def _output(directory: Path, *, overwrite: bool = True) -> OutputConfig:
@@ -40,12 +46,60 @@ def _velocity(grid: AxisProjectedGrid, values: Tensor) -> CellField:
     return CellField(grid, values, dimVelocity, name=field_name("U"))
 
 
-def _fluxel_mesh() -> fluxel.CfdAxisProjectedMesh:
+def _fluxel_mesh(
+    resolution: tuple[int, int, int] = (2, 2, 1),
+    *,
+    target_level: int = 0,
+    refinement_regions: _Regions = (),
+    mesh_path: Path | None = None,
+) -> fluxel.CfdAxisProjectedMesh:
     return fluxel.FluxelManager(
         fluxel.BoundingBox((0.0, 0.0, 0.0), (1.0, 1.0, 0.1)),
-        (2, 2, 1),
+        resolution,
         0,
-    ).build_axis_projected_mesh(None, 0, [])
+    ).build_axis_projected_mesh(
+        None if mesh_path is None else str(mesh_path),
+        target_level,
+        list(refinement_regions),
+    )
+
+
+def _plate(tmp_path: Path) -> Path:
+    """STL plate normal to ``x`` through the full thickness."""
+    path = tmp_path / "plate.stl"
+    pv.Plane(
+        center=(0.53, 0.5, 0.05),
+        direction=(1, 0, 0),
+        i_size=0.3,
+        j_size=0.4,
+    ).triangulate().save(path)
+    return path
+
+
+def _collapsed_mesh_arrays(
+    tmp_path: Path, *, mesh_path: Path | None = None
+) -> tuple[AxisProjectedGrid, dict[str, np.ndarray]]:
+    """Save a refined one-cell-thick mesh collapsed along ``z``.
+
+    The ``8 x 8 x 1`` root mesh has its central quarter refined once, so
+    Fluxel also splits those cells along ``z`` and the collapse merges them.
+    """
+    mesh = _fluxel_mesh(
+        (8, 8, 1),
+        target_level=1,
+        refinement_regions=[((0.25, 0.25, 0.0), (0.75, 0.75, 0.1), 1)],
+        mesh_path=mesh_path,
+    )
+    grid = AxisProjectedGrid.create(
+        mesh, dtype=torch.float64, device=torch.device("cpu")
+    ).collapse_empty_axes(
+        (DomainBoundaryPatch.Z_MINUS, DomainBoundaryPatch.Z_PLUS)
+    )
+    path = write_fluxel_mesh_snapshot(
+        _output(tmp_path), mesh, 0, collapse=grid.collapse_map
+    )
+    with np.load(path) as payload:
+        return grid, {name: np.array(payload[name]) for name in payload}
 
 
 def _rewrite_metadata(path: Path, **updates: object) -> None:
@@ -253,3 +307,63 @@ class TestNumerics:
                 np.asarray(mesh.ap.owner_bnd_normal),
             )
             assert "ap.is_immersed_face" in saved.files
+
+    def test_collapsed_mesh_cells_match_collapsed_grid(
+        self, tmp_path: Path
+    ) -> None:
+        grid, arrays = _collapsed_mesh_arrays(tmp_path)
+        np.testing.assert_allclose(arrays["cell_volumes"], grid.cell_volumes)
+        np.testing.assert_allclose(arrays["cell_centers"], grid.cell_centers)
+        np.testing.assert_allclose(
+            arrays["cell_sizes"].prod(axis=1), arrays["cell_volumes"]
+        )
+        corners = arrays["cell_corners"]
+        assert corners.shape == (grid.num_cells, 8, 3)
+        np.testing.assert_allclose(corners[:, :, 2].min(axis=1), 0.0)
+        np.testing.assert_allclose(corners[:, :, 2].max(axis=1), 0.1)
+        np.testing.assert_allclose(
+            np.ptp(corners, axis=1).prod(axis=1), arrays["cell_volumes"]
+        )
+
+    def test_collapsed_mesh_faces_match_collapsed_grid(
+        self, tmp_path: Path
+    ) -> None:
+        grid, arrays = _collapsed_mesh_arrays(tmp_path)
+        geometry = grid._geometry
+        np.testing.assert_array_equal(
+            arrays["internal_faces_owner"], grid.owner
+        )
+        np.testing.assert_array_equal(
+            arrays["internal_faces_neighbour"], grid.neighbour
+        )
+        np.testing.assert_allclose(arrays["internal_faces_area"], grid.Sf)
+        np.testing.assert_allclose(
+            0.5 * (arrays["internal_faces_min"] + arrays["internal_faces_max"]),
+            grid.face_centers,
+        )
+        np.testing.assert_array_equal(
+            arrays["domain_bnd_faces_owner"], geometry.domain_bnd_owner
+        )
+        np.testing.assert_array_equal(
+            arrays["domain_bnd_faces_dir"], geometry.domain_bnd_dir_id
+        )
+        np.testing.assert_allclose(
+            arrays["domain_bnd_faces_area"], geometry.domain_bnd_Sf
+        )
+
+    def test_collapsed_mesh_cut_faces_match_collapsed_grid(
+        self, tmp_path: Path
+    ) -> None:
+        grid, arrays = _collapsed_mesh_arrays(
+            tmp_path, mesh_path=_plate(tmp_path)
+        )
+        assert int(grid.is_immersed.sum()) > 0
+        np.testing.assert_array_equal(
+            arrays["ap.is_immersed_face"], grid.is_immersed
+        )
+        np.testing.assert_allclose(
+            arrays["ap.dist_owner_to_bnd"], grid.owner_side_face.dist
+        )
+        np.testing.assert_allclose(
+            arrays["ap.dist_neighbour_to_bnd"], grid.neighbour_side_face.dist
+        )

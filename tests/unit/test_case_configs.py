@@ -36,7 +36,9 @@ def _case_files() -> list[Path]:
 _CASES = _case_files()
 
 
-class TestNumerics:
+class TestCaseConfigs:
+    """Case files are discovered and each validates."""
+
     def test_case_files_are_found(self) -> None:
         assert _CASES, "no case files found; check _SCRIPT_DIRS"
 

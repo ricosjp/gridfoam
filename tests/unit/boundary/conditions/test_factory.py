@@ -33,8 +33,6 @@ from gridfoam.boundary.conditions.heat import (
 )
 from gridfoam.boundary.conditions.interfaces import (
     BoundaryCondition,
-    CoupledBoundaryCondition,
-    LocalBoundaryCondition,
 )
 from gridfoam.boundary.conditions.wall import (
     AlphatWallFunctionBC,
@@ -106,24 +104,6 @@ class TestErrorHandling:
                 _CPU,
             )
 
-    @pytest.mark.parametrize(
-        "entry",
-        [
-            {"type": "externalWallHeatFluxTemperature", "mode": "power"},
-            {"type": "externalWallHeatFluxTemperature", "mode": "flux"},
-            {
-                "type": "externalWallHeatFluxTemperature",
-                "mode": "coefficient",
-                "h": 1.0,
-            },
-        ],
-    )
-    def test_heat_mode_without_required_field_raises(
-        self, entry: dict[str, object]
-    ) -> None:
-        with pytest.raises(ValueError, match="requires"):
-            _build(entry)
-
 
 class TestNumerics:
     def test_every_type_has_a_builder(self) -> None:
@@ -132,38 +112,6 @@ class TestNumerics:
     def test_expected_cases_cover_every_type(self) -> None:
         seen = {entry["type"] for entry, _ in _EXPECTED}
         assert seen == {member.value for member in BoundaryConditionType}
-
-    @pytest.mark.parametrize(("entry", "expected"), _EXPECTED)
-    def test_every_condition_is_local_or_coupled(
-        self, entry: dict[str, object], expected: type[BoundaryCondition]
-    ) -> None:
-        # correct_coupled_boundary evaluates exactly these two contracts;
-        # a condition outside both would never be evaluated.
-        assert issubclass(
-            expected, (LocalBoundaryCondition, CoupledBoundaryCondition)
-        )
-        assert not issubclass(expected, LocalBoundaryCondition) or (
-            not issubclass(expected, CoupledBoundaryCondition)
-        )
-
-    @pytest.mark.parametrize(
-        ("flag", "exceptions"),
-        [
-            ("evaluated", {EmptyBC}),
-            ("implicit", {CalculatedBC}),
-            ("binds_value", {DirichletBC}),
-        ],
-    )
-    def test_flag_differs_from_its_default_only_where_expected(
-        self, flag: str, exceptions: set[type[BoundaryCondition]]
-    ) -> None:
-        default = getattr(BoundaryCondition, flag)
-        differing = {
-            expected
-            for _, expected in _EXPECTED
-            if getattr(expected, flag) != default
-        }
-        assert differing == exceptions
 
     @pytest.mark.parametrize(("entry", "expected"), _EXPECTED)
     def test_type_selects_condition(

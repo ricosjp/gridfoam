@@ -25,8 +25,8 @@ class TestErrorHandling:
             runtime_type_checks_enabled()
 
 
-class TestNumerics:
-    """Parsed flag values and hook installation."""
+class TestFlagParsing:
+    """Environment values that parse to a flag."""
 
     def test_unset_variable_uses_the_default(
         self, monkeypatch: pytest.MonkeyPatch
@@ -48,6 +48,10 @@ class TestNumerics:
     ) -> None:
         monkeypatch.setenv(RUNTIME_TYPE_CHECKS_ENV, token)
         assert runtime_type_checks_enabled(default=True) is False
+
+
+class TestImportHook:
+    """Installation of the runtime type-check import hook."""
 
     def test_installs_import_hook_for_gridfoam(self) -> None:
         before = {id(hook) for hook in sys.meta_path}

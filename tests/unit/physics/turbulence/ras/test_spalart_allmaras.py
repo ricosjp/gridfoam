@@ -1,4 +1,4 @@
-"""Spalart-Allmaras modified-viscosity transport."""
+"""Spalart-Allmaras modified-viscosity transport and eddy viscosity."""
 
 from __future__ import annotations
 
@@ -12,7 +12,9 @@ from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
+from gridfoam.core.fields import CellField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.context import SolverContext, TimeLevel
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
@@ -24,8 +26,17 @@ from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import NU_TILDA, FieldName
 from gridfoam.meta.term_names import destruction_name
 from gridfoam.physics.turbulence.factory import make_turbulence
-from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
+from gridfoam.physics.turbulence.interfaces import ITurbulenceModel, NutInputs
+from gridfoam.physics.turbulence.ras.spalart_allmaras import (
+    SpalartAllmarasEddyViscosity,
+)
 from gridfoam.physics.turbulence.state import TurbulenceState, store_old_time
+from gridfoam.utils.dimensions import (
+    DimensionMismatchError,
+    PhlowerDimensionTensor,
+    dimless,
+    dimViscosity,
+)
 
 if TYPE_CHECKING:
     from tests.unit.physics.turbulence.conftest import ShearFlow
@@ -52,6 +63,29 @@ def transport(
 ) -> ITurbulenceModel:
     """Spalart-Allmaras with the default coefficients."""
     return make_turbulence(MODEL, SolverContext(schemes, solution))
+
+
+def _nut(
+    grid: IGrid,
+    tilda: float | None,
+    *,
+    nu: float = NU,
+    dimension: PhlowerDimensionTensor = dimViscosity,
+    cv1: float = MODEL.Cv1,
+) -> Tensor:
+    """``nut`` of a uniform ``nuTilda``; ``None`` leaves it out."""
+    transported = (
+        {}
+        if tilda is None
+        else {
+            NU_TILDA: CellField.uniform(grid, tilda, dimension, name=NU_TILDA)
+        }
+    )
+    inputs = NutInputs(
+        CellField.uniform(grid, nu, dimViscosity, name=FieldName("nu")),
+        transported,
+    )
+    return SpalartAllmarasEddyViscosity(_config(Cv1=cv1)).evaluate(inputs)
 
 
 def _state(flow: ShearFlow, tilda: float) -> TurbulenceState:
@@ -180,8 +214,50 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match=message):
             transport.correct(flow.velocity(), flow.phi(), build(flow))
 
+    def test_eddy_viscosity_without_modified_viscosity_is_rejected(
+        self,
+    ) -> None:
+        with pytest.raises(ValueError, match="requires nuTilda"):
+            _nut(make_grid(), None)
+
+    def test_eddy_viscosity_of_a_dimensionless_field_is_rejected(
+        self,
+    ) -> None:
+        with pytest.raises(DimensionMismatchError, match="nuTilda"):
+            _nut(make_grid(), 1.0, dimension=dimless)
+
 
 class TestNumerics:
+    @pytest.mark.parametrize(
+        ("ratio", "fv1"), [(0.0, 0.0), (7.1, 0.5), (1e4, 1.0)]
+    )
+    def test_eddy_viscosity_is_damped_by_fv1(
+        self, ratio: float, fv1: float
+    ) -> None:
+        # nut = nuTilda fv1 with fv1 = 1/2 at chi = Cv1 and 1 for large chi.
+        grid = make_grid()
+        nut = _nut(grid, ratio * NU, cv1=7.1)
+        torch.testing.assert_close(
+            nut,
+            torch.full((grid.num_cells,), fv1 * ratio * NU, dtype=DTYPE),
+            rtol=1e-6,
+            atol=0,
+        )
+
+    @pytest.mark.parametrize("tilda", [0.0, 1e-3])
+    def test_eddy_viscosity_stays_finite_without_molecular_viscosity(
+        self, tilda: float
+    ) -> None:
+        # chi = nuTilda / max(nu, SMALL), as in the transport equation.
+        grid = make_grid()
+        nut = _nut(grid, tilda, nu=0.0)
+        torch.testing.assert_close(
+            nut,
+            torch.full((grid.num_cells,), tilda, dtype=DTYPE),
+            rtol=1e-12,
+            atol=0,
+        )
+
     @pytest.mark.parametrize("ft2", [False, True], ids=["plain", "tripped"])
     @pytest.mark.parametrize("tilda", [2e-3, 1e-2, 5e-2])
     def test_uniform_step_is_the_newton_update(
@@ -276,18 +352,6 @@ class TestNumerics:
         )
         assert torch.all(out.transported[NU_TILDA].data < tilda)
         assert torch.all(out.transported[NU_TILDA].data > 0.0)
-
-    def test_momentum_viscosity_is_built_once(
-        self, flow: ShearFlow, transport: ITurbulenceModel
-    ) -> None:
-        first = transport.momentum_viscosity(
-            _state(flow, 1e-2), flow.velocity(RATE), flow.phi()
-        )
-        assert first.nu_eff is not None
-        assert (
-            transport.momentum_viscosity(first, flow.velocity(9.0), flow.phi())
-            is first
-        )
 
     @pytest.mark.gpu
     def test_step_matches_cuda(

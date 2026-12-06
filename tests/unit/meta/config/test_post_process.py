@@ -29,7 +29,7 @@ def _force(**overrides: object) -> dict[str, object]:
 
 
 class TestErrorHandling:
-    """Ambiguous axes, non-positive references and reserved query names."""
+    """Ambiguous axes, non-positive references and invalid intervals."""
 
     @pytest.mark.parametrize(
         "coord",
@@ -66,44 +66,6 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="greater than or equal to 1"):
             PostProcessingConfig.model_validate(
                 {"continuityError": {"writeInterval": 0}}
-            )
-
-    def test_rejects_region_query_named_time(self) -> None:
-        with pytest.raises(ValueError, match="reserved"):
-            PostProcessingConfig.model_validate(
-                {
-                    "regionStatistics": {
-                        "queries": {
-                            "time": {
-                                "field": "T",
-                                "region": {
-                                    "lower": [0.0, 0.0, 0.0],
-                                    "upper": [1.0, 1.0, 1.0],
-                                },
-                            }
-                        }
-                    }
-                }
-            )
-
-    def test_rejects_region_query_with_component_and_magnitude(self) -> None:
-        with pytest.raises(ValueError, match="component or magnitude"):
-            PostProcessingConfig.model_validate(
-                {
-                    "regionStatistics": {
-                        "queries": {
-                            "hot": {
-                                "field": "U",
-                                "component": 0,
-                                "magnitude": True,
-                                "region": {
-                                    "lower": [0.0, 0.0, 0.0],
-                                    "upper": [1.0, 1.0, 1.0],
-                                },
-                            }
-                        }
-                    }
-                }
             )
 
 

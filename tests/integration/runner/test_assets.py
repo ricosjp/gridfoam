@@ -1,4 +1,14 @@
-"""Every bundled asset case builds its mesh, fields and models."""
+"""End-to-end check that every bundled asset case prepares on its mesh.
+
+Each ``assets/*/*.yaml`` case is prepared through ``Runner``: the mesh is
+built, boundary patches are matched, fields are initialised and the
+physics modules set up. The test fails when an asset or a change to any
+of these packages leaves a bundled case unusable, for example a patch
+name that is not on the mesh.
+
+This is not a unit test: ``unit/runner/test_validation.py`` checks the
+configuration of the assets alone, which cannot see the mesh.
+"""
 
 from __future__ import annotations
 
@@ -24,7 +34,6 @@ class TestNumerics:
     def test_asset_prepares_finite_fields_on_its_mesh(
         self, path: Path, tmp_path: Path
     ) -> None:
-        # Parsing alone misses patch names that are not on the mesh.
         data = yaml.safe_load(path.read_text())
         data["simulator"]["device"] = "cpu"
         data["simulator"]["control"]["output"]["output_dir"] = str(tmp_path)

@@ -8,6 +8,7 @@ import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import make_grid
+from tests.unit.boundary.conftest import outlet_flux
 from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import (
@@ -25,7 +26,6 @@ from gridfoam.boundary.conditions.helpers import blend_boundary
 from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields.cell import CellField
-from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.config.patch_name import PatchName
@@ -39,7 +39,6 @@ from gridfoam.utils.dimensions import (
     dimPressure,
     dimTime,
     dimVelocity,
-    dimVolumetricFlux,
 )
 
 _X_PLUS = DomainBoundaryPatch.X_PLUS
@@ -70,17 +69,6 @@ def _patch(grid: AxisProjectedGrid) -> PatchFaces:
     return grid.patches[_X_PLUS][0]
 
 
-def _phi(grid: AxisProjectedGrid, outlet: list[float]) -> FaceField:
-    """Zero flux except ``outlet`` on the x+ faces."""
-    phi = FaceField.zeros(grid, dimVolumetricFlux)
-    patch = _patch(grid)
-    domain = phi.domain.clone()
-    domain[patch.idx] = torch.tensor(
-        outlet, dtype=grid.dtype, device=grid.device
-    )
-    return phi.with_boundary_side(patch.kind, patch.side, domain)
-
-
 def _velocity(grid: AxisProjectedGrid, value: list[float]) -> CellField:
     """Corrected velocity whose x+ face value is ``value``."""
     conditions: dict[PatchName, BoundaryCondition] = {
@@ -104,7 +92,7 @@ def _evaluate_total_pressure(
         pressure,
         _patch(grid),
         velocity=_velocity(grid, [2.0, 0.0, 0.0]),
-        phi=_phi(grid, _SIGNS),
+        phi=outlet_flux(grid, _SIGNS),
         **fields,  # type: ignore[arg-type]
     )
     return ref_v
@@ -116,7 +104,7 @@ class TestErrorHandling:
         field = _field(grid, _uniform(grid, 0.0))
         with pytest.raises(ValueError, match="inlet value"):
             InletOutletBC(torch.ones(3)).evaluate(
-                field, _patch(grid), phi=_phi(grid, _SIGNS)
+                field, _patch(grid), phi=outlet_flux(grid, _SIGNS)
             )
 
     def test_pressure_inlet_outlet_rejects_scalar_field(self) -> None:
@@ -124,7 +112,7 @@ class TestErrorHandling:
         field = _field(grid, _uniform(grid, 0.0))
         with pytest.raises(ValueError, match="vector field"):
             PressureInletOutletVelocityBC().evaluate(
-                field, _patch(grid), phi=_phi(grid, _SIGNS)
+                field, _patch(grid), phi=outlet_flux(grid, _SIGNS)
             )
 
     @pytest.mark.parametrize("gamma", [0.0, -1.0])
@@ -153,7 +141,7 @@ class TestErrorHandling:
                 pressure,
                 _patch(grid),
                 velocity=velocity,
-                phi=_phi(grid, _SIGNS),
+                phi=outlet_flux(grid, _SIGNS),
             )
 
     def test_fixed_flux_pressure_rejects_vector_field(self) -> None:
@@ -164,7 +152,7 @@ class TestErrorHandling:
             FixedFluxPressureBC().evaluate(
                 field,
                 _patch(grid),
-                phi_hby_a=_phi(grid, _SIGNS),
+                phi_hby_a=outlet_flux(grid, _SIGNS),
                 r_at_u=velocity,
                 velocity=velocity,
             )
@@ -177,7 +165,7 @@ class TestNumerics:
         field = _field(grid, data)
         patch = _patch(grid)
         fraction, ref_v, ref_g = InletOutletBC(torch.tensor(5.0)).evaluate(
-            field, patch, phi=_phi(grid, _SIGNS)
+            field, patch, phi=outlet_flux(grid, _SIGNS)
         )
         assert fraction.tolist() == [float(flag) for flag in _INFLOW]
         face = blend_boundary(field, patch, fraction, ref_v, ref_g)
@@ -190,7 +178,7 @@ class TestNumerics:
         field = _field(grid, _uniform(grid, [1.0, 2.0, 3.0]))
         inlet = torch.tensor([-1.0, 0.0, 0.0])
         _, ref_v, _ = InletOutletBC(inlet).evaluate(
-            field, _patch(grid), phi=_phi(grid, _SIGNS)
+            field, _patch(grid), phi=outlet_flux(grid, _SIGNS)
         )
         assert ref_v[0].tolist() == [-1.0, 0.0, 0.0]
         assert ref_v[1].tolist() == [0.0, 0.0, 0.0]
@@ -200,7 +188,7 @@ class TestNumerics:
         field = _field(grid, _uniform(grid, [1.0, 2.0, 3.0]))
         patch = _patch(grid)
         fraction, ref_v, ref_g = PressureInletOutletVelocityBC().evaluate(
-            field, patch, phi=_phi(grid, [1.0] * 4)
+            field, patch, phi=outlet_flux(grid, [1.0] * 4)
         )
         assert not bool(fraction.any())
         face = blend_boundary(field, patch, fraction, ref_v, ref_g)
@@ -222,7 +210,7 @@ class TestNumerics:
         supplied = None if tangential is None else torch.tensor(tangential)
         fraction, ref_v, ref_g = PressureInletOutletVelocityBC(
             supplied
-        ).evaluate(field, patch, phi=_phi(grid, [-1.0] * 4))
+        ).evaluate(field, patch, phi=outlet_flux(grid, [-1.0] * 4))
         torch.testing.assert_close(
             fraction[0], torch.tensor([0.0, 1.0, 1.0], dtype=grid.dtype)
         )
@@ -265,7 +253,7 @@ class TestNumerics:
             if rho is None
             else correct_boundary(_field(grid, _uniform(grid, rho)))
         )
-        phi_hby_a = _phi(grid, [0.1, 0.0, 0.05, -0.05])
+        phi_hby_a = outlet_flux(grid, [0.1, 0.0, 0.05, -0.05])
         fraction, ref_v, ref_g = FixedFluxPressureBC().evaluate(
             pressure,
             patch,
@@ -285,7 +273,7 @@ def _inflow_velocity(grid: AxisProjectedGrid) -> Tensor:
     patch = _patch(grid)
     fraction, ref_v, ref_g = PressureInletOutletVelocityBC(
         torch.tensor([0.0, 1.0, 0.0])
-    ).evaluate(field, patch, phi=_phi(grid, _SIGNS))
+    ).evaluate(field, patch, phi=outlet_flux(grid, _SIGNS))
     return blend_boundary(field, patch, fraction, ref_v, ref_g)
 
 

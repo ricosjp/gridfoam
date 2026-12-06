@@ -97,30 +97,15 @@ class TestNumerics:
 
 @pytest.mark.gpu
 def test_cuda_matches_cpu(
-    flow_case: CaseFactory, perturbed_steps: StepRunner
+    assert_final_flow_matches_cuda: Callable[..., None],
 ) -> None:
-    """Final ``U`` and ``p`` on CUDA agree with the CPU run.
+    """Final ``U`` and ``p`` of two PIMPLE steps agree on CUDA.
 
-    The linear solves are iterative (PCG and PBiCGStab, stopped at
-    ``1e-8``), so reductions in a different order change the iterates by
-    round-off that the solver tolerance does not amplify. ``1e-8`` bounds
-    that difference for float64 fields of order one. Both runs share the
-    output directory; ``overwrite_file`` is true.
+    The fixture records why ``1e-8`` bounds the device difference.
     """
-    final = {}
-    for device in ("cpu", "cuda"):
-        config = flow_case(
-            algorithm="PIMPLE",
-            end_time=2 * DELTA_T,
-            delta_t=DELTA_T,
-            n_outer=N_OUTER,
-            device=device,
-        )
-        final[device] = perturbed_steps(config)[-1]
-    for name in ("velocity", "pressure"):
-        torch.testing.assert_close(
-            getattr(final["cuda"], name).data.cpu(),
-            getattr(final["cpu"], name).data,
-            rtol=1e-8,
-            atol=1e-8,
-        )
+    assert_final_flow_matches_cuda(
+        algorithm="PIMPLE",
+        end_time=2 * DELTA_T,
+        delta_t=DELTA_T,
+        n_outer=N_OUTER,
+    )

@@ -1,12 +1,15 @@
-"""Perturbed slip-channel run and a stub turbulence model."""
+"""Perturbed slip-channel run, its CUDA check and a stub turbulence model."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 from typing import final, override
 
 import pytest
 import torch
+from tests.helpers.devices import assert_matches_cuda
+from torch import Tensor
 
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
@@ -58,6 +61,57 @@ def perturbed_steps() -> Callable[[GridfoamConfig], list[RunState]]:
         return list(runner.iterate(case))
 
     return run
+
+
+@dataclass(frozen=True)
+class _PerturbedRun:
+    """Perturbed slip-channel run that ``assert_matches_cuda`` can move.
+
+    ``to`` only records the device; the case is built on that device
+    when the run starts.
+    """
+
+    build: Callable[..., GridfoamConfig]
+    steps: Callable[[GridfoamConfig], list[RunState]]
+    options: dict[str, object] = field(default_factory=dict)
+    device: str = "cpu"
+
+    def to(self, device: str) -> _PerturbedRun:
+        return replace(self, device=device)
+
+
+def _final_flow(run: _PerturbedRun) -> tuple[Tensor, Tensor]:
+    """Velocity and pressure after the last step of ``run``."""
+    config = run.build(device=run.device, **run.options)
+    final = run.steps(config)[-1]
+    return final.velocity.data, final.pressure.data
+
+
+@pytest.fixture
+def assert_final_flow_matches_cuda(
+    flow_case: Callable[..., GridfoamConfig],
+    perturbed_steps: Callable[[GridfoamConfig], list[RunState]],
+) -> Callable[..., None]:
+    """Compare the final ``U`` and ``p`` of a perturbed run on both devices.
+
+    The linear solves are iterative (PCG and PBiCGStab, stopped at
+    ``1e-8``), so reductions in a different order change the iterates by
+    round-off that the solver tolerance does not amplify. ``1e-8`` bounds
+    that difference for float64 fields of order one. Both runs share the
+    output directory; ``overwrite_file`` is true.
+
+    Returns
+    -------
+    callable
+        ``check(**options)``. ``options`` are those of ``flow_case``
+        except ``device``.
+    """
+
+    def check(**options: object) -> None:
+        run = _PerturbedRun(flow_case, perturbed_steps, options)
+        assert_matches_cuda(_final_flow, run, rtol=1e-8, atol=1e-8)
+
+    return check
 
 
 @final

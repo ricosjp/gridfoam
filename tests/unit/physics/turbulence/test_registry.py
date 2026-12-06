@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from typing import Any
 
 import pytest
+import torch
 from pydantic import TypeAdapter
+from tests.helpers.grids import make_grid
 
-from gridfoam.meta.config.property import TurbulenceConfig
+from gridfoam.core.fields import CellField
+from gridfoam.meta.config.property import (
+    KEpsilonTurbulence,
+    SmagorinskyTurbulence,
+    TurbulenceConfig,
+)
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import (
     DEPSILON_EFF,
@@ -41,6 +49,12 @@ from gridfoam.physics.turbulence.registry import (
     TURBULENCE_MODELS,
     model_info,
     solves_transport,
+    turbulent_viscosity,
+)
+from gridfoam.utils.dimensions import (
+    dimTurbulentDissipationRate,
+    dimTurbulentKineticEnergy,
+    dimViscosity,
 )
 
 ADAPTER: TypeAdapter[TurbulenceConfig] = TypeAdapter(TurbulenceConfig)
@@ -246,6 +260,38 @@ class TestNumerics:
         self, config: dict[str, object], expected: bool
     ) -> None:
         assert solves_transport(_model(config)) is expected
+
+    @pytest.mark.parametrize(
+        "config", [K_EPSILON, SMAGORINSKY], ids=["kEpsilon", "Smagorinsky"]
+    )
+    def test_turbulent_viscosity_dispatches_to_the_formula_of_the_closure(
+        self, config: dict[str, object]
+    ) -> None:
+        # kEpsilon: Cmu k^2 / epsilon from the transported fields.
+        # Smagorinsky: Ck^1.5 delta^2 rate / sqrt(Ce) from the gradient,
+        # with delta = cubeRootVol when none is passed.
+        grid = make_grid()
+        nu = CellField.uniform(grid, 1e-3, dimViscosity, name=FieldName("nu"))
+        gradient = torch.zeros(grid.num_cells, 3, 3, dtype=torch.float64)
+        gradient[:, 0, 1] = 2.0
+        transported = {
+            K: CellField.uniform(grid, 2.0, dimTurbulentKineticEnergy, name=K),
+            EPSILON: CellField.uniform(
+                grid, 0.5, dimTurbulentDissipationRate, name=EPSILON
+            ),
+        }
+        model = _model(config)
+        if isinstance(model, KEpsilonTurbulence):
+            expected = torch.full_like(nu.data, model.Cmu * 2.0**2 / 0.5)
+        else:
+            assert isinstance(model, SmagorinskyTurbulence)
+            delta = grid.cell_volumes ** (1.0 / 3.0)
+            expected = model.ck**1.5 * delta**2 * 2.0 / math.sqrt(model.ce)
+        nut = turbulent_viscosity(
+            model, nu, transported=transported, gradient=gradient
+        )
+        torch.testing.assert_close(nut.data, expected, rtol=1e-9, atol=0)
+        assert nut.name == "nut"
 
     @pytest.mark.parametrize("config", [K_EPSILON, REALIZABLE, SPALART])
     def test_switched_off_ras_solves_nothing(

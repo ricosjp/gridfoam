@@ -1,10 +1,18 @@
-"""Regression of user scalars solved at every stage of a step.
+"""End-to-end regression of user scalars solved at every stage of a step.
 
 A scalar in each stage (``beforeMomentum``, ``afterPressure`` and
-``afterTurbulence``) diffuses with the turbulent viscosity, so each run
-pins which fields and fluxes a stage sees. An equations-only case chains
-a Crank-Nicolson scalar into a second one. A change in how the runner
-passes its state through a step cannot change these results.
+``afterTurbulence``) of a k-epsilon channel diffuses with the turbulent
+viscosity, so its result depends on which velocity, flux and ``nut`` the
+stage sees. An equations-only case chains a Crank-Nicolson scalar into a
+second one that diffuses with the first. Each run goes through ``Runner``
+and compares the sum and sum of squares of every field with values
+recorded before the runner passed its state as a value, so a change in
+how ``Simulation.step`` passes the state between the flow algorithm,
+turbulence and user equations cannot change these results.
+
+This is not a unit test: ``test_simulation.py`` checks the hooks and one
+step of ``Simulation`` directly, but the stage order is only visible in
+the fields a complete step produces.
 """
 
 from __future__ import annotations
@@ -188,7 +196,11 @@ _EXPECTED: dict[str, dict[str, tuple[float, float]]] = {
 
 
 class TestNumerics:
-    @pytest.mark.parametrize("label", ["pimple", "simple", "equations"])
+    @pytest.mark.parametrize(
+        "label",
+        ["pimple", "simple", "equations"],
+        ids=["pimple-stages", "simple-stages", "equations-only"],
+    )
     def test_fields_match_the_recorded_run(
         self, tmp_path: Path, label: str
     ) -> None:

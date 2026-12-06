@@ -266,6 +266,23 @@ class TestNumerics:
     def test_fixed_point_gradient_matches_finite_differences(
         self, cavity: Cavity
     ) -> None:
+        """The implicit adjoint matches central differences with ``h=1e-5``.
+
+        The central difference has an ``O(h**2)`` truncation error.
+        Measured against the adjoint, the relative gap for ``nu`` is
+        ``2e-2``, ``2e-4`` and ``2e-6`` at ``h = 1e-2, 1e-3, 1e-4``, and
+        ``2e-8`` at ``h = 1e-5``. For ``lid`` it is ``2e-7`` at
+        ``h = 1e-2`` and ``9e-12`` at ``h = 1e-5``. At ``h = 1e-5`` the
+        truncation error is therefore negligible.
+
+        The tolerances bound the forward solves instead. ``TIGHT`` stops
+        at a residual near ``1e-11``, and the state error is a few times
+        that residual, about ``3e-11``. Divided by ``2 h``, the quotient
+        may then be off by ``1.5e-6``. That is ``1.6e-5`` of the ``lid``
+        gradient (``0.096``) and ``5e-4`` of the ``nu`` gradient
+        (``0.0032``). ``rel=1e-4`` and ``rel=1e-3`` keep a margin above
+        these worst cases.
+        """
         nu, lid = _parameters(0.1, 1.0, grad=True)
         params = (nu, lid)
         result = FixedPointAdjoint(forward=TIGHT, backward=TIGHT).solve(

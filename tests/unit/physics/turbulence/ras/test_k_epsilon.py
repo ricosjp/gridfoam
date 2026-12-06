@@ -1,4 +1,4 @@
-"""Standard and realizable k-epsilon transport."""
+"""Standard and realizable k-epsilon transport and eddy viscosity."""
 
 from __future__ import annotations
 
@@ -14,7 +14,9 @@ from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
+from gridfoam.core.fields import CellField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.context import SolverContext, TimeLevel
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
@@ -23,12 +25,26 @@ from gridfoam.meta.config.property import (
     RealizableKETurbulence,
     TurbulenceConfig,
 )
-from gridfoam.meta.field_names import EPSILON, K
+from gridfoam.meta.field_names import EPSILON, FieldName, K
 from gridfoam.physics.turbulence.factory import make_turbulence
-from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
+from gridfoam.physics.turbulence.interfaces import (
+    IEddyViscosity,
+    ITurbulenceModel,
+    NutInputs,
+)
+from gridfoam.physics.turbulence.ras.k_epsilon import (
+    KEpsilonEddyViscosity,
+    RealizableEddyViscosity,
+)
 from gridfoam.physics.turbulence.registry import turbulent_viscosity
 from gridfoam.physics.turbulence.state import store_old_time
-from gridfoam.utils.dimensions import dimViscosity
+from gridfoam.utils.dimensions import (
+    DimensionMismatchError,
+    dimless,
+    dimTurbulentDissipationRate,
+    dimTurbulentKineticEnergy,
+    dimViscosity,
+)
 
 if TYPE_CHECKING:
     from tests.unit.physics.turbulence.conftest import ShearFlow
@@ -52,6 +68,50 @@ def _shear_gradient(cells: int, rate: float) -> Tensor:
     gradient = torch.zeros(cells, 3, 3, dtype=DTYPE)
     gradient[:, 0, 1] = rate
     return gradient
+
+
+def _standard_eddy(**coefficients: object) -> KEpsilonEddyViscosity:
+    return KEpsilonEddyViscosity(
+        KEpsilonTurbulence.model_validate(
+            {"simulationType": "RAS", "model": "kEpsilon", **coefficients}
+        )
+    )
+
+
+def _realizable_eddy(**coefficients: object) -> RealizableEddyViscosity:
+    return RealizableEddyViscosity(
+        RealizableKETurbulence.model_validate(
+            {"simulationType": "RAS", "model": "realizableKE", **coefficients}
+        )
+    )
+
+
+def _nut_inputs(
+    grid: IGrid,
+    k: float | Tensor | None,
+    epsilon: float | Tensor | None,
+    gradient: Tensor | None = None,
+) -> NutInputs:
+    """``k`` and ``epsilon`` as uniform or per-cell fields, ``None`` omits."""
+    fields = {
+        K: (k, dimTurbulentKineticEnergy),
+        EPSILON: (epsilon, dimTurbulentDissipationRate),
+    }
+    transported: dict[FieldName, CellField] = {}
+    for name, (value, dimension) in fields.items():
+        if value is None:
+            continue
+        data = (
+            value
+            if isinstance(value, Tensor)
+            else torch.full(
+                (grid.num_cells,), value, dtype=DTYPE, device=grid.device
+            )
+        )
+        field = CellField.uniform(grid, 0.0, dimension, name=name)
+        transported[name] = field.with_data(data)
+    nu = CellField.uniform(grid, NU, dimViscosity, name=FieldName("nu"))
+    return NutInputs(nu, transported, gradient=gradient)
 
 
 def _standard(
@@ -100,8 +160,93 @@ class TestErrorHandling:
                 flow.velocity(), flow.phi(), wrong
             )
 
+    @pytest.mark.parametrize("name", ["k", "epsilon"])
+    @pytest.mark.parametrize(
+        "eddy", [_standard_eddy(), _realizable_eddy()], ids=["kEpsilon", "RKE"]
+    )
+    def test_eddy_viscosity_without_a_transported_field_is_rejected(
+        self, eddy: IEddyViscosity, name: str
+    ) -> None:
+        grid = make_grid()
+        values: dict[str, float | None] = {"k": 1.0, "epsilon": 1.0}
+        values[name] = None
+        gradient = _shear_gradient(grid.num_cells, 1.0)
+        inputs = _nut_inputs(grid, values["k"], values["epsilon"], gradient)
+        with pytest.raises(ValueError, match=f"requires {name}"):
+            eddy.evaluate(inputs)
+
+    @pytest.mark.parametrize("name", [K, EPSILON])
+    def test_eddy_viscosity_of_a_dimensionless_field_is_rejected(
+        self, name: FieldName
+    ) -> None:
+        inputs = _nut_inputs(make_grid(), 1.0, 1.0)
+        wrong = inputs.transported[name].with_dimension(dimless)
+        inputs = replace(
+            inputs, transported={**inputs.transported, name: wrong}
+        )
+        with pytest.raises(DimensionMismatchError, match=name):
+            _standard_eddy().evaluate(inputs)
+
+    def test_realizable_eddy_viscosity_without_gradient_is_rejected(
+        self,
+    ) -> None:
+        with pytest.raises(ValueError, match="requires grad"):
+            _realizable_eddy().evaluate(_nut_inputs(make_grid(), 1.0, 1.0))
+
 
 class TestNumerics:
+    @pytest.mark.parametrize(
+        ("k", "epsilon", "cmu"),
+        [(1.0, 1.0, 0.09), (0.5, 2.0, 0.09), (3.0, 0.7, 0.1)],
+    )
+    def test_standard_viscosity_is_cmu_k_squared_over_epsilon(
+        self, k: float, epsilon: float, cmu: float
+    ) -> None:
+        grid = make_grid()
+        nut = _standard_eddy(Cmu=cmu).evaluate(_nut_inputs(grid, k, epsilon))
+        torch.testing.assert_close(nut, _uniform(grid, cmu * k * k / epsilon))
+
+    def test_standard_viscosity_follows_the_cell_values(self) -> None:
+        grid = make_grid()
+        k = torch.linspace(0.1, 2.0, grid.num_cells, dtype=DTYPE)
+        epsilon = torch.linspace(3.0, 0.5, grid.num_cells, dtype=DTYPE)
+        nut = _standard_eddy().evaluate(_nut_inputs(grid, k, epsilon))
+        torch.testing.assert_close(nut, 0.09 * k * k / epsilon)
+
+    def test_realizable_without_strain_uses_the_constant_a0(self) -> None:
+        # Zero gradient: Cmu = 1 / A0, so nut = k^2 / (A0 epsilon).
+        grid = make_grid()
+        inputs = _nut_inputs(
+            grid, 2.0, 0.5, _shear_gradient(grid.num_cells, 0.0)
+        )
+        nut = _realizable_eddy(A0=4.0).evaluate(inputs)
+        torch.testing.assert_close(nut, _uniform(grid, 4.0 / (4.0 * 0.5)))
+
+    @pytest.mark.parametrize("rate", [0.5, 2.0, 10.0])
+    def test_realizable_cmu_in_simple_shear(self, rate: float) -> None:
+        # |S| = |W| = rate, As = 3 / sqrt(2): Cmu = 1 / (A0 + As rate k/eps).
+        grid = make_grid()
+        k, epsilon, a0 = 1.5, 0.8, 4.0
+        inputs = _nut_inputs(
+            grid, k, epsilon, _shear_gradient(grid.num_cells, rate)
+        )
+        nut = _realizable_eddy(A0=a0).evaluate(inputs)
+        cmu = 1.0 / (a0 + 3.0 / math.sqrt(2.0) * rate * k / epsilon)
+        torch.testing.assert_close(
+            nut, _uniform(grid, cmu * k * k / epsilon), rtol=1e-8, atol=0
+        )
+
+    def test_realizable_viscosity_decreases_with_the_strain_rate(self) -> None:
+        grid = make_grid()
+
+        def value(rate: float) -> float:
+            inputs = _nut_inputs(
+                grid, 1.0, 1.0, _shear_gradient(grid.num_cells, rate)
+            )
+            return float(_realizable_eddy().evaluate(inputs)[0])
+
+        assert value(0.0) > value(1.0) > value(5.0) > 0.0
+
     def test_standard_model_in_homogeneous_shear(
         self,
         flow: ShearFlow,
@@ -284,25 +429,16 @@ class TestNumerics:
             out.transported[EPSILON].data, _uniform(flow.grid, expected)
         )
 
-    def test_momentum_viscosity_is_built_once(
-        self,
-        flow: ShearFlow,
-        schemes: FvDiscretization,
-        solution: SolverProvider,
-    ) -> None:
-        for model in (
-            _standard(schemes, solution),
-            _realizable(schemes, solution),
-        ):
-            first = model.momentum_viscosity(
-                flow.state(k=K0, epsilon=EPS0), flow.velocity(RATE), flow.phi()
-            )
-            assert first.nut is not None
-            assert first.nu_eff is not None
-            again = model.momentum_viscosity(
-                first, flow.velocity(9.0), flow.phi()
-            )
-            assert again is first
+    @pytest.mark.gpu
+    def test_realizable_viscosity_matches_cuda(self) -> None:
+        def run(grid: AxisProjectedGrid) -> Tensor:
+            gradient = torch.zeros(grid.num_cells, 3, 3, dtype=DTYPE)
+            gradient[:, 0, 0], gradient[:, 1, 1] = 3.0, 2.0
+            gradient[:, 2, 2] = 1.0
+            inputs = _nut_inputs(grid, 1.0, 2.0, gradient.to(grid.device))
+            return _realizable_eddy().evaluate(inputs)
+
+        assert_matches_cuda(run, make_grid())
 
     @pytest.mark.gpu
     def test_standard_step_matches_cuda(

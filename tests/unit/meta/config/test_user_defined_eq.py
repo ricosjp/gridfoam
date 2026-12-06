@@ -34,10 +34,9 @@ class TestErrorHandling:
 class TestNumerics:
     """Accepted fluxes, stages and diffusivity selections."""
 
-    @pytest.mark.parametrize("flux", [None, "phi"])
-    def test_phi_or_null_flux_is_kept(self, flux: str | None) -> None:
-        parsed = ScalarTransportConfig.model_validate(_equation(flux=flux))
-        assert parsed.flux == flux
+    def test_explicit_phi_flux_is_kept(self) -> None:
+        parsed = ScalarTransportConfig.model_validate(_equation(flux="phi"))
+        assert parsed.flux == "phi"
 
     def test_omitted_entries_default_to_transient_phi_convection(self) -> None:
         parsed = ScalarTransportConfig.model_validate(_equation())

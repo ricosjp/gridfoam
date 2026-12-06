@@ -5,7 +5,11 @@ from __future__ import annotations
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
-from tests.helpers.fields import interior_mask, linear_scalar_field
+from tests.helpers.fields import (
+    interior_mask,
+    linear_scalar_field,
+    uniform_velocity,
+)
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
@@ -19,22 +23,6 @@ from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import BoundaryKind, DivScheme, FaceSide
 from gridfoam.meta.field_names import field_name
 from gridfoam.utils.dimensions import dimless, dimVelocity
-
-
-def _unit_velocity(grid: AxisProjectedGrid) -> CellField:
-    data = torch.zeros(grid.num_cells, 3, dtype=grid.dtype, device=grid.device)
-    data[:, 0] = 1.0
-    field = CellField(grid, data, dimVelocity, name=field_name("U"))
-    value = torch.tensor([1.0, 0.0, 0.0], dtype=grid.dtype, device=grid.device)
-    patches: dict[PatchName, DirichletBC | EmptyBC] = {}
-    for name, blocks in grid.patches.items():
-        if not blocks:
-            continue
-        if all(block.Sf.abs().sum() == 0 for block in blocks):
-            patches[name] = EmptyBC()
-        else:
-            patches[name] = DirichletBC(value)
-    return correct_boundary(field.with_boundary_conditions(patches))
 
 
 def _geometric_flux(grid: AxisProjectedGrid) -> FaceField:
@@ -74,7 +62,7 @@ def _linear_velocity(grid: AxisProjectedGrid) -> CellField:
 
 
 def _constant_divergence(grid: AxisProjectedGrid, scheme: DivScheme) -> Tensor:
-    return div(_unit_velocity(grid), scheme)
+    return div(uniform_velocity(grid, (1.0, 0.0, 0.0)), scheme)
 
 
 def _geometric_divergence(grid: AxisProjectedGrid) -> Tensor:

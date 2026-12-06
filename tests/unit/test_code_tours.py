@@ -30,7 +30,9 @@ def _file_steps() -> list[tuple[str, dict[str, object]]]:
 _STEPS = _file_steps()
 
 
-class TestNumerics:
+class TestCodeTours:
+    """Tour steps are discovered and each points at existing code."""
+
     def test_tours_are_found(self) -> None:
         assert _STEPS, "no CodeTour steps with a file were found"
 

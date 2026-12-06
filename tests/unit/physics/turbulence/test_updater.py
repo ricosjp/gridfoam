@@ -23,6 +23,7 @@ from gridfoam.meta.config.property import (
 )
 from gridfoam.meta.enums import DomainBoundaryPatch as Patch
 from gridfoam.meta.field_names import EPSILON, FieldName, K
+from gridfoam.physics.turbulence.factory import make_turbulence
 from gridfoam.physics.turbulence.registry import (
     closure_of,
     turbulent_viscosity,
@@ -215,6 +216,44 @@ class TestNumerics:
         )
         assert again.nu_eff is built.nu_eff
         assert again.nut is built.nut
+
+    @pytest.mark.parametrize(
+        ("config", "fields"),
+        [
+            ({"simulationType": "LES", "model": "Smagorinsky"}, {}),
+            (
+                {"simulationType": "RAS", "model": "kEpsilon"},
+                {"k": 1.5, "epsilon": 0.8},
+            ),
+            (
+                {"simulationType": "RAS", "model": "SpalartAllmaras"},
+                {"nu_tilda": 1e-2, "distance": 0.1},
+            ),
+        ],
+        ids=["algebraic", "two-equation", "Spalart-Allmaras"],
+    )
+    def test_every_model_delegates_momentum_viscosity_to_its_updater(
+        self,
+        flow: ShearFlow,
+        schemes: FvDiscretization,
+        solution: SolverProvider,
+        config: dict[str, object],
+        fields: dict[str, float],
+    ) -> None:
+        """Each model class builds ``nuEff`` once and then reuses it."""
+        model = make_turbulence(
+            ADAPTER.validate_python(config), SolverContext(schemes, solution)
+        )
+        built = model.momentum_viscosity(
+            flow.state(**fields), flow.velocity(2.0), flow.phi()
+        )
+        assert built.nut is not None
+        assert built.nu_eff is not None
+        torch.testing.assert_close(
+            built.nu_eff.data, built.nut.data + flow.nu().data
+        )
+        again = model.momentum_viscosity(built, flow.velocity(9.0), flow.phi())
+        assert again is built
 
     def test_momentum_viscosity_builds_nut_when_none_is_stored(
         self, flow: ShearFlow, smagorinsky: EddyViscosityUpdater

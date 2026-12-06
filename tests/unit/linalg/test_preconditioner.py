@@ -6,10 +6,10 @@ import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import make_grid
+from tests.helpers.matrices import dense_ldu, five_point_matrix
 from torch import Tensor
 
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.interfaces import IPreconditioner
 from gridfoam.linalg.ldu import LduSystem
 from gridfoam.linalg.preconditioner import (
@@ -19,24 +19,6 @@ from gridfoam.linalg.preconditioner import (
     FdicPreconditioner,
     NoPreconditioner,
 )
-
-
-def _matrix(grid: AxisProjectedGrid, *, skew: float = 0.0) -> FvMatrix:
-    """Diagonally dominant five-point operator on ``grid``."""
-    internal = grid.internal
-    opts = {"dtype": grid.dtype, "device": grid.device}
-    ones = torch.ones(internal.num_single_faces, **opts)
-    degree = (
-        torch.zeros(grid.num_cells, **opts)
-        .index_add(0, internal.owner_s, ones)
-        .index_add(0, internal.neighbour_s, ones)
-    )
-    upper = torch.zeros(grid.num_internal_faces, **opts)
-    lower = torch.zeros(grid.num_internal_faces, **opts)
-    upper[internal.single_idx] = -1.0 - skew
-    lower[internal.single_idx] = -1.0 + skew
-    source = torch.sin(3.0 * grid.cell_centers[:, 0]) + 0.5
-    return FvMatrix(grid, degree + 2.0, upper, lower, source)
 
 
 def _chain(n: int, *, skew: float = 0.0) -> LduSystem:
@@ -50,13 +32,6 @@ def _chain(n: int, *, skew: float = 0.0) -> LduSystem:
         torch.full((n - 1,), -1.0 - skew, **opts),
         torch.full((n - 1,), -1.0 + skew, **opts),
     )
-
-
-def _dense(system: LduSystem) -> Tensor:
-    dense = torch.diag(system.diag)
-    dense[system.upper_addr, system.lower_addr] += system.lower
-    dense[system.lower_addr, system.upper_addr] += system.upper
-    return dense
 
 
 def _refined_cube() -> AxisProjectedGrid:
@@ -133,7 +108,7 @@ class TestNumerics:
     ) -> None:
         system = _chain(5)
         residual = _residual()
-        expected = torch.linalg.solve(_dense(system), residual)
+        expected = torch.linalg.solve(dense_ldu(system), residual)
         result = kind(system).apply(residual)  # type: ignore[call-arg]
         torch.testing.assert_close(result, expected)
 
@@ -141,7 +116,7 @@ class TestNumerics:
         self,
     ) -> None:
         system = _chain(5, skew=0.4)
-        dense = _dense(system)
+        dense = dense_ldu(system)
         residual = _residual()
         preconditioner = DiluPreconditioner(system)
         torch.testing.assert_close(
@@ -157,7 +132,7 @@ class TestNumerics:
     def test_symmetric_factor_transpose_matches_apply(
         self, kind: type[IPreconditioner]
     ) -> None:
-        system = LduSystem.from_matrix(_matrix(make_grid()))
+        system = LduSystem.from_matrix(five_point_matrix(make_grid()))
         residual = torch.linspace(
             -1.0, 1.0, system.n_cells, dtype=torch.float64
         )
@@ -168,7 +143,7 @@ class TestNumerics:
         )
 
     def test_fdic_matches_dic_on_grid(self) -> None:
-        system = LduSystem.from_matrix(_matrix(make_grid()))
+        system = LduSystem.from_matrix(five_point_matrix(make_grid()))
         residual = torch.cos(torch.arange(system.n_cells, dtype=torch.float64))
         torch.testing.assert_close(
             FdicPreconditioner(system).apply(residual),
@@ -187,7 +162,9 @@ class TestNumerics:
     def test_grid_preconditioner_reduces_residual(
         self, kind: type[IPreconditioner], skew: float
     ) -> None:
-        system = LduSystem.from_matrix(_matrix(make_grid(), skew=skew))
+        system = LduSystem.from_matrix(
+            five_point_matrix(make_grid(), skew=skew)
+        )
         residual = torch.sin(torch.arange(system.n_cells, dtype=torch.float64))
         step = kind(system).apply(residual)  # type: ignore[call-arg]
         remaining = residual - system.amul(step)
@@ -206,7 +183,7 @@ class TestNumerics:
     ) -> None:
         """Batched sweeps reproduce OpenFOAM's cell-by-cell substitution."""
         grid = _refined_cube()
-        system = LduSystem.from_matrix(_matrix(grid, skew=skew))
+        system = LduSystem.from_matrix(five_point_matrix(grid, skew=skew))
         residual = torch.sin(torch.arange(system.n_cells, dtype=torch.float64))
         expected = _sequential_ilu(system, residual, symmetric=skew == 0.0)
         actual = kind(system).apply(residual)  # type: ignore[call-arg]
@@ -222,7 +199,7 @@ class TestNumerics:
 
 
 def _dilu(grid: AxisProjectedGrid, residual: Tensor) -> tuple[Tensor, Tensor]:
-    system = LduSystem.from_matrix(_matrix(grid, skew=0.3))
+    system = LduSystem.from_matrix(five_point_matrix(grid, skew=0.3))
     preconditioner = DiluPreconditioner(system)
     return (
         preconditioner.apply(residual),

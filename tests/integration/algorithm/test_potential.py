@@ -1,20 +1,134 @@
-"""Potential flow on a slip channel."""
+"""Potential flow on a slip channel and a 2-D source flow.
+
+The source flow ``U = (x - x0) / |x - x0|**2`` with ``x0 = (-1, -1)``
+is irrotational and divergence-free on the unit square, and its
+Bernoulli pressure is ``p = -|U|**2 / 2``. Because ``grad(|U|**2)`` is
+parallel to ``U``, the streamline projection of the Euler pressure
+equation loses nothing, so ``-writep`` converges to that pressure.
+"""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 
 import pytest
 import torch
+from torch import Tensor
 
 from gridfoam.algorithm import PotentialFlowSolver, potential_flow
+from gridfoam.algorithm.potential import PotentialFlow
+from gridfoam.boundary.conditions.basic import (
+    DirichletBC,
+    EmptyBC,
+    ZeroGradientBC,
+)
+from gridfoam.boundary.conditions.interfaces import BoundaryCondition
+from gridfoam.core.fields import CellField
+from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.operators.div import gauss_div
-from gridfoam.meta.config import GridfoamConfig, PotentialFlowConfig
-from gridfoam.meta.field_names import PRESSURE, VELOCITY
+from gridfoam.meta.config import (
+    FvSchemesConfig,
+    GridfoamConfig,
+    KrylovSolverConfig,
+    PotentialFlowConfig,
+)
+from gridfoam.meta.config.patch_name import PatchName
+from gridfoam.meta.enums import DomainBoundaryPatch as Patch
+from gridfoam.meta.field_names import PRESSURE, VELOCITY, VELOCITY_POTENTIAL
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
+from gridfoam.utils.dimensions import dimVelocityPotential
 
 type CaseFactory = Callable[..., GridfoamConfig]
+
+SOURCE = (-1.0, -1.0)
+# Converged far below the discretisation error of the 8 and 16 cell grids.
+TIGHT_PCG = KrylovSolverConfig.model_validate(
+    {
+        "solver": "PCG",
+        "preconditioner": "DIC",
+        "tolerance": 1e-12,
+        "relTol": 0.0,
+        "maxIter": 2000,
+    }
+)
+# -writep reads div(phi,U) and div(div(phi,U)); linear keeps second order.
+EULER_SCHEMES = FvDiscretization(
+    FvSchemesConfig.model_validate(
+        {
+            "gradSchemes": {"default": "Gauss linear"},
+            "divSchemes": {
+                "default": "none",
+                "div(phi,U)": "Gauss linear",
+                "div(div(phi,U))": "Gauss linear",
+            },
+            "laplacianSchemes": {"default": "Gauss linear orthogonal"},
+            "interpolationSchemes": {"default": "linear"},
+            "snGradSchemes": {"default": "orthogonal"},
+        }
+    )
+)
+
+
+def _source_velocity(points: Tensor) -> Tensor:
+    offset = points.clone()
+    offset[:, 0] -= SOURCE[0]
+    offset[:, 1] -= SOURCE[1]
+    offset[:, 2] = 0.0
+    return offset / offset.square().sum(dim=1, keepdim=True)
+
+
+def _source_pressure(points: Tensor) -> Tensor:
+    return -0.5 * _source_velocity(points).square().sum(dim=1)
+
+
+def _patches(
+    field: CellField, values: Callable[[Tensor], Tensor] | None
+) -> dict[PatchName, BoundaryCondition]:
+    """Fixed ``values(face_centers)``, or zero gradient; empty stays."""
+    assert field.boundary is not None
+    grid = field.grid
+    patches: dict[PatchName, BoundaryCondition] = {}
+    for name, condition in field.boundary.patches.items():
+        if isinstance(condition, EmptyBC):
+            patches[name] = condition
+        elif values is None:
+            patches[name] = ZeroGradientBC()
+        else:
+            faces = grid.patches[name][0].face_centers(grid.cell_centers)
+            patches[name] = DirichletBC(values(faces))
+    return patches
+
+
+def _source_flow(case: Simulation) -> PotentialFlow:
+    """``-writep`` with the exact ``U`` and ``p`` on the four sides.
+
+    ``Phi`` is zero-gradient everywhere and pinned in cell 0.
+    """
+    velocity = case.fields[VELOCITY]
+    pressure = case.fields[PRESSURE]
+    potential = CellField.zeros(
+        velocity.grid,
+        dimVelocityPotential,
+        name=VELOCITY_POTENTIAL,
+        boundary_conditions=_patches(pressure, None),
+    )
+    return potential_flow(
+        velocity.with_boundary_conditions(_patches(velocity, _source_velocity)),
+        EULER_SCHEMES,
+        TIGHT_PCG,
+        PotentialFlowConfig(PhiRefCell=0, PhiRefValue=0.0),
+        pressure=pressure.with_boundary_conditions(
+            _patches(pressure, _source_pressure)
+        ),
+        potential=potential,
+        write_pressure=True,
+    )
+
+
+def _mean_error(computed: Tensor, exact: Tensor) -> float:
+    return float((computed - exact).abs().mean())
 
 
 @pytest.fixture
@@ -65,9 +179,153 @@ class TestNumerics:
         assert torch.isfinite(result.potential.data).all()
         assert len(result.performances) >= 1
 
+    def test_euler_pressure_converges_to_bernoulli_at_second_order(
+        self, flow_case: CaseFactory
+    ) -> None:
+        """Halving the spacing cuts the mean ``U`` and ``p`` errors by ``4``.
+
+        Measured orders from 8 to 16 cells are ``2.27`` for ``p`` and
+        ``1.93`` for ``U``; ``1.8`` allows for the boundary cells, whose
+        zero-gradient convection carrier is only first-order accurate.
+        """
+        errors: dict[str, list[float]] = {"U": [], "p": []}
+        for n in (8, 16):
+            case = Runner.from_config(flow_case(resolution=(n, n, 1))).prepare()
+            result = _source_flow(case)
+            centers = case.mesh.grid.cell_centers
+            errors["U"].append(
+                _mean_error(
+                    result.velocity.data[:, :2],
+                    _source_velocity(centers)[:, :2],
+                )
+            )
+            errors["p"].append(
+                _mean_error(result.pressure.data, _source_pressure(centers))
+            )
+            assert len(result.performances) == 2
+        for name, (coarse, fine) in errors.items():
+            assert math.log2(coarse / fine) > 1.8, name
+
+    def test_pressure_solver_solves_the_euler_pressure(
+        self, case: Simulation
+    ) -> None:
+        """``pressure_solver`` replaces ``solver`` for ``p`` only."""
+        result = potential_flow(
+            case.fields[VELOCITY],
+            EULER_SCHEMES,
+            case.solution.solver(PRESSURE),
+            PotentialFlowConfig(),
+            pressure=case.fields[PRESSURE],
+            write_pressure=True,
+            pressure_solver=case.solution.solver(VELOCITY),
+        )
+        assert [run.solver for run in result.performances] == [
+            "PCG",
+            "PBiCGStab",
+        ]
+
+    def test_uniform_flow_has_uniform_euler_pressure(
+        self, case: Simulation
+    ) -> None:
+        """No convective acceleration leaves ``p`` at the outlet value 0."""
+        result = potential_flow(
+            case.fields[VELOCITY],
+            EULER_SCHEMES,
+            case.solution.solver(PRESSURE),
+            PotentialFlowConfig(),
+            pressure=case.fields[PRESSURE],
+            write_pressure=True,
+        )
+        torch.testing.assert_close(
+            result.pressure.data,
+            torch.zeros_like(result.pressure.data),
+            rtol=0.0,
+            atol=1e-10,
+        )
+
+    def test_inferred_pressure_inverts_the_velocity_patch_types(
+        self, case: Simulation
+    ) -> None:
+        """A patch that fixes ``U`` gets zero-gradient ``p``, others ``0``.
+
+        The slip walls are replaced by fixed velocities so that only the
+        outlet is free. ``Phi`` then copies the ``p`` types: fixed where
+        ``p`` is fixed, zero-gradient elsewhere.
+        """
+        velocity = case.fields[VELOCITY]
+        assert velocity.boundary is not None
+        inflow = torch.tensor([1.0, 0.0, 0.0], dtype=torch.float64)
+        walls = {Patch.Y_MINUS: DirichletBC(inflow)}
+        walls[Patch.Y_PLUS] = DirichletBC(inflow)
+        velocity = velocity.with_boundary_conditions(
+            {**velocity.boundary.patches, **walls}
+        )
+        result = potential_flow(
+            velocity,
+            case.scheme,
+            case.solution.solver(PRESSURE),
+            PotentialFlowConfig(),
+        )
+        assert result.pressure.name == PRESSURE
+        assert result.potential.name == VELOCITY_POTENTIAL
+        free = (Patch.X_PLUS,)
+        for field in (result.pressure, result.potential):
+            assert field.boundary is not None
+            for patch in (Patch.X_MINUS, Patch.X_PLUS, *walls):
+                condition = field.boundary.patches[patch]
+                expected = DirichletBC if patch in free else ZeroGradientBC
+                assert isinstance(condition, expected), (field.name, patch)
+
+    def test_inferred_conditions_keep_empty_patches(
+        self, case: Simulation
+    ) -> None:
+        """Inferred ``p`` and ``Phi`` keep ``empty`` like OpenFOAM does.
+
+        With fixed-velocity walls the inferred potential problem is the
+        same as the explicit one, so the uniform inflow is recovered.
+        """
+        velocity = case.fields[VELOCITY]
+        assert velocity.boundary is not None
+        inflow = torch.tensor([1.0, 0.0, 0.0], dtype=torch.float64)
+        velocity = velocity.with_boundary_conditions(
+            {
+                **velocity.boundary.patches,
+                Patch.Y_MINUS: DirichletBC(inflow),
+                Patch.Y_PLUS: DirichletBC(inflow),
+            }
+        )
+        result = potential_flow(
+            velocity,
+            case.scheme,
+            case.solution.solver(PRESSURE),
+            PotentialFlowConfig(),
+        )
+        assert result.pressure.boundary is not None
+        for patch in (Patch.Z_MINUS, Patch.Z_PLUS):
+            assert isinstance(result.pressure.boundary.patches[patch], EmptyBC)
+        expected = torch.zeros_like(result.velocity.data)
+        expected[:, 0] = 1.0
+        torch.testing.assert_close(
+            result.velocity.data, expected, rtol=0.0, atol=1e-7
+        )
+
 
 class TestErrorHandling:
     """Inputs that the potential solver rejects."""
+
+    def test_pressure_without_boundary_cannot_seed_the_potential(
+        self, case: Simulation
+    ) -> None:
+        """``Phi`` types are inferred from ``p``, which needs its patches."""
+        pressure = case.fields[PRESSURE].with_boundary_conditions({})
+        with pytest.raises(ValueError, match="no boundary conditions"):
+            potential_flow(
+                case.fields[VELOCITY],
+                case.scheme,
+                case.solution.solver(PRESSURE),
+                PotentialFlowConfig(),
+                pressure=pressure,
+            )
 
     def test_scalar_velocity_is_rejected(self, case: Simulation) -> None:
         with pytest.raises(ValueError, match="component shape"):

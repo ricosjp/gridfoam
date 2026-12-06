@@ -6,6 +6,7 @@ import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import make_grid
+from tests.helpers.matrices import five_point_matrix
 from torch import Tensor
 
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
@@ -16,24 +17,6 @@ from gridfoam.linalg.ldu import LduSystem
 from gridfoam.linalg.preconditioner_factory import PreconditionerFactory
 from gridfoam.meta.config.fvsolution import KrylovSolverConfig
 from gridfoam.meta.enums import PreconditionerType, SolverType
-
-
-def _matrix(grid: AxisProjectedGrid, *, skew: float = 0.0) -> FvMatrix:
-    """Diagonally dominant five-point operator on ``grid``."""
-    internal = grid.internal
-    opts = {"dtype": grid.dtype, "device": grid.device}
-    ones = torch.ones(internal.num_single_faces, **opts)
-    degree = (
-        torch.zeros(grid.num_cells, **opts)
-        .index_add(0, internal.owner_s, ones)
-        .index_add(0, internal.neighbour_s, ones)
-    )
-    upper = torch.zeros(grid.num_internal_faces, **opts)
-    lower = torch.zeros(grid.num_internal_faces, **opts)
-    upper[internal.single_idx] = -1.0 - skew
-    lower[internal.single_idx] = -1.0 + skew
-    source = torch.sin(3.0 * grid.cell_centers[:, 0]) + 0.5
-    return FvMatrix(grid, degree + 2.0, upper, lower, source)
 
 
 def _dense(
@@ -91,7 +74,7 @@ def _forward(
 class TestNumerics:
     @pytest.mark.parametrize("skew", [0.0, 0.3])
     def test_gradients_match_dense_autograd(self, skew: float) -> None:
-        matrix = _matrix(make_grid(), skew=skew)
+        matrix = five_point_matrix(make_grid(), skew=skew)
         system, diag, upper, lower, source = _leaves(matrix)
         weights = torch.cos(torch.arange(system.n_cells, dtype=torch.float64))
         (weights * _forward(matrix, system, source)).sum().backward()
@@ -108,7 +91,7 @@ class TestNumerics:
             )
 
     def test_forward_value_is_the_solution(self) -> None:
-        matrix = _matrix(make_grid(), skew=0.3)
+        matrix = five_point_matrix(make_grid(), skew=0.3)
         system, diag, upper, lower, source = _leaves(matrix)
         result = _forward(matrix, system, source)
         dense = _dense(diag, upper, lower, system).detach()
@@ -118,7 +101,7 @@ class TestNumerics:
 
     def test_source_only_gradient_is_transposed_solve(self) -> None:
         """Only the source requires grad; coefficients are constants."""
-        matrix = _matrix(make_grid())
+        matrix = five_point_matrix(make_grid())
         system = LduSystem.from_matrix(matrix)
         source = matrix.source.clone().requires_grad_(True)
         weights = torch.ones(system.n_cells, dtype=torch.float64)
@@ -132,7 +115,7 @@ class TestNumerics:
 
 class TestErrorHandling:
     def test_unconverged_transpose_solve_raises(self) -> None:
-        matrix = _matrix(make_grid(), skew=0.3)
+        matrix = five_point_matrix(make_grid(), skew=0.3)
         system, _, _, _, source = _leaves(matrix)
         result = _forward(matrix, system, source, max_iter=1)
         with pytest.raises(RuntimeError, match="did not converge"):
@@ -140,7 +123,7 @@ class TestErrorHandling:
 
 
 def _source_gradient(grid: AxisProjectedGrid) -> Tensor:
-    matrix = _matrix(grid, skew=0.3)
+    matrix = five_point_matrix(grid, skew=0.3)
     system, _, _, _, source = _leaves(matrix)
     _forward(matrix, system, source).square().sum().backward()
     assert source.grad is not None

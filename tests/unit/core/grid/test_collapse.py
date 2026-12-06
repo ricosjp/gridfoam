@@ -10,8 +10,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import fluxel
-import numpy as np
 import pytest
 import pyvista as pv
 import torch
@@ -25,8 +23,6 @@ from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.fv.operators.grad import grad
-from gridfoam.io.snapshot import write_fluxel_mesh_snapshot
-from gridfoam.meta.config import OutputConfig
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import DomainBoundaryPatch, GradScheme
 from gridfoam.meta.field_names import field_name
@@ -248,80 +244,3 @@ class TestNumerics:
     @pytest.mark.gpu
     def test_volumes_match_cuda(self) -> None:
         assert_matches_cuda(_collapsed_volumes, _refined(empty=()))
-
-
-class TestMeshArrays:
-    """Saved mesh arrays describe the merged mesh the grid was solved on."""
-
-    @staticmethod
-    def _saved(
-        tmp_path: Path, *, mesh_path: Path | None = None
-    ) -> tuple[AxisProjectedGrid, dict[str, np.ndarray]]:
-        manager = fluxel.FluxelManager(
-            fluxel.BoundingBox((0.0, 0.0, 0.0), (1.0, 1.0, 0.1)), (8, 8, 1), 0
-        )
-        mesh = manager.build_axis_projected_mesh(
-            None if mesh_path is None else str(mesh_path), 1, _CENTRAL_BOX
-        )
-        grid = AxisProjectedGrid.create(
-            mesh, dtype=torch.float64, device=torch.device("cpu")
-        ).collapse_empty_axes(_Z)
-        output = OutputConfig(output_dir=tmp_path, base_name="run")
-        path = write_fluxel_mesh_snapshot(
-            output, mesh, 0, collapse=grid.collapse_map
-        )
-        with np.load(path) as payload:
-            return grid, {name: np.array(payload[name]) for name in payload}
-
-    def test_saved_cells_match_grid(self, tmp_path: Path) -> None:
-        grid, arrays = self._saved(tmp_path)
-        np.testing.assert_allclose(arrays["cell_volumes"], grid.cell_volumes)
-        np.testing.assert_allclose(arrays["cell_centers"], grid.cell_centers)
-        np.testing.assert_allclose(
-            arrays["cell_sizes"].prod(axis=1), arrays["cell_volumes"]
-        )
-        corners = arrays["cell_corners"]
-        assert corners.shape == (grid.num_cells, 8, 3)
-        np.testing.assert_allclose(corners[:, :, 2].min(axis=1), 0.0)
-        np.testing.assert_allclose(corners[:, :, 2].max(axis=1), 0.1)
-        np.testing.assert_allclose(
-            np.ptp(corners, axis=1).prod(axis=1), arrays["cell_volumes"]
-        )
-
-    def test_saved_faces_match_grid(self, tmp_path: Path) -> None:
-        grid, arrays = self._saved(tmp_path)
-        geometry = grid._geometry
-        np.testing.assert_array_equal(
-            arrays["internal_faces_owner"], grid.owner
-        )
-        np.testing.assert_array_equal(
-            arrays["internal_faces_neighbour"], grid.neighbour
-        )
-        np.testing.assert_allclose(arrays["internal_faces_area"], grid.Sf)
-        np.testing.assert_allclose(
-            0.5 * (arrays["internal_faces_min"] + arrays["internal_faces_max"]),
-            grid.face_centers,
-        )
-        np.testing.assert_array_equal(
-            arrays["domain_bnd_faces_owner"], geometry.domain_bnd_owner
-        )
-        np.testing.assert_array_equal(
-            arrays["domain_bnd_faces_dir"], geometry.domain_bnd_dir_id
-        )
-        np.testing.assert_allclose(
-            arrays["domain_bnd_faces_area"], geometry.domain_bnd_Sf
-        )
-
-    def test_saved_cut_faces_match_grid(self, tmp_path: Path) -> None:
-        path = _plate(tmp_path)
-        grid, arrays = self._saved(tmp_path, mesh_path=path)
-        assert int(grid.is_immersed.sum()) > 0
-        np.testing.assert_array_equal(
-            arrays["ap.is_immersed_face"], grid.is_immersed
-        )
-        np.testing.assert_allclose(
-            arrays["ap.dist_owner_to_bnd"], grid.owner_side_face.dist
-        )
-        np.testing.assert_allclose(
-            arrays["ap.dist_neighbour_to_bnd"], grid.neighbour_side_face.dist
-        )

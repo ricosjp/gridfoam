@@ -1,8 +1,11 @@
-"""Faces across a periodic seam see the neighbour's image.
+"""Internal-face geometry across a periodic seam and its use by operators.
 
 Fluxel wraps a periodic axis by joining the last and first cells.  Their
-centres lie a domain length apart, so every quantity built from the
-owner-to-neighbour vector must use the neighbour's image one length on.
+centres lie a domain length apart, so ``InternalFaces`` shifts the
+neighbour to its image one length on.  The geometry test checks the
+spacing, weights and shift directly; the order tests check that the
+gradient and Laplacian operators built on that geometry stay second order
+through the seam, which needs the ``fv`` package as well.
 """
 
 from __future__ import annotations

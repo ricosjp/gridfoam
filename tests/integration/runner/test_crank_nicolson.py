@@ -1,9 +1,16 @@
-"""Regression of transient Crank-Nicolson runs across every history owner.
+"""End-to-end regression of Crank-Nicolson histories across a whole run.
 
 Momentum with ``ddtCorr``, temperature, a user scalar and the transported
-turbulence fields each keep a Crank-Nicolson derivative history. These
-runs pin the fields after a few steps so a change in how that history is
-stored or advanced cannot change the result.
+turbulence fields each keep their own Crank-Nicolson derivative history,
+owned by different packages (``algorithm``, ``physics``, ``runner``).
+Each case runs a few PIMPLE steps through ``Runner`` and compares the sum
+and sum of squares of every field with values recorded before the history
+became immutable, so a change in how any owner stores or advances its
+history cannot change the result.
+
+This is not a unit test: the rule for one history level is unit-tested in
+``unit/fv/operators/test_ddt.py``, but only a full step shows that every
+owner advances its history once and in the right order.
 """
 
 from __future__ import annotations
@@ -123,6 +130,7 @@ class TestNumerics:
             ("k_epsilon", ("U", "p", "k", "epsilon", "nut")),
             ("k_omega_sst", ("U", "p", "k", "omega", "nut")),
         ],
+        ids=["heated", "k-epsilon", "k-omega-sst"],
     )
     def test_fields_match_the_recorded_run(
         self, tmp_path: Path, label: str, fields: tuple[str, ...]
