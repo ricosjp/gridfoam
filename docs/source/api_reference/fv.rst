@@ -81,6 +81,7 @@ Equation assembly and solving
    SolverContext
    SolvePass
    TimeLevel
+   TimeHistory
 
 .. currentmodule:: gridfoam.equation.weighted
 

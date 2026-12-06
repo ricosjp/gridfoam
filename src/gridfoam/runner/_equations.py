@@ -40,8 +40,9 @@ def archive_equations(case: Simulation, dt0: float) -> None:
         )
         case.fields[label] = archived
         if selection.scheme is DdtScheme.CRANK_NICOLSON:
-            case.memories[label] = case.memories[label].advance(
-                archived, selection.oc_coeff
+            memory = case.history.memories[label]
+            case.history = case.history.with_memories(
+                {label: memory.advance(archived, selection.oc_coeff)}
             )
 
 
@@ -67,7 +68,7 @@ def solve_equations(
         time = TimeLevel(
             None if steady or not spec.is_transient else dt,
             case.fields.get(R_DELTA_T),
-            case.memories,
+            case.history,
         )
         result = WeightedEquation(equation).solve(
             case.fields[label], case.solution, time=time

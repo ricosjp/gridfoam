@@ -26,8 +26,8 @@ from gridfoam.algorithm import (
 from gridfoam.algorithm.result import StageResult, residuals_met
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
+from gridfoam.equation.context import TimeHistory
 from gridfoam.fv.discretization import FvDiscretization
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory, DdtCorrMemory
 from gridfoam.linalg.performance import SolveRecord
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import GridfoamConfig
@@ -108,12 +108,9 @@ class Simulation(ICase):
         Molecular viscosity and transported turbulence fields.
     modules : tuple of IPhysicsModule
         Physical models the case enables, in initialisation order.
-    memories : dict of FieldName to CrankNicolsonMemory
-        Crank-Nicolson histories of the flow, model and user unknowns,
-        keyed by the unknown's name. Replaced, never mutated, each step.
-    ddt_corr_memory : DdtCorrMemory or None
-        Crank-Nicolson ``ddtCorr`` history of ``U`` and ``phi``, created
-        by the time archive on the first step that needs it.
+    history : TimeHistory
+        Crank-Nicolson histories of the flow, model and user unknowns.
+        Replaced, never mutated, each step.
     pressure_name : FieldName
         Solved pressure, ``p`` or ``p_rgh``.
     initial_residuals : dict of str to float or None
@@ -129,8 +126,7 @@ class Simulation(ICase):
     fluxes: dict[FieldName, FaceField] = field(default_factory=dict)
     turbulence_state: TurbulenceState | None = None
     modules: tuple[IPhysicsModule, ...] = ()
-    memories: dict[FieldName, CrankNicolsonMemory] = field(default_factory=dict)
-    ddt_corr_memory: DdtCorrMemory | None = None
+    history: TimeHistory = field(default_factory=TimeHistory)
     pressure_name: FieldName = PRESSURE
     initial_residuals: dict[str, float] | None = None
 
@@ -166,11 +162,9 @@ class Simulation(ICase):
             FvDiscretization(sim.fv_schemes),
             SolverProvider(sim.fv_solution),
             modules=modules,
-            memories={
-                name: CrankNicolsonMemory()
-                for module in modules
-                for name in module.memory_fields()
-            },
+            history=TimeHistory.fresh(
+                name for module in modules for name in module.memory_fields()
+            ),
         )
 
     @property
@@ -349,8 +343,7 @@ class Simulation(ICase):
             turbulence_state=self.turbulence_state,
             fields={n: f for n, f in self.fields.items() if n not in flow},
             fluxes={n: f for n, f in self.fluxes.items() if n != PHI},
-            memories=self.memories,
-            ddt_corr=self.ddt_corr_memory,
+            history=self.history,
         )
         result = self.algorithm.step(
             state,
@@ -358,8 +351,7 @@ class Simulation(ICase):
             after_pressure=_AfterPressureEquations(self, dt),
         )
         self.store_coupling_state(result.state)
-        self.memories.update(result.state.memories)
-        self.ddt_corr_memory = result.state.ddt_corr
+        self.history = result.state.history
         self.turbulence_state = result.state.turbulence_state
         self.sync_models()
         return result.records

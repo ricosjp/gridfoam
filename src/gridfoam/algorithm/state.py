@@ -14,8 +14,7 @@ from types import MappingProxyType
 from torch import Tensor
 
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.equation.context import TimeLevel
-from gridfoam.fv.operators.ddt import CrankNicolsonMemory, DdtCorrMemory
+from gridfoam.equation.context import TimeHistory, TimeLevel
 from gridfoam.meta.field_names import FieldName
 from gridfoam.physics.turbulence.state import TurbulenceState
 
@@ -47,12 +46,9 @@ class CouplingState:
         replace entries such as ``T``, ``rhok``, ``alphat`` and ``G``.
     fluxes : mapping of FieldName to FaceField
         Other named face fields, read-only, such as the wall flux ``qr``.
-    memories : mapping of FieldName to CrankNicolsonMemory
-        Crank-Nicolson histories keyed by the unknown's name. The time
-        archive advances them once per step; solves only read them.
-    ddt_corr : DdtCorrMemory or None
-        Crank-Nicolson ``ddtCorr`` history of ``U`` and ``phi``, created
-        by the time archive on the first step that needs it.
+    history : TimeHistory
+        Crank-Nicolson histories. The time archive advances them once
+        per step; solves only read them.
     """
 
     velocity: CellField
@@ -66,17 +62,11 @@ class CouplingState:
     fluxes: Mapping[FieldName, FaceField] = field(
         default_factory=lambda: MappingProxyType({})
     )
-    memories: Mapping[FieldName, CrankNicolsonMemory] = field(
-        default_factory=lambda: MappingProxyType({})
-    )
-    ddt_corr: DdtCorrMemory | None = None
+    history: TimeHistory = field(default_factory=TimeHistory)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "fields", MappingProxyType(dict(self.fields)))
         object.__setattr__(self, "fluxes", MappingProxyType(dict(self.fluxes)))
-        object.__setattr__(
-            self, "memories", MappingProxyType(dict(self.memories))
-        )
 
     def time_level(self, time: StepTime) -> TimeLevel:
         """Time-derivative inputs of this state's equations in ``time``.
@@ -91,9 +81,7 @@ class CouplingState:
         TimeLevel
             ``time.dt``, ``time.r_delta_t`` and this state's histories.
         """
-        return TimeLevel(
-            time.dt, time.r_delta_t, self.memories, self.ddt_corr
-        )
+        return TimeLevel(time.dt, time.r_delta_t, self.history)
 
     def with_fields(
         self, updates: Mapping[FieldName, CellField]

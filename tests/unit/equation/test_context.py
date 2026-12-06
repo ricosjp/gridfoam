@@ -7,7 +7,7 @@ import torch
 from tests.helpers.fields import linear_scalar_field
 from tests.helpers.grids import make_grid
 
-from gridfoam.equation.context import SolverContext, TimeLevel
+from gridfoam.equation.context import SolverContext, TimeHistory, TimeLevel
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.operators.ddt import CrankNicolsonMemory
 from gridfoam.linalg.solver_provider import SolverProvider
@@ -39,18 +39,23 @@ def _solution() -> SolverProvider:
 
 
 class TestNumerics:
-    def test_memory_is_looked_up_by_the_unknown(self) -> None:
+    def test_history_is_replaced_not_mutated(self) -> None:
+        start = TimeHistory.fresh((VELOCITY,))
+        assert set(start.memories) == {VELOCITY}
+        assert start.ddt_corr is None
         memory = CrankNicolsonMemory()
-        time = TimeLevel(0.1, memories={VELOCITY: memory})
-        assert time.memory(VELOCITY) is memory
-        assert time.memory(TEMPERATURE) is None
+        updated = start.with_memories({TEMPERATURE: memory})
+        assert updated.memories[TEMPERATURE] is memory
+        assert updated.memories[VELOCITY] is start.memories[VELOCITY]
+        assert TEMPERATURE not in start.memories
+        with pytest.raises(TypeError):
+            start.memories[VELOCITY] = memory  # type: ignore[index]
 
     def test_time_level_defaults_to_steady(self) -> None:
         time = TimeLevel()
         assert time.dt is None
         assert time.r_delta_t is None
-        with pytest.raises(TypeError):
-            time.memories[VELOCITY] = CrankNicolsonMemory()  # type: ignore[index]
+        assert dict(time.history.memories) == {}
 
     def test_ddt_reads_the_history_of_the_unknown(self) -> None:
         grid = make_grid()
@@ -64,7 +69,9 @@ class TestNumerics:
         with pytest.raises(ValueError, match="history of its unknown"):
             TimeLevel(0.1).ddt(scheme.fvm, archived)
         memories = {TEMPERATURE: CrankNicolsonMemory().advance(archived, 0.9)}
-        cn = TimeLevel(0.1, memories=memories).ddt(scheme.fvm, archived)
+        cn = TimeLevel(0.1, history=TimeHistory(memories)).ddt(
+            scheme.fvm, archived
+        )
         torch.testing.assert_close(cn.diag, euler.diag)
 
     def test_defaults_are_empty_and_read_only(self) -> None:

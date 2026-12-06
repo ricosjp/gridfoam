@@ -117,8 +117,8 @@ Iteration state is replaced, not mutated. A linear solver keeps its
 tolerances in a frozen ``ResidualMonitor`` and builds a new frozen
 ``ScalarPerformance`` on each iteration with ``update``; ``stops`` decides
 when the loop ends. Time history follows the same rule: the archive returns
-a new ``CrankNicolsonMemory`` (and ``DdtCorrMemory``) once per step and
-stores it in ``CouplingState``; no operator updates state as a side effect of
+a new ``TimeHistory`` once per step and stores it in
+``CouplingState.history``; no operator updates state as a side effect of
 being called, so calling it twice gives the same matrix.
 
 Group values by how often they change. ``SolverContext`` is fixed for a

@@ -303,7 +303,7 @@ class PressureCorrector(IPressureCorrector):
                 context.scheme,
                 time.dt,
                 r_delta_t=time.r_delta_t,
-                memory=time.ddt_corr,
+                memory=time.history.ddt_corr,
             )
         if context.solution.adjust_phi:
             phi_hby_a, _closed = adjust_phi(phi_hby_a, velocity, pressure)

@@ -6,13 +6,13 @@ takes one argument instead of three. :class:`SolvePass` carries what
 changes between passes of one step: whether the ``Final`` entries apply
 and how the solve is differentiated. :class:`TimeLevel` carries what
 changes between steps: the step width, the local time steps and the
-Crank-Nicolson histories. An equation reads them through
+Crank-Nicolson :class:`TimeHistory`. An equation reads them through
 :meth:`TimeLevel.ddt`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
@@ -62,24 +62,22 @@ class SolvePass:
 
 
 @dataclass(frozen=True, eq=False)
-class TimeLevel:
-    """Time-derivative inputs of every equation in one step.
+class TimeHistory:
+    """Crank-Nicolson histories carried from one step to the next.
+
+    Whoever stores an unknown's old level advances its history once and
+    returns a new :class:`TimeHistory`; solves only read it.
 
     Attributes
     ----------
-    dt : float or None
-        Step width, or ``None`` for a steady solve without ``ddt``.
-    r_delta_t : Tensor or CellField, optional
-        Cell-wise inverse time steps for ``localEuler``.
     memories : mapping of FieldName to CrankNicolsonMemory
-        Crank-Nicolson histories advanced for this step, keyed by the
-        unknown's name. Copied into a read-only mapping.
+        ``ddt`` histories keyed by the unknown's name. Copied into a
+        read-only mapping.
     ddt_corr : DdtCorrMemory or None
-        Crank-Nicolson ``ddtCorr`` history of ``U`` and ``phi``.
+        ``ddtCorr`` history of ``U`` and ``phi``, created on the first
+        step that needs it.
     """
 
-    dt: float | None = None
-    r_delta_t: Tensor | CellField | None = None
     memories: Mapping[FieldName, CrankNicolsonMemory] = field(
         default_factory=lambda: MappingProxyType({})
     )
@@ -90,20 +88,58 @@ class TimeLevel:
             self, "memories", MappingProxyType(dict(self.memories))
         )
 
-    def memory(self, name: FieldName) -> CrankNicolsonMemory | None:
-        """Crank-Nicolson history of the unknown ``name``, if kept.
+    @classmethod
+    def fresh(cls, names: Iterable[FieldName]) -> TimeHistory:
+        """Empty histories of the unknowns ``names``.
 
         Parameters
         ----------
-        name : FieldName
-            Unknown whose history is requested.
+        names : iterable of FieldName
+            Unknowns that keep a Crank-Nicolson history.
 
         Returns
         -------
-        CrankNicolsonMemory or None
-            The history advanced for this step.
+        TimeHistory
+            One unadvanced :class:`CrankNicolsonMemory` per name and no
+            ``ddtCorr`` history.
         """
-        return self.memories.get(name)
+        return cls({name: CrankNicolsonMemory() for name in names})
+
+    def with_memories(
+        self, updates: Mapping[FieldName, CrankNicolsonMemory]
+    ) -> TimeHistory:
+        """Copy with ``updates`` replacing the named ``ddt`` histories.
+
+        Parameters
+        ----------
+        updates : mapping of FieldName to CrankNicolsonMemory
+            Advanced histories; the others are kept.
+
+        Returns
+        -------
+        TimeHistory
+            The updated histories.
+        """
+        return replace(self, memories={**self.memories, **updates})
+
+
+@dataclass(frozen=True, eq=False)
+class TimeLevel:
+    """Time-derivative inputs of every equation in one step.
+
+    Attributes
+    ----------
+    dt : float or None
+        Step width, or ``None`` for a steady solve without ``ddt``.
+    r_delta_t : Tensor or CellField, optional
+        Cell-wise inverse time steps for ``localEuler``.
+    history : TimeHistory
+        Crank-Nicolson histories advanced for this step.
+    """
+
+    dt: float | None = None
+    r_delta_t: Tensor | CellField | None = None
+    history: TimeHistory = field(default_factory=TimeHistory)
 
     def ddt(self, fvm: IImplicitOperators, field: CellField) -> FvMatrix:
         """``fvm::ddt(field)`` of this step, zero when steady.
@@ -125,7 +161,7 @@ class TimeLevel:
             field,
             self.dt,
             r_delta_t=self.r_delta_t,
-            memory=self.memory(field.name),
+            memory=self.history.memories.get(field.name),
         )
 
 

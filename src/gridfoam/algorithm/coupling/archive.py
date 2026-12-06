@@ -14,7 +14,11 @@ from gridfoam.algorithm.coupling.interfaces import ICoupledStage, ITimeArchive
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.core.fields import CellField
 from gridfoam.fv.interfaces import IDiscretization
-from gridfoam.fv.operators.ddt import DdtCorrMemory, old_time_levels
+from gridfoam.fv.operators.ddt import (
+    CrankNicolsonMemory,
+    DdtCorrMemory,
+    old_time_levels,
+)
 from gridfoam.meta.enums import DdtScheme
 from gridfoam.meta.field_names import VELOCITY, FieldName
 from gridfoam.physics.turbulence.state import store_old_time
@@ -62,7 +66,9 @@ class OldTimeArchive(ITimeArchive):
     @override
     def archive(self, state: CouplingState, time: StepTime) -> CouplingState:
         _, dt0 = time.require_transient()
-        before = {name: _old_level(state, name) for name in state.memories}
+        before = {
+            name: _old_level(state, name) for name in state.history.memories
+        }
         levels = old_time_levels(self.scheme.ddt_scheme(VELOCITY).scheme)
         turbulence_state = state.turbulence_state
         if turbulence_state is not None:
@@ -85,28 +91,32 @@ class OldTimeArchive(ITimeArchive):
         before: Mapping[FieldName, CellField | None],
     ) -> CouplingState:
         """Advance the history of each unknown archived since ``before``."""
-        memories = dict(state.memories)
-        for name, memory in state.memories.items():
+        history = state.history
+        advanced: dict[FieldName, CrankNicolsonMemory] = {}
+        for name, memory in history.memories.items():
             selection = self.scheme.ddt_scheme(name)
             if selection.scheme is not DdtScheme.CRANK_NICOLSON:
                 continue
             unknown = _unknown(state, name)
             if unknown is None or unknown.old_time is before[name]:
                 continue
-            memories[name] = memory.advance(unknown, selection.oc_coeff)
-        return replace(
-            state, memories=memories, ddt_corr=self._advance_ddt_corr(state)
+            advanced[name] = memory.advance(unknown, selection.oc_coeff)
+        history = replace(
+            history.with_memories(advanced),
+            ddt_corr=self._advance_ddt_corr(state),
         )
+        return replace(state, history=history)
 
     def _advance_ddt_corr(self, state: CouplingState) -> DdtCorrMemory | None:
         """Advance the ``ddtCorr`` history of a Crank-Nicolson velocity."""
+        previous = state.history.ddt_corr
         selection = self.scheme.ddt_scheme(VELOCITY)
         if (
             not self.ddt_corr
             or selection.scheme is not DdtScheme.CRANK_NICOLSON
         ):
-            return state.ddt_corr
-        memory = state.ddt_corr or DdtCorrMemory()
+            return previous
+        memory = previous or DdtCorrMemory()
         return memory.advance(state.velocity, state.phi, selection.oc_coeff)
 
 

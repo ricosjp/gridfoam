@@ -74,6 +74,7 @@ class RadiationState:
     qr: FaceField
     gamma: CellField | None = None
 
+
 _STEADY = TimeLevel()
 
 

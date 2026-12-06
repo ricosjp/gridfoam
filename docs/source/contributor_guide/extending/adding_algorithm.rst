@@ -38,8 +38,8 @@ setting should select it. Neither ``CouplingState`` nor the drivers change.
 
 Every stage and driver takes one ``SolverContext``: the discretisation, the
 linear solvers and the term weights of the case. What changes from step to
-step travels in the state instead: ``CouplingState.memories`` holds the
-Crank–Nicolson histories, and ``state.time_level(time)`` gives the
+step travels in the state instead: ``CouplingState.history`` holds the
+Crank–Nicolson ``TimeHistory``, and ``state.time_level(time)`` gives the
 ``TimeLevel`` (step width, local time steps and histories) that equation
 solves read. The time archive advances the history of each unknown it
 archived, once per step; a stage that archives its own unknown needs no extra
