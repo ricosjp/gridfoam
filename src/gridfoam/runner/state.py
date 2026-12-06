@@ -180,34 +180,17 @@ class CaseState:
         -------
         CaseState
             ``nu``, the transported turbulence fields and, when set,
-            ``nut`` and ``nuEff`` as cell fields.
+            ``nut`` and ``nuEff`` as cell fields; unchanged without a
+            model state.
         """
-        return self.with_fields(model_fields(self.turbulence_state))
-
-
-def model_fields(
-    state: TurbulenceState | None,
-) -> dict[FieldName, CellField]:
-    """Cell fields a turbulence state exposes to equations and output.
-
-    Parameters
-    ----------
-    state : TurbulenceState or None
-        Model state, or ``None`` without a flow.
-
-    Returns
-    -------
-    dict of FieldName to CellField
-        ``nu``, the transported fields and, when set, ``nut`` and
-        ``nuEff``; empty without a model state.
-    """
-    if state is None:
-        return {}
-    exposed = {NU: state.nu, **state.transported}
-    for name, value in ((NUT, state.nut), (NU_EFF, state.nu_eff)):
-        if value is not None:
-            exposed[name] = value
-    return exposed
+        state = self.turbulence_state
+        if state is None:
+            return self
+        exposed = {NU: state.nu, **state.transported}
+        for name, value in ((NUT, state.nut), (NU_EFF, state.nu_eff)):
+            if value is not None:
+                exposed[name] = value
+        return self.with_fields(exposed)
 
 
 @dataclass(frozen=True, eq=False)
