@@ -43,13 +43,7 @@ class FiniteVolumeOperatorFactory(IOperatorFactory):
 
     @override
     def div(self, selection: DivSelection) -> IDivOperator:
-        gauss = GaussDiv(
-            selection.scheme,
-            coeff=selection.coeff,
-            grad_scheme=selection.grad_scheme,
-            grad_coeff=selection.grad_coeff,
-            grad_base=selection.grad_base,
-        )
+        gauss = GaussDiv(selection)
         return BoundedDiv(gauss) if selection.bounded else gauss
 
     @override

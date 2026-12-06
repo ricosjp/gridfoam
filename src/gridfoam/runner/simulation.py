@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from dataclasses import fields as dataclass_fields
 from typing import final, override
 
 import fluxel
@@ -101,7 +102,7 @@ class _AfterPressureEquations(IAfterPressureCorrection):
 class Simulation(ICase):
     """Case dependencies and the current state, owned by one run.
 
-    Build with :meth:`create`; ``initialise_models`` then returns the case
+    Build with :meth:`create`; ``start_models`` then returns the case
     with its flux, models and ``algorithm``. ``state`` is the only value
     that changes between steps, and each step or remesh replaces it once.
     A remesh rebuilds ``algorithm`` on the new grid, through
@@ -294,10 +295,10 @@ class Simulation(ICase):
             rotation_quaternion=rotation_quaternion,
             warn_outside_refinement=warn_outside_refinement,
         )
+        # The run holds this object, so take over every rebuilt attribute.
         rebuilt = transfer_simulation(self)
-        self.state, self.algorithm = rebuilt.state, rebuilt.algorithm
-        self.pressure_name = rebuilt.pressure_name
-        self.initial_residuals = None
+        for attribute in dataclass_fields(self):
+            setattr(self, attribute.name, getattr(rebuilt, attribute.name))
         return grid
 
     @property

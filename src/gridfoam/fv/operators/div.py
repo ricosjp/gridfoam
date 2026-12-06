@@ -22,11 +22,12 @@ from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.interfaces import IDivOperator
 from gridfoam.fv.interpolate.surface import (
-    face_correction,
+    correction_selected,
+    interpolate_selected,
     owner_weight,
-    surface_interpolate,
 )
 from gridfoam.fv.matrix import FvMatrix
+from gridfoam.meta.config.scheme_lines import DivSelection
 from gridfoam.meta.enums import DivScheme, GradScheme
 from gridfoam.utils.broadcast import broadcast_to
 
@@ -112,48 +113,35 @@ def div(
         Cell divergence, with units ``[field] / length`` without ``phi``,
         or ``[phi] * [field] / volume`` with it. No metadata is attached.
     """
-    return GaussDiv(
-        scheme,
-        coeff=coeff,
-        grad_scheme=grad_scheme,
-        grad_coeff=grad_coeff,
-        grad_base=grad_base,
-    ).evaluate(field, phi)
+    selection = DivSelection(scheme, coeff, grad_scheme, grad_coeff, grad_base)
+    return GaussDiv(selection).evaluate(field, phi)
 
 
 @final
 class GaussDiv(IDivOperator):
-    """Implicit and explicit div share one selected face scheme."""
+    """Implicit and explicit div share one selected face scheme.
 
-    def __init__(
-        self,
-        scheme: DivScheme,
-        *,
-        coeff: float = 1.0,
-        grad_scheme: GradScheme = GradScheme.GAUSS_LINEAR,
-        grad_coeff: float = 1.0,
-        grad_base: GradScheme = GradScheme.GAUSS_LINEAR,
-    ) -> None:
-        self.scheme = scheme
-        self.coeff = coeff
-        self.grad_scheme = grad_scheme
-        self.grad_coeff = grad_coeff
-        self.grad_base = grad_base
+    Parameters
+    ----------
+    selection : DivSelection
+        Parsed ``divSchemes`` entry. Its ``bounded`` flag is applied by
+        wrapping this operator in :class:`BoundedDiv`.
+    """
+
+    def __init__(self, selection: DivSelection) -> None:
+        self.selection = selection
 
     @override
     def assemble(self, phi: FaceField, field: CellField) -> FvMatrix:
-        scheme, coeff = self.scheme, self.coeff
-        grad_scheme, grad_coeff, grad_base = (
-            self.grad_scheme,
-            self.grad_coeff,
-            self.grad_base,
-        )
+        selection = self.selection
         if phi.component_shape != ():
             raise ValueError("the convection flux phi must be a scalar")
         grid = field.grid
         internal = grid.internal
         flux = phi.single
-        weight = owner_weight(field, flux, scheme, coeff=coeff)
+        weight = owner_weight(
+            field, flux, selection.scheme, coeff=selection.coeff
+        )
         lower_s = -weight * flux
         upper_s = flux + lower_s
         upper = torch.zeros(
@@ -171,16 +159,7 @@ class GaussDiv(IDivOperator):
             dtype=grid.dtype,
             device=grid.device,
         )
-        correction = _explicit_flux(
-            field,
-            phi,
-            flux,
-            scheme,
-            coeff,
-            grad_scheme,
-            grad_coeff,
-            grad_base,
-        )
+        correction = _explicit_flux(field, phi, flux, selection)
         if correction is not None:
             source = source.index_add(0, internal.owner_s, -correction)
             source = source.index_add(0, internal.neighbour_s, correction)
@@ -191,21 +170,7 @@ class GaussDiv(IDivOperator):
     def evaluate(
         self, field: CellField, phi: FaceField | None = None
     ) -> Tensor:
-        scheme, coeff = self.scheme, self.coeff
-        grad_scheme, grad_coeff, grad_base = (
-            self.grad_scheme,
-            self.grad_coeff,
-            self.grad_base,
-        )
-        psi_f = surface_interpolate(
-            field,
-            scheme,
-            phi=phi,
-            coeff=coeff,
-            grad_scheme=grad_scheme,
-            grad_coeff=grad_coeff,
-            grad_base=grad_base,
-        )
+        psi_f = interpolate_selected(field, self.selection, phi)
         if phi is None:
             if not field.component_shape or field.component_shape[-1] != 3:
                 raise ValueError(
@@ -285,35 +250,18 @@ def implicit_div(
     grad_base : GradScheme, optional
         Unlimited base gradient when ``grad_scheme`` is ``cellLimited``.
     """
-    return GaussDiv(
-        scheme,
-        coeff=coeff,
-        grad_scheme=grad_scheme,
-        grad_coeff=grad_coeff,
-        grad_base=grad_base,
-    ).assemble(phi, field)
+    selection = DivSelection(scheme, coeff, grad_scheme, grad_coeff, grad_base)
+    return GaussDiv(selection).assemble(phi, field)
 
 
 def _explicit_flux(
     field: CellField,
     phi: FaceField,
     flux: Float[Tensor, " Fs"],
-    scheme: DivScheme,
-    coeff: float,
-    grad_scheme: GradScheme,
-    grad_coeff: float,
-    grad_base: GradScheme,
+    selection: DivSelection,
 ) -> Float[Tensor, " Fs *s"] | None:
     """``phi`` times the face correction left out of the owner weight."""
-    correction = face_correction(
-        field,
-        scheme,
-        phi=phi,
-        coeff=coeff,
-        grad_scheme=grad_scheme,
-        grad_coeff=grad_coeff,
-        grad_base=grad_base,
-    )
+    correction = correction_selected(field, selection, phi)
     if correction is None:
         return None
     return broadcast_to(flux, correction) * correction

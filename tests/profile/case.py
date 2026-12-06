@@ -420,16 +420,14 @@ def run_case(config: GridfoamConfig) -> CaseResult:
 
     synchronize(device)
     start = time.perf_counter()
-    from gridfoam.runner._initialise import initialise_models  # noqa: PLC0415
+    from gridfoam.runner._initialise import start_models  # noqa: PLC0415
     from gridfoam.runner.fields import create_fields  # noqa: PLC0415
     from gridfoam.runner.mesh import CaseMesh  # noqa: PLC0415
     from gridfoam.runner.simulation import Simulation  # noqa: PLC0415
 
     mesh = CaseMesh.from_config(config)
     fields = create_fields(mesh.grid, config.simulator.conditions)
-    case = initialise_models(
-        Simulation.create(config, mesh, fields), potential=True
-    )
+    case = start_models(Simulation.create(config, mesh, fields))
     synchronize(device)
     setup_s = time.perf_counter() - start
 

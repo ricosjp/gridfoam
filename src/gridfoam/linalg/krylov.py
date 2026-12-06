@@ -19,7 +19,7 @@ classes.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import final, override
 
 import torch
@@ -36,6 +36,7 @@ from gridfoam.linalg.interfaces import (
 from gridfoam.linalg.ldu import LduSystem
 from gridfoam.linalg.performance import (
     ResidualMonitor,
+    ScalarPerformance,
     SolverPerformance,
     is_singular,
     iteration_limit,
@@ -56,6 +57,81 @@ def _initial_unknown(
     if grad_mode is SolverGradMode.UNROLLED:
         return psi.clone()
     return psi.detach().clone()
+
+
+@final
+@dataclass(frozen=True)
+class _KrylovStart:
+    """Initial residual and its OpenFOAM normalisation.
+
+    Attributes
+    ----------
+    config : KrylovConfig
+        Solver name, norm type and stopping tolerances.
+    psi : Tensor
+        Copy of the initial guess that the recurrence updates.
+    residual : Tensor
+        ``source - A psi``.
+    factor : float
+        Normalisation factor of the residual norm.
+    monitor : ResidualMonitor
+        Stopping test seeded with the initial residual.
+    """
+
+    config: KrylovConfig
+    psi: Float[Tensor, " C"]
+    residual: Float[Tensor, " C"]
+    factor: float
+    monitor: ResidualMonitor
+
+    @classmethod
+    def of(
+        cls,
+        config: KrylovConfig,
+        system: LduSystem,
+        psi: Float[Tensor, " C"],
+        source: Float[Tensor, " C"],
+        grad_mode: SolverGradMode,
+    ) -> _KrylovStart:
+        """Evaluate the initial residual of ``system`` at ``psi``.
+
+        Parameters
+        ----------
+        config : KrylovConfig
+            Solver settings.
+        system : LduSystem
+            Scalar operator.
+        psi : Tensor
+            Initial guess, copied by :func:`_initial_unknown`.
+        source : Tensor
+            Scalar right-hand side.
+        grad_mode : SolverGradMode
+            Whether the copy stays on the autograd graph.
+
+        Returns
+        -------
+        _KrylovStart
+            The start of one Krylov solve.
+        """
+        psi = _initial_unknown(psi, grad_mode)
+        ax = system.amul(psi)
+        residual = source - ax
+        factor = norm_factor(system, psi, source, ax, config.norm_type)
+        monitor = ResidualMonitor(
+            normalised_residual(residual, factor, config.norm_type),
+            config.tolerance,
+            config.rel_tol,
+            config.min_iter,
+        )
+        return cls(config, psi, residual, factor, monitor)
+
+    def normalised(self, residual: Float[Tensor, " C"]) -> float:
+        """Normalised norm of ``residual``, as reported by OpenFOAM."""
+        return normalised_residual(residual, self.factor, self.config.norm_type)
+
+    def performance(self, record: ScalarPerformance) -> SolverPerformance:
+        """Report ``record`` under this solver's name."""
+        return SolverPerformance.from_scalar(self.config.solver.value, record)
 
 
 @final
@@ -154,21 +230,12 @@ class PcgSolver(ILinearSolver):
             Residual record of this PCG solve.
         """
         config = self.config
-        psi = _initial_unknown(psi, grad_mode)
-        ax = system.amul(psi)
-        residual = source - ax
-        norm = config.norm_type
-        factor = norm_factor(system, psi, source, ax, norm)
-        monitor = ResidualMonitor(
-            normalised_residual(residual, factor, norm),
-            config.tolerance,
-            config.rel_tol,
-            config.min_iter,
-        )
+        start = _KrylovStart.of(config, system, psi, source, grad_mode)
+        psi, residual, factor = start.psi, start.residual, start.factor
+        monitor = start.monitor
         record = monitor.start()
-        name = config.solver.value
         if monitor.done_at_start:
-            return psi, SolverPerformance.from_scalar(name, record)
+            return psi, start.performance(record)
         rho = psi.new_zeros(())
         direction = torch.zeros_like(psi)
         for n_iterations in range(
@@ -191,11 +258,11 @@ class PcgSolver(ILinearSolver):
             psi = psi + alpha * direction
             residual = residual - alpha * product
             count = n_iterations + 1
-            final = normalised_residual(residual, factor, norm)
+            final = start.normalised(residual)
             record = monitor.update(final, count)
             if monitor.stops(record):
                 break
-        return psi, SolverPerformance.from_scalar(name, record)
+        return psi, start.performance(record)
 
 
 @final
@@ -295,21 +362,12 @@ class PBiCgSolver(ILinearSolver):
             Residual record of this PBiCG solve.
         """
         config = self.config
-        psi = _initial_unknown(psi, grad_mode)
-        ax = system.amul(psi)
-        residual = source - ax
-        norm = config.norm_type
-        factor = norm_factor(system, psi, source, ax, norm)
-        monitor = ResidualMonitor(
-            normalised_residual(residual, factor, norm),
-            config.tolerance,
-            config.rel_tol,
-            config.min_iter,
-        )
+        start = _KrylovStart.of(config, system, psi, source, grad_mode)
+        psi, residual, factor = start.psi, start.residual, start.factor
+        monitor = start.monitor
         record = monitor.start()
-        name = config.solver.value
         if monitor.done_at_start:
-            return psi, SolverPerformance.from_scalar(name, record)
+            return psi, start.performance(record)
         transpose_residual = source - system.tmul(psi)
         rho = psi.new_zeros(())
         direction = torch.zeros_like(psi)
@@ -341,11 +399,11 @@ class PBiCgSolver(ILinearSolver):
             residual = residual - alpha * product
             transpose_residual = transpose_residual - alpha * transpose_product
             count = n_iterations + 1
-            final = normalised_residual(residual, factor, norm)
+            final = start.normalised(residual)
             record = monitor.update(final, count)
             if monitor.stops(record):
                 break
-        return psi, SolverPerformance.from_scalar(name, record)
+        return psi, start.performance(record)
 
 
 @final
@@ -444,21 +502,12 @@ class PBiCgStabSolver(ILinearSolver):
             Residual record of this PBiCGStab solve.
         """
         config = self.config
-        psi = _initial_unknown(psi, grad_mode)
-        ax = system.amul(psi)
-        residual = source - ax
-        norm = config.norm_type
-        factor = norm_factor(system, psi, source, ax, norm)
-        monitor = ResidualMonitor(
-            normalised_residual(residual, factor, norm),
-            config.tolerance,
-            config.rel_tol,
-            config.min_iter,
-        )
+        start = _KrylovStart.of(config, system, psi, source, grad_mode)
+        psi, residual, factor = start.psi, start.residual, start.factor
+        monitor = start.monitor
         record = monitor.start()
-        name = config.solver.value
         if monitor.done_at_start:
-            return psi, SolverPerformance.from_scalar(name, record)
+            return psi, start.performance(record)
         initial_residual = residual.clone()
         direction = torch.zeros_like(psi)
         product = torch.zeros_like(psi)
@@ -489,14 +538,14 @@ class PBiCgStabSolver(ILinearSolver):
                 break
             alpha = rho / denominator
             intermediate = residual - alpha * product
-            final = normalised_residual(intermediate, factor, norm)
+            final = start.normalised(intermediate)
             # An exact solution has no remaining search direction, even when
             # minIter asks for more iterations. Never divide by its zero norm.
             early = n_iterations + 1 >= config.min_iter or final == 0.0
             if early and monitor.met(final):
                 psi = psi + alpha * preconditioned
                 record = monitor.update(final, n_iterations + 1)
-                return psi, SolverPerformance.from_scalar(name, record)
+                return psi, start.performance(record)
             correction = preconditioner.apply(intermediate)
             search = system.amul(correction)
             search_norm = torch.dot(search, search)
@@ -513,8 +562,8 @@ class PBiCgStabSolver(ILinearSolver):
             psi = psi + alpha * preconditioned + omega * correction
             residual = intermediate - omega * search
             count = n_iterations + 1
-            final = normalised_residual(residual, factor, norm)
+            final = start.normalised(residual)
             record = monitor.update(final, count)
             if monitor.stops(record):
                 break
-        return psi, SolverPerformance.from_scalar(name, record)
+        return psi, start.performance(record)

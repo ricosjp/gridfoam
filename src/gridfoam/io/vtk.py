@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import groupby
 from pathlib import Path
@@ -25,6 +25,7 @@ from gridfoam.io.paths import (
 from gridfoam.io.snapshot import (
     FACE_SIDES,
     FieldSnapshot,
+    SnapshotRecord,
     read_field_snapshot,
     read_snapshot_series,
 )
@@ -111,9 +112,48 @@ def export_snapshots(
     face_pvd = faces_pvd_path(output)
     # A shorter rerun with face output disabled must clear an older series.
     write_faces = has_faces or face_pvd.exists()
-    destinations = [cell_pvd]
+    _check_sources_and_destinations(
+        output, records, write_faces=write_faces, overwrite=allow_overwrite
+    )
+    _write_samples(output, records, shrink=shrink, offset=offset)
+    write_pvd(
+        cell_pvd,
+        [
+            (record.time, time_vtu_path(output, record.index).name)
+            for record in records
+        ],
+    )
     if write_faces:
-        destinations.append(face_pvd)
+        write_pvd(
+            face_pvd,
+            [
+                (record.time, time_vtp_path(output, record.index).name)
+                for record in records
+                if record.has_faces
+            ],
+        )
+    return cell_pvd, face_pvd if write_faces else None
+
+
+def _check_sources_and_destinations(
+    output: OutputConfig,
+    records: Sequence[SnapshotRecord],
+    *,
+    write_faces: bool,
+    overwrite: bool,
+) -> None:
+    """Require every saved sample, and free destinations unless overwriting.
+
+    Raises
+    ------
+    FileNotFoundError
+        A field or grid snapshot of the series is missing.
+    FileExistsError
+        A destination exists and ``overwrite`` is false.
+    """
+    destinations = [cells_pvd_path(output)]
+    if write_faces:
+        destinations.append(faces_pvd_path(output))
     for record in records:
         destinations.append(time_vtu_path(output, record.index))
         if record.has_faces:
@@ -122,11 +162,26 @@ def export_snapshots(
             raise FileNotFoundError(field_snapshot_path(output, record.index))
         if not grid_snapshot_path(output, record.grid_id).is_file():
             raise FileNotFoundError(grid_snapshot_path(output, record.grid_id))
-    if not allow_overwrite:
+    if not overwrite:
         for destination in destinations:
             if destination.exists():
                 raise FileExistsError(destination)
 
+
+def _write_samples(
+    output: OutputConfig,
+    records: Sequence[SnapshotRecord],
+    *,
+    shrink: float,
+    offset: float,
+) -> None:
+    """Write one VTU (and VTP) per sample, building each grid once.
+
+    Raises
+    ------
+    ValueError
+        A field snapshot disagrees with the series.
+    """
     logger.info("Converting %d saved samples to VTK", len(records))
     ordered = sorted(records, key=lambda record: (record.grid_id, record.index))
     for grid_id, group in groupby(ordered, key=lambda record: record.grid_id):
@@ -150,23 +205,6 @@ def export_snapshots(
             del snapshot
         # Release this grid before constructing the next geometry.
         del geometry
-    write_pvd(
-        cell_pvd,
-        [
-            (record.time, time_vtu_path(output, record.index).name)
-            for record in records
-        ],
-    )
-    if write_faces:
-        write_pvd(
-            face_pvd,
-            [
-                (record.time, time_vtp_path(output, record.index).name)
-                for record in records
-                if record.has_faces
-            ],
-        )
-    return cell_pvd, face_pvd if write_faces else None
 
 
 def _load_geometry(

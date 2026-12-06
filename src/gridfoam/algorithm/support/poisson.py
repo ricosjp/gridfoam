@@ -12,7 +12,7 @@ with the discrete ``fvm.laplacian`` operator in ``gridfoam.fv``.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from jaxtyping import Float
 from torch import Tensor
@@ -149,16 +149,10 @@ def solve_poisson(
             assert_compatible(
                 updated.dimension, diffused.dimension, "Poisson flux correction"
             )
-            updated = replace(
-                updated,
-                single=updated.single - matrix.flux(solution),
-                domain=updated.domain - diffused.domain,
-                immersed_owner=(
-                    updated.immersed_owner - diffused.immersed_owner
-                ),
-                immersed_neighbour=(
-                    updated.immersed_neighbour - diffused.immersed_neighbour
-                ),
+            updated = (
+                (updated - diffused)
+                .with_single(updated.single - matrix.flux(solution))
+                .with_time_history(updated)
             )
         current = current.with_data(solution)
     return PoissonSolution(

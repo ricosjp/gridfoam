@@ -30,6 +30,7 @@ from gridfoam.fv.operators.div import (
     implicit_div,
 )
 from gridfoam.meta.config.patch_name import PatchName
+from gridfoam.meta.config.scheme_lines import DivSelection
 from gridfoam.meta.enums import BoundaryKind, DivScheme, FaceSide
 from gridfoam.meta.field_names import field_name
 from gridfoam.utils.dimensions import dimless, dimVelocity
@@ -166,7 +167,7 @@ class TestBounded:
         grid = make_grid()
         velocity = uniform_velocity(grid, (1.0, 2.0, 3.0))
         phi = FaceField.filled(grid, dimless, 1.0)
-        inner = GaussDiv(DivScheme.GAUSS_LINEAR)
+        inner = GaussDiv(DivSelection(DivScheme.GAUSS_LINEAR))
         assert inner.evaluate(velocity, phi).abs().max() > 0.1
         bounded = BoundedDiv(inner).evaluate(velocity, phi)
         torch.testing.assert_close(bounded, torch.zeros_like(bounded))
@@ -175,7 +176,7 @@ class TestBounded:
         grid = make_grid()
         field = linear_scalar_field(grid)
         phi = FaceField.filled(grid, dimless, 1.0)
-        inner = GaussDiv(DivScheme.GAUSS_UPWIND)
+        inner = GaussDiv(DivSelection(DivScheme.GAUSS_UPWIND))
         bounded = BoundedDiv(inner).assemble(phi, field)
         expected = inner.assemble(
             phi, field
@@ -185,7 +186,7 @@ class TestBounded:
     def test_without_a_flux_the_inner_divergence_is_returned(self) -> None:
         grid = make_grid()
         velocity = _linear_velocity(grid)
-        inner = GaussDiv(DivScheme.GAUSS_LINEAR)
+        inner = GaussDiv(DivSelection(DivScheme.GAUSS_LINEAR))
         torch.testing.assert_close(
             BoundedDiv(inner).evaluate(velocity), inner.evaluate(velocity)
         )

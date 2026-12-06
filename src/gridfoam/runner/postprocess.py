@@ -22,7 +22,7 @@ from gridfoam.meta.field_names import (
 from gridfoam.physics.heat.buoyancy import absolute_pressure
 from gridfoam.post.csv_series import CsvSeries
 from gridfoam.post.diagnostics import DiagnosticsCollector
-from gridfoam.post.forces import ForceEvaluator
+from gridfoam.post.forces import ForceEvaluator, ForceResult
 from gridfoam.post.forces.evaluator import COEFFICIENT_COLUMNS
 from gridfoam.post.regions import IRegion, RegionEvaluator
 from gridfoam.runner.interfaces import ICase
@@ -104,35 +104,13 @@ class PostProcessor:
         self._region_shapes = {
             name: tuple(value.shape) for name, value in samples.items()
         }
-        region_header = ["time"]
-        for name, shape in self._region_shapes.items():
-            if not shape:
-                region_header.append(name)
-            else:
-                region_header.extend(
-                    f"{name}[{','.join(map(str, indices))}]"
-                    for indices in product(*(range(size) for size in shape))
-                )
         if self.config.force_coeff is not None:
             self.forces = ForceEvaluator(
                 case.mesh.grid, self.config.force_coeff, case.scheme
             )
-        selected: list[FieldName] = [
-            name for module in case.modules for name in module.reported_fields()
-        ]
-        if (
-            self.config.solver_info is not None
-            and self.config.solver_info.fields is not None
-        ):
-            selected = [
-                field_name(name) for name in self.config.solver_info.fields
-            ]
-        components = {}
-        for name in selected:
-            if name not in case.fields:
-                raise ValueError(f"solverInfo: unknown field {name!r}")
-            components[name] = math.prod(case.fields[name].component_shape)
-        self.diagnostics = DiagnosticsCollector(self.config, output, components)
+        self.diagnostics = DiagnosticsCollector(
+            self.config, output, _reported_components(self.config, case)
+        )
         if self.forces is not None:
             self._coefficients = CsvSeries(
                 output.output_dir / "coefficients.csv",
@@ -144,7 +122,7 @@ class PostProcessor:
             if self.regions is None
             else CsvSeries(
                 output.output_dir / "regions.csv",
-                region_header,
+                _region_header(self._region_shapes),
                 overwrite=output.overwrite_file,
             )
         )
@@ -179,31 +157,35 @@ class PostProcessor:
             records=state.records,
             final=final,
         )
-        force_result = None
-        cfg = self.config.force_coeff
-        if cfg is not None and (final or state.index % cfg.write_interval == 0):
-            assert self.forces is not None and self._coefficients is not None
-            if self.forces.grid is not case.mesh.grid:
-                self.forces = ForceEvaluator(case.mesh.grid, cfg, self._scheme)
-            pressure = state.pressure
-            heat = case.config.simulator.flow_properties.boussinesq
-            if heat is not None:
-                pressure = absolute_pressure(
-                    pressure, state.fields[TEMPERATURE], heat
-                )
-            force_result = self.forces.evaluate(
-                pressure,
-                state.velocity,
-                state.fields[NU_EFF],
-                time=state.time,
-            )
-            self._coefficients.append(force_result.csv_row())
         return replace(
             state,
-            forces=force_result,
+            forces=self._record_forces(case, state, final=final),
             continuity=self.diagnostics.last_continuity,
             regions=self._record_regions(case, state, final=final),
         )
+
+    def _record_forces(
+        self, case: ICase, state: RunState, *, final: bool
+    ) -> ForceResult | None:
+        config = self.config.force_coeff
+        if config is None or (
+            not final and state.index % config.write_interval
+        ):
+            return None
+        assert self.forces is not None and self._coefficients is not None
+        if self.forces.grid is not case.mesh.grid:
+            self.forces = ForceEvaluator(case.mesh.grid, config, self._scheme)
+        pressure = state.pressure
+        heat = case.config.simulator.flow_properties.boussinesq
+        if heat is not None:
+            pressure = absolute_pressure(
+                pressure, state.fields[TEMPERATURE], heat
+            )
+        result = self.forces.evaluate(
+            pressure, state.velocity, state.fields[NU_EFF], time=state.time
+        )
+        self._coefficients.append(result.csv_row())
+        return result
 
     def _record_regions(
         self, case: ICase, state: RunState, *, final: bool
@@ -236,3 +218,43 @@ class PostProcessor:
             ]
         )
         return results
+
+
+def _region_header(shapes: Mapping[str, tuple[int, ...]]) -> list[str]:
+    """CSV columns: time, then each region value flattened in C order."""
+    header = ["time"]
+    for name, shape in shapes.items():
+        if not shape:
+            header.append(name)
+        else:
+            header.extend(
+                f"{name}[{','.join(map(str, indices))}]"
+                for indices in product(*(range(size) for size in shape))
+            )
+    return header
+
+
+def _reported_components(
+    config: PostProcessingConfig, case: Simulation
+) -> dict[FieldName, int]:
+    """Component count of each ``solverInfo`` field.
+
+    The modules' reported fields are used unless ``solverInfo`` names
+    its own.
+
+    Raises
+    ------
+    ValueError
+        ``solverInfo`` names a field the case does not have.
+    """
+    selected: list[FieldName] = [
+        name for module in case.modules for name in module.reported_fields()
+    ]
+    if config.solver_info is not None and config.solver_info.fields is not None:
+        selected = [field_name(name) for name in config.solver_info.fields]
+    components = {}
+    for name in selected:
+        if name not in case.fields:
+            raise ValueError(f"solverInfo: unknown field {name!r}")
+        components[name] = math.prod(case.fields[name].component_shape)
+    return components

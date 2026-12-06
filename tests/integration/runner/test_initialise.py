@@ -1,4 +1,4 @@
-"""initialise_models on a slip channel."""
+"""start_models and rebuild_models on a slip channel."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from gridfoam.meta.field_names import (
     VELOCITY,
     VELOCITY_POTENTIAL,
 )
-from gridfoam.runner._initialise import initialise_models
+from gridfoam.runner._initialise import rebuild_models, start_models
 from gridfoam.runner.fields import create_fields
 from gridfoam.runner.mesh import CaseMesh
 from gridfoam.runner.simulation import Simulation
@@ -66,7 +66,7 @@ class TestNumerics:
         """U and phi are finite, the uniform flux is divergence free, and
         the algorithm and turbulence state are built."""
         case = _fresh_case(flow_case())
-        case = initialise_models(case)
+        case = rebuild_models(case)
         assert torch.isfinite(case.fields[VELOCITY].data).all()
         phi = case.fluxes[PHI]
         assert torch.isfinite(phi.single).all()
@@ -82,14 +82,14 @@ class TestNumerics:
         """A start that is not solenoidal gives a flux with divergence."""
         case = _fresh_case(flow_case())
         _perturb_velocity(case)
-        case = initialise_models(case)
+        case = rebuild_models(case)
         phi = case.fluxes[PHI]
         assert gauss_div(phi.grid, phi).abs().max() > 1e-2
 
     def test_potential_flow_makes_perturbed_start_solenoidal(
         self, flow_case: CaseFactory
     ) -> None:
-        """``potential=True`` replaces a perturbed U by an irrotational one.
+        """``start_models`` replaces a perturbed U by an irrotational one.
 
         The internal velocity is zeroed and rebuilt from ``grad(Phi)``, so
         the flux becomes solenoidal. The evaluated boundary values of the
@@ -99,7 +99,7 @@ class TestNumerics:
         case = _fresh_case(_with_potential(flow_case()))
         _perturb_velocity(case)
         start = case.fields[VELOCITY].data.clone()
-        case = initialise_models(case, potential=True)
+        case = start_models(case)
         velocity = case.fields[VELOCITY].data
         phi = case.fluxes[PHI]
         assert gauss_div(phi.grid, phi).abs().max() < 1e-8
@@ -107,16 +107,16 @@ class TestNumerics:
         assert not torch.allclose(velocity, start, atol=1e-3)
         assert (velocity[:, 0] - 1.0).abs().max() < 0.1
 
-    def test_potential_flow_is_skipped_without_request(
+    def test_rebuild_keeps_the_transferred_velocity(
         self, flow_case: CaseFactory
     ) -> None:
-        """Without ``potential=True`` a configured solve does not run.
+        """``rebuild_models`` does not run a configured potential solve.
 
         A remesh relies on this: it keeps the transferred solution.
         """
         case = _fresh_case(_with_potential(flow_case()))
         _perturb_velocity(case)
         start = case.fields[VELOCITY].data.clone()
-        case = initialise_models(case)
+        case = rebuild_models(case)
         torch.testing.assert_close(case.fields[VELOCITY].data, start)
         assert VELOCITY_POTENTIAL not in case.fields

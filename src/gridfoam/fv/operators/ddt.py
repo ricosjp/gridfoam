@@ -567,18 +567,9 @@ def _boundary_velocity(field: CellField) -> FaceField:
 
 def _phi_minus_flux(velocity: CellField, phi: FaceField) -> FaceField:
     """``phi - U_f · Sf`` on internal faces and the boundary velocity."""
+    internal = phi.single - _single_flux(velocity)
     boundary = _boundary_velocity(velocity).dot_Sf()
-    return replace(
-        phi,
-        single=phi.single - _single_flux(velocity),
-        domain=phi.domain - boundary.domain,
-        immersed_owner=phi.immersed_owner - boundary.immersed_owner,
-        immersed_neighbour=(
-            phi.immersed_neighbour - boundary.immersed_neighbour
-        ),
-        old_time=None,
-        delta_t0=None,
-    )
+    return (phi - boundary).with_single(internal)
 
 
 def _fixed_value_mask(velocity: CellField) -> FaceField:
@@ -618,23 +609,8 @@ def _open_coupling(
         small = small_like(flux)
         return 1.0 - torch.clamp(corr.abs() / (flux.abs() + small), max=1.0)
 
-    mask = _fixed_value_mask(velocity)
-    return replace(
-        phi,
-        single=factor(phi.single, mismatch.single),
-        domain=factor(phi.domain, mismatch.domain) * mask.domain,
-        immersed_owner=(
-            factor(phi.immersed_owner, mismatch.immersed_owner)
-            * mask.immersed_owner
-        ),
-        immersed_neighbour=(
-            factor(phi.immersed_neighbour, mismatch.immersed_neighbour)
-            * mask.immersed_neighbour
-        ),
-        dimension=dimless,
-        old_time=None,
-        delta_t0=None,
-    )
+    # The mask is one on internal faces, so only boundary faces change.
+    return phi.combine(mismatch, factor, dimless) * _fixed_value_mask(velocity)
 
 
 def _face_r_delta_t(
@@ -689,18 +665,7 @@ def _cn_corr(
     internal = phi_face.single - _single_flux(
         _cn_velocity_for_internal_flux(velocity0, cell)
     )
-    face_flux = combined.dot_Sf()
-    return replace(
-        phi_face,
-        single=internal,
-        domain=phi_face.domain - face_flux.domain,
-        immersed_owner=phi_face.immersed_owner - face_flux.immersed_owner,
-        immersed_neighbour=(
-            phi_face.immersed_neighbour - face_flux.immersed_neighbour
-        ),
-        old_time=None,
-        delta_t0=None,
-    )
+    return (phi_face - combined.dot_Sf()).with_single(internal)
 
 
 def _cn_face(
@@ -817,19 +782,5 @@ def _cn_weighted_sum(
     assert_compatible(
         left.dimension / dimTime, right.dimension, "CN derivative"
     )
-    return replace(
-        left,
-        dimension=right.dimension,
-        single=left_scale * left.single + right_scale * right.single,
-        domain=left_scale * left.domain + right_scale * right.domain,
-        immersed_owner=(
-            left_scale * left.immersed_owner
-            + right_scale * right.immersed_owner
-        ),
-        immersed_neighbour=(
-            left_scale * left.immersed_neighbour
-            + right_scale * right.immersed_neighbour
-        ),
-        old_time=None,
-        delta_t0=None,
-    )
+    left_part = left.scale(left_scale).with_dimension(right.dimension)
+    return left_part + right.scale(right_scale)

@@ -10,7 +10,8 @@ schemes read the coefficient face fields.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from typing import final
 
 import torch
 from jaxtyping import Float
@@ -34,6 +35,7 @@ from gridfoam.core.fields.boundary import (
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.interfaces import IGrid
+from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.enums import BoundaryKind
 from gridfoam.meta.field_names import FieldName
 from gridfoam.utils.broadcast import broadcast_to
@@ -208,12 +210,7 @@ def correct_boundary(
         evaluations = evaluate_local_boundaries(field)
 
     psi = _extrapolated_faces(field)
-    value_internal = _filled_boundary_faces(field, 1.0, dimless)
-    value_boundary = _filled_boundary_faces(field, 0.0, field.dimension)
-    gradient_internal = _filled_boundary_faces(field, 0.0, dimless / dimLength)
-    gradient_boundary = _filled_boundary_faces(
-        field, 0.0, field.dimension / dimLength
-    )
+    coefficients = _Coefficients.empty(field)
     implicit = True
     fixed_cells: list[Tensor] = []
     fixed_distances: list[Tensor] = []
@@ -221,73 +218,32 @@ def correct_boundary(
 
     for name, patch_sides in field.grid.patches.items():
         condition = conditions[name]
-        if not condition.implicit:
-            implicit = False
+        implicit = implicit and condition.implicit
         for patch_side in patch_sides:
             if patch_side.num_faces == 0:
                 continue
-            kind, side, idx = (
-                patch_side.kind,
-                patch_side.side,
-                patch_side.idx,
-            )
             owner = field.data[patch_side.adj_cells]
             if not condition.evaluated:
                 zero = torch.zeros_like(owner)
-                value_internal = value_internal.scatter_boundary_side(
-                    kind, side, idx, zero
-                )
-                value_boundary = value_boundary.scatter_boundary_side(
-                    kind, side, idx, zero
-                )
-                gradient_internal = gradient_internal.scatter_boundary_side(
-                    kind, side, idx, zero
-                )
-                gradient_boundary = gradient_boundary.scatter_boundary_side(
-                    kind, side, idx, zero
+                coefficients = coefficients.scatter(
+                    patch_side, zero, zero, zero, zero
                 )
                 continue
-            fraction, ref_value, ref_gradient = evaluations[name, kind, side]
-
-            weight = broadcast_to(fraction, owner)
-            value = broadcast_to(ref_value, owner)
-            gradient = broadcast_to(ref_gradient, owner)
-            distance = broadcast_to(patch_side.mag_d, owner)
-            near = broadcast_to(patch_side.near_boundary, owner)
-            snapped = (weight == 1) & (near | (distance == 0))
-            if ((distance == 0) & (weight != 0) & (weight != 1)).any():
-                raise ValueError(
-                    "A mixed boundary at zero distance needs a cell constraint"
-                )
-            safe_distance = torch.where(
-                distance == 0, torch.ones_like(distance), distance
+            evaluation = evaluations[name, patch_side.kind, patch_side.side]
+            a_v, b_v, a_g, b_g = _linear_coefficients(
+                owner, patch_side, evaluation
             )
-            inverse = torch.where(
-                snapped, torch.zeros_like(distance), weight / safe_distance
+            psi = psi.scatter_boundary_side(
+                patch_side.kind,
+                patch_side.side,
+                patch_side.idx,
+                a_v * owner + b_v,
             )
-
-            # psi_b = a_v * psi_owner + b_v
-            # snGrad = a_g * psi_owner + b_g
-            a_v = 1.0 - weight
-            b_v = weight * value + (1.0 - weight) * distance * gradient
-            a_g = -inverse
-            b_g = inverse * value + (1.0 - weight) * gradient
-            psi = psi.scatter_boundary_side(kind, side, idx, a_v * owner + b_v)
-            value_internal = value_internal.scatter_boundary_side(
-                kind, side, idx, a_v
-            )
-            value_boundary = value_boundary.scatter_boundary_side(
-                kind, side, idx, b_v
-            )
-            gradient_internal = gradient_internal.scatter_boundary_side(
-                kind, side, idx, a_g
-            )
-            gradient_boundary = gradient_boundary.scatter_boundary_side(
-                kind, side, idx, b_g
-            )
+            coefficients = coefficients.scatter(patch_side, a_v, b_v, a_g, b_g)
 
             # Fully Dirichlet immersed faces may impose the cell value.
-            if kind is not BoundaryKind.DOMAIN:
+            if patch_side.kind is not BoundaryKind.DOMAIN:
+                fraction, ref_value, _ = evaluation
                 full = (
                     fraction.reshape(patch_side.num_faces, -1).amin(dim=1) == 1
                 )
@@ -302,15 +258,93 @@ def correct_boundary(
     )
     evaluated = BoundaryEvaluation(
         psi,
-        value_internal,
-        value_boundary,
-        gradient_internal,
-        gradient_boundary,
+        coefficients.value_internal,
+        coefficients.value_boundary,
+        coefficients.gradient_internal,
+        coefficients.gradient_boundary,
         cells,
         values,
         implicit,
     )
     return replace(field, boundary=BoundaryField(conditions, evaluated))
+
+
+def _linear_coefficients(
+    owner: Float[Tensor, " Fp *s"],
+    patch_side: PatchFaces,
+    evaluation: Evaluation,
+) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    """``psi_b = a_v psi_O + b_v`` and ``snGrad = a_g psi_O + b_g``.
+
+    A face with ``fraction`` one that is snapped (near the boundary or
+    at zero distance) takes the reference value with no gradient
+    coupling to the owner.
+
+    Raises
+    ------
+    ValueError
+        A mixed boundary at zero distance needs a cell constraint.
+    """
+    fraction, ref_value, ref_gradient = evaluation
+    weight = broadcast_to(fraction, owner)
+    value = broadcast_to(ref_value, owner)
+    gradient = broadcast_to(ref_gradient, owner)
+    distance = broadcast_to(patch_side.mag_d, owner)
+    near = broadcast_to(patch_side.near_boundary, owner)
+    snapped = (weight == 1) & (near | (distance == 0))
+    if ((distance == 0) & (weight != 0) & (weight != 1)).any():
+        raise ValueError(
+            "A mixed boundary at zero distance needs a cell constraint"
+        )
+    safe_distance = torch.where(
+        distance == 0, torch.ones_like(distance), distance
+    )
+    inverse = torch.where(
+        snapped, torch.zeros_like(distance), weight / safe_distance
+    )
+    a_v = 1.0 - weight
+    b_v = weight * value + (1.0 - weight) * distance * gradient
+    a_g = -inverse
+    b_g = inverse * value + (1.0 - weight) * gradient
+    return a_v, b_v, a_g, b_g
+
+
+@final
+@dataclass(frozen=True)
+class _Coefficients:
+    """Boundary coefficients of the value and the normal gradient."""
+
+    value_internal: FaceField
+    value_boundary: FaceField
+    gradient_internal: FaceField
+    gradient_boundary: FaceField
+
+    @classmethod
+    def empty(cls, field: CellField) -> _Coefficients:
+        """Start from unit value weight and zeros, in the right dimensions."""
+        return cls(
+            _filled_boundary_faces(field, 1.0, dimless),
+            _filled_boundary_faces(field, 0.0, field.dimension),
+            _filled_boundary_faces(field, 0.0, dimless / dimLength),
+            _filled_boundary_faces(field, 0.0, field.dimension / dimLength),
+        )
+
+    def scatter(
+        self,
+        patch_side: PatchFaces,
+        a_v: Tensor,
+        b_v: Tensor,
+        a_g: Tensor,
+        b_g: Tensor,
+    ) -> _Coefficients:
+        """Write the coefficients of one patch side."""
+        kind, side, idx = patch_side.kind, patch_side.side, patch_side.idx
+        return _Coefficients(
+            self.value_internal.scatter_boundary_side(kind, side, idx, a_v),
+            self.value_boundary.scatter_boundary_side(kind, side, idx, b_v),
+            self.gradient_internal.scatter_boundary_side(kind, side, idx, a_g),
+            self.gradient_boundary.scatter_boundary_side(kind, side, idx, b_g),
+        )
 
 
 def zero_gradient_field(

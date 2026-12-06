@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from gridfoam.algorithm import make_flow_algorithm, potential_flow
 from gridfoam.boundary.correct import correct_boundary
-from gridfoam.core.fields import CellField
+from gridfoam.core.fields import CellField, FaceField
 from gridfoam.equation.context import SolverContext
 from gridfoam.meta.enums import ApplicationType
 from gridfoam.meta.field_names import (
@@ -17,6 +17,7 @@ from gridfoam.meta.field_names import (
     PRESSURE,
     VELOCITY,
     VELOCITY_POTENTIAL,
+    FieldName,
 )
 from gridfoam.runner.fields import initial_pressure, initialise_flow
 from gridfoam.runner.physics_modules.interfaces import ModuleSetup
@@ -25,27 +26,13 @@ if TYPE_CHECKING:
     from gridfoam.runner.simulation import Simulation
 
 
-def initialise_models(
-    case: Simulation,
-    *,
-    potential: bool = False,
-    previous_nu: CellField | None = None,
-) -> Simulation:
-    """Rebuild boundaries, flux and model dependencies on the current grid.
-
-    Used both at startup and after field transfer. Potential-flow startup
-    runs only when explicitly requested, so a remesh retains the solution.
-    The configured algorithm is built, then handed to the case's
-    ``algorithm_factory`` when set. ``case`` is not changed.
+def start_models(case: Simulation) -> Simulation:
+    """Initialise a new case, starting from potential flow when configured.
 
     Parameters
     ----------
     case : Simulation
-        Case whose fields are rebuilt on its grid.
-    potential : bool, optional
-        Run potential flow when the case configures it.
-    previous_nu : CellField, optional
-        Molecular viscosity carried from the previous mesh.
+        Case built by :meth:`Simulation.create`.
 
     Returns
     -------
@@ -53,25 +40,17 @@ def initialise_models(
         Copy of ``case`` with initialised fields, flux, models and
         ``algorithm``.
     """
-    sim = case.config.simulator
-    state = case.state
-    scheme, solution = case.scheme, case.solution
-    if sim.application is ApplicationType.EQUATIONS:
-        corrected = {
-            name: correct_boundary(value)
-            for name, value in state.fields.items()
-        }
-        return replace(case, state=state.with_fields(corrected))
-
-    properties = sim.flow_properties
-    pressure_name = P_RGH if P_RGH in state.fields else PRESSURE
-    fields, phi = initialise_flow(state.fields, pressure_name)
-    if potential and sim.fv_solution.potential_flow is not None:
+    if _equations_only(case):
+        return _corrected(case)
+    pressure_name = _pressure_name(case)
+    fields, phi = initialise_flow(case.state.fields, pressure_name)
+    config = case.config.simulator.fv_solution.potential_flow
+    if config is not None:
         result = potential_flow(
             fields[VELOCITY],
-            scheme,
-            solution.solver(VELOCITY_POTENTIAL),
-            sim.fv_solution.potential_flow,
+            case.scheme,
+            case.solution.solver(VELOCITY_POTENTIAL),
+            config,
             pressure=fields[pressure_name],
             potential=fields.get(VELOCITY_POTENTIAL),
         )
@@ -81,8 +60,70 @@ def initialise_models(
         fields[pressure_name] = initial_pressure(
             fields[pressure_name], result.velocity, result.phi
         )
+    return _assemble(case, fields, phi, pressure_name, None)
+
+
+def rebuild_models(
+    case: Simulation, previous_nu: CellField | None = None
+) -> Simulation:
+    """Rebuild boundaries, flux and models after a field transfer.
+
+    No potential-flow solve runs, so the transferred solution is kept.
+
+    Parameters
+    ----------
+    case : Simulation
+        Case whose fields were transferred onto its mesh's current grid.
+    previous_nu : CellField, optional
+        Molecular viscosity carried from the previous mesh.
+
+    Returns
+    -------
+    Simulation
+        Copy of ``case`` with initialised fields, flux, models and
+        ``algorithm``.
+    """
+    if _equations_only(case):
+        return _corrected(case)
+    pressure_name = _pressure_name(case)
+    fields, phi = initialise_flow(case.state.fields, pressure_name)
+    return _assemble(case, fields, phi, pressure_name, previous_nu)
+
+
+def _equations_only(case: Simulation) -> bool:
+    return case.config.simulator.application is ApplicationType.EQUATIONS
+
+
+def _corrected(case: Simulation) -> Simulation:
+    """Correct the boundary of every field of an equations-only case."""
+    state = case.state
+    corrected = {
+        name: correct_boundary(value) for name, value in state.fields.items()
+    }
+    return replace(case, state=state.with_fields(corrected))
+
+
+def _pressure_name(case: Simulation) -> FieldName:
+    return P_RGH if P_RGH in case.state.fields else PRESSURE
+
+
+def _assemble(
+    case: Simulation,
+    fields: dict[FieldName, CellField],
+    phi: FaceField,
+    pressure_name: FieldName,
+    previous_nu: CellField | None,
+) -> Simulation:
+    """Add viscosity and module state, then build the flow algorithm.
+
+    The configured algorithm is handed to the case's
+    ``algorithm_factory`` when set. ``case`` is not changed.
+    """
+    sim = case.config.simulator
+    properties = sim.flow_properties
+    scheme, solution = case.scheme, case.solution
     fields[NU] = case.molecular_viscosity(fields, previous_nu)
-    state = state.with_fields(fields).with_fluxes({PHI: phi})
+    state = case.state.with_fields(fields).with_fluxes({PHI: phi})
     setup = ModuleSetup(case.mesh.grid, scheme, solution)
     for module in case.modules:
         state = module.initialise(state, setup)

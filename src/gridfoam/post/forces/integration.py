@@ -9,6 +9,7 @@ import torch
 from torch import Tensor
 
 from gridfoam.core.fields import CellField, require_boundary
+from gridfoam.core.fields.boundary import BoundaryEvaluation
 from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.enums import BoundaryKind
 from gridfoam.utils.safe import safe_unit_vector
@@ -97,82 +98,18 @@ def integrate_forces(
         nub = nu_eff.boundary.values.psi
     zero = velocity.data.new_zeros(3)
     fp, fv, mp, mv = zero, zero, zero, zero
-    identity = torch.eye(3, dtype=gradient.dtype, device=gradient.device)
     for patch in patches:
         if not patch.num_faces:
             continue
-        area = patch.Sf
-        normal = safe_unit_vector(patch.Sf)
-        keep = patch.mag_Sf > 0
-        if patch.kind is not BoundaryKind.DOMAIN:
-            if (
-                not torch.isfinite(patch.wall_normal).all()
-                or (patch.wall_normal.norm(dim=1) == 0).any()
-            ):
-                raise ValueError(
-                    "immersed force integration has invalid triangle normals"
-                )
-            normal = safe_unit_vector(patch.wall_normal)
-            projected_area = (normal * patch.Sf).sum(-1)
-            normal = torch.where(projected_area[:, None] < 0, -normal, normal)
-            projected_area = projected_area.abs()
-            keep = keep & (projected_area > 0)
-            if surface_integration:
-                area = normal * projected_area[:, None]
+        keep, normal, area = _oriented_faces(patch, surface_integration)
         if not keep.any():
             continue
         ids, cells = patch.idx[keep], patch.adj_cells[keep]
         normal, area = normal[keep], area[keep]
-        cell_gradient = gradient[cells]
-        cell_normal_derivative = torch.einsum(
-            "fij,fj->fi", cell_gradient, normal
+        grad_boundary = _wall_velocity_gradient(
+            patch, keep, normal, velocity, ub, gradient
         )
-        if patch.kind is BoundaryKind.DOMAIN:
-            derivative = (
-                ub.gradient_internal.boundary_side(patch.kind, patch.side)[ids]
-                * velocity.data[cells]
-                + ub.gradient_boundary.boundary_side(patch.kind, patch.side)[
-                    ids
-                ]
-            )
-        else:
-            displacement = patch.d_vec[keep]
-            distance = (displacement * normal).sum(-1)
-            # A snapped cell holds the wall value, so its difference to the
-            # wall carries no derivative.  Its Gauss gradient is no better:
-            # it places the wall value on the cut cell face, about half a
-            # cell from the true wall.  Use the one-sided gradient from its
-            # fluid neighbours instead, as at zero distance.
-            usable = (distance > 0) & ~patch.near_boundary[keep]
-            denominator = torch.where(
-                usable, distance, torch.ones_like(distance)
-            )
-            tangential = displacement - distance[:, None] * normal
-            increment = torch.einsum("fij,fj->fi", cell_gradient, tangential)
-            derivative = (
-                ub.psi.boundary_side(patch.kind, patch.side)[ids]
-                - velocity.data[cells]
-                - increment
-            ) / denominator[:, None]
-            if not bool(usable.all()):
-                snapped = ~usable
-                one_sided = _neighbour_gradient(velocity, cells[snapped])
-                cell_gradient = cell_gradient.clone()
-                cell_gradient[snapped] = one_sided
-                cell_normal_derivative = torch.einsum(
-                    "fij,fj->fi", cell_gradient, normal
-                )
-            derivative = torch.where(
-                usable[:, None], derivative, cell_normal_derivative
-            )
-        grad_boundary = (
-            cell_gradient
-            + (derivative - cell_normal_derivative)[:, :, None]
-            * normal[:, None, :]
-        )
-        strain = grad_boundary + grad_boundary.transpose(-1, -2)
-        trace = torch.diagonal(grad_boundary, dim1=-2, dim2=-1).sum(-1)
-        strain = strain - (2.0 / 3.0) * trace[:, None, None] * identity
+        strain = _deviatoric_strain(grad_boundary)
         viscosity = (
             nu_eff.data[cells]
             if nub is None
@@ -189,6 +126,110 @@ def integrate_forces(
         mp = mp + torch.linalg.cross(lever, pressure_force).sum(0)
         mv = mv + torch.linalg.cross(lever, viscous_force).sum(0)
     return SurfaceForces(fp, fv, mp, mv)
+
+
+def _oriented_faces(
+    patch: PatchFaces, surface_integration: bool
+) -> tuple[Tensor, Tensor, Tensor]:
+    """Faces to integrate, their unit normals and their area vectors.
+
+    An immersed normal is the triangle normal turned along ``Sf``; with
+    ``surface_integration`` its area vector is ``n * |n dot Sf|``.
+
+    Raises
+    ------
+    ValueError
+        An immersed patch has a non-finite or zero triangle normal.
+    """
+    area = patch.Sf
+    normal = safe_unit_vector(patch.Sf)
+    keep = patch.mag_Sf > 0
+    if patch.kind is BoundaryKind.DOMAIN:
+        return keep, normal, area
+    if (
+        not torch.isfinite(patch.wall_normal).all()
+        or (patch.wall_normal.norm(dim=1) == 0).any()
+    ):
+        raise ValueError(
+            "immersed force integration has invalid triangle normals"
+        )
+    normal = safe_unit_vector(patch.wall_normal)
+    projected_area = (normal * patch.Sf).sum(-1)
+    normal = torch.where(projected_area[:, None] < 0, -normal, normal)
+    projected_area = projected_area.abs()
+    keep = keep & (projected_area > 0)
+    if surface_integration:
+        area = normal * projected_area[:, None]
+    return keep, normal, area
+
+
+def _wall_velocity_gradient(
+    patch: PatchFaces,
+    keep: Tensor,
+    normal: Tensor,
+    velocity: CellField,
+    boundary: BoundaryEvaluation,
+    gradient: Tensor,
+) -> Tensor:
+    """Cell gradient with its normal derivative taken from the boundary.
+
+    Domain faces use the boundary gradient coefficients. Immersed faces
+    difference the wall value against the cell, after removing the
+    tangential increment along the cell-to-wall displacement.
+    """
+    ids, cells = patch.idx[keep], patch.adj_cells[keep]
+    cell_gradient = gradient[cells]
+    cell_normal_derivative = torch.einsum("fij,fj->fi", cell_gradient, normal)
+    if patch.kind is BoundaryKind.DOMAIN:
+        derivative = (
+            boundary.gradient_internal.boundary_side(patch.kind, patch.side)[
+                ids
+            ]
+            * velocity.data[cells]
+            + boundary.gradient_boundary.boundary_side(patch.kind, patch.side)[
+                ids
+            ]
+        )
+    else:
+        displacement = patch.d_vec[keep]
+        distance = (displacement * normal).sum(-1)
+        # A snapped cell holds the wall value, so its difference to the
+        # wall carries no derivative.  Its Gauss gradient is no better:
+        # it places the wall value on the cut cell face, about half a
+        # cell from the true wall.  Use the one-sided gradient from its
+        # fluid neighbours instead, as at zero distance.
+        usable = (distance > 0) & ~patch.near_boundary[keep]
+        denominator = torch.where(usable, distance, torch.ones_like(distance))
+        tangential = displacement - distance[:, None] * normal
+        increment = torch.einsum("fij,fj->fi", cell_gradient, tangential)
+        derivative = (
+            boundary.psi.boundary_side(patch.kind, patch.side)[ids]
+            - velocity.data[cells]
+            - increment
+        ) / denominator[:, None]
+        if not bool(usable.all()):
+            snapped = ~usable
+            one_sided = _neighbour_gradient(velocity, cells[snapped])
+            cell_gradient = cell_gradient.clone()
+            cell_gradient[snapped] = one_sided
+            cell_normal_derivative = torch.einsum(
+                "fij,fj->fi", cell_gradient, normal
+            )
+        derivative = torch.where(
+            usable[:, None], derivative, cell_normal_derivative
+        )
+    return (
+        cell_gradient
+        + (derivative - cell_normal_derivative)[:, :, None] * normal[:, None, :]
+    )
+
+
+def _deviatoric_strain(grad: Tensor) -> Tensor:
+    """``grad + grad^T - (2/3) tr(grad) I`` per face."""
+    identity = torch.eye(3, dtype=grad.dtype, device=grad.device)
+    strain = grad + grad.transpose(-1, -2)
+    trace = torch.diagonal(grad, dim1=-2, dim2=-1).sum(-1)
+    return strain - (2.0 / 3.0) * trace[:, None, None] * identity
 
 
 def _neighbour_gradient(velocity: CellField, cells: Tensor) -> Tensor:

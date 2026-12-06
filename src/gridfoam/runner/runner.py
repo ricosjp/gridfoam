@@ -2,7 +2,7 @@
 
 :class:`Runner` prepares the case and fixes the order of a run::
 
-    prepare:  CaseMesh → create_fields → Simulation → initialise_models
+    prepare:  CaseMesh → create_fields → Simulation → start_models
     iterate:  ISnapshotWriter.start
               per step: before_step → TimeControl.advance → Simulation.step
                         → PostProcessor.record → ISnapshotWriter.write
@@ -23,7 +23,7 @@ from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.field_names import PHI
 from gridfoam.post.regions import IRegion
-from gridfoam.runner._initialise import initialise_models
+from gridfoam.runner._initialise import start_models
 from gridfoam.runner._loader import load_case
 from gridfoam.runner._validation import CaseSource
 from gridfoam.runner.fields import BoundaryOverrides, create_fields
@@ -149,7 +149,7 @@ class Runner:
             algorithm_factory=algorithm_factory,
             boundary_conditions=boundary_conditions,
         )
-        return initialise_models(case, potential=True)
+        return start_models(case)
 
     def iterate(
         self,

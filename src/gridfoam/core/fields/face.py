@@ -512,6 +512,30 @@ class FaceField:
             immersed_neighbour=fn(self.immersed_neighbour),
         )
 
+    def combine(
+        self,
+        other: FaceField,
+        op: Callable[[Tensor, Tensor], Tensor],
+        dimension: PhlowerDimensionTensor,
+    ) -> FaceField:
+        """Apply ``op`` to each pair of stored face tensors.
+
+        Parameters
+        ----------
+        other : FaceField
+            Field on the same faces.
+        op : Callable[[Tensor, Tensor], Tensor]
+            Function of this field's and ``other``'s stored tensors.
+        dimension : PhlowerDimensionTensor
+            Dimension of the result.
+
+        Returns
+        -------
+        FaceField
+            Combined field without time history.
+        """
+        return _binary(self, other, op, dimension)
+
     def detach(self) -> FaceField:
         """Detach stored face tensors and the ``old_time`` chain."""
         old = None if self.old_time is None else self.old_time.detach()

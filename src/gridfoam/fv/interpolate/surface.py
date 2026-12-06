@@ -33,6 +33,7 @@ from gridfoam.fv.interpolate.weights import (
     linear_face_values,
 )
 from gridfoam.fv.operators.grad import gauss_gradient, grad
+from gridfoam.meta.config.scheme_lines import DivSelection
 from gridfoam.meta.enums import DivScheme, GradScheme
 from gridfoam.utils.broadcast import broadcast_to
 from gridfoam.utils.safe import small_like
@@ -71,9 +72,33 @@ def surface_interpolate(
     grad_base : GradScheme, optional
         Unlimited base gradient when ``grad_scheme`` is ``cellLimited``.
     """
-    request = _request(
-        field, scheme, phi, coeff, grad_scheme, grad_coeff, grad_base
+    return interpolate_selected(
+        field,
+        DivSelection(scheme, coeff, grad_scheme, grad_coeff, grad_base),
+        phi,
     )
+
+
+def interpolate_selected(
+    field: CellField, selection: DivSelection, phi: FaceField | None
+) -> FaceField:
+    """Interpolate ``field`` with a parsed ``divSchemes`` entry.
+
+    Parameters
+    ----------
+    field : CellField
+        Cell values whose boundary has been corrected.
+    selection : DivSelection
+        Scheme, limiter coefficient and gradient settings.
+    phi : FaceField or None
+        Face flux, required by upwind, LUST and every limiter.
+
+    Returns
+    -------
+    FaceField
+        Face values, as :func:`surface_interpolate` returns.
+    """
+    request = _request(field, selection, phi)
     return _with_boundary(field, _face_from_weight(request))
 
 
@@ -114,7 +139,9 @@ def owner_weight(
         If ``limitedLinear`` has ``coeff`` outside ``[0, 1]``, or a
         ``V`` scheme is applied to a field that is not a vector.
     """
-    request = _SurfaceInterpolateRequest(field, scheme, flux, coeff)
+    request = _SurfaceInterpolateRequest(
+        field, DivSelection(scheme, coeff), flux
+    )
     return _SCHEMES[scheme].owner_weight(request)
 
 
@@ -154,13 +181,36 @@ def face_correction(
     grad_base : GradScheme, optional
         Unlimited base gradient when ``grad_scheme`` is ``cellLimited``.
     """
-    selected = _SCHEMES[scheme]
+    return correction_selected(
+        field,
+        DivSelection(scheme, coeff, grad_scheme, grad_coeff, grad_base),
+        phi,
+    )
+
+
+def correction_selected(
+    field: CellField, selection: DivSelection, phi: FaceField | None
+) -> Float[Tensor, " Fs *s"] | None:
+    """Explicit face correction of a parsed ``divSchemes`` entry.
+
+    Parameters
+    ----------
+    field : CellField
+        Cell values whose boundary has been corrected.
+    selection : DivSelection
+        Scheme, limiter coefficient and gradient settings.
+    phi : FaceField or None
+        Face flux, required by ``linearUpwind`` and ``LUST``.
+
+    Returns
+    -------
+    Tensor or None
+        The correction, as :func:`face_correction` returns.
+    """
+    selected = _SCHEMES[selection.scheme]
     if selected.correction is None:
         return None
-    request = _request(
-        field, scheme, phi, coeff, grad_scheme, grad_coeff, grad_base
-    )
-    return selected.correction(request)
+    return selected.correction(_request(field, selection, phi))
 
 
 @dataclass(frozen=True)
@@ -168,12 +218,13 @@ class _SurfaceInterpolateRequest:
     """Arguments shared by the owner weight and the face correction."""
 
     field: CellField
-    scheme: DivScheme
+    selection: DivSelection
     flux: Float[Tensor, " Fs"] | None
-    coeff: float
-    grad_scheme: GradScheme = GradScheme.GAUSS_LINEAR
-    grad_coeff: float = 1.0
-    grad_base: GradScheme = GradScheme.GAUSS_LINEAR
+
+    @property
+    def scheme(self) -> DivScheme:
+        """Selected Gauss scheme."""
+        return self.selection.scheme
 
     def require_flux(self) -> Float[Tensor, " Fs"]:
         """Scalar face flux, required by upwind and limited schemes."""
@@ -183,28 +234,20 @@ class _SurfaceInterpolateRequest:
 
     def gradient(self) -> Float[Tensor, " C *s 3"]:
         """Gradient configured for ``linearUpwind`` and ``LUST``."""
+        selection = self.selection
         return _convection_gradient(
-            self.field, self.grad_scheme, self.grad_coeff, self.grad_base
+            self.field,
+            selection.grad_scheme,
+            selection.grad_coeff,
+            selection.grad_base,
         )
 
 
 def _request(
-    field: CellField,
-    scheme: DivScheme,
-    phi: FaceField | None,
-    coeff: float,
-    grad_scheme: GradScheme,
-    grad_coeff: float,
-    grad_base: GradScheme,
+    field: CellField, selection: DivSelection, phi: FaceField | None
 ) -> _SurfaceInterpolateRequest:
     return _SurfaceInterpolateRequest(
-        field,
-        scheme,
-        _optional_flux(scheme, phi),
-        coeff,
-        grad_scheme,
-        grad_coeff,
-        grad_base,
+        field, selection, _optional_flux(selection.scheme, phi)
     )
 
 
@@ -274,7 +317,7 @@ def _limited_weight(
     flux = request.require_flux()
     central = field.grid.internal.w_s
     ratio = _face_ratio(field, flux, request.scheme.is_vector_form())
-    limiter = LIMITERS[request.scheme](ratio, request.coeff)
+    limiter = LIMITERS[request.scheme](ratio, request.selection.coeff)
     return limiter * central + (1.0 - limiter) * _upwind_weight(request)
 
 

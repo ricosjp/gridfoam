@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from gridfoam.core.fields import transfer_cell_fields
 from gridfoam.equation.context import TimeHistory
 from gridfoam.meta.field_names import NU
-from gridfoam.runner._initialise import initialise_models
+from gridfoam.runner._initialise import rebuild_models
 from gridfoam.runner.fields import create_fields, override_boundaries
 from gridfoam.runner.state import CaseState
 
@@ -52,7 +52,7 @@ def transfer_simulation(case: Simulation) -> Simulation:
     fresh = CaseState(
         fields, history=TimeHistory.fresh(case.state.history.memories)
     )
-    return initialise_models(
+    return rebuild_models(
         replace(case, state=fresh, algorithm=None, initial_residuals=None),
         previous_nu=fields.get(NU),
     )
