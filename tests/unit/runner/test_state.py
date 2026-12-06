@@ -109,11 +109,11 @@ class TestNumerics:
         state = _state(grid)
         assert state.forces is None
         assert state.continuity is None
-        assert state.regions == {}
+        assert dict(state.regions) == {}
 
-    def test_default_region_dictionaries_are_not_shared(
-        self, grid: AxisProjectedGrid
-    ) -> None:
-        first, second = _state(grid), _state(grid)
-        first.regions["mean"] = torch.zeros(())
-        assert second.regions == {}
+    def test_mappings_are_read_only(self, grid: AxisProjectedGrid) -> None:
+        state = _state(grid)
+        with pytest.raises(TypeError):
+            state.regions["mean"] = torch.zeros(())  # type: ignore[index]
+        with pytest.raises(TypeError):
+            state.fields[PHI] = state.velocity  # type: ignore[index]

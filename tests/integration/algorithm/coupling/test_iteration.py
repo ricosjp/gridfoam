@@ -69,9 +69,9 @@ def iteration(case: Simulation) -> CouplingIteration:
 @pytest.fixture
 def state(case: Simulation) -> CouplingState:
     """Flow at the start of the first iteration."""
-    assert case.turbulence_state is not None
-    nu = case.molecular_viscosity(case.fields, case.turbulence_state.nu)
-    turbulence = replace(case.turbulence_state, nu=nu, nu_eff=None)
+    assert case.state.turbulence_state is not None
+    nu = case.molecular_viscosity(case.fields, case.state.turbulence_state.nu)
+    turbulence = replace(case.state.turbulence_state, nu=nu, nu_eff=None)
     return CouplingState(
         case.fields[VELOCITY],
         case.fields[PRESSURE],

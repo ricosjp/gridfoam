@@ -37,14 +37,14 @@ def _heated(tmp_path: Path, *, transient: bool) -> Simulation:
 
 
 def _state(case: Simulation) -> CouplingState:
-    assert case.turbulence_state is not None
+    assert case.state.turbulence_state is not None
     flow = (VELOCITY, case.pressure_name)
     return CouplingState(
         case.fields[VELOCITY],
         case.fields[case.pressure_name],
         case.fluxes[PHI],
-        case.turbulence_state.nu,
-        turbulence_state=case.turbulence_state,
+        case.state.turbulence_state.nu,
+        turbulence_state=case.state.turbulence_state,
         fields={n: f for n, f in case.fields.items() if n not in flow},
     )
 

@@ -42,7 +42,6 @@ from gridfoam.meta.field_names import (
     field_name,
 )
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
-from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.runner._equations import R_DELTA_T, UserEquations
 from gridfoam.runner._remesh import transfer_simulation
 from gridfoam.runner.interfaces import ICase, IMeshBuilder
@@ -255,16 +254,6 @@ class Simulation(ICase):
         return self.state.fluxes
 
     @property
-    def turbulence_state(self) -> TurbulenceState | None:
-        """Current molecular viscosity and transported turbulence fields."""
-        return self.state.turbulence_state
-
-    @property
-    def history(self) -> TimeHistory:
-        """Current Crank-Nicolson histories."""
-        return self.state.history
-
-    @property
     def user_equations(self) -> UserEquations:
         """The configured scalar transport equations of the case."""
         return UserEquations(
@@ -362,8 +351,8 @@ class Simulation(ICase):
             index,
             time,
             dt,
-            dict(state.fields),
-            dict(state.fluxes),
+            state.fields,
+            state.fluxes,
             records,
             converged,
             self.pressure_name,

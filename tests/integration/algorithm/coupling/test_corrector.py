@@ -59,7 +59,7 @@ def _iteration(
 
 def _non_solenoidal_state(case: Simulation) -> CouplingState:
     """Smoothly perturbed velocity whose flux has a large divergence."""
-    assert case.turbulence_state is not None
+    assert case.state.turbulence_state is not None
     velocity = case.fields[VELOCITY]
     x = velocity.grid.cell_centers
     bump = 0.3 * torch.sin(3.0 * x[:, 0]) * torch.cos(2.0 * x[:, 1])
@@ -67,13 +67,15 @@ def _non_solenoidal_state(case: Simulation) -> CouplingState:
         [bump, 0.5 * bump, torch.zeros_like(bump)], dim=1
     )
     velocity = correct_boundary(velocity.with_data(data))
-    nu = case.molecular_viscosity(case.fields, case.turbulence_state.nu)
+    nu = case.molecular_viscosity(case.fields, case.state.turbulence_state.nu)
     return CouplingState(
         velocity,
         case.fields[PRESSURE],
         flux(velocity).with_name(PHI),
         nu,
-        turbulence_state=replace(case.turbulence_state, nu=nu, nu_eff=None),
+        turbulence_state=replace(
+            case.state.turbulence_state, nu=nu, nu_eff=None
+        ),
     )
 
 

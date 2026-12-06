@@ -210,13 +210,13 @@ def model_fields(
     return exposed
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class RunState:
     """Completed step with its fields and linear-solve records.
 
     ``converged`` means the entire steady run may stop. PIMPLE outer-loop
-    convergence does not stop time advancement. Dictionaries are copied for
-    each yielded state; retaining states retains their field tensors.
+    convergence does not stop time advancement. The mappings are
+    read-only; retaining states retains their field tensors.
     With Boussinesq heat, the configured pressure is the reduced ``p_rgh``.
     ``continuity`` contains the current diagnostic even on unwritten steps.
     ``forces`` is present only when forceCoeff was evaluated on this step.
@@ -231,10 +231,10 @@ class RunState:
         Simulation time after the step.
     delta_t : float
         Width of the step.
-    fields : dict of FieldName to CellField
-        Cell fields after the step.
-    fluxes : dict of FieldName to FaceField
-        Face fluxes after the step.
+    fields : mapping of FieldName to CellField
+        Cell fields after the step, read-only.
+    fluxes : mapping of FieldName to FaceField
+        Face fluxes after the step, read-only.
     records : tuple of SolveRecord
         Linear solves of the step, in order.
     converged : bool
@@ -245,21 +245,30 @@ class RunState:
         Forces evaluated on this step.
     continuity : ContinuityError or None
         Continuity diagnostic of this step.
-    regions : dict of str to Tensor
-        Region statistics evaluated on this step.
+    regions : mapping of str to Tensor
+        Region statistics evaluated on this step, read-only.
     """
 
     index: int
     time: float
     delta_t: float
-    fields: dict[FieldName, CellField]
-    fluxes: dict[FieldName, FaceField]
+    fields: Mapping[FieldName, CellField]
+    fluxes: Mapping[FieldName, FaceField]
     records: SolveRecords
     converged: bool
     pressure_name: FieldName = PRESSURE
     forces: ForceResult | None = None
     continuity: ContinuityError | None = None
-    regions: dict[str, Tensor] = field(default_factory=dict)
+    regions: Mapping[str, Tensor] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "fields", MappingProxyType(dict(self.fields)))
+        object.__setattr__(self, "fluxes", MappingProxyType(dict(self.fluxes)))
+        object.__setattr__(
+            self, "regions", MappingProxyType(dict(self.regions))
+        )
 
     @property
     def velocity(self) -> CellField:

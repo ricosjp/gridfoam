@@ -46,7 +46,9 @@ def transfer_simulation(case: Simulation) -> Simulation:
     fields = transfer_cell_fields(
         case.fields, grid, boundary_conditions=conditions
     )
-    fresh = CaseState(fields, history=TimeHistory.fresh(case.history.memories))
+    fresh = CaseState(
+        fields, history=TimeHistory.fresh(case.state.history.memories)
+    )
     return initialise_models(
         replace(case, state=fresh, algorithm=None, initial_residuals=None),
         previous_nu=fields.get(NU),

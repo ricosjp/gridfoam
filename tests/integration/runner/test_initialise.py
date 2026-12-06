@@ -71,7 +71,7 @@ class TestNumerics:
         assert divergence.abs().max() < 1e-12
         assert case.pressure_name == PRESSURE
         assert isinstance(case.algorithm, Simple)
-        assert case.turbulence_state is not None
+        assert case.state.turbulence_state is not None
 
     def test_flux_follows_velocity(self, flow_case: CaseFactory) -> None:
         """A start that is not solenoidal gives a flux with divergence."""
