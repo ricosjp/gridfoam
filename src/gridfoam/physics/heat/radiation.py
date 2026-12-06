@@ -316,7 +316,7 @@ def _boundary_qr(grid: IGrid, gamma: Tensor, radiation: CellField) -> FaceField:
                 continue
             cell = radiation.data[patch.adj_cells]
             distance = torch.maximum(patch.mag_d, small_like(patch.mag_d))
-            face = psi.boundary_side(patch.kind, patch.side)[patch.idx]
+            face = psi.on_patch(patch)
             flux = -gamma * (face - cell) / distance
             values = qr.boundary_side(patch.kind, patch.side).clone()
             values[patch.idx] = flux

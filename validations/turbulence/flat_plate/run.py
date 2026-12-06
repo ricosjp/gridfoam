@@ -285,7 +285,7 @@ def _skin_friction(
     for start, stop in zip(_STRIPS, _STRIPS[1:], strict=False):
         strip = []
         for side in upper:
-            x_face = grid.cell_centers[side.adj_cells, 0] + side.d_vec[:, 0]
+            x_face = side.face_centers(grid.cell_centers)[:, 0]
             keep = (
                 (x_face >= start) & (x_face < stop) & (side.Sf[:, 1].abs() > 0)
             )

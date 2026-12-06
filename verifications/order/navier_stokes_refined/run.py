@@ -151,7 +151,7 @@ def _set_walls(case: Simulation, index: int, time: float) -> None:
     grid = case.mesh.grid
     for patch in _WALLS:
         block = grid.patches[patch][0]
-        center = grid.cell_centers[block.adj_cells] + block.d_vec
+        center = block.face_centers(grid.cell_centers)
         patches[patch] = DirichletBC(_velocity(center))
     case.state = case.state.with_fields(
         {VELOCITY: velocity.with_boundary_conditions(patches)}

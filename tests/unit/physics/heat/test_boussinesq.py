@@ -153,7 +153,7 @@ def _domain_block_values(
             if block.kind is not BoundaryKind.DOMAIN:
                 continue
             points = grid.boundary_centers(block.kind, block.side)[block.idx]
-            values = face.boundary_side(block.kind, block.side)[block.idx]
+            values = face.on_patch(block)
             out.append((values, block.Sf, points))
     return out
 
@@ -409,9 +409,7 @@ class TestNumerics:
         assert updated.boundary is not None
         assert updated.boundary.values is not None
         block = grid.patches[Patch.Y_MINUS][0]
-        wall = updated.boundary.values.psi.boundary_side(
-            block.kind, block.side
-        )[block.idx]
+        wall = updated.boundary.values.psi.on_patch(block)
         torch.testing.assert_close(wall, torch.zeros_like(wall))
 
     def test_equation_terms_and_identity(
@@ -528,9 +526,7 @@ class TestNumerics:
         assert corrected.boundary is not None
         assert corrected.boundary.values is not None
         block = grid.patches[Patch.X_PLUS][0]
-        face = corrected.boundary.values.psi.boundary_side(
-            block.kind, block.side
-        )[block.idx]
+        face = corrected.boundary.values.psi.on_patch(block)
         torch.testing.assert_close(face, torch.full_like(face, 350.0))
 
     def test_outflow_keeps_the_cell_temperature(
@@ -554,9 +550,7 @@ class TestNumerics:
         assert corrected.boundary is not None
         assert corrected.boundary.values is not None
         block = grid.patches[Patch.X_PLUS][0]
-        face = corrected.boundary.values.psi.boundary_side(
-            block.kind, block.side
-        )[block.idx]
+        face = corrected.boundary.values.psi.on_patch(block)
         torch.testing.assert_close(face, torch.full_like(face, T_COLD))
 
     def test_weights_scale_the_temperature_terms(

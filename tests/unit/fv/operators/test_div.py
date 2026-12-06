@@ -66,7 +66,7 @@ def _linear_velocity(grid: AxisProjectedGrid) -> CellField:
             patches[name] = EmptyBC()
             continue
         block = blocks[0]
-        point = grid.cell_centers[block.adj_cells] + block.d_vec
+        point = block.face_centers(grid.cell_centers)
         value = torch.zeros_like(point)
         value[:, 0] = point[:, 0]
         patches[name] = DirichletBC(value)

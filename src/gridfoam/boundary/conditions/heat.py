@@ -316,7 +316,7 @@ def _radiative_flux(
     if qr is None:
         return zeros
     if isinstance(qr, FaceField):
-        values = qr.boundary_side(patch.kind, patch.side)[patch.idx]
+        values = qr.on_patch(patch)
     elif isinstance(qr, CellField) and qr.is_scalar:
         values = qr.data[patch.adj_cells]
     else:

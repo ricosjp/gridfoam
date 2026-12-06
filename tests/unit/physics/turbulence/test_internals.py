@@ -363,9 +363,7 @@ class TestNumerics:
         assert corrected.boundary is not None
         assert corrected.boundary.values is not None
         block = flow.grid.patches[Patch.Y_MINUS][0]
-        face = corrected.boundary.values.psi.boundary_side(
-            block.kind, block.side
-        )[block.idx]
+        face = corrected.boundary.values.psi.on_patch(block)
         wall = wall_cell_values(epsilon, nu=flow.nu(), k=k)
         assert wall is not None
         torch.testing.assert_close(face, wall[0][block.adj_cells])

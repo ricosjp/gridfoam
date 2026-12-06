@@ -196,7 +196,7 @@ def _exact_walls(case: Simulation, index: int, time: float) -> None:
     patches = dict(velocity.boundary.patches)
     for patch in _KOVASZNAY_WALLS:
         block = grid.patches[patch][0]
-        faces = grid.cell_centers[block.adj_cells] + block.d_vec
+        faces = block.face_centers(grid.cell_centers)
         patches[patch.value] = DirichletBC(_kovasznay_velocity(faces))
     case.state = case.state.with_fields(
         {VELOCITY: velocity.with_boundary_conditions(patches)}

@@ -438,7 +438,7 @@ def _heat_rate(grid: IGrid, temperature: CellField, annulus: Tensor) -> float:
     normal = sn_grad(temperature, SnGradScheme.ORTHOGONAL)
     total = 0.0
     for side in grid.patches["inner"]:
-        values = normal.boundary_side(side.kind, side.side)[side.idx]
+        values = normal.on_patch(side)
         keep = annulus[side.adj_cells]
         total += float((values * side.mag_Sf)[keep].sum())
     return total

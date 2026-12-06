@@ -165,7 +165,7 @@ def _inlet(mesh: IGrid) -> Tensor:
     Faces below the step top belong to the solid and get zero.
     """
     patch = mesh.patches[DomainBoundaryPatch.X_MINUS][0]
-    y_coord = mesh.cell_centers[patch.adj_cells, 1] + patch.d_vec[:, 1]
+    y_coord = patch.face_centers(mesh.cell_centers)[:, 1]
     gap = torch.minimum(y_coord - _HEIGHT, _TOP - y_coord)
     ratio = torch.clamp(gap / _DELTA, min=0.0, max=1.0)
     speed = torch.pow(ratio, 1.0 / 7.0)

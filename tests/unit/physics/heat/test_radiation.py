@@ -300,7 +300,7 @@ class TestNumerics:
         )
         for patch, expected in ((Patch.X_PLUS, -0.5), (Patch.X_MINUS, 0.5)):
             block = grid.patches[patch][0]
-            flux = state.qr.boundary_side(block.kind, block.side)[block.idx]
+            flux = state.qr.on_patch(block)
             torch.testing.assert_close(
                 flux,
                 torch.full_like(flux, expected),
@@ -308,7 +308,7 @@ class TestNumerics:
                 atol=1e-8,
             )
         block = grid.patches[Patch.Y_PLUS][0]
-        flux = state.qr.boundary_side(block.kind, block.side)[block.idx]
+        flux = state.qr.on_patch(block)
         torch.testing.assert_close(
             flux, torch.zeros_like(flux), rtol=0.0, atol=1e-9
         )

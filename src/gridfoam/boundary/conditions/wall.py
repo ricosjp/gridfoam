@@ -708,7 +708,7 @@ def _stored_face(field: CellField, patch: PatchFaces) -> Tensor | None:
     if boundary is None or boundary.values is None:
         return None
     psi = boundary.values.psi
-    values = psi.boundary_side(patch.kind, patch.side)[patch.idx]
+    values = psi.on_patch(patch)
     if values.ndim != 1:
         return None
     return values

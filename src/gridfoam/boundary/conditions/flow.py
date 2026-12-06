@@ -85,7 +85,7 @@ class InletOutletBC(CoupledBoundaryCondition):
                 patch_zero(field, patch),
                 patch_zero(field, patch),
             )
-        phi_b = phi.boundary_side(patch.kind, patch.side)[patch.idx]
+        phi_b = phi.on_patch(patch)
         inflow = phi_b < 0.0
         expand = inflow.reshape(-1, *([1] * len(field.component_shape)))
         return (
@@ -158,7 +158,7 @@ class PressureInletOutletVelocityBC(CoupledBoundaryCondition):
             )
         normal = unit_area_normal(patch.Sf, patch.mag_Sf)
         internal = field.data[patch.adj_cells]
-        phi_b = phi.boundary_side(patch.kind, patch.side)[patch.idx]
+        phi_b = phi.on_patch(patch)
         inflow = (phi_b < 0).to(dtype=field.data.dtype)[..., None]
         diagonal = (1.0 - normal * normal).clamp(min=0)
         fraction = inflow * torch.sqrt(diagonal)
@@ -346,7 +346,7 @@ class FixedFluxPressureBC(CoupledBoundaryCondition):
             )
         if velocity.component_shape != (3,):
             raise ValueError("fixedFluxPressure velocity must be a vector")
-        predicted = phi_hby_a.boundary_side(patch.kind, patch.side)[patch.idx]
+        predicted = phi_hby_a.on_patch(patch)
         face_velocity = _patch_values(velocity, patch, "fixedFluxPressure")
         target = (face_velocity * patch.Sf).sum(dim=-1)
         resistance = _patch_values(r_at_u, patch, "fixedFluxPressure")
@@ -396,7 +396,7 @@ def _static_pressure(
     """
     face_velocity = _patch_values(velocity, patch, "totalPressure")
     speed_sq = (face_velocity * face_velocity).sum(dim=-1)
-    phi_b = phi.boundary_side(patch.kind, patch.side)[patch.idx]
+    phi_b = phi.on_patch(patch)
     half_dynamic = 0.5 * (phi_b < 0).to(speed_sq.dtype) * speed_sq
     dimension = field.dimension
     if dimension == dimKinematicPressure:

@@ -326,7 +326,7 @@ class TestNumerics:
         (block,) = field.grid.patches[patch]
         psi = field.boundary.values.psi
         assert block.kind is BoundaryKind.DOMAIN
-        return psi.boundary_side(block.kind, block.side)[block.idx]
+        return psi.on_patch(block)
 
     def test_solve_returns_the_linear_diffusion_profile(
         self, schemes: FvDiscretization, solution: SolverProvider

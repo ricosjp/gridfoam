@@ -76,7 +76,7 @@ def _set_inlet(case: Simulation, index: int, time: float) -> None:
 def _inlet(mesh: IGrid) -> Tensor:
     """``u = 6 y' (1 - y')`` on the inlet channel ``y in [1, 2]``."""
     patch = mesh.patches[DomainBoundaryPatch.X_MINUS][0]
-    y_coord = mesh.cell_centers[patch.adj_cells, 1] + patch.d_vec[:, 1]
+    y_coord = patch.face_centers(mesh.cell_centers)[:, 1]
     height = (y_coord - _HEIGHT).clamp(0.0, _HEIGHT)
     speed = 6.0 * height * (1.0 - height)
     value = torch.zeros((patch.num_faces, 3), dtype=mesh.dtype)

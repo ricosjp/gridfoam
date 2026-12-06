@@ -33,7 +33,7 @@ from gridfoam.meta.config.mesh import CartesianDomainConfig
 from gridfoam.meta.config.property import NewtonianTransportConfig
 from gridfoam.meta.enums import BoundaryConditionType, DomainBoundaryPatch
 from gridfoam.meta.field_names import VELOCITY
-from gridfoam.runner import Runner, RunState, Simulation
+from gridfoam.runner import Runner, RunState
 
 _LEADING_EDGE = 0.0
 _STATION = 0.6
@@ -85,7 +85,13 @@ def main() -> None:
 
 def _run(config: GridfoamConfig) -> RunState:
     """Steady plate. Stop early when the residual control is met."""
-    state = Runner.from_config(config).run(before_step=_set_plate)
+    runner = Runner.from_config(config)
+    case = runner.prepare(
+        boundary_conditions={
+            VELOCITY: {DomainBoundaryPatch.Y_MINUS: _PlateBoundary()}
+        }
+    )
+    state = runner.run(case)
     if not state.converged:
         raise RuntimeError(f"Blasius did not converge in {state.index} steps")
     return state
@@ -108,7 +114,7 @@ class _PlateBoundary(LocalBoundaryCondition):
 
     @override
     def evaluate(self, field: CellField, patch: PatchFaces) -> Evaluation:
-        center = field.grid.cell_centers[patch.adj_cells] + patch.d_vec
+        center = patch.face_centers(field.grid.cell_centers)
         on_plate = center[:, 0, None] >= _LEADING_EDGE
         fraction, value, gradient = self._slip.evaluate(field, patch)
         return (
@@ -116,19 +122,6 @@ class _PlateBoundary(LocalBoundaryCondition):
             torch.where(on_plate, torch.zeros_like(value), value),
             torch.where(on_plate, torch.zeros_like(gradient), gradient),
         )
-
-
-def _set_plate(case: Simulation, index: int, time: float) -> None:
-    """Install the leading edge before the first momentum/pressure solve."""
-    if index != 1:
-        return
-    velocity = case.fields[VELOCITY]
-    assert velocity.boundary is not None
-    patches = dict(velocity.boundary.patches)
-    patches[DomainBoundaryPatch.Y_MINUS] = _PlateBoundary()
-    case.state = case.state.with_fields(
-        {VELOCITY: velocity.with_boundary_conditions(patches)}
-    ).with_initial_flow(case.pressure_name)
 
 
 def _profile(

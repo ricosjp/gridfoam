@@ -58,7 +58,7 @@ def _quadratic_field(grid: AxisProjectedGrid) -> CellField:
             patches[name] = EmptyBC()
             continue
         block = blocks[0]
-        point = grid.cell_centers[block.adj_cells] + block.d_vec
+        point = block.face_centers(grid.cell_centers)
         patches[name] = DirichletBC(point[:, 0] ** 2)
     return correct_boundary(field.with_boundary_conditions(patches))
 

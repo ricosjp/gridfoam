@@ -141,7 +141,7 @@ def adjust_phi(
         condition = boundary.patches[name]
         fixes = condition.fixes_value
         for patch in blocks:
-            face_flux = _patch_flux(phi, patch)
+            face_flux = phi.on_patch(patch)
             if face_flux.numel() == 0:
                 continue
             inflow = face_flux < 0
@@ -220,12 +220,6 @@ def _domain_is_closed(
 def _python_float(value: Float[Tensor, ""]) -> float:
     """Threshold or message value, detached from the flux graph."""
     return float(value.detach().item())
-
-
-def _patch_flux(phi: FaceField, patch: PatchFaces) -> Tensor:
-    if patch.num_faces == 0:
-        return phi.single.new_empty((0,))
-    return phi.boundary_side(patch.kind, patch.side)[patch.idx]
 
 
 def _scale_outflow(

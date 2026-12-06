@@ -131,7 +131,7 @@ def _walls(mesh: IGrid) -> dict[str, Tensor]:
     values: dict[str, Tensor] = {}
     for patch in _WALLS:
         block = mesh.patches[patch][0]
-        center = mesh.cell_centers[block.adj_cells] + block.d_vec
+        center = block.face_centers(mesh.cell_centers)
         value = torch.zeros((block.num_faces, 3), dtype=mesh.dtype)
         value[:, 0] = _u_exact(center[:, 0], center[:, 1])
         value[:, 1] = _v_exact(center[:, 0], center[:, 1])

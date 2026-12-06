@@ -112,17 +112,13 @@ def wall_generation(
                 continue
             cells = patch.adj_cells
             normal = patch.wall_normal
-            wall_u = require_boundary(velocity).psi.boundary_side(
-                patch.kind, patch.side
-            )[patch.idx]
+            wall_u = require_boundary(velocity).psi.on_patch(patch)
             relative_u = velocity.data[cells] - wall_u
             tangential = (
                 relative_u
                 - (relative_u * normal).sum(dim=-1, keepdim=True) * normal
             )
-            face_nut = require_boundary(nut).psi.boundary_side(
-                patch.kind, patch.side
-            )[patch.idx]
+            face_nut = require_boundary(nut).psi.on_patch(patch)
             shear = (nu.data[cells] + face_nut) * torch.linalg.vector_norm(
                 tangential, dim=-1
             )
