@@ -20,13 +20,12 @@ than it.
 
 Run from the repository root:
 
-    uv run python verifications/consistency/relaxation/run.py
+    uv run python -m verifications.consistency.relaxation.run
 """
 
 from __future__ import annotations
 
 import copy
-import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,26 +35,20 @@ import torch
 import yaml
 from matplotlib.ticker import NullFormatter
 from torch import Tensor
+from verifications._common import log_slope, save_figure
+from verifications._kovasznay import (
+    CASE,
+    MESHES,
+    exact_velocity,
+    set_exact_walls,
+)
 
-from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config import GridfoamConfig
-from gridfoam.meta.enums import DomainBoundaryPatch
-from gridfoam.meta.field_names import VELOCITY
-from gridfoam.runner import Runner, RunState, Simulation
+from gridfoam.runner import Runner, RunState
 
-_RE = 40.0
-_LAMBDA = _RE / 2.0 - math.sqrt((_RE / 2.0) ** 2 + 4.0 * math.pi**2)
 _HERE = Path(__file__).resolve().parent
-_CASE = _HERE.parents[1] / "analytical" / "kovasznay" / "case.yaml"
 _PLOT = _HERE / "plots" / "relaxation.png"
-_MESHES = ((12, 16), (24, 32), (48, 64))
-_WALLS = (
-    DomainBoundaryPatch.X_MINUS,
-    DomainBoundaryPatch.X_PLUS,
-    DomainBoundaryPatch.Y_MINUS,
-    DomainBoundaryPatch.Y_PLUS,
-)
 
 
 @dataclass(frozen=True)
@@ -85,7 +78,7 @@ def main() -> None:
     """Converge every variant and compare the solutions."""
     failed: list[str] = []
     rows = []
-    for nx, ny in _MESHES:
+    for nx, ny in MESHES:
         reference = _run(_REFERENCE, nx, ny)
         exact = _exact(reference)
         discretisation = _l2(reference.velocity.data - exact)
@@ -106,8 +99,8 @@ def main() -> None:
             )
         )
     spacing = np.array([row[0] for row in rows])
-    order_error = _slope(spacing, [row[1] for row in rows])
-    order_moved = _slope(spacing, [row[2] for row in rows])
+    order_error = log_slope(spacing, [row[1] for row in rows])
+    order_moved = log_slope(spacing, [row[2] for row in rows])
     print(
         f"orders: discretisation {order_error:.2f}, "
         f"momentum-factor shift {order_moved:.2f}"
@@ -133,7 +126,7 @@ def main() -> None:
 
 def _run(variant: Variant, nx: int, ny: int) -> RunState:
     """Converge Kovasznay flow with ``variant`` on ``nx`` x ``ny``."""
-    data = copy.deepcopy(yaml.safe_load(_CASE.read_text()))
+    data = copy.deepcopy(yaml.safe_load(CASE.read_text()))
     data["fluxel"]["root_resolution"] = [nx, ny, 1]
     simulator = data["simulator"]
     simulator["control"]["endTime"] = 100000
@@ -150,45 +143,16 @@ def _run(variant: Variant, nx: int, ny: int) -> RunState:
         "equations": {"U": variant.momentum},
     }
     config = GridfoamConfig.model_validate(data)
-    state = Runner.from_config(config).run(before_step=_set_walls)
+    state = Runner.from_config(config).run(before_step=set_exact_walls)
     if not state.converged:
         raise RuntimeError(f"{variant.label} {nx}x{ny} did not converge")
     return state
 
 
-def _set_walls(case: Simulation, index: int, time: float) -> None:
-    """Exact velocity on every boundary, installed before the first step."""
-    if index != 1:
-        return
-    velocity = case.fields[VELOCITY]
-    assert velocity.boundary is not None
-    patches = dict(velocity.boundary.patches)
-    grid = case.mesh.grid
-    for patch in _WALLS:
-        block = grid.patches[patch][0]
-        center = block.face_centers(grid.cell_centers)
-        patches[patch] = DirichletBC(_velocity(center))
-    case.state = case.state.with_fields(
-        {VELOCITY: velocity.with_boundary_conditions(patches)}
-    ).with_initial_flow(case.pressure_name)
-
-
-def _velocity(points: Tensor) -> Tensor:
-    """Kovasznay velocity at ``points``."""
-    x_coord, y_coord = points[:, 0], points[:, 1]
-    wave = torch.exp(_LAMBDA * x_coord)
-    value = torch.zeros(points.shape[0], 3, dtype=points.dtype)
-    value[:, 0] = 1.0 - wave * torch.cos(2.0 * math.pi * y_coord)
-    value[:, 1] = (
-        _LAMBDA / (2.0 * math.pi) * wave * torch.sin(2.0 * math.pi * y_coord)
-    )
-    return value
-
-
 def _exact(state: RunState) -> Tensor:
     """Exact velocity at the cell centres."""
     grid: IGrid = state.velocity.grid
-    return _velocity(grid.cell_centers)
+    return exact_velocity(grid.cell_centers)
 
 
 def _l2(difference: Tensor) -> float:
@@ -199,11 +163,6 @@ def _l2(difference: Tensor) -> float:
 def _max(difference: Tensor) -> float:
     """Largest velocity component of ``difference``."""
     return float(difference.abs().max())
-
-
-def _slope(spacing: np.ndarray, values: list[float]) -> float:
-    """Least-squares slope of ``log(value)`` against ``log(h)``."""
-    return float(np.polyfit(np.log(spacing), np.log(values), 1)[0])
 
 
 def _describe(variant: Variant) -> str:
@@ -258,9 +217,7 @@ def _plot(rows: list[tuple[float, float, float, list[float]]]) -> None:
     axis.legend(fontsize="small", loc="center left", bbox_to_anchor=(1.02, 0.5))
     axis.grid(True, which="both", alpha=0.3)
     figure.tight_layout()
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

@@ -121,4 +121,4 @@ References
 
 Run::
 
-    uv run python validations/turbulence/flat_plate/run.py
+    uv run python -m validations.turbulence.flat_plate.run

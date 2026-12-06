@@ -119,4 +119,4 @@ Flows with singular points
 
 Run::
 
-    uv run python verifications/consistency/relaxation/run.py
+    uv run python -m verifications.consistency.relaxation.run

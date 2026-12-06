@@ -109,4 +109,4 @@ References
 
 Run::
 
-    uv run python verifications/analytical/wall_htc/run.py
+    uv run python -m verifications.analytical.wall_htc.run

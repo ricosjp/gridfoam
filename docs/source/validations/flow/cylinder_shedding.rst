@@ -98,4 +98,4 @@ References
 
 Run (about 80 minutes on a CPU)::
 
-    uv run python validations/flow/cylinder_shedding/run.py
+    uv run python -m validations.flow.cylinder_shedding.run

@@ -91,4 +91,4 @@ References
 
 Run::
 
-    uv run python verifications/schemes/divergence_example/run.py
+    uv run python -m verifications.schemes.divergence_example.run

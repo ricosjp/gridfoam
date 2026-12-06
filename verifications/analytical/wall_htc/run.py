@@ -10,7 +10,7 @@ wrong conductivity or ``rhoCpRef`` applied the wrong way changes ``Tw``.
 
 Run from the repository root:
 
-    uv run python verifications/analytical/wall_htc/run.py
+    uv run python -m verifications.analytical.wall_htc.run
 """
 
 from __future__ import annotations
@@ -20,8 +20,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import torch
 from torch import Tensor
+from verifications._common import profile, save_figure
 
-from gridfoam.core.fields import CellField
 from gridfoam.meta.field_names import TEMPERATURE
 from gridfoam.runner import Runner, RunState
 
@@ -36,7 +36,7 @@ _WALL = _H_KINEMATIC / (_H_KINEMATIC + _KAPPA)
 def main() -> None:
     """Solve the HTC slab and compare with ``T = Tw y``."""
     state = _run()
-    y_coord, temperature = _profile(state.fields[TEMPERATURE])
+    y_coord, temperature = profile(state.fields[TEMPERATURE])
     error = float((temperature - _WALL * y_coord).abs().max())
     speed = float(state.velocity.data.norm(dim=1).max())
     print(
@@ -60,13 +60,6 @@ def _run() -> RunState:
     if last is None:
         raise RuntimeError("wall_htc took no step")
     return last
-
-
-def _profile(temperature: CellField) -> tuple[Tensor, Tensor]:
-    """Cell temperature ordered by height."""
-    centers = temperature.grid.cell_centers
-    order = torch.argsort(centers[:, 1])
-    return centers[order, 1], temperature.data[order]
 
 
 def _plot(y_coord: Tensor, temperature: Tensor) -> None:
@@ -94,9 +87,7 @@ def _plot(y_coord: Tensor, temperature: Tensor) -> None:
     axis.legend(frameon=False)
     axis.set_xlim(-0.05, 1.05)
     axis.set_ylim(0.0, 1.0)
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120, bbox_inches="tight")
-    plt.close(figure)
+    save_figure(figure, _PLOT, bbox_inches="tight")
 
 
 if __name__ == "__main__":

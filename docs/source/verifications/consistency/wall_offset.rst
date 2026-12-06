@@ -136,4 +136,4 @@ References
 
 Run::
 
-    uv run python verifications/consistency/wall_offset/run.py
+    uv run python -m verifications.consistency.wall_offset.run

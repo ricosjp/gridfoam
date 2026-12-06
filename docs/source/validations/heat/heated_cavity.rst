@@ -105,4 +105,4 @@ References
 
 Run::
 
-    uv run python validations/heat/heated_cavity/run.py
+    uv run python -m validations.heat.heated_cavity.run

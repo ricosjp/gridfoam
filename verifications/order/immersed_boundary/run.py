@@ -25,23 +25,22 @@ case is judged by the least-squares slope over all meshes.
 
 Run from the repository root:
 
-    uv run python verifications/order/immersed_boundary/run.py
+    uv run python -m verifications.order.immersed_boundary.run
 """
 
 from __future__ import annotations
 
 import math
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-import fluxel
 import matplotlib.pyplot as plt
 import numpy as np
 import pyvista as pv
 import torch
 from matplotlib.ticker import NullFormatter
 from torch import Tensor
+from verifications._common import box_grid, save_figure
 
 from gridfoam.boundary.conditions.basic import (
     DirichletBC,
@@ -52,7 +51,6 @@ from gridfoam.boundary.conditions.basic import (
 from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
-from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.matrix import FvMatrix
@@ -233,11 +231,8 @@ def _plane(cells: int, theta: float) -> PlaneResult:
     upper = lower + 1.0
     height = (cells + 5) * spacing
     stl = _slab("lower", -0.5, lower) + _slab("upper", upper, height + 0.5)
-    grid = _build(
-        fluxel.BoundingBox((0.0, 0.0, 0.0), (_DEPTH, height, _DEPTH)),
-        (1, cells + 5, 1),
-        stl,
-        _SLAB_EMPTY,
+    grid = box_grid(
+        (1, cells + 5, 1), (_DEPTH, height, _DEPTH), empty=_SLAB_EMPTY, stl=stl
     )
     walls: tuple[PatchName, ...] = (
         DomainBoundaryPatch.Y_MINUS,
@@ -383,11 +378,12 @@ def _slab(name: str, bottom: float, top: float) -> str:
 def _curved(cells: int) -> CurvedResult:
     """Annulus between two immersed circles on ``cells`` x ``cells``."""
     stl = _circle("inner", _R1) + _circle("outer", _R2)
-    grid = _build(
-        fluxel.BoundingBox((-1.0, -1.0, 0.0), (1.0, 1.0, _DEPTH)),
+    grid = box_grid(
         (cells, cells, 1),
-        stl,
-        _ANNULUS_EMPTY,
+        (1.0, 1.0, _DEPTH),
+        lower=(-1.0, -1.0, 0.0),
+        empty=_ANNULUS_EMPTY,
+        stl=stl,
     )
     zero, one = torch.zeros(()), torch.ones(())
     fixed: dict[PatchName, BoundaryCondition] = {
@@ -461,26 +457,6 @@ def _circle(name: str, radius: float) -> str:
 # ---------------------------------------------------------------------------
 # Shared helpers
 # ---------------------------------------------------------------------------
-def _build(
-    domain: fluxel.BoundingBox,
-    resolution: tuple[int, int, int],
-    stl: str,
-    empty: tuple[DomainBoundaryPatch, ...],
-) -> IGrid:
-    """Uniform grid cut by the named surfaces in ``stl``."""
-    manager = fluxel.FluxelManager(domain, resolution, 0)
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / "walls.stl"
-        path.write_text(stl)
-        built = manager.build_axis_projected_mesh(
-            mesh_path=str(path), target_level=0, refinement_regions=[]
-        )
-    grid = AxisProjectedGrid.create(
-        built, dtype=torch.float64, device=torch.device("cpu")
-    )
-    return grid.with_empty_patches(empty)
-
-
 def _patches(
     empty: tuple[DomainBoundaryPatch, ...],
     conditions: dict[PatchName, BoundaryCondition],
@@ -623,9 +599,7 @@ def _plot(
     for axis in (axes[0], axes[2]):
         axis.xaxis.set_minor_formatter(NullFormatter())
     figure.tight_layout()
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOT)
 
 
 def _guides(axis: plt.Axes, sizes: np.ndarray, top: float) -> None:

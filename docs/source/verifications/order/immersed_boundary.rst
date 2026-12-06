@@ -137,4 +137,4 @@ Found by this case
 
 Run::
 
-    uv run python verifications/order/immersed_boundary/run.py
+    uv run python -m verifications.order.immersed_boundary.run

@@ -17,7 +17,7 @@ of 16 to 128 cells:
 
 Run from the repository root:
 
-    uv run python verifications/consistency/remesh_transfer/run.py
+    uv run python -m verifications.consistency.remesh_transfer.run
 """
 
 from __future__ import annotations
@@ -25,15 +25,14 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-import fluxel
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
 from matplotlib.ticker import NullFormatter
 from torch import Tensor
+from verifications._common import Region, box_grid, log_slope, save_figure
 
 from gridfoam.core.fields import CellField, CellFieldTransfer
-from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.meta.field_names import FieldName
@@ -76,8 +75,8 @@ def main() -> None:
             f"total changes by {change:.2e}  L2 error {error:.2e}"
         )
     sizes = np.array([row[0] for row in rows])
-    order_total = _slope(sizes, [row[1] for row in rows])
-    order_error = _slope(sizes, [row[2] for row in rows])
+    order_total = log_slope(sizes, [row[1] for row in rows])
+    order_error = log_slope(sizes, [row[2] for row in rows])
     print(f"orders: total {order_total:.2f}, field error {order_error:.2f}")
     if order_total < _MIN_ORDER:
         failed.append(f"total change order {order_total:.2f}")
@@ -96,17 +95,15 @@ def main() -> None:
         raise SystemExit("remesh transfer check failed: " + "; ".join(failed))
 
 
-def _mesh(cells: int, box: tuple) -> IGrid:  # type: ignore[type-arg]
+def _mesh(cells: int, box: Region) -> IGrid:
     """Unit square with one refined box."""
-    domain = fluxel.BoundingBox((0.0, 0.0, 0.0), (1.0, 1.0, 0.1))
-    manager = fluxel.FluxelManager(domain, (cells, cells, 1), 0)
-    built = manager.build_axis_projected_mesh(
-        mesh_path=None, target_level=1, refinement_regions=[box]
+    return box_grid(
+        (cells, cells, 1),
+        (1.0, 1.0, 0.1),
+        empty=_EMPTY,
+        target_level=1,
+        refinement_regions=[box],
     )
-    grid = AxisProjectedGrid.create(
-        built, dtype=torch.float64, device=torch.device("cpu")
-    )
-    return grid.with_empty_patches(_EMPTY)
 
 
 def _x(grid: IGrid) -> Tensor:
@@ -149,10 +146,6 @@ def _cycle() -> list[float]:
     return drift
 
 
-def _slope(sizes: np.ndarray, values: list[float]) -> float:
-    return float(np.polyfit(np.log(sizes), np.log(values), 1)[0])
-
-
 def _plot(rows: list[tuple[float, float, float]], drift: list[float]) -> None:
     """Transfer errors against h, and the drift over repeated remeshes."""
     figure, (left, right) = plt.subplots(1, 2, figsize=(11.0, 4.3))
@@ -189,9 +182,7 @@ def _plot(rows: list[tuple[float, float, float]], drift: list[float]) -> None:
     right.set_title(f"Repeated remeshing, {_CYCLE_CELLS} root cells")
     right.grid(True, alpha=0.3)
     figure.tight_layout()
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

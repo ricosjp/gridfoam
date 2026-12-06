@@ -13,7 +13,7 @@ Spalart–Allmaras, which integrates through the viscous sublayer.
 
 Run from the repository root:
 
-    uv run python validations/turbulence/channel/run.py
+    uv run python -m validations.turbulence.channel.run
 """
 
 from __future__ import annotations
@@ -21,10 +21,15 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-import fluxel
 import matplotlib.pyplot as plt
 import torch
 from torch import Tensor
+from verifications._common import (
+    box_grid,
+    pcg_dic_solver,
+    save_figure,
+    steady_upwind_schemes,
+)
 
 from gridfoam.algorithm.support.wall_distance import wall_distance
 from gridfoam.boundary.conditions.basic import DirichletBC, EmptyBC, NoSlipBC
@@ -39,18 +44,14 @@ from gridfoam.boundary.conditions.wall import (
 )
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.context import SolverContext
-from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.operators.laplacian import laplacian
 from gridfoam.linalg.solve import solve
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import (
-    FvSchemesConfig,
     FvSolutionConfig,
     KEpsilonTurbulence,
-    KrylovSolverConfig,
     PatchName,
     SpalartAllmarasTurbulence,
     TurbulenceConfig,
@@ -58,8 +59,6 @@ from gridfoam.meta.config import (
 from gridfoam.meta.enums import (
     DomainBoundaryPatch,
     LaplacianScheme,
-    PreconditionerType,
-    SolverType,
 )
 from gridfoam.meta.field_names import (
     EPSILON,
@@ -162,7 +161,7 @@ def _run(
     speed = torch.full_like(reference, float(reference.mean()))
     state = _initial(model, mesh, distance)
     phi = FaceField.zeros(mesh, dimVolumetricFlux, name=PHI)
-    schemes = _schemes()
+    schemes = steady_upwind_schemes()
     solution = SolverProvider(_solution())
     transport = make_turbulence(model, SolverContext(schemes, solution))
     velocity = _vector(mesh, speed)
@@ -239,7 +238,7 @@ def _momentum(mesh: IGrid, viscosity: CellField, speed: Tensor) -> Tensor:
     )
     matrix = laplacian(viscosity, unknown, _SCHEME)
     matrix = matrix.add_source(-_G * mesh.cell_volumes)
-    values, performance = solve(matrix, _scalar_solver(), speed)
+    values, performance = solve(matrix, pcg_dic_solver(), speed)
     if not performance.converged:
         raise RuntimeError("channel momentum did not converge")
     return values
@@ -308,30 +307,7 @@ def _mesh(n_cells: int) -> IGrid:
     A uniform spacing ``2/n_cells`` puts the first cell centre at
     ``y+ = 1600/n_cells`` for this ``Re_tau``.
     """
-    domain = fluxel.BoundingBox((0.0, 0.0, 0.0), (0.1, _HEIGHT, 0.1))
-    manager = fluxel.FluxelManager(domain, (1, n_cells, 1), 0)
-    built = manager.build_axis_projected_mesh(
-        mesh_path=None, target_level=0, refinement_regions=[]
-    )
-    mesh = AxisProjectedGrid.create(
-        built, dtype=torch.float64, device=torch.device("cpu")
-    )
-    return mesh.with_empty_patches(_EMPTY)
-
-
-def _schemes() -> FvDiscretization:
-    """Steady upwind transport and an orthogonal Laplacian."""
-    config = FvSchemesConfig.model_validate(
-        {
-            "ddtSchemes": {"default": "steadyState"},
-            "gradSchemes": {"default": "Gauss linear"},
-            "divSchemes": {"default": "Gauss upwind"},
-            "laplacianSchemes": {"default": "Gauss linear orthogonal"},
-            "interpolationSchemes": {"default": "linear"},
-            "snGradSchemes": {"default": "orthogonal"},
-        }
-    )
-    return FvDiscretization(config)
+    return box_grid((1, n_cells, 1), (0.1, _HEIGHT, 0.1), empty=_EMPTY)
 
 
 def _solution() -> FvSolutionConfig:
@@ -354,17 +330,6 @@ def _solution() -> FvSolutionConfig:
                 }
             },
         }
-    )
-
-
-def _scalar_solver() -> KrylovSolverConfig:
-    """Symmetric Laplacian solver for the streamwise velocity."""
-    return KrylovSolverConfig(
-        solver=SolverType.PCG,
-        preconditioner=PreconditionerType.DIC,
-        tolerance=1e-10,
-        relTol=0.0,
-        maxIter=2000,
     )
 
 
@@ -421,9 +386,7 @@ def _plot(
     axis.set_title(f"Channel wall law, Re_tau = {_UTAU * _HALF / _NU:.0f}")
     axis.legend(loc="best")
     figure.tight_layout()
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

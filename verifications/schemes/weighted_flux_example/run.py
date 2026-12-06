@@ -10,7 +10,7 @@ curve of the tutorial is absent.
 
 Run from the repository root:
 
-    uv run python verifications/schemes/weighted_flux_example/run.py
+    uv run python -m verifications.schemes.weighted_flux_example.run
 """
 
 from __future__ import annotations
@@ -18,10 +18,10 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-import fluxel
 import matplotlib.pyplot as plt
 import torch
 from torch import Tensor
+from verifications._common import box_grid, save_figure
 
 from gridfoam.boundary.conditions.basic import (
     DirichletBC,
@@ -30,7 +30,6 @@ from gridfoam.boundary.conditions.basic import (
 )
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
-from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.operators.grad import grad
 from gridfoam.fv.operators.laplacian import laplacian
@@ -99,16 +98,11 @@ def main() -> None:
 @lru_cache(maxsize=1)
 def _mesh() -> IGrid:
     """One-cell column from ``z = -1`` to ``z = 1``. Sides are empty."""
-    domain = fluxel.BoundingBox((-0.5, -0.5, -1.0), (0.5, 0.5, 1.0))
-    manager = fluxel.FluxelManager(domain, (1, 1, _NZ), 0)
-    built = manager.build_axis_projected_mesh(
-        mesh_path=None, target_level=0, refinement_regions=[]
-    )
-    mesh = AxisProjectedGrid.create(
-        built, dtype=torch.float64, device=torch.device("cpu")
-    )
-    return mesh.with_empty_patches(
-        (
+    return box_grid(
+        (1, 1, _NZ),
+        (0.5, 0.5, 1.0),
+        lower=(-0.5, -0.5, -1.0),
+        empty=(
             DomainBoundaryPatch.X_MINUS,
             DomainBoundaryPatch.X_PLUS,
             DomainBoundaryPatch.Y_MINUS,
@@ -222,9 +216,7 @@ def _plot_temperature(series: dict[str, tuple[Tensor, Tensor]]) -> None:
     axis.set_title("Temperature profile")
     axis.legend(loc="lower right")
     figure.tight_layout()
-    _PLOTS.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOTS / "Tprofile.png", dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOTS / "Tprofile.png")
 
 
 def _plot_heat_flux(series: dict[str, tuple[Tensor, Tensor]]) -> None:
@@ -251,9 +243,7 @@ def _plot_heat_flux(series: dict[str, tuple[Tensor, Tensor]]) -> None:
     axis.set_title("Heat Flux (weightedFlux grad is not implemented)")
     axis.legend(loc="best", fontsize=8)
     figure.tight_layout()
-    _PLOTS.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOTS / "heatFlux.png", dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOTS / "heatFlux.png")
 
 
 if __name__ == "__main__":

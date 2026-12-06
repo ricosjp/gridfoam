@@ -138,4 +138,4 @@ References
 
 Run::
 
-    uv run python verifications/order/taylor_green/run.py
+    uv run python -m verifications.order.taylor_green.run

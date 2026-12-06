@@ -69,4 +69,4 @@ References
 
 Run::
 
-    uv run python validations/flow/ghia_re1000/run.py
+    uv run python -m validations.flow.ghia_re1000.run

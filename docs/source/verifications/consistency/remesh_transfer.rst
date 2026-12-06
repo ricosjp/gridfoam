@@ -80,4 +80,4 @@ What good looks like
 
 Run::
 
-    uv run python verifications/consistency/remesh_transfer/run.py
+    uv run python -m verifications.consistency.remesh_transfer.run

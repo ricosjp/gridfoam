@@ -96,4 +96,4 @@ References
 
 Run::
 
-    uv run python validations/turbulence/backward_step/run.py
+    uv run python -m validations.turbulence.backward_step.run

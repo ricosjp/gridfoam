@@ -2,7 +2,8 @@
 
 Each ``verifications/**/run.py`` and ``validations/**/run.py`` writes PNG
 files under ``plots/``.  This extension re-runs a script when its sources
-are newer than those plots (or when plots are missing), then copies the
+(the script, its ``case.yaml`` and the shared ``_*.py`` modules above
+it) are newer than those plots (or when plots are missing), then copies the
 PNGs into ``docs/source/_static/verifications/`` or
 ``docs/source/_static/validations/`` so the RST pages can embed them.
 
@@ -52,20 +53,20 @@ def _refresh_plots(app: Sphinx) -> None:
         for script in cases:
             case_dir = script.parent
             rel = case_dir.relative_to(repo)
-            if not skip and (force or _is_stale(case_dir)):
+            if not skip and (force or _is_stale(case_dir, repo)):
                 LOGGER.info("running %s", rel)
                 _run(script, repo)
             _stage_plots(case_dir, staged / case_dir.relative_to(repo / root))
 
 
-def _is_stale(case_dir: Path) -> bool:
+def _is_stale(case_dir: Path, repo: Path) -> bool:
     """True when sources are newer than every PNG, or no PNG exists."""
     plot_dir = case_dir / "plots"
     plots = sorted(plot_dir.glob("*.png")) if plot_dir.is_dir() else []
     if not plots:
         return True
     newest_plot = max(path.stat().st_mtime for path in plots)
-    sources = [case_dir / "run.py"]
+    sources = [case_dir / "run.py", *_shared_modules(case_dir, repo)]
     case_yaml = case_dir / "case.yaml"
     if case_yaml.is_file():
         sources.append(case_yaml)
@@ -73,12 +74,28 @@ def _is_stale(case_dir: Path) -> bool:
     return newest_source > newest_plot
 
 
+def _shared_modules(case_dir: Path, repo: Path) -> list[Path]:
+    """Shared ``_*.py`` modules a case may import.
+
+    These are the modules in the folders between the case and the
+    repository root, plus ``verifications/_common.py``, which the
+    validations import too.
+    """
+    modules = [repo / "verifications" / "_common.py"]
+    for folder in case_dir.parents:
+        if folder == repo:
+            break
+        modules.extend(sorted(folder.glob("_*.py")))
+    return [path for path in dict.fromkeys(modules) if path.is_file()]
+
+
 def _run(script: Path, repo: Path) -> None:
-    """Execute one validation from the repository root."""
+    """Execute one validation as a module from the repository root."""
     env = os.environ.copy()
     env["MPLBACKEND"] = "Agg"
+    module = ".".join(script.relative_to(repo).with_suffix("").parts)
     completed = subprocess.run(
-        [sys.executable, str(script)],
+        [sys.executable, "-m", module],
         cwd=repo,
         env=env,
         check=False,

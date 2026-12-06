@@ -174,4 +174,4 @@ References
 
 Run::
 
-    uv run python validations/flow/cylinder/run.py
+    uv run python -m validations.flow.cylinder.run

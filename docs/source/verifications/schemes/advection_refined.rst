@@ -105,4 +105,4 @@ What good looks like
 
 Run::
 
-    uv run python verifications/schemes/advection_refined/run.py
+    uv run python -m verifications.schemes.advection_refined.run

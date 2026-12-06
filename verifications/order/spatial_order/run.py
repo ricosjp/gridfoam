@@ -25,7 +25,7 @@ order in L2 on the refined meshes.
 
 Run from the repository root:
 
-    uv run python verifications/order/spatial_order/run.py
+    uv run python -m verifications.order.spatial_order.run
 """
 
 from __future__ import annotations
@@ -33,16 +33,15 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-import fluxel
 import matplotlib.pyplot as plt
 import torch
 from matplotlib.ticker import NullFormatter
+from verifications._common import box_grid, save_figure
 
 from gridfoam.boundary.conditions.basic import DirichletBC, EmptyBC
 from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
-from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.operators.laplacian import laplacian
 from gridfoam.linalg.solve import solve
@@ -145,20 +144,14 @@ def main() -> None:
 def _mesh(cells: int, kind: str) -> IGrid:
     """Unit cube or one-cell-thick square, optionally refined."""
     flat = kind == "refined-2d"
-    upper = (1.0, 1.0, 0.1) if flat else (1.0, 1.0, 1.0)
-    domain = fluxel.BoundingBox((0.0, 0.0, 0.0), upper)
-    resolution = (cells, cells, 1 if flat else cells)
-    manager = fluxel.FluxelManager(domain, resolution, 0)
     region = _REFINED_SQUARE if flat else _REFINED_BOX
-    built = manager.build_axis_projected_mesh(
-        mesh_path=None,
+    return box_grid(
+        (cells, cells, 1 if flat else cells),
+        (1.0, 1.0, 0.1) if flat else (1.0, 1.0, 1.0),
+        empty=_SPANWISE if flat else (),
         target_level=0 if kind == "uniform" else 1,
         refinement_regions=[] if kind == "uniform" else [region],
     )
-    grid = AxisProjectedGrid.create(
-        built, dtype=torch.float64, device=torch.device("cpu")
-    )
-    return grid.with_empty_patches(_SPANWISE) if flat else grid
 
 
 def _error(grid: IGrid, scheme: LaplacianScheme) -> tuple[float, float, int]:
@@ -248,9 +241,7 @@ def _plot(results: dict[str, list[tuple[float, float]]]) -> None:
     )
     figure.suptitle("Manufactured Poisson problem (3-D unless marked 2-D)")
     figure.tight_layout(rect=(0.0, 0.0, 0.8, 1.0))
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

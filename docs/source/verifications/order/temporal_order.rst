@@ -87,4 +87,4 @@ What good looks like
 
 Run::
 
-    uv run python verifications/order/temporal_order/run.py
+    uv run python -m verifications.order.temporal_order.run

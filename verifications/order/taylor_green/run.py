@@ -26,7 +26,7 @@ mesh, including the periodic seams, carries flux.
 
 Run from the repository root:
 
-    uv run python verifications/order/taylor_green/run.py
+    uv run python -m verifications.order.taylor_green.run
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 from torch import Tensor
+from verifications._common import save_figure
 
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.field_names import VELOCITY
@@ -321,9 +322,7 @@ def _plot(
     right.legend(fontsize="x-small")
     right.grid(True, which="both", alpha=0.3)
     figure.tight_layout()
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

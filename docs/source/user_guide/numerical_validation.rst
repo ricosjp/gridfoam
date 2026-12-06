@@ -92,17 +92,17 @@ Run the checks
 
 .. code-block:: console
 
-   $ uv run python verifications/order/spatial_order/run.py
-   $ uv run python verifications/order/temporal_order/run.py
-   $ uv run python verifications/schemes/advection/run.py
-   $ uv run python verifications/order/immersed_boundary/run.py
-   $ uv run python verifications/consistency/relaxation/run.py
-   $ uv run python verifications/order/navier_stokes_refined/run.py
-   $ uv run python verifications/schemes/advection_refined/run.py
-   $ uv run python verifications/order/taylor_green/run.py
-   $ uv run python verifications/consistency/remesh_transfer/run.py
-   $ uv run python verifications/gradients/gradients/run.py
-   $ uv run python verifications/gradients/adjoint_gradient/run.py
+   $ uv run python -m verifications.order.spatial_order.run
+   $ uv run python -m verifications.order.temporal_order.run
+   $ uv run python -m verifications.schemes.advection.run
+   $ uv run python -m verifications.order.immersed_boundary.run
+   $ uv run python -m verifications.consistency.relaxation.run
+   $ uv run python -m verifications.order.navier_stokes_refined.run
+   $ uv run python -m verifications.schemes.advection_refined.run
+   $ uv run python -m verifications.order.taylor_green.run
+   $ uv run python -m verifications.consistency.remesh_transfer.run
+   $ uv run python -m verifications.gradients.gradients.run
+   $ uv run python -m verifications.gradients.adjoint_gradient.run
 
 Not covered
 -----------

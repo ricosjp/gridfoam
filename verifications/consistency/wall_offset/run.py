@@ -21,23 +21,27 @@ sweep.
 
 Run from the repository root:
 
-    uv run python verifications/consistency/wall_offset/run.py
+    uv run python -m verifications.consistency.wall_offset.run
 """
 
 from __future__ import annotations
 
 import math
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-import fluxel
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import Normalize
 from torch import Tensor
+from verifications._common import (
+    box_grid,
+    pcg_dic_solver,
+    save_figure,
+    steady_upwind_schemes,
+)
 
 from gridfoam.algorithm.support.wall_distance import wall_distance
 from gridfoam.boundary.conditions.basic import DirichletBC, EmptyBC, NoSlipBC
@@ -58,28 +62,22 @@ from gridfoam.boundary.conditions.wall_law import (
 )
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.context import SolverContext
-from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.operators.laplacian import laplacian
 from gridfoam.linalg.solve import solve
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import (
     BoussinesqConfig,
-    FvSchemesConfig,
     FvSolutionConfig,
     KEpsilonTurbulence,
     KOmegaSSTTurbulence,
-    KrylovSolverConfig,
     PatchName,
     TurbulenceConfig,
 )
 from gridfoam.meta.enums import (
     DomainBoundaryPatch,
     LaplacianScheme,
-    PreconditionerType,
-    SolverType,
 )
 from gridfoam.meta.field_names import (
     ALPHA_T,
@@ -241,7 +239,9 @@ def _run(model: TurbulenceConfig, fraction: float) -> OffsetResult:
     speed = _spalding(distance * _UTAU / _NU) * _UTAU
     state = _initial(model, mesh, distance)
     phi = FaceField.zeros(mesh, dimVolumetricFlux, name=PHI)
-    context = SolverContext(_schemes(), SolverProvider(_solution()))
+    context = SolverContext(
+        steady_upwind_schemes(), SolverProvider(_solution())
+    )
     transport = make_turbulence(model, context)
     velocity = _vector(mesh, speed)
     steps = 0
@@ -301,7 +301,7 @@ def _temperature(mesh: IGrid, state: TurbulenceState, phi: FaceField) -> Tensor:
     )
     matrix = laplacian(diffusivity, unknown, _SCHEME)
     matrix = matrix.add_source(-_SOURCE * mesh.cell_volumes)
-    values, performance = solve(matrix, _scalar_solver(), unknown.data)
+    values, performance = solve(matrix, pcg_dic_solver(), unknown.data)
     if not performance.converged:
         raise RuntimeError("channel temperature did not converge")
     return values
@@ -372,7 +372,7 @@ def _momentum(
     )
     matrix = laplacian(viscosity, unknown, _SCHEME)
     matrix = matrix.add_source(-drive * mesh.cell_volumes)
-    values, performance = solve(matrix, _scalar_solver(), speed)
+    values, performance = solve(matrix, pcg_dic_solver(), speed)
     if not performance.converged:
         raise RuntimeError("channel momentum did not converge")
     return values
@@ -422,20 +422,8 @@ def _mesh(lower: float, upper: float) -> IGrid:
     regions; only cells between the walls are scored.
     """
     height = _CELLS * _SPACING
-    domain = fluxel.BoundingBox((0.0, 0.0, 0.0), (0.1, height, 0.1))
-    manager = fluxel.FluxelManager(domain, (1, _CELLS, 1), 0)
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / "walls.stl"
-        path.write_text(
-            _box("lower", -0.5, lower) + _box("upper", upper, height + 0.5)
-        )
-        built = manager.build_axis_projected_mesh(
-            mesh_path=str(path), target_level=0, refinement_regions=[]
-        )
-    mesh = AxisProjectedGrid.create(
-        built, dtype=torch.float64, device=torch.device("cpu")
-    )
-    return mesh.with_empty_patches(_EMPTY)
+    stl = _box("lower", -0.5, lower) + _box("upper", upper, height + 0.5)
+    return box_grid((1, _CELLS, 1), (0.1, height, 0.1), empty=_EMPTY, stl=stl)
 
 
 def _box(name: str, bottom: float, top: float) -> str:
@@ -465,21 +453,6 @@ def _box(name: str, bottom: float, top: float) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _schemes() -> FvDiscretization:
-    """Steady upwind transport and an orthogonal Laplacian."""
-    config = FvSchemesConfig.model_validate(
-        {
-            "ddtSchemes": {"default": "steadyState"},
-            "gradSchemes": {"default": "Gauss linear"},
-            "divSchemes": {"default": "Gauss upwind"},
-            "laplacianSchemes": {"default": "Gauss linear orthogonal"},
-            "interpolationSchemes": {"default": "linear"},
-            "snGradSchemes": {"default": "orthogonal"},
-        }
-    )
-    return FvDiscretization(config)
-
-
 def _solution() -> FvSolutionConfig:
     """Turbulence solvers. Momentum is solved outside this dictionary."""
     entry = {
@@ -495,17 +468,6 @@ def _solution() -> FvSolutionConfig:
                 "equations": {"k": 0.5, "epsilon": 0.5, "omega": 0.5}
             },
         }
-    )
-
-
-def _scalar_solver() -> KrylovSolverConfig:
-    """Symmetric Laplacian solver for the streamwise velocity."""
-    return KrylovSolverConfig(
-        solver=SolverType.PCG,
-        preconditioner=PreconditionerType.DIC,
-        tolerance=1e-10,
-        relTol=0.0,
-        maxIter=2000,
     )
 
 
@@ -578,9 +540,7 @@ def _plot(series: list[tuple[str, list[OffsetResult]]]) -> None:
         shrink=0.8,
     )
     colourbar.set_label("first centre distance s/h")
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120, bbox_inches="tight")
-    plt.close(figure)
+    save_figure(figure, _PLOT, bbox_inches="tight")
 
 
 def _plot_series(

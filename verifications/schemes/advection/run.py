@@ -13,7 +13,7 @@ Two profiles are advected a distance of ``0.3``:
 
 Run from the repository root:
 
-    uv run python verifications/schemes/advection/run.py
+    uv run python -m verifications.schemes.advection.run
 """
 
 from __future__ import annotations
@@ -22,10 +22,10 @@ import math
 from collections.abc import Callable
 from pathlib import Path
 
-import fluxel
 import matplotlib.pyplot as plt
 import torch
 from torch import Tensor
+from verifications._common import box_grid, save_figure, unit_x_flux
 
 from gridfoam.boundary.conditions.basic import (
     DirichletBC,
@@ -34,8 +34,6 @@ from gridfoam.boundary.conditions.basic import (
 )
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
-from gridfoam.core.fields.face import FaceField
-from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.operators.ddt import ddt
 from gridfoam.fv.operators.div import implicit_div
@@ -49,7 +47,7 @@ from gridfoam.meta.enums import (
     SolverType,
 )
 from gridfoam.meta.field_names import FieldName
-from gridfoam.utils.dimensions import dimless, dimVolumetricFlux
+from gridfoam.utils.dimensions import dimless
 
 Profile = Callable[[Tensor], Tensor]
 
@@ -140,27 +138,7 @@ def _square(x_coord: Tensor) -> Tensor:
 
 def _mesh(cells: int) -> IGrid:
     """Uniform rod; the transverse patches are empty."""
-    domain = fluxel.BoundingBox((0.0, 0.0, 0.0), (1.0, 0.1, 0.1))
-    manager = fluxel.FluxelManager(domain, (cells, 1, 1), 0)
-    built = manager.build_axis_projected_mesh(
-        mesh_path=None, target_level=0, refinement_regions=[]
-    )
-    mesh = AxisProjectedGrid.create(
-        built, dtype=torch.float64, device=torch.device("cpu")
-    )
-    return mesh.with_empty_patches(_EMPTY)
-
-
-def _unit_flux(grid: IGrid) -> FaceField:
-    """Face flux of the velocity ``(1, 0, 0)``."""
-    phi = FaceField.zeros(grid, dimVolumetricFlux).with_single(
-        grid.internal.Sf_s[:, 0]
-    )
-    for kind, side in grid.boundary_keys:
-        phi = phi.with_boundary_side(
-            kind, side, grid.boundary_Sf(kind, side)[:, 0]
-        )
-    return phi
+    return box_grid((cells, 1, 1), (1.0, 0.1, 0.1), empty=_EMPTY)
 
 
 def _advect(
@@ -189,7 +167,7 @@ def _advect(
             grid, profile(x_coord), dimension=dimless, name=FieldName("q")
         ).with_boundary_conditions(patches)
     )
-    phi = _unit_flux(grid)
+    phi = unit_x_flux(grid)
     steps = round(_DISTANCE * cells / _COURANT)
     dt = _DISTANCE / steps
     volume = grid.cell_volumes
@@ -240,9 +218,7 @@ def _plot_order(errors: dict[DivScheme, list[float]]) -> None:
     axis.legend(loc="best", fontsize="small")
     axis.grid(True, which="both", alpha=0.3)
     figure.tight_layout()
-    _ORDER_PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_ORDER_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _ORDER_PLOT)
 
 
 def _plot_square(squares: dict[DivScheme, tuple[Tensor, Tensor]]) -> None:
@@ -264,9 +240,7 @@ def _plot_square(squares: dict[DivScheme, tuple[Tensor, Tensor]]) -> None:
     axis.set_title(f"Square wave on {_SQUARE_CELLS} cells")
     axis.legend(loc="upper right", fontsize="small")
     figure.tight_layout()
-    _SQUARE_PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_SQUARE_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _SQUARE_PLOT)
 
 
 if __name__ == "__main__":

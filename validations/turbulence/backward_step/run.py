@@ -15,7 +15,7 @@ reattach.
 
 Run from the repository root:
 
-    uv run python validations/turbulence/backward_step/run.py
+    uv run python -m validations.turbulence.backward_step.run
 """
 
 from __future__ import annotations
@@ -29,12 +29,12 @@ import matplotlib.pyplot as plt
 import torch
 import yaml
 from torch import Tensor
+from validations._common import floor_profile, reattachment
+from verifications._common import save_figure, set_velocity_patches
 
-from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import DomainBoundaryPatch
-from gridfoam.meta.field_names import VELOCITY
 from gridfoam.runner import Runner, Simulation
 
 _STEP = 4.0
@@ -140,23 +140,23 @@ def _rename(entries: dict[str, object], old: str, new: str) -> None:
 def _run(label: str, data: dict[str, object]) -> StepResult:
     config = GridfoamConfig.model_validate(data)
     state = Runner.from_config(config).run(before_step=_set_inlet)
-    x_coord, speed = _floor(state.velocity.grid, state.velocity.data)
+    x_coord, speed = floor_profile(
+        state.velocity.grid,
+        state.velocity.data,
+        step=_STEP,
+        height=_HEIGHT,
+        row=_SPACING,
+    )
     return StepResult(
-        label, x_coord, speed, _reattachment(x_coord, speed), state.index
+        label, x_coord, speed, reattachment(x_coord, speed), state.index
     )
 
 
 def _set_inlet(case: Simulation, index: int, time: float) -> None:
     """Set the boundary-layer inlet before the first solve."""
-    if index != 1:
-        return
-    velocity = case.fields[VELOCITY]
-    assert velocity.boundary is not None
-    patches = dict(velocity.boundary.patches)
-    patches[DomainBoundaryPatch.X_MINUS] = DirichletBC(_inlet(case.mesh.grid))
-    case.state = case.state.with_fields(
-        {VELOCITY: velocity.with_boundary_conditions(patches)}
-    ).with_initial_flow(case.pressure_name)
+    if index == 1:
+        inlet = _inlet(case.mesh.grid)
+        set_velocity_patches(case, {DomainBoundaryPatch.X_MINUS: inlet})
 
 
 def _inlet(mesh: IGrid) -> Tensor:
@@ -172,30 +172,6 @@ def _inlet(mesh: IGrid) -> Tensor:
     value = torch.zeros((patch.num_faces, 3), dtype=mesh.dtype)
     value[:, 0] = torch.where(y_coord > _HEIGHT, speed, torch.zeros_like(speed))
     return value
-
-
-def _floor(grid: IGrid, velocity: Tensor) -> tuple[Tensor, Tensor]:
-    """Cells of the lowest row behind the step, ordered by ``x``."""
-    centres = grid.cell_centers
-    row = (centres[:, 1] < _SPACING) & (centres[:, 0] > _STEP)
-    order = torch.argsort(centres[row, 0])
-    x_coord = (centres[row, 0][order] - _STEP) / _HEIGHT
-    return x_coord.cpu(), velocity[row, 0][order].cpu()
-
-
-def _reattachment(x_coord: Tensor, speed: Tensor) -> float | None:
-    """Last sign change from negative to positive ``u`` behind the step.
-
-    A small corner eddy can turn ``u`` positive next to the step; the main
-    bubble ends at the last change. The crossing is interpolated linearly.
-    """
-    found = None
-    for index in range(1, x_coord.numel()):
-        before, after = float(speed[index - 1]), float(speed[index])
-        if before < 0.0 <= after:
-            x0, x1 = float(x_coord[index - 1]), float(x_coord[index])
-            found = x0 + (x1 - x0) * (-before) / (after - before)
-    return found
 
 
 def _plot(results: list[StepResult]) -> None:
@@ -223,9 +199,7 @@ def _plot(results: list[StepResult]) -> None:
     axis.set_title("Turbulent backward-facing step, Re_H = 36000")
     axis.legend(loc="best")
     figure.tight_layout()
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

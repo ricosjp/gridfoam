@@ -127,4 +127,4 @@ Consequences for case setup
 
 Run::
 
-    uv run python verifications/order/spatial_order/run.py
+    uv run python -m verifications.order.spatial_order.run

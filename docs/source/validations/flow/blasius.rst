@@ -79,4 +79,4 @@ References
 
 Run::
 
-    uv run python validations/flow/blasius/run.py
+    uv run python -m validations.flow.blasius.run

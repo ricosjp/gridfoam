@@ -63,4 +63,4 @@ What good looks like
 
 Run::
 
-    uv run python verifications/analytical/cross_power_law/run.py
+    uv run python -m verifications.analytical.cross_power_law.run

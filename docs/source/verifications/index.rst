@@ -32,7 +32,7 @@ Each case is a ``run.py`` that writes the plots under ``plots/`` and
 raises ``SystemExit`` when a check fails. Run one case from the
 repository root, or every case::
 
-    uv run python verifications/<category>/<name>/run.py
+    uv run python -m verifications.<category>.<name>.run
     make verification
 
 Building the documentation re-runs any script whose sources are newer

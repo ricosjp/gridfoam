@@ -55,4 +55,4 @@ What good looks like
 
 Run::
 
-    uv run python verifications/analytical/poiseuille/run.py
+    uv run python -m verifications.analytical.poiseuille.run

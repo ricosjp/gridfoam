@@ -95,4 +95,4 @@ References
 
 Run::
 
-    uv run python verifications/schemes/weighted_flux_example/run.py
+    uv run python -m verifications.schemes.weighted_flux_example.run

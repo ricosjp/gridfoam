@@ -82,4 +82,4 @@ References
 
 Run::
 
-    uv run python verifications/analytical/conduction/run.py
+    uv run python -m verifications.analytical.conduction.run

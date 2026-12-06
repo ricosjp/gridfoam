@@ -81,4 +81,4 @@ References
 
 Run::
 
-    uv run python verifications/analytical/stokes_second/run.py
+    uv run python -m verifications.analytical.stokes_second.run

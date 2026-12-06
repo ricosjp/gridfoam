@@ -30,23 +30,23 @@ negligible.  That share is reported separately.
 
 Run from the repository root:
 
-    uv run python validations/flow/cylinder/run.py
+    uv run python -m validations.flow.cylinder.run
 """
 
 from __future__ import annotations
 
 import copy
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
 import yaml
-from torch import Tensor
+from validations._common import subset_faces
+from verifications._common import save_figure
 
-from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.fv.operators.grad import grad
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import GradScheme
@@ -151,7 +151,7 @@ def _inside_drag(state: RunState) -> float:
     grid = velocity.grid
     radius = torch.hypot(grid.cell_centers[:, 0], grid.cell_centers[:, 1])
     inside = [
-        _subset(side, radius[side.adj_cells] < _RADIUS)
+        subset_faces(side, radius[side.adj_cells] < _RADIUS)
         for side in grid.patches["_default"]
     ]
     gradient = grad(velocity, GradScheme.GAUSS_LINEAR)
@@ -166,27 +166,6 @@ def _inside_drag(state: RunState) -> float:
         surface_integration=True,
     )
     return float(loads.force[0])
-
-
-def _subset(side: PatchFaces, keep: Tensor) -> PatchFaces:
-    """The faces of ``side`` selected by ``keep``."""
-    idx = side.idx[keep]
-    mask = torch.zeros_like(side.mask)
-    mask[idx] = True
-    return replace(
-        side,
-        mask=mask,
-        idx=idx,
-        adj_cells=side.adj_cells[keep],
-        d_vec=side.d_vec[keep],
-        mag_d=side.mag_d[keep],
-        Sf=side.Sf[keep],
-        mag_Sf=side.mag_Sf[keep],
-        near_boundary=side.near_boundary[keep],
-        anchor_id=side.anchor_id[keep],
-        wall_normal=side.wall_normal[keep],
-        half_width=side.half_width[keep],
-    )
 
 
 def _wake_length(state: RunState) -> float:
@@ -250,9 +229,7 @@ def _plot(results: dict[int, list[Result]]) -> None:
     axes[0].set_title("Drag coefficient")
     axes[1].set_title("Closed-wake length")
     figure.tight_layout()
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

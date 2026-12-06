@@ -24,20 +24,19 @@ for ``2e5 <= Re_x <= 2e6`` with two correlations for a turbulent plate:
 
 Run from the repository root:
 
-    uv run python validations/turbulence/flat_plate/run.py
+    uv run python -m validations.turbulence.flat_plate.run
 """
 
 from __future__ import annotations
 
-from dataclasses import replace
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
-from torch import Tensor
+from validations._common import subset_faces
+from verifications._common import save_figure
 
-from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.fv.operators.grad import grad
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import DomainBoundaryPatch, GradScheme
@@ -290,7 +289,7 @@ def _skin_friction(
                 (x_face >= start) & (x_face < stop) & (side.Sf[:, 1].abs() > 0)
             )
             if bool(keep.any()):
-                strip.append(_subset(side, keep))
+                strip.append(subset_faces(side, keep))
         loads = integrate_forces(
             strip,
             state.pressure,
@@ -309,27 +308,6 @@ def _skin_friction(
         first = float(torch.cat([side.mag_d for side in strip]).mean())
         y_plus.append(first * (tau**0.5) / _NU)
     return np.array(reynolds), np.array(friction), np.array(y_plus)
-
-
-def _subset(side: PatchFaces, keep: Tensor) -> PatchFaces:
-    """The faces of ``side`` selected by ``keep``."""
-    idx = side.idx[keep]
-    mask = torch.zeros_like(side.mask)
-    mask[idx] = True
-    return replace(
-        side,
-        mask=mask,
-        idx=idx,
-        adj_cells=side.adj_cells[keep],
-        d_vec=side.d_vec[keep],
-        mag_d=side.mag_d[keep],
-        Sf=side.Sf[keep],
-        mag_Sf=side.mag_Sf[keep],
-        near_boundary=side.near_boundary[keep],
-        anchor_id=side.anchor_id[keep],
-        wall_normal=side.wall_normal[keep],
-        half_width=side.half_width[keep],
-    )
 
 
 def _plot(
@@ -357,9 +335,7 @@ def _plot(
     axis.legend()
     axis.grid(True, which="both", alpha=0.3)
     figure.tight_layout()
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

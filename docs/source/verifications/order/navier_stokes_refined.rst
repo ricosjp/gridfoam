@@ -81,4 +81,4 @@ What good looks like
 
 Run::
 
-    uv run python verifications/order/navier_stokes_refined/run.py
+    uv run python -m verifications.order.navier_stokes_refined.run

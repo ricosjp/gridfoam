@@ -23,7 +23,7 @@ but moves the peaks to y = 0.187 and x = 0.822.
 
 Run from the repository root:
 
-    uv run python validations/heat/heated_cavity/run.py
+    uv run python -m validations.heat.heated_cavity.run
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import torch
 from torch import Tensor
+from verifications._common import save_figure
 
 from gridfoam.core.fields import CellField
 from gridfoam.fv.operators.sn_grad import sn_grad
@@ -153,9 +154,7 @@ def _plot(
     axes[1].set_title(f"Horizontal centreline, Nu = {nusselt:.3f}")
     axes[1].legend(loc="best")
     figure.tight_layout()
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

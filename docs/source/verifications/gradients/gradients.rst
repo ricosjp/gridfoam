@@ -100,4 +100,4 @@ Not covered
 
 Run::
 
-    uv run python verifications/gradients/gradients/run.py
+    uv run python -m verifications.gradients.gradients.run

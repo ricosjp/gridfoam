@@ -89,4 +89,4 @@ Scope
 
 Run::
 
-    uv run python verifications/gradients/adjoint_gradient/run.py
+    uv run python -m verifications.gradients.adjoint_gradient.run

@@ -16,7 +16,7 @@ The uniform and the corrected refined series must be second order.
 
 Run from the repository root:
 
-    uv run python verifications/order/navier_stokes_refined/run.py
+    uv run python -m verifications.order.navier_stokes_refined.run
 """
 
 from __future__ import annotations
@@ -30,27 +30,20 @@ import numpy as np
 import torch
 import yaml
 from matplotlib.ticker import NullFormatter
-from torch import Tensor
-
-from gridfoam.boundary.conditions.basic import DirichletBC
-from gridfoam.meta.config import GridfoamConfig
-from gridfoam.meta.enums import DomainBoundaryPatch
-from gridfoam.meta.field_names import VELOCITY
-from gridfoam.runner import Runner, RunState, Simulation
-
-_RE = 40.0
-_LAMBDA = _RE / 2.0 - math.sqrt((_RE / 2.0) ** 2 + 4.0 * math.pi**2)
-_HERE = Path(__file__).resolve().parent
-_CASE = _HERE.parents[1] / "analytical" / "kovasznay" / "case.yaml"
-_PLOT = _HERE / "plots" / "convergence.png"
-_MESHES = ((12, 16), (24, 32), (48, 64))
-_BOX = {"min": [-0.125, 0.25, 0.0], "max": [0.625, 1.0, 0.1], "level": 1}
-_WALLS = (
-    DomainBoundaryPatch.X_MINUS,
-    DomainBoundaryPatch.X_PLUS,
-    DomainBoundaryPatch.Y_MINUS,
-    DomainBoundaryPatch.Y_PLUS,
+from verifications._common import save_figure
+from verifications._kovasznay import (
+    CASE,
+    MESHES,
+    exact_velocity,
+    set_exact_walls,
 )
+
+from gridfoam.meta.config import GridfoamConfig
+from gridfoam.runner import Runner, RunState
+
+_HERE = Path(__file__).resolve().parent
+_PLOT = _HERE / "plots" / "convergence.png"
+_BOX = {"min": [-0.125, 0.25, 0.0], "max": [0.625, 1.0, 0.1], "level": 1}
 # Smallest accepted order of the error next to 2:1 faces, by ``corrected``.
 _LOCAL_ORDER = {False: 0.8, True: 1.3}
 # Label, refined, corrected, smallest accepted order on the finest pair.
@@ -69,7 +62,7 @@ def main() -> None:
     for label, refined, corrected, minimum in _SERIES:
         results[label] = []
         interface[label] = []
-        for nx, ny in _MESHES:
+        for nx, ny in MESHES:
             state = _run(nx, ny, refined=refined, corrected=corrected)
             error = _l2(state)
             cells = state.velocity.grid.num_cells
@@ -101,7 +94,7 @@ def main() -> None:
 
 def _run(nx: int, ny: int, *, refined: bool, corrected: bool) -> RunState:
     """Converge Kovasznay flow on ``nx`` x ``ny`` root cells."""
-    data = copy.deepcopy(yaml.safe_load(_CASE.read_text()))
+    data = copy.deepcopy(yaml.safe_load(CASE.read_text()))
     fluxel = data["fluxel"]
     fluxel["root_resolution"] = [nx, ny, 1]
     if refined:
@@ -134,53 +127,26 @@ def _run(nx: int, ny: int, *, refined: bool, corrected: bool) -> RunState:
         "equations": {"U": 0.9},
     }
     state = Runner.from_config(GridfoamConfig.model_validate(data)).run(
-        before_step=_set_walls
+        before_step=set_exact_walls
     )
     if not state.converged:
         raise RuntimeError(f"{tag} {nx}x{ny} did not converge")
     return state
 
 
-def _set_walls(case: Simulation, index: int, time: float) -> None:
-    """Exact velocity on every boundary, installed before the first step."""
-    if index != 1:
-        return
-    velocity = case.fields[VELOCITY]
-    assert velocity.boundary is not None
-    patches = dict(velocity.boundary.patches)
-    grid = case.mesh.grid
-    for patch in _WALLS:
-        block = grid.patches[patch][0]
-        center = block.face_centers(grid.cell_centers)
-        patches[patch] = DirichletBC(_velocity(center))
-    case.state = case.state.with_fields(
-        {VELOCITY: velocity.with_boundary_conditions(patches)}
-    ).with_initial_flow(case.pressure_name)
-
-
-def _velocity(points: Tensor) -> Tensor:
-    """Kovasznay velocity at ``points``."""
-    x_coord, y_coord = points[:, 0], points[:, 1]
-    wave = torch.exp(_LAMBDA * x_coord)
-    value = torch.zeros(points.shape[0], 3, dtype=points.dtype)
-    value[:, 0] = 1.0 - wave * torch.cos(2.0 * math.pi * y_coord)
-    value[:, 1] = (
-        _LAMBDA / (2.0 * math.pi) * wave * torch.sin(2.0 * math.pi * y_coord)
-    )
-    return value
-
-
 def _interface_max(state: RunState) -> float:
     """Largest velocity error in the cells that touch a 2:1 face."""
     grid = state.velocity.grid
-    error = (state.velocity.data - _velocity(grid.cell_centers)).norm(dim=1)
+    error = (state.velocity.data - exact_velocity(grid.cell_centers)).norm(
+        dim=1
+    )
     return float(error[grid.internal.hang_cell_mask].max())
 
 
 def _l2(state: RunState) -> float:
     """Volume-weighted RMS velocity error."""
     grid = state.velocity.grid
-    error = state.velocity.data - _velocity(grid.cell_centers)
+    error = state.velocity.data - exact_velocity(grid.cell_centers)
     volume = grid.cell_volumes
     return float(
         torch.sqrt(((error**2).sum(dim=1) * volume).sum() / volume.sum())
@@ -223,9 +189,7 @@ def _plot(
     axes[1].set_title("Cells next to 2:1 faces (maximum)")
     figure.suptitle("Kovasznay flow, Re = 40, with a refined box")
     figure.tight_layout()
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

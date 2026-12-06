@@ -122,4 +122,4 @@ References
 
 Run::
 
-    uv run python validations/turbulence/channel/run.py
+    uv run python -m validations.turbulence.channel.run

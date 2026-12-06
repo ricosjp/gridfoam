@@ -30,14 +30,13 @@ adjoint accept laminar flow only.
 
 Run from the repository root:
 
-    uv run python verifications/gradients/gradients/run.py
+    uv run python -m verifications.gradients.gradients.run
 """
 
 from __future__ import annotations
 
 import copy
 import math
-import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -45,19 +44,16 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 import yaml
+from examples._differentiable import probe, solve
 from torch import Tensor
+from verifications._common import save_figure
+
+from gridfoam.meta.config import GridfoamConfig
+from gridfoam.meta.field_names import TEMPERATURE
+from gridfoam.post.regions import BoxRegion, region_mean
+from gridfoam.runner.flow_problem import prepare_flow_problem
 
 _ROOT = Path(__file__).resolve().parents[3]
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
-
-from examples._differentiable import probe, solve  # noqa: E402
-
-from gridfoam.meta.config import GridfoamConfig  # noqa: E402
-from gridfoam.meta.field_names import TEMPERATURE  # noqa: E402
-from gridfoam.post.regions import BoxRegion, region_mean  # noqa: E402
-from gridfoam.runner.flow_problem import prepare_flow_problem  # noqa: E402
-
 _HERE = Path(__file__).resolve().parent
 _PLOT = _HERE / "plots" / "taylor.png"
 _HEATED = _ROOT / "validations" / "heat" / "heated_cavity" / "case.yaml"
@@ -225,9 +221,7 @@ def _plot(mismatch: dict[str, list[float]]) -> None:
     axis.legend(fontsize="small")
     axis.grid(True, which="both", alpha=0.3)
     figure.tight_layout()
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

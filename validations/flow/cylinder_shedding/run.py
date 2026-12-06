@@ -20,7 +20,7 @@ side walls block 3.3 % of the slab, which raises all three slightly.
 
 Run from the repository root:
 
-    uv run python validations/flow/cylinder_shedding/run.py
+    uv run python -m validations.flow.cylinder_shedding.run
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 import yaml
+from verifications._common import save_figure
 
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.field_names import VELOCITY
@@ -175,9 +176,7 @@ def _plot(
     axis.legend(loc="center left", bbox_to_anchor=(1.01, 0.5))
     axis.grid(True, alpha=0.3)
     figure.tight_layout()
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

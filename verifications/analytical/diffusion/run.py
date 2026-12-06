@@ -5,7 +5,7 @@ and ``nu = 1``.  The solution is ``sin(pi x) exp(-pi^2 t)``.
 
 Run from the repository root:
 
-    uv run python verifications/analytical/diffusion/run.py
+    uv run python -m verifications.analytical.diffusion.run
 """
 
 from __future__ import annotations
@@ -13,15 +13,14 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-import fluxel
 import matplotlib.pyplot as plt
 import torch
 from torch import Tensor
+from verifications._common import box_grid, save_figure
 
 from gridfoam.boundary.conditions.basic import DirichletBC, EmptyBC
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
-from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.operators.ddt import ddt
 from gridfoam.fv.operators.laplacian import laplacian
@@ -62,16 +61,10 @@ def main() -> None:
 
 def _mesh() -> IGrid:
     """One-cell rod. The unused directions are empty."""
-    domain = fluxel.BoundingBox((0.0, 0.0, 0.0), (1.0, 0.1, 0.1))
-    manager = fluxel.FluxelManager(domain, (_N, 1, 1), 0)
-    built = manager.build_axis_projected_mesh(
-        mesh_path=None, target_level=0, refinement_regions=[]
-    )
-    mesh = AxisProjectedGrid.create(
-        built, dtype=torch.float64, device=torch.device("cpu")
-    )
-    return mesh.with_empty_patches(
-        (
+    return box_grid(
+        (_N, 1, 1),
+        (1.0, 0.1, 0.1),
+        empty=(
             DomainBoundaryPatch.Y_MINUS,
             DomainBoundaryPatch.Y_PLUS,
             DomainBoundaryPatch.Z_MINUS,
@@ -166,9 +159,7 @@ def _plot(snapshots: dict[float, tuple[Tensor, Tensor]]) -> None:
     axis.set_title("Diffusion of sin(pi x)")
     axis.legend(loc="best")
     figure.tight_layout()
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

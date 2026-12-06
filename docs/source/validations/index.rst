@@ -22,7 +22,7 @@ Each page cites its sources with a DOI or URL. Each case is a ``run.py``
 that writes the plots under ``plots/`` and raises ``SystemExit`` when the
 comparison fails. Run one case from the repository root, or every case::
 
-    uv run python validations/<category>/<name>/run.py
+    uv run python -m validations.<category>.<name>.run
     make validation
 
 Build the HTML documentation, refreshing stale plots, with

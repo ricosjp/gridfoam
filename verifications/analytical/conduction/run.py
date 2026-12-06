@@ -8,7 +8,7 @@ and OpenFOAM's ``laplacianFoam`` solves the same problem.
 
 Run from the repository root:
 
-    uv run python verifications/analytical/conduction/run.py
+    uv run python -m verifications.analytical.conduction.run
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import torch
 from torch import Tensor
+from verifications._common import profile, save_figure
 
-from gridfoam.core.fields import CellField
 from gridfoam.meta.field_names import TEMPERATURE
 from gridfoam.runner import Runner, RunState
 
@@ -31,7 +31,7 @@ _PLOT = _HERE / "plots" / "profile.png"
 def main() -> None:
     """Solve the slab and write the straight profile."""
     state = _run()
-    y_coord, temperature = _profile(state.fields[TEMPERATURE])
+    y_coord, temperature = profile(state.fields[TEMPERATURE])
     error = float((temperature - y_coord).abs().max())
     speed = float(state.velocity.data.norm(dim=1).max())
     print(
@@ -52,13 +52,6 @@ def _run() -> RunState:
     if last is None:
         raise RuntimeError("conduction took no step")
     return last
-
-
-def _profile(temperature: CellField) -> tuple[Tensor, Tensor]:
-    """Cell temperature ordered by height."""
-    centers = temperature.grid.cell_centers
-    order = torch.argsort(centers[:, 1])
-    return centers[order, 1], temperature.data[order]
 
 
 def _plot(y_coord: Tensor, temperature: Tensor) -> None:
@@ -84,9 +77,7 @@ def _plot(y_coord: Tensor, temperature: Tensor) -> None:
     axis.set_title("Steady wall conduction")
     axis.legend(loc="best")
     figure.tight_layout()
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

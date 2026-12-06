@@ -107,7 +107,8 @@ verification:
 	scripts=$$(find verifications -name run.py | sort); \
 	for script in $$scripts; do \
 		echo "==> $$script"; \
-		MPLBACKEND=Agg uv run python "$$script"; \
+		module=$$(echo "$$script" | sed -e "s/\.py$$//" -e "s|/|.|g"); \
+		MPLBACKEND=Agg uv run python -m "$$module"; \
 	done
 
 .PHONY: validation
@@ -116,7 +117,8 @@ validation:
 	scripts=$$(find validations -name run.py | sort); \
 	for script in $$scripts; do \
 		echo "==> $$script"; \
-		MPLBACKEND=Agg uv run python "$$script"; \
+		module=$$(echo "$$script" | sed -e "s/\.py$$//" -e "s|/|.|g"); \
+		MPLBACKEND=Agg uv run python -m "$$module"; \
 	done
 
 .PHONY: optimize

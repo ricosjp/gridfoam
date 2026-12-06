@@ -56,4 +56,4 @@ What good looks like
 
 Run::
 
-    uv run python verifications/analytical/herschel_bulkley/run.py
+    uv run python -m verifications.analytical.herschel_bulkley.run

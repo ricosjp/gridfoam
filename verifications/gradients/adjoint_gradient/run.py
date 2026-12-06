@@ -14,7 +14,7 @@ the relative mismatch must also fall as ``h^2`` and reach a small floor.
 
 Run from the repository root:
 
-    uv run python verifications/gradients/adjoint_gradient/run.py
+    uv run python -m verifications.gradients.adjoint_gradient.run
 """
 
 from __future__ import annotations
@@ -22,10 +22,10 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-import fluxel
 import matplotlib.pyplot as plt
 import torch
 from torch import Tensor
+from verifications._common import box_grid, save_figure
 
 from gridfoam.adjoint import (
     FixedPointAdjoint,
@@ -44,7 +44,6 @@ from gridfoam.boundary.conditions.basic import (
 from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
-from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.operators.flux import flux
@@ -138,16 +137,9 @@ def main() -> None:
 
 def _problem() -> SimpleProblem:
     """Cavity geometry and schemes; ``(nu, lid)`` are bound per replay."""
-    manager = fluxel.FluxelManager(
-        domain=fluxel.BoundingBox((0.0, 0.0, 0.0), (1.0, 1.0, 0.1)),
-        base_res=(_N, _N, 1),
-        n_leaf_refinement=0,
+    grid = box_grid(
+        (_N, _N, 1), (1.0, 1.0, 0.1), empty=(Patch.Z_MINUS, Patch.Z_PLUS)
     )
-    grid = AxisProjectedGrid.create(
-        manager.build_axis_projected_mesh(mesh_path=None, target_level=0),
-        dtype=torch.float64,
-        device=torch.device("cpu"),
-    ).with_empty_patches((Patch.Z_MINUS, Patch.Z_PLUS))
     schemes = FvDiscretization(
         FvSchemesConfig.model_validate(
             {
@@ -254,9 +246,7 @@ def _plot(mismatch: dict[str, list[float]]) -> None:
     axis.legend(loc="best")
     axis.grid(True, which="both", alpha=0.3)
     figure.tight_layout()
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

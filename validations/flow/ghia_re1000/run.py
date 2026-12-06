@@ -6,21 +6,15 @@ II (v) of that paper.  The mesh is 65x65.  Convection is central
 
 Run from the repository root:
 
-    uv run python validations/flow/ghia_re1000/run.py
+    uv run python -m validations.flow.ghia_re1000.run
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-import matplotlib.pyplot as plt
-import torch
-from torch import Tensor
+from validations.flow._ghia import check_cavity
 
-from gridfoam.core.fields import CellField
-from gridfoam.runner import Runner, RunState
-
-_N = 65
 _HERE = Path(__file__).resolve().parent
 _CASE = _HERE / "case.yaml"
 _PLOT = _HERE / "plots" / "centrelines.png"
@@ -67,96 +61,15 @@ _V = (
 
 def main() -> None:
     """Run SIMPLE and write the two centreline profiles."""
-    state = _run()
-    y_coord, u_vel = _line(state.velocity, along=1, component=0)
-    x_coord, v_vel = _line(state.velocity, along=0, component=1)
-    u_error = _mean_gap(y_coord, u_vel, _U)
-    v_error = _mean_gap(x_coord, v_vel, _V)
-    print(
-        f"steps {state.index}, converged {state.converged}, "
-        f"|u| {u_error:.3f}, |v| {v_error:.3f}"
+    check_cavity(
+        _CASE,
+        _PLOT,
+        cells=65,
+        reynolds=1000,
+        u_samples=_U,
+        v_samples=_V,
+        tolerance=0.05,
     )
-    _plot(y_coord, u_vel, x_coord, v_vel)
-    print(_PLOT)
-    if not state.converged:
-        raise SystemExit("cavity did not reach the residual control")
-    if u_error > 0.05 or v_error > 0.05:
-        raise SystemExit("centreline left the Ghia sample")
-
-
-def _run() -> RunState:
-    """Steady cavity. Stop early when the residual control is met."""
-    last: RunState | None = None
-    for state in Runner.from_config(_CASE).iterate():
-        last = state
-    if last is None:
-        raise RuntimeError("cavity took no step")
-    return last
-
-
-def _line(
-    velocity: CellField, *, along: int, component: int
-) -> tuple[Tensor, Tensor]:
-    """Cell values on the centre row, ordered along ``along``."""
-    centers = velocity.grid.cell_centers
-    across = 1 - along
-    index = torch.round(centers[:, across] * _N - 0.5).to(torch.long)
-    mask = index == _N // 2
-    order = torch.argsort(centers[mask, along])
-    return centers[mask, along][order], velocity.data[mask, component][order]
-
-
-def _mean_gap(
-    position: Tensor, values: Tensor, reference: tuple[tuple[float, float], ...]
-) -> float:
-    """Mean absolute gap between the line and Ghia's interior samples."""
-    place = torch.tensor([item[0] for item in reference], dtype=position.dtype)
-    sample = torch.tensor([item[1] for item in reference], dtype=values.dtype)
-    inside = (place > float(position[0])) & (place < float(position[-1]))
-    guessed = _interp(position, values, place[inside])
-    return float((guessed - sample[inside]).abs().mean())
-
-
-def _interp(position: Tensor, values: Tensor, place: Tensor) -> Tensor:
-    """Linear interpolation. ``position`` is strictly increasing."""
-    upper = torch.searchsorted(position, place)
-    upper = torch.clamp(upper, min=1, max=position.shape[0] - 1)
-    lower = upper - 1
-    span = position[upper] - position[lower]
-    weight = (place - position[lower]) / span
-    return values[lower] * (1.0 - weight) + values[upper] * weight
-
-
-def _plot(
-    y_coord: Tensor, u_vel: Tensor, x_coord: Tensor, v_vel: Tensor
-) -> None:
-    """Ghia symbols on the numerical centreline curves."""
-    figure, axes = plt.subplots(1, 2, figsize=(9.0, 4.2))
-    y_ref = [item[0] for item in _U]
-    u_ref = [item[1] for item in _U]
-    axes[0].plot(
-        u_vel.numpy(), y_coord.numpy(), color="black", label="numerical"
-    )
-    axes[0].plot(u_ref, y_ref, marker="o", linestyle="none", label="Ghia")
-    axes[0].set_xlabel("u")
-    axes[0].set_ylabel("y")
-    axes[0].set_title("x = 0.5")
-    axes[0].legend(loc="best")
-    x_ref = [item[0] for item in _V]
-    v_ref = [item[1] for item in _V]
-    axes[1].plot(
-        x_coord.numpy(), v_vel.numpy(), color="black", label="numerical"
-    )
-    axes[1].plot(x_ref, v_ref, marker="o", linestyle="none", label="Ghia")
-    axes[1].set_xlabel("x")
-    axes[1].set_ylabel("v")
-    axes[1].set_title("y = 0.5")
-    axes[1].legend(loc="best")
-    figure.suptitle("Lid-driven cavity, Re = 1000")
-    figure.tight_layout()
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120)
-    plt.close(figure)
 
 
 if __name__ == "__main__":

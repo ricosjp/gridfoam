@@ -11,7 +11,7 @@ size, with a slope-2 line.
 
 Run from the repository root:
 
-    uv run python verifications/analytical/kovasznay/run.py
+    uv run python -m verifications.analytical.kovasznay.run
 """
 
 from __future__ import annotations
@@ -21,37 +21,29 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import torch
-from torch import Tensor
+from verifications._common import save_figure
+from verifications._kovasznay import (
+    CASE,
+    MESHES,
+    set_exact_walls,
+    u_exact,
+    v_exact,
+)
 
-from gridfoam.boundary.conditions.basic import DirichletBC
-from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config import load_config
-from gridfoam.meta.enums import DomainBoundaryPatch
-from gridfoam.meta.field_names import VELOCITY
-from gridfoam.runner import Runner, RunState, Simulation
+from gridfoam.runner import Runner, RunState
 
-_RE = 40.0
-_NU = 1.0 / _RE
-_LAMBDA = _RE / 2.0 - math.sqrt((_RE / 2.0) ** 2 + 4.0 * math.pi**2)
 _STATION = 0.0
-_MESHES = ((12, 16), (24, 32), (48, 64))
 _HERE = Path(__file__).resolve().parent
-_CASE = _HERE / "case.yaml"
 _PROFILE = _HERE / "plots" / "profile.png"
 _ORDER = _HERE / "plots" / "convergence.png"
-_WALLS = (
-    DomainBoundaryPatch.X_MINUS,
-    DomainBoundaryPatch.X_PLUS,
-    DomainBoundaryPatch.Y_MINUS,
-    DomainBoundaryPatch.Y_PLUS,
-)
 
 
 def main() -> None:
     """Solve three meshes, then write the profile and the error slope."""
     errors: list[tuple[float, float]] = []
     finest: RunState | None = None
-    for nx, ny in _MESHES:
+    for nx, ny in MESHES:
         state = _run(nx, ny)
         error = _velocity_l2(state)
         errors.append((1.5 / nx, error))
@@ -70,7 +62,7 @@ def main() -> None:
         for i in range(len(errors) - 1)
     ]
     print("observed orders " + ", ".join(f"{item:.2f}" for item in orders))
-    _plot_profile(finest, _MESHES[-1][0])
+    _plot_profile(finest, MESHES[-1][0])
     _plot_order(errors)
     print(_PROFILE)
     print(_ORDER)
@@ -79,25 +71,9 @@ def main() -> None:
         raise SystemExit("Kovasznay error did not fall with the mesh")
 
 
-def _u_exact(x_coord: Tensor, y_coord: Tensor) -> Tensor:
-    """Streamwise part of the Kovasznay velocity."""
-    wave = torch.exp(_LAMBDA * x_coord) * torch.cos(2.0 * math.pi * y_coord)
-    return 1.0 - wave
-
-
-def _v_exact(x_coord: Tensor, y_coord: Tensor) -> Tensor:
-    """Cross-stream part of the Kovasznay velocity."""
-    return (
-        _LAMBDA
-        / (2.0 * math.pi)
-        * torch.exp(_LAMBDA * x_coord)
-        * torch.sin(2.0 * math.pi * y_coord)
-    )
-
-
 def _run(nx: int, ny: int) -> RunState:
     """One steady solve on an ``nx`` by ``ny`` mesh."""
-    config = load_config(_CASE)
+    config = load_config(CASE)
     config = config.model_copy(
         update={
             "fluxel": config.fluxel.model_copy(
@@ -105,38 +81,7 @@ def _run(nx: int, ny: int) -> RunState:
             )
         }
     )
-    return Runner.from_config(config).run(before_step=_set_walls)
-
-
-def _set_walls(case: Simulation, index: int, time: float) -> None:
-    """Install analytical boundary values on the grid used by the solver."""
-    if index != 1:
-        return
-    velocity = case.fields[VELOCITY]
-    assert velocity.boundary is not None
-    patches = dict(velocity.boundary.patches)
-    patches.update(
-        {
-            name: DirichletBC(value)
-            for name, value in _walls(case.mesh.grid).items()
-        }
-    )
-    case.state = case.state.with_fields(
-        {VELOCITY: velocity.with_boundary_conditions(patches)}
-    ).with_initial_flow(case.pressure_name)
-
-
-def _walls(mesh: IGrid) -> dict[str, Tensor]:
-    """Exact velocity on every in-plane boundary."""
-    values: dict[str, Tensor] = {}
-    for patch in _WALLS:
-        block = mesh.patches[patch][0]
-        center = block.face_centers(mesh.cell_centers)
-        value = torch.zeros((block.num_faces, 3), dtype=mesh.dtype)
-        value[:, 0] = _u_exact(center[:, 0], center[:, 1])
-        value[:, 1] = _v_exact(center[:, 0], center[:, 1])
-        values[patch.value] = value
-    return values
+    return Runner.from_config(config).run(before_step=set_exact_walls)
 
 
 def _velocity_l2(state: RunState) -> float:
@@ -144,8 +89,8 @@ def _velocity_l2(state: RunState) -> float:
     velocity = state.velocity
     centers = velocity.grid.cell_centers
     error = torch.zeros_like(velocity.data)
-    error[:, 0] = velocity.data[:, 0] - _u_exact(centers[:, 0], centers[:, 1])
-    error[:, 1] = velocity.data[:, 1] - _v_exact(centers[:, 0], centers[:, 1])
+    error[:, 0] = velocity.data[:, 0] - u_exact(centers[:, 0], centers[:, 1])
+    error[:, 1] = velocity.data[:, 1] - v_exact(centers[:, 0], centers[:, 1])
     volume = velocity.grid.cell_volumes
     total = torch.sum(torch.sum(error * error, dim=1) * volume)
     return float(torch.sqrt(total / torch.sum(volume)))
@@ -165,7 +110,7 @@ def _plot_profile(state: RunState, nx: int) -> None:
     x_line = torch.full_like(y_line, x_value)
     figure, axes = plt.subplots(1, 2, figsize=(9.0, 4.2))
     axes[0].plot(
-        _u_exact(x_line, y_line).numpy(),
+        u_exact(x_line, y_line).numpy(),
         y_line.numpy(),
         color="black",
         label="exact",
@@ -182,7 +127,7 @@ def _plot_profile(state: RunState, nx: int) -> None:
     axes[0].set_title(f"x = {x_value:.3f}")
     axes[0].legend(loc="best")
     axes[1].plot(
-        _v_exact(x_line, y_line).numpy(),
+        v_exact(x_line, y_line).numpy(),
         y_line.numpy(),
         color="black",
         label="exact",
@@ -200,9 +145,7 @@ def _plot_profile(state: RunState, nx: int) -> None:
     axes[1].legend(loc="best")
     figure.suptitle("Kovasznay flow, Re = 40")
     figure.tight_layout()
-    _PROFILE.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PROFILE, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PROFILE)
 
 
 def _plot_order(errors: list[tuple[float, float]]) -> None:
@@ -225,9 +168,7 @@ def _plot_order(errors: list[tuple[float, float]]) -> None:
     axis.set_title("Kovasznay grid convergence")
     axis.legend(loc="best")
     figure.tight_layout()
-    _ORDER.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_ORDER, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _ORDER)
 
 
 if __name__ == "__main__":

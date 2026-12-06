@@ -7,7 +7,7 @@ flow to leave the domain. The sample is the cell column nearest
 
 Run from the repository root:
 
-    uv run python validations/flow/blasius/run.py
+    uv run python -m validations.flow.blasius.run
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from typing import ClassVar, final, override
 import matplotlib.pyplot as plt
 import torch
 from torch import Tensor
+from verifications._common import save_figure
 
 from gridfoam.boundary.conditions.basic import SlipBC
 from gridfoam.boundary.conditions.interfaces import (
@@ -190,9 +191,7 @@ def _plot(x_coord: float, eta: Tensor, speed: Tensor) -> None:
     axis.set_title(f"Blasius profile at x = {x_coord:.4f}")
     axis.legend(loc="best")
     figure.tight_layout()
-    _PLOT.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(_PLOT, dpi=120)
-    plt.close(figure)
+    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

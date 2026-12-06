@@ -114,4 +114,4 @@ Scope
 
 Run::
 
-    uv run python verifications/schemes/advection/run.py
+    uv run python -m verifications.schemes.advection.run

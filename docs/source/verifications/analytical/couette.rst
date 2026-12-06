@@ -58,4 +58,4 @@ What good looks like
 
 Run::
 
-    uv run python verifications/analytical/couette/run.py
+    uv run python -m verifications.analytical.couette.run
