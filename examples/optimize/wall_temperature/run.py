@@ -6,23 +6,18 @@ At convergence the slab solves Laplace's equation ``T = T_hot * y``.
 
 Run from the repository root:
 
-    uv run python examples/optimize/wall_temperature/run.py
+    uv run python -m examples.optimize.wall_temperature.run
 """
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 import torch
+from examples.optimize._common import fit, plot_history, probe, solve
 from torch import Tensor, nn
 
-_OPTIMIZE = Path(__file__).resolve().parents[3]
-if str(_OPTIMIZE) not in sys.path:
-    sys.path.insert(0, str(_OPTIMIZE))
-from examples.optimize._common import fit, plot_history, probe, solve  # noqa: E402
-
-from gridfoam.meta.field_names import TEMPERATURE  # noqa: E402
+from gridfoam.meta.field_names import TEMPERATURE
 
 _HERE = Path(__file__).resolve().parent
 _CASE = _HERE / "case.yaml"

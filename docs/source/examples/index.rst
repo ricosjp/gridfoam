@@ -16,7 +16,7 @@ example:
 
 .. code-block:: console
 
-   $ uv run python examples/cavity/gridfoam/run.py
+   $ uv run python -m examples.cavity.gridfoam.run
 
 .. list-table::
    :header-rows: 1
@@ -80,7 +80,7 @@ The script writes ``solution.png`` and a VTK collection under ``outputs/``.
 
 .. code-block:: console
 
-   $ uv run python examples/extending/custom_equation/run.py
+   $ uv run python -m examples.extending.custom_equation.run
 
 Moving boundaries
 -----------------
@@ -91,8 +91,8 @@ Run their scripts to include the motion callbacks:
 
 .. code-block:: console
 
-   $ uv run python examples/dynamic_motions/update_ib/run.py
-   $ uv run python examples/dynamic_motions/remesh/run.py
+   $ uv run python -m examples.dynamic_motions.update_ib.run
+   $ uv run python -m examples.dynamic_motions.remesh.run
 
 Optimization
 ------------
@@ -102,7 +102,7 @@ observation and adjusts one parameter to recover it. For example:
 
 .. code-block:: console
 
-   $ uv run python examples/optimize/lid_velocity/run.py
+   $ uv run python -m examples.optimize.lid_velocity.run
 
 * ``wall_temperature`` recovers the hot-wall temperature from a slab probe.
 * ``lid_velocity`` recovers cavity lid speed from a near-lid velocity probe.
@@ -137,8 +137,8 @@ autograd with central finite differences at unit weights:
 
 .. code-block:: console
 
-   $ uv run python examples/sensitivity/outlet_velocity/run.py
-   $ uv run python examples/sensitivity/temperature/run.py
+   $ uv run python -m examples.sensitivity.outlet_velocity.run
+   $ uv run python -m examples.sensitivity.temperature.run
 
 ``outlet_velocity`` measures the outlet mean velocity of a pressure-driven
 channel. ``temperature`` measures a mean temperature in forced convection.

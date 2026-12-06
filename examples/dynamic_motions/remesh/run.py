@@ -1,7 +1,7 @@
 """PISO flow around a translating square prism using remeshing.
 
 Run from the repository root:
-    uv run python examples/dynamic_motions/remesh/run.py
+    uv run python -m examples.dynamic_motions.remesh.run
 
 The body leaves the initial refinement band. Simulation.remesh rebuilds
 AMR, maps cell fields using nearest old-cell samples, and reconstructs
@@ -13,22 +13,17 @@ merges each stack back into one cell, so the case stays 2-D.
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
-from gridfoam.meta.config import load_config
-from gridfoam.meta.config.base import Float3
-from gridfoam.runner import Simulation
-
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
-
-from examples.dynamic_motions._common import (  # noqa: E402
+from examples.dynamic_motions._common import (
     configure_run_logger,
     run_motion_case,
     write_square_prism_stl,
 )
+
+from gridfoam.meta.config import load_config
+from gridfoam.meta.config.base import Float3
+from gridfoam.runner import Simulation
 
 _CASE = Path("examples/dynamic_motions/remesh/config.yaml")
 # Rest-position prism (xmin, xmax, ymin, ymax, zmin, zmax).

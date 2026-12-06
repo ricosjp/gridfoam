@@ -30,7 +30,7 @@ For example, run the cavity with:
 
 .. code-block:: console
 
-   $ uv run examples/cavity/gridfoam/run.py
+   $ uv run python -m examples.cavity.gridfoam.run
 
 Replace ``cavity`` with the directory name in the table. You can also run
 these cases directly with ``uv run python -m gridfoam.runner PATH_TO_CASE``.
@@ -76,8 +76,8 @@ or optimization workflow:
 
 .. code-block:: console
 
-   $ uv run examples/sensitivity/outlet_velocity/run.py
-   $ uv run examples/optimize/lid_velocity/run.py
+   $ uv run python -m examples.sensitivity.outlet_velocity.run
+   $ uv run python -m examples.optimize.lid_velocity.run
 
 Additional optimization cases under ``examples/optimize/`` vary inlet velocity,
 inlet pressure, viscosity, wall temperature, and the Prandtl number. Each has
@@ -95,7 +95,7 @@ and constructs that solver with ``make_solver``. It then writes
 
 .. code-block:: console
 
-   $ uv run python examples/extending/custom_equation/run.py
+   $ uv run python -m examples.extending.custom_equation.run
 
 Moving immersed boundaries
 --------------------------
@@ -106,8 +106,8 @@ velocity at the immersed wall.
 
 .. code-block:: console
 
-   $ uv run examples/dynamic_motions/update_ib/run.py
-   $ uv run examples/dynamic_motions/remesh/run.py
+   $ uv run python -m examples.dynamic_motions.update_ib.run
+   $ uv run python -m examples.dynamic_motions.remesh.run
 
 ``update_ib`` keeps the mesh fixed and updates the immersed geometry before
 each PISO step. Its refined corridor covers the body's path. ``remesh`` moves

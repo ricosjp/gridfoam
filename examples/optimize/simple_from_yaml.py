@@ -1,22 +1,17 @@
 """Estimate viscosity through a YAML-prepared SIMPLE problem.
 
-Run from the repository root with ``OMP_NUM_THREADS=1 uv run python
-examples/optimize/simple_from_yaml.py``. Each evaluation unrolls a fixed
+Run from the repository root with ``OMP_NUM_THREADS=1 uv run python -m
+examples.optimize.simple_from_yaml``. Each evaluation unrolls a fixed
 number of laminar SIMPLE iterations. No field snapshots are written.
 """
 
 from __future__ import annotations
 
 import argparse
-import sys
 from pathlib import Path
 
 import torch
-
-_ROOT = Path(__file__).resolve().parents[2]
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
-from examples._differentiable import probe, solve  # noqa: E402
+from examples._differentiable import probe, solve
 
 _CASE = Path(__file__).with_suffix(".yaml")
 _ITERS = 40

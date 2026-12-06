@@ -21,7 +21,7 @@ What it computes
 
 Run from the repository root:
 
-    uv run python examples/extending/flow_algorithm/run.py
+    uv run python -m examples.extending.flow_algorithm.run
 """
 
 from __future__ import annotations

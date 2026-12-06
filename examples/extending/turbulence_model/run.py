@@ -35,7 +35,7 @@ What it computes
 
 Run from the repository root:
 
-    uv run python examples/extending/turbulence_model/run.py
+    uv run python -m examples.extending.turbulence_model.run
 """
 
 from __future__ import annotations

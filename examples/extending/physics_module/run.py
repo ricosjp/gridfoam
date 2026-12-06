@@ -25,7 +25,7 @@ What it computes
 
 Run from the repository root:
 
-    uv run python examples/extending/physics_module/run.py
+    uv run python -m examples.extending.physics_module.run
 """
 
 from __future__ import annotations

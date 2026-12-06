@@ -13,16 +13,24 @@ differences check the gradients.
 
 Run from the repository root:
 
-    uv run python examples/sensitivity/outlet_velocity/run.py
+    uv run python -m examples.sensitivity.outlet_velocity.run
 """
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 
 import torch
+from examples.sensitivity._common import (
+    autograd_grads,
+    central_fd,
+    plot_comparison,
+    probe,
+    report,
+    scalar,
+    solve,
+)
 from torch import Tensor
 
 from gridfoam.meta.enums import EquationName
@@ -32,19 +40,6 @@ from gridfoam.meta.term_names import (
     div_name,
     laplacian_name,
     stress_divergence_name,
-)
-
-_ROOT = Path(__file__).resolve().parents[3]
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
-from examples.sensitivity._common import (  # noqa: E402
-    autograd_grads,
-    central_fd,
-    plot_comparison,
-    probe,
-    report,
-    scalar,
-    solve,
 )
 
 _HERE = Path(__file__).resolve().parent

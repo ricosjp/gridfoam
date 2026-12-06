@@ -7,23 +7,18 @@ With fixed ``nu``, centreline speed rises nearly linearly with
 
 Run from the repository root:
 
-    uv run python examples/optimize/inlet_pressure/run.py
+    uv run python -m examples.optimize.inlet_pressure.run
 """
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 import torch
+from examples.optimize._common import fit, plot_history, probe, solve
 from torch import Tensor, nn
 
-_OPTIMIZE = Path(__file__).resolve().parents[3]
-if str(_OPTIMIZE) not in sys.path:
-    sys.path.insert(0, str(_OPTIMIZE))
-from examples.optimize._common import fit, plot_history, probe, solve  # noqa: E402
-
-from gridfoam.meta.field_names import PRESSURE  # noqa: E402
+from gridfoam.meta.field_names import PRESSURE
 
 _HERE = Path(__file__).resolve().parent
 _CASE = _HERE / "case.yaml"

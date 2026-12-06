@@ -1,7 +1,7 @@
 """Differentiate a small steady cavity through a fixed-point SIMPLE adjoint.
 
 Run from the repository root:
-    uv run python examples/optimize/simple_fixed_point.py
+    uv run python -m examples.optimize.simple_fixed_point
 
 No VTK or CSV files are written. The objective is the mean x velocity in
 the upper half of the cavity. Parameters are viscosity and lid speed.

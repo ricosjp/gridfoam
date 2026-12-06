@@ -127,7 +127,8 @@ optimize:
 	scripts=$$(find examples/optimize -name run.py | sort); \
 	for script in $$scripts; do \
 		echo "==> $$script"; \
-		MPLBACKEND=Agg uv run python "$$script"; \
+		module=$$(echo "$$script" | sed -e "s/\.py$$//" -e "s|/|.|g"); \
+		MPLBACKEND=Agg uv run python -m "$$module"; \
 	done
 
 .PHONY: sensitivity
@@ -136,7 +137,8 @@ sensitivity:
 	scripts=$$(find examples/sensitivity -name run.py | sort); \
 	for script in $$scripts; do \
 		echo "==> $$script"; \
-		MPLBACKEND=Agg uv run python "$$script"; \
+		module=$$(echo "$$script" | sed -e "s/\.py$$//" -e "s|/|.|g"); \
+		MPLBACKEND=Agg uv run python -m "$$module"; \
 	done
 
 .PHONY: operator
