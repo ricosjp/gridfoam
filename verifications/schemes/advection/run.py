@@ -190,7 +190,7 @@ def _advect(
         ).with_boundary_conditions(patches)
     )
     phi = _unit_flux(grid)
-    steps = int(round(_DISTANCE * cells / _COURANT))
+    steps = round(_DISTANCE * cells / _COURANT)
     dt = _DISTANCE / steps
     volume = grid.cell_volumes
     initial = float((field.data * volume).sum())

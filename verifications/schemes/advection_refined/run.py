@@ -170,8 +170,8 @@ def _square(x_coord: Tensor) -> Tensor:
 
 def _mesh(cells: int, refined: bool) -> IGrid:
     """Strip of ``cells`` root cells along ``x``, optionally refined."""
-    rows = int(round(cells * _HEIGHT))
-    columns = int(round(cells * _LENGTH))
+    rows = round(cells * _HEIGHT)
+    columns = round(cells * _LENGTH)
     domain = fluxel.BoundingBox((0.0, 0.0, 0.0), (_LENGTH, _HEIGHT, 0.1))
     manager = fluxel.FluxelManager(domain, (columns, rows, 1), 0)
     built = manager.build_axis_projected_mesh(
@@ -219,7 +219,7 @@ def _advect(
     )
     phi = _unit_flux(grid)
     finest = 1.0 / cells / (2 if refined else 1)
-    steps = int(math.ceil(_DISTANCE / (_COURANT * finest)))
+    steps = math.ceil(_DISTANCE / (_COURANT * finest))
     dt = _DISTANCE / steps
     volume = grid.cell_volumes
     initial = float((field.data * volume).sum())

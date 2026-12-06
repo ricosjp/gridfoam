@@ -139,7 +139,7 @@ def _advance() -> dict[float, tuple[Tensor, Tensor]]:
     snapshots: dict[float, tuple[Tensor, Tensor]] = {}
     # Each snapshot is compared at the time of its step, not the nominal
     # phase it is closest to: k pi / 2 is not a multiple of the step.
-    targets = {int(round(time / _DT)) for time in _TIMES}
+    targets = {round(time / _DT) for time in _TIMES}
     for step in range(1, max(targets) + 1):
         time = step * _DT
         field = _walls(field, time)

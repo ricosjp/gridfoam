@@ -156,7 +156,7 @@ def _plot_profile(state: RunState, nx: int) -> None:
     velocity = state.velocity
     centers = velocity.grid.cell_centers
     index = torch.round((centers[:, 0] + 0.5) / 1.5 * nx - 0.5).to(torch.long)
-    station = int(round((_STATION + 0.5) / 1.5 * nx - 0.5))
+    station = round((_STATION + 0.5) / 1.5 * nx - 0.5)
     mask = index == station
     order = torch.argsort(centers[mask, 1])
     y_coord = centers[mask, 1][order]

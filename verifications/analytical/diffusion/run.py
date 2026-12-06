@@ -112,7 +112,7 @@ def _advance() -> dict[float, tuple[Tensor, Tensor]]:
     )
     scheme = LaplacianScheme.GAUSS_LINEAR_ORTHOGONAL
     snapshots: dict[float, tuple[Tensor, Tensor]] = {}
-    targets = {int(round(time / _DT)): time for time in _TIMES}
+    targets = {round(time / _DT): time for time in _TIMES}
     steps = max(targets)
     for step in range(1, steps + 1):
         archived = field.store_old_time(_DT)
