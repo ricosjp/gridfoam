@@ -14,6 +14,7 @@ accepts operator weights on ``laplacian(gammaRad, G)``,
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from typing import final
 
 import torch
 from jaxtyping import Float
@@ -132,6 +133,7 @@ def create_radiation_state(
 # ---------------------------------------------------------------------------
 # Correct G
 # ---------------------------------------------------------------------------
+@final
 class RadiationEquation(IEquation):
     """laplacian(gammaRad,G) - a*G = -4*e*sigma*T^4 - E."""
 

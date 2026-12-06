@@ -13,6 +13,7 @@ from torch import Tensor
 
 from gridfoam.core.fields._history import store_old_time
 from gridfoam.core.grid.interfaces import IGrid
+from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.enums import BoundaryKind, FaceSide
 from gridfoam.meta.field_names import UNNAMED, FieldName
 from gridfoam.utils.broadcast import broadcast_to
@@ -336,6 +337,21 @@ class FaceField:
                         assert_never(side)
             case _:
                 assert_never(kind)
+
+    def on_patch(self, patch: PatchFaces) -> Float[Tensor, " Fp *s"]:
+        """Return the values on one patch side.
+
+        Parameters
+        ----------
+        patch : PatchFaces
+            Patch side of this field's grid, from ``grid.patches``.
+
+        Returns
+        -------
+        torch.Tensor
+            One value per face of the patch side, ``[Fp, *s]``.
+        """
+        return self.boundary_side(patch.kind, patch.side)[patch.idx]
 
     def boundary_sides(self) -> tuple[Tensor, Tensor, Tensor]:
         """Domain, immersed owner, and immersed neighbour values."""

@@ -20,7 +20,7 @@ classes.
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import override
+from typing import final, override
 
 import torch
 from jaxtyping import Float
@@ -58,6 +58,7 @@ def _initial_unknown(
     return psi.detach().clone()
 
 
+@final
 class PcgSolver(ILinearSolver):
     """Preconditioned conjugate-gradient solver for symmetric systems."""
 
@@ -197,6 +198,7 @@ class PcgSolver(ILinearSolver):
         return psi, SolverPerformance.from_scalar(name, record)
 
 
+@final
 class PBiCgSolver(ILinearSolver):
     """Preconditioned bi-conjugate-gradient solver for asymmetric systems."""
 
@@ -346,6 +348,7 @@ class PBiCgSolver(ILinearSolver):
         return psi, SolverPerformance.from_scalar(name, record)
 
 
+@final
 class PBiCgStabSolver(ILinearSolver):
     """Stabilized bi-conjugate-gradient solver for asymmetric systems."""
 

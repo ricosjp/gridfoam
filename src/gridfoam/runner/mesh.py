@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from typing import override
+from typing import final, override
 
 import fluxel
 
@@ -34,6 +34,7 @@ _FIRST_ORDER_ON_HANGING_FACES = (
 )
 
 
+@final
 class CaseMesh(IMeshBuilder):
     """Axis-projected grid owned by one case.
 

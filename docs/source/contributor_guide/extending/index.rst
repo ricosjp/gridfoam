@@ -25,6 +25,17 @@ interface, how to connect the implementation, and what to test.
    * - Add a pressure--velocity algorithm
      - :doc:`adding_algorithm`
 
+These pages cover changes inside the package. To try an extension from
+user code first, ``examples/extending`` holds one runnable example per
+interface: a custom equation, boundary condition, scheme, preconditioner,
+turbulence closure, flow algorithm, physics module, region and snapshot
+writer. ``Runner.prepare(scheme=..., solution=..., modules=...,
+algorithm_factory=..., boundary_conditions=...)`` plugs a discretisation,
+solver provider, physics module, flow algorithm or boundary condition into
+a case before its models are assembled; the algorithm factory and the
+boundary conditions are applied again after every remesh. ``Runner(config,
+regions=...)`` names Python regions for ``regionStatistics``.
+
 For package ownership and dependency rules, see
 :doc:`../architecture/guidelines`.
 

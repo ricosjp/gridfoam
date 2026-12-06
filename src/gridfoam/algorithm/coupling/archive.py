@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from typing import override
+from typing import final, override
 
 from gridfoam.algorithm.coupling.interfaces import ICoupledStage, ITimeArchive
 from gridfoam.algorithm.state import CouplingState, StepTime
@@ -19,6 +19,7 @@ from gridfoam.meta.field_names import VELOCITY, FieldName
 from gridfoam.physics.turbulence.state import store_old_time
 
 
+@final
 class NoArchive(ITimeArchive):
     """Steady iterations keep no time history."""
 
@@ -27,6 +28,7 @@ class NoArchive(ITimeArchive):
         return state
 
 
+@final
 class OldTimeArchive(ITimeArchive):
     """``storeOldTime`` on velocity, flux, turbulence and coupled stages.
 

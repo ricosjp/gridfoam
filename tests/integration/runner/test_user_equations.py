@@ -21,7 +21,9 @@ from gridfoam.meta.config import GridfoamConfig
 from gridfoam.runner.runner import Runner
 
 _ASSETS = Path(__file__).parents[3] / "assets"
-_EXAMPLES = Path(__file__).parents[3] / "examples"
+_POISSON = (
+    Path(__file__).parents[3] / "examples/extending/custom_equation/case.yaml"
+)
 _DT = 0.01
 _STEPS = 3
 _STAGES = {
@@ -101,9 +103,7 @@ def _case(tmp_path: Path, *, transient: bool) -> dict[str, Any]:
 
 def _equations_only(tmp_path: Path) -> dict[str, Any]:
     """Two transient scalars without flow, one Crank-Nicolson."""
-    data = yaml.safe_load(
-        (_EXAMPLES / "custom_equation" / "case.yaml").read_text()
-    )
+    data = yaml.safe_load(_POISSON.read_text())
     data["fluxel"]["root_resolution"] = [6, 6, 1]
     sim = data["simulator"]
     sim["control"]["deltaT"] = _DT

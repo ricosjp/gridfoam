@@ -13,7 +13,7 @@ of the V-cycle on ``A``. PBiCG therefore cannot use this preconditioner.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import override
+from typing import final, override
 
 import torch
 from jaxtyping import Float, Int
@@ -90,6 +90,7 @@ class _Hierarchy:
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+@final
 class GamgPreconditioner(IPreconditioner):
     """Geometric-algebraic multigrid preconditioner.
 
@@ -147,6 +148,7 @@ class GamgPreconditioner(IPreconditioner):
         )
 
 
+@final
 class GamgSolver(ILinearSolver):
     """Geometric-agglomerated multigrid solver with cached coarse levels."""
 
@@ -360,6 +362,7 @@ def _vcycle(
     )
 
 
+@final
 class _CoarsestPreconditionerFactory(IPreconditionerFactory):
     """DIC or DILU for the Krylov solve on the coarsest GAMG level."""
 

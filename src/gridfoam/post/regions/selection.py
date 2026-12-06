@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import override
+from typing import final, override
 
 import torch
 from torch import Tensor
@@ -88,6 +88,7 @@ class CellSelection:
         return value.data[self.indices]
 
 
+@final
 @dataclass(frozen=True)
 class BoxRegion(IRegion):
     """Axis-aligned box in world coordinates, including both endpoints.
@@ -137,6 +138,7 @@ class BoxRegion(IRegion):
         )
 
 
+@final
 class MaskRegion(IRegion):
     """Explicit boolean cell mask tied to one grid.
 

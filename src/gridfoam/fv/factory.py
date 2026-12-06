@@ -1,6 +1,6 @@
 """Construction of the built-in finite-volume operators."""
 
-from typing import override
+from typing import final, override
 
 from gridfoam.fv.interfaces import (
     IDdtOperator,
@@ -26,11 +26,13 @@ from gridfoam.meta.config.scheme_lines import (
 )
 
 
+@final
 class FiniteVolumeOperatorFactory(IOperatorFactory):
     """Default implementation of IOperatorFactory.
 
-    Override one construction method to replace that family of operators;
-    the equations and algorithms continue to use the same interfaces.
+    To replace one family of operators, wrap an instance in another
+    :class:`IOperatorFactory` that delegates the other methods; the
+    equations and algorithms continue to use the same interfaces.
     """
 
     @override

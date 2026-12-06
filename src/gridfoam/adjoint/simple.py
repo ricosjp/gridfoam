@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import override
+from typing import final, override
 
 import torch
 
@@ -33,6 +33,7 @@ class SimpleInputs:
     nu_eff: CellField
 
 
+@final
 class SimpleProblem(IFixedPointProblem):
     """Fixed-grid laminar SIMPLE, including all conservative flux blocks.
 

@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING
 from phlower_tensor import PhlowerDimensionTensor
 
 from gridfoam.core.grid.interfaces import IGrid
-from gridfoam.fv.discretization import FvDiscretization
-from gridfoam.linalg.solver_provider import SolverProvider
+from gridfoam.fv.interfaces import IDiscretization
+from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.runner.state import CaseState
 
 if TYPE_CHECKING:
@@ -78,15 +78,15 @@ class ModuleSetup:
     ----------
     grid : IGrid
         Current computational grid.
-    scheme : FvDiscretization
+    scheme : IDiscretization
         ``fvSchemes`` lookup.
-    solution : SolverProvider
+    solution : ISolverProvider
         Linear solvers and relaxation factors.
     """
 
     grid: IGrid
-    scheme: FvDiscretization
-    solution: SolverProvider
+    scheme: IDiscretization
+    solution: ISolverProvider
 
 
 class IPhysicsModule(ABC):

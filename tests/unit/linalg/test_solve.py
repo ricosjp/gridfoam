@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import final, override
 
 import pytest
 import torch
@@ -13,15 +14,21 @@ from torch import Tensor
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.gamg import GamgSolver
-from gridfoam.linalg.interfaces import ILinearSolver
+from gridfoam.linalg.interfaces import (
+    ILinearSolver,
+    IPreconditioner,
+    IPreconditionerFactory,
+)
 from gridfoam.linalg.krylov import PBiCgSolver, PBiCgStabSolver, PcgSolver
 from gridfoam.linalg.ldu import LduSystem
+from gridfoam.linalg.preconditioner_factory import PreconditionerFactory
 from gridfoam.linalg.pyamg import PyamgSolver
 from gridfoam.linalg.smooth import SmoothSolver
 from gridfoam.linalg.solve import make_solver, solve
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.fvsolution import (
     FvSolutionConfig,
+    KrylovConfig,
     SolverConfig,
     parse_solver_config,
 )
@@ -136,6 +143,27 @@ class TestNumerics:
         )
         torch.testing.assert_close(psi, expected, rtol=1e-7, atol=1e-7)
         assert performance.converged
+
+    def test_injected_preconditioner_factory_is_used(self) -> None:
+        """``make_solver`` hands a Krylov solver the given factory."""
+        built: list[LduSystem] = []
+
+        @final
+        class Recording(IPreconditionerFactory):
+            @override
+            def make(
+                self, system: LduSystem, matrix: FvMatrix, config: KrylovConfig
+            ) -> IPreconditioner:
+                built.append(system)
+                return PreconditionerFactory().make(system, matrix, config)
+
+        matrix = _matrix(make_grid())
+        config = _entry(solver="PCG", preconditioner="DIC")
+        solver = make_solver(config, preconditioner_factory=Recording())
+        psi, performance = solve(matrix, solver)
+        assert built
+        assert performance.converged
+        torch.testing.assert_close(psi, solve(matrix, config)[0])
 
     def test_injected_solver_is_used(self) -> None:
         matrix = _matrix(make_grid(), skew=0.3)

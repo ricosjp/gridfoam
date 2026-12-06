@@ -84,6 +84,30 @@ class CouplingIteration:
     turbulence: ITurbulenceModel | None = None
     turbulence_policy: TurbulencePolicy = TurbulencePolicy.EVERY_ITERATION
 
+    def with_turbulence(
+        self, turbulence: ITurbulenceModel | None
+    ) -> CouplingIteration:
+        """Copy that corrects and reads ``turbulence``.
+
+        Both the viscosity stage and the corrected model change, so
+        momentum sees the ``nuEff`` the model produces.
+
+        Parameters
+        ----------
+        turbulence : ITurbulenceModel or None
+            Model corrected after pressure; ``None`` for laminar flow.
+
+        Returns
+        -------
+        CouplingIteration
+            Iteration with the other stages kept.
+        """
+        return replace(
+            self,
+            viscosity=TurbulentViscosity(turbulence),
+            turbulence=turbulence,
+        )
+
     def run(
         self,
         state: CouplingState,

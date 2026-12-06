@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
-from typing import Any, assert_never
+from typing import Any, assert_never, final
 
 import numpy as np
 import torch
@@ -157,6 +157,7 @@ class ImmersedFaces:
         )
 
 
+@final
 class AxisProjectedGrid(IGrid):
     """Axis-projected grid with immersed owner and neighbour boundary sides."""
 

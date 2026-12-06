@@ -8,7 +8,7 @@ residual ``||r|| / ||b||``, so the two tests are not the same number.
 
 from __future__ import annotations
 
-from typing import override
+from typing import final, override
 
 import numpy as np
 import pyamg
@@ -31,6 +31,7 @@ from gridfoam.meta.config.fvsolution import PyamgSolverConfig
 from gridfoam.meta.enums import SolverGradMode
 
 
+@final
 class PyamgSolver(ILinearSolver):
     """CPU algebraic multigrid solver backed by PyAMG."""
 

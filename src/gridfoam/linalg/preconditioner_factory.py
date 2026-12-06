@@ -8,7 +8,7 @@ without a cycle. The contracts live in :mod:`gridfoam.linalg.interfaces`.
 
 from __future__ import annotations
 
-from typing import assert_never, override
+from typing import assert_never, final, override
 
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.gamg import GamgPreconditioner
@@ -25,6 +25,7 @@ from gridfoam.meta.config.fvsolution import KrylovConfig, KrylovGamgConfig
 from gridfoam.meta.enums import PreconditionerType
 
 
+@final
 class PreconditionerFactory(IPreconditionerFactory):
     """Build the preconditioner selected by a Krylov ``fvSolution`` entry."""
 

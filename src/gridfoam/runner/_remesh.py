@@ -9,7 +9,7 @@ from gridfoam.core.fields import transfer_cell_fields
 from gridfoam.equation.context import TimeHistory
 from gridfoam.meta.field_names import NU
 from gridfoam.runner._initialise import initialise_models
-from gridfoam.runner.fields import create_fields
+from gridfoam.runner.fields import create_fields, override_boundaries
 from gridfoam.runner.state import CaseState
 
 if TYPE_CHECKING:
@@ -37,7 +37,10 @@ def transfer_simulation(case: Simulation) -> Simulation:
         Copy of ``case`` initialised on the current grid.
     """
     grid = case.mesh.grid
-    templates = create_fields(grid, case.config.simulator.conditions)
+    templates = override_boundaries(
+        create_fields(grid, case.config.simulator.conditions),
+        case.boundary_conditions,
+    )
     conditions = {
         name: value.boundary.patches
         for name, value in templates.items()

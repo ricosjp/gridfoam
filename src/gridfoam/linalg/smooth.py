@@ -8,7 +8,7 @@ sweep is also called damped Jacobi, and ``omega`` defaults to ``2/3``.
 
 from __future__ import annotations
 
-from typing import override
+from typing import final, override
 
 import torch
 from jaxtyping import Float
@@ -71,6 +71,7 @@ def smooth(
     return _weighted_jacobi(system, psi, source, n_sweeps, omega)
 
 
+@final
 class SmoothSolver(ILinearSolver):
     """Iterative solver driven by weighted Jacobi sweeps."""
 

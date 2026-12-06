@@ -87,15 +87,15 @@ case demonstrates a temperature sensitivity calculation.
 Custom equation and solver
 --------------------------
 
-``examples/custom_equation`` shows the pieces below ``Runner``. The YAML
-file still describes the mesh, schemes, boundary conditions and linear
-solver. The script builds the grid, assembles a Poisson equation, and
-constructs that solver with ``make_solver``. It then writes
-``plots/solution.png`` and a VTK collection under ``outputs/``:
+``examples/extending/custom_equation`` shows the pieces below ``Runner``.
+The YAML file still describes the mesh, schemes, boundary conditions and
+linear solver. The script builds the grid, assembles a Poisson equation,
+and constructs that solver with ``make_solver``. It then writes
+``solution.png`` and a VTK collection under ``outputs/``:
 
 .. code-block:: console
 
-   $ uv run python examples/custom_equation/run.py
+   $ uv run python examples/extending/custom_equation/run.py
 
 Moving immersed boundaries
 --------------------------

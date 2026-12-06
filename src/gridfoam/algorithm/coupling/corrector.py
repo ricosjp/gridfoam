@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from enum import Enum
-from typing import override
+from typing import final, override
 
 import torch
 from jaxtyping import Float
@@ -191,6 +191,7 @@ class _PredictedFlux:
     body_force: Float[Tensor, "C 3"] | None
 
 
+@final
 class PressureCorrector(IPressureCorrector):
     """``nCorrectors`` pressure equations on one frozen momentum matrix.
 

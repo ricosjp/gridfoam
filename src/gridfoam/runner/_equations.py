@@ -9,10 +9,10 @@ from typing import final
 from gridfoam.equation.context import TimeLevel
 from gridfoam.equation.scalar import ScalarTransportEquation
 from gridfoam.equation.weighted import WeightedEquation
-from gridfoam.fv.discretization import FvDiscretization
+from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.operators.ddt import old_time_levels
+from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.linalg.performance import SolveRecord, SolveRecords
-from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.user_defined_eq import (
     FieldDiffusivity,
     ScalarTransportConfig,
@@ -35,9 +35,9 @@ class UserEquations:
     ----------
     specs : sequence of ScalarTransportConfig
         Configured equations, in YAML order.
-    scheme : FvDiscretization
+    scheme : IDiscretization
         ``fvSchemes`` lookup.
-    solution : SolverProvider
+    solution : ISolverProvider
         Linear solvers and relaxation factors.
     steady : bool
         SIMPLE iterations, which omit every ``ddt``.
@@ -46,8 +46,8 @@ class UserEquations:
     def __init__(
         self,
         specs: Sequence[ScalarTransportConfig],
-        scheme: FvDiscretization,
-        solution: SolverProvider,
+        scheme: IDiscretization,
+        solution: ISolverProvider,
         *,
         steady: bool,
     ) -> None:

@@ -10,7 +10,7 @@ from torch import Tensor
 
 from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.meta.enums import BoundaryKind, FaceSide
+from gridfoam.meta.enums import BoundaryKind, DomainBoundaryPatch, FaceSide
 from gridfoam.utils.dimensions import dimLength, dimless
 
 
@@ -128,6 +128,24 @@ class TestNumerics:
         moved = field.on_grid(other)
         torch.testing.assert_close(moved.single, field.single)
         assert moved.grid is other
+
+    def test_patch_values_and_face_centres(self) -> None:
+        """A domain patch reads its own faces, at x = 0 for xMinus."""
+        grid = make_grid()
+        (patch,) = grid.patches[DomainBoundaryPatch.X_MINUS]
+        field = FaceField.zeros(grid, dimless)
+        domain = torch.arange(
+            field.domain.shape[0], dtype=grid.dtype, device=grid.device
+        )
+        field = field.with_boundary_side(
+            BoundaryKind.DOMAIN, FaceSide.OWNER, domain
+        )
+        torch.testing.assert_close(field.on_patch(patch), domain[patch.idx])
+        centres = patch.face_centers(grid.cell_centers)
+        assert centres.shape == (patch.idx.numel(), 3)
+        torch.testing.assert_close(
+            centres[:, 0], torch.zeros_like(centres[:, 0])
+        )
 
     @pytest.mark.gpu
     def test_area_contraction_matches_cuda(

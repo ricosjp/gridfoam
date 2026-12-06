@@ -15,7 +15,7 @@ multigrid solver.
 
 from __future__ import annotations
 
-from typing import override
+from typing import final, override
 
 from jaxtyping import Float
 from torch import Tensor
@@ -25,6 +25,7 @@ from gridfoam.linalg.ldu import LduSystem
 from gridfoam.utils.safe import safe_reciprocal
 
 
+@final
 class NoPreconditioner(IPreconditioner):
     """Identity preconditioner: leave the residual unchanged.
 
@@ -66,6 +67,7 @@ class NoPreconditioner(IPreconditioner):
         return residual.clone()
 
 
+@final
 class DiagonalPreconditioner(IPreconditioner):
     """Jacobi preconditioner: scale by the reciprocal diagonal.
 
@@ -115,6 +117,7 @@ class DiagonalPreconditioner(IPreconditioner):
         return self._reciprocal * residual
 
 
+@final
 class DicPreconditioner(IPreconditioner):
     """Simplified incomplete Cholesky for a symmetric matrix.
 
@@ -169,6 +172,7 @@ class DicPreconditioner(IPreconditioner):
         return self.apply(residual)
 
 
+@final
 class FdicPreconditioner(IPreconditioner):
     """Faster DIC variant that caches scaled off-diagonals.
 
@@ -230,6 +234,7 @@ class FdicPreconditioner(IPreconditioner):
         return self.apply(residual)
 
 
+@final
 class DiluPreconditioner(IPreconditioner):
     """Simplified incomplete LU for a non-symmetric matrix.
 

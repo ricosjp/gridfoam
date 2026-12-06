@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import override
+from typing import final, override
 
 from gridfoam.core.fields.boundary import require_boundary
 from gridfoam.core.fields.cell import CellField
@@ -15,6 +15,7 @@ from gridfoam.fv.interpolate.weights import (
 from gridfoam.fv.operators.grad import gauss_gradient
 
 
+@final
 class LinearInterpolation(IInterpolationOperator):
     """Linear face interpolation, including hanging-face corrections."""
 

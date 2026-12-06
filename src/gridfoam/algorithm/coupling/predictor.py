@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
-from typing import override
+from typing import final, override
 
 from jaxtyping import Float
 from torch import Tensor
@@ -230,6 +230,7 @@ def solve_momentum_predictor(
     return velocity, momentum_matrix, (SolveRecord(name, performance),)
 
 
+@final
 class TurbulentViscosity(IViscosityStage):
     """Take ``nu_eff`` from the turbulence model when one is configured.
 
@@ -255,6 +256,7 @@ class TurbulentViscosity(IViscosityStage):
         return replace(state, nu_eff=nu_eff, turbulence_state=turbulence_state)
 
 
+@final
 class MomentumAssembler(IMomentumPredictor):
     """Momentum matrix only, for ``momentumPredictor no``.
 
@@ -280,6 +282,7 @@ class MomentumAssembler(IMomentumPredictor):
         return Prediction(velocity, matrix, ())
 
 
+@final
 class MomentumPredictor(IMomentumPredictor):
     """Momentum predictor solve with optional Boussinesq buoyancy.
 

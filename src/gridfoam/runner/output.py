@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import override
+from typing import final, override
 
 from gridfoam.io.snapshot import (
     start_snapshot_series,
@@ -15,6 +15,7 @@ from gridfoam.runner.interfaces import ICase, ISnapshotWriter
 from gridfoam.runner.state import RunState
 
 
+@final
 class SnapshotWriter(ISnapshotWriter):
     """Field arrays per written step, converted to VTK at the end.
 

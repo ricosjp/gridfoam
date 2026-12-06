@@ -6,7 +6,7 @@ composes a limiter with another gradient implementation.
 
 from __future__ import annotations
 
-from typing import override
+from typing import final, override
 
 import torch
 from jaxtyping import Float, Int
@@ -107,6 +107,7 @@ def grad(
     return make_gradient(scheme, coeff=coeff, base=base).evaluate(field)
 
 
+@final
 class GaussGradient(IGradOperator):
     """Cell gradients from linearly interpolated faces and the Gauss theorem."""
 
@@ -115,6 +116,7 @@ class GaussGradient(IGradOperator):
         return gauss_gradient(field.grid, _gauss_linear_faces(field))
 
 
+@final
 class LeastSquaresGradient(IGradOperator):
     """Cell gradients from area-weighted least-squares face increments."""
 
@@ -123,6 +125,7 @@ class LeastSquaresGradient(IGradOperator):
         return _least_squares_gradient(field)
 
 
+@final
 class CellLimitedGradient(IGradOperator):
     """Component-wise cell limiter applied to a base gradient.
 

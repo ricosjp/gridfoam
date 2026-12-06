@@ -11,6 +11,8 @@ single-region P1 radiation adds ``ST`` through
 
 from __future__ import annotations
 
+from typing import final
+
 import torch
 from jaxtyping import Float
 from torch import Tensor
@@ -114,6 +116,7 @@ def refresh_alphat(
     )
 
 
+@final
 class TemperatureEquation(IEquation):
     """ddt(T) + div(phi,T) - laplacian(alphaEff,T) = radiation."""
 

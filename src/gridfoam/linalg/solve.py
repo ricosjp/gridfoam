@@ -14,7 +14,7 @@ from torch import Tensor
 
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.gamg import GamgSolver
-from gridfoam.linalg.interfaces import ILinearSolver
+from gridfoam.linalg.interfaces import ILinearSolver, IPreconditionerFactory
 from gridfoam.linalg.krylov import PBiCgSolver, PBiCgStabSolver, PcgSolver
 from gridfoam.linalg.performance import SolverPerformance
 from gridfoam.linalg.preconditioner_factory import PreconditionerFactory
@@ -68,19 +68,25 @@ def solve(
     return make_solver(config).solve(matrix, psi, grad_mode=grad_mode)
 
 
-def make_solver(config: SolverConfig) -> ILinearSolver:
+def make_solver(
+    config: SolverConfig,
+    *,
+    preconditioner_factory: IPreconditionerFactory | None = None,
+) -> ILinearSolver:
     """Resolve configuration once, at the solver construction boundary.
 
     Parameters
     ----------
     config : SolverConfig
         Typed ``fvSolution`` entry for one linear solver.
+    preconditioner_factory : IPreconditionerFactory, optional
+        Preconditioners of a Krylov solver in place of the configured
+        ones; :class:`PreconditionerFactory` reads ``preconditioner``.
 
     Returns
     -------
     ILinearSolver
-        Solver built for ``config``, with Krylov also receiving
-        :class:`PreconditionerFactory`.
+        Solver built for ``config``.
     """
     match config:
         case GamgSolverConfig():
@@ -90,7 +96,11 @@ def make_solver(config: SolverConfig) -> ILinearSolver:
         case PyamgSolverConfig():
             return PyamgSolver(config)
         case KrylovSolverConfig() | KrylovGamgConfig():
-            factory = PreconditionerFactory()
+            factory = (
+                PreconditionerFactory()
+                if preconditioner_factory is None
+                else preconditioner_factory
+            )
             match config.solver:
                 case SolverType.PCG:
                     return PcgSolver(config, preconditioner_factory=factory)

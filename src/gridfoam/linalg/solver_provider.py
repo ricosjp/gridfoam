@@ -1,7 +1,7 @@
 """Field-name resolution for interchangeable linear solver objects."""
 
 from collections.abc import Callable
-from typing import override
+from typing import final, override
 
 from gridfoam.linalg.interfaces import ILinearSolver, ISolverProvider
 from gridfoam.linalg.solve import make_solver
@@ -12,6 +12,7 @@ from gridfoam.meta.config.fvsolution import (
 )
 
 
+@final
 class SolverProvider(ISolverProvider):
     """fvSolution lookup with an injectable solver factory.
 

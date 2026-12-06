@@ -90,7 +90,11 @@ A new turbulence closure needs no module of its own: ``TurbulenceModule``
 reads everything from its ``info``. A new physical domain adds one file to
 ``runner/physics_modules/`` and one line to ``select_modules`` in
 ``selection.py``, which decides from the configuration which modules a case
-uses.
+uses. A module outside the package is passed as
+``Runner.prepare(modules=(module,))`` instead: it runs after the selected
+ones, its ``fields`` are checked against the case and its
+``memory_fields`` receive histories. ``examples/extending/physics_module``
+adds a mean-age-of-air equation this way.
 
 Validate the model
 ------------------

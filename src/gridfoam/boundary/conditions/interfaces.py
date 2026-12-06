@@ -35,9 +35,13 @@ EvaluationKey = tuple[PatchName, BoundaryKind, FaceSide]
 
 
 class BoundaryCondition:
-    """Boundary metadata; each concrete condition declares its own inputs."""
+    """Boundary metadata; each concrete condition declares its own inputs.
 
-    type: ClassVar[BoundaryConditionType]
+    ``type`` names the condition in messages; a condition defined outside
+    the package may use any name.
+    """
+
+    type: ClassVar[BoundaryConditionType | str]
     # A fixed-value condition ignores the adjacent cell value.
     fixes_value: ClassVar[bool] = False
     # False prevents field assignment from replacing prescribed face values.
@@ -198,7 +202,7 @@ def require_input[V](
         ``"<condition type> requires <name>"``.
     """
     if value is None:
-        raise ValueError(f"{condition.type.value} requires {name}")
+        raise ValueError(f"{condition.type} requires {name}")
     return value
 
 

@@ -10,7 +10,7 @@ One time step archives old levels, then runs one
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import override
+from typing import final, override
 
 from gridfoam.algorithm.coupling.archive import OldTimeArchive
 from gridfoam.algorithm.coupling.corrector import (
@@ -36,8 +36,10 @@ from gridfoam.meta.config import (
     TurbulenceConfig,
 )
 from gridfoam.meta.enums import SolverGradMode
+from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
 
 
+@final
 class Piso(IFlowAlgorithm):
     """Transient PISO: archive once, then one coupling iteration.
 
@@ -105,6 +107,23 @@ class Piso(IFlowAlgorithm):
             ddt_corr=pressure.options.ddt_corr,
         )
         return cls(archive, iteration)
+
+    def with_turbulence(self, turbulence: ITurbulenceModel | None) -> Piso:
+        """Copy whose iteration corrects ``turbulence`` instead.
+
+        Parameters
+        ----------
+        turbulence : ITurbulenceModel or None
+            Model corrected after pressure; ``None`` for laminar flow.
+
+        Returns
+        -------
+        Piso
+            Algorithm with its other stages and settings kept.
+        """
+        return type(self)(
+            self.archive, self.iteration.with_turbulence(turbulence)
+        )
 
     @override
     def step(

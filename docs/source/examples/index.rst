@@ -62,19 +62,25 @@ For numerical comparisons with reference profiles, see :doc:`../validations/inde
 The heat-transfer-coefficient wall case is documented under
 :doc:`../verifications/analytical/wall_htc`.
 
-Custom equation and solver
---------------------------
+Extending gridfoam
+------------------
 
-``examples/custom_equation`` reads a YAML case and builds the grid, then
-assembles a Poisson equation and its linear solver in Python.
+``examples/extending`` holds one small example per extension point: a
+custom equation, boundary condition, discretisation scheme, preconditioner,
+turbulence closure, flow algorithm, physics module, region and snapshot
+writer. Its ``README.md`` maps each to the layer it plugs into and the call
+that receives it, and ``tests/integration/examples`` runs each on a small
+grid.
+
+``examples/extending/custom_equation`` reads a YAML case and builds the
+grid, then assembles a Poisson equation and its linear solver in Python.
 ``Runner`` is not used: the manufactured source is part of the equation
 class, and ``make_solver`` builds the ``fvSolution`` entry for ``psi``.
-The script writes ``plots/solution.png`` and a VTK collection under
-``outputs/``.
+The script writes ``solution.png`` and a VTK collection under ``outputs/``.
 
 .. code-block:: console
 
-   $ uv run python examples/custom_equation/run.py
+   $ uv run python examples/extending/custom_equation/run.py
 
 Moving boundaries
 -----------------

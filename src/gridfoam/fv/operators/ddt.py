@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from types import MappingProxyType
-from typing import assert_never, override
+from typing import assert_never, final, override
 
 import torch
 from jaxtyping import Float
@@ -235,6 +235,7 @@ class DdtCorrMemory:
         )
 
 
+@final
 class TimeDerivative(IDdtOperator):
     """Time discretisation and its consistent pressure-flux correction."""
 

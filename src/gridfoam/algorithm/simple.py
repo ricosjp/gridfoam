@@ -11,7 +11,7 @@ without time derivatives::
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import override
+from typing import final, override
 
 from gridfoam.algorithm.coupling.corrector import (
     PressureCorrector,
@@ -36,8 +36,10 @@ from gridfoam.meta.config import (
     TurbulenceConfig,
 )
 from gridfoam.meta.enums import SolverGradMode
+from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
 
 
+@final
 class Simple(IFlowAlgorithm):
     """Steady SIMPLE: one coupling iteration per step, no time history.
 
@@ -103,6 +105,23 @@ class Simple(IFlowAlgorithm):
             coupled=coupled,
         )
         return cls(iteration, config)
+
+    def with_turbulence(self, turbulence: ITurbulenceModel | None) -> Simple:
+        """Copy whose iteration corrects ``turbulence`` instead.
+
+        Parameters
+        ----------
+        turbulence : ITurbulenceModel or None
+            Model corrected after pressure; ``None`` for laminar flow.
+
+        Returns
+        -------
+        Simple
+            Algorithm with its other stages and settings kept.
+        """
+        return type(self)(
+            self.iteration.with_turbulence(turbulence), self.config
+        )
 
     @override
     def step(

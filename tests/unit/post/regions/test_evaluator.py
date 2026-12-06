@@ -60,6 +60,13 @@ class TestErrorHandling:
         ):
             RegionEvaluator(grid, config)
 
+    def test_unknown_named_region(self, grid: AxisProjectedGrid) -> None:
+        config = _config(q={"field": "p", "region": "sphere"})
+        with pytest.raises(
+            ValueError, match=r"regionStatistics\.q: unknown region 'sphere'"
+        ):
+            RegionEvaluator(grid, config)
+
     def test_unknown_field(self, grid: AxisProjectedGrid) -> None:
         evaluator = RegionEvaluator(
             grid, _config(t={"field": "T", "region": LEFT})
@@ -112,6 +119,22 @@ class TestErrorHandling:
 
 class TestNumerics:
     """Queries share coinciding boxes and reduce the supplied field."""
+
+    def test_named_region_matches_its_box(
+        self, grid: AxisProjectedGrid
+    ) -> None:
+        """A query may name a Python region instead of giving a box."""
+        left = BoxRegion((0.0, 0.0, 0.0), (0.5, 1.0, 0.1))
+        evaluator = RegionEvaluator(
+            grid,
+            _config(
+                named={"field": "p", "region": "left"},
+                boxed={"field": "p", "region": LEFT},
+            ),
+            {"left": left},
+        )
+        results = evaluator.evaluate(_fields(grid))
+        torch.testing.assert_close(results["named"], results["boxed"])
 
     def test_identical_boxes_share_one_selection(
         self, grid: AxisProjectedGrid

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from typing import cast, override
+from typing import cast, final, override
 
 import torch
 from torch.autograd.function import FunctionCtx
@@ -30,6 +30,7 @@ from gridfoam.adjoint.result import (
 )
 
 
+@final
 class FixedPointAdjoint(IAdjointMethod):
     """Converge a stationary problem, then differentiate its fixed point.
 

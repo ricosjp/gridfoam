@@ -35,7 +35,8 @@ def initialise_models(
 
     Used both at startup and after field transfer. Potential-flow startup
     runs only when explicitly requested, so a remesh retains the solution.
-    ``case`` is not changed.
+    The configured algorithm is built, then handed to the case's
+    ``algorithm_factory`` when set. ``case`` is not changed.
 
     Parameters
     ----------
@@ -97,6 +98,9 @@ def initialise_models(
             for stage in module.coupled_stages(context)
         ),
     )
-    return replace(
+    case = replace(
         case, state=state, algorithm=algorithm, pressure_name=pressure_name
     )
+    if case.algorithm_factory is None:
+        return case
+    return replace(case, algorithm=case.algorithm_factory(case))

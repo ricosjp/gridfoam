@@ -10,7 +10,7 @@ face correction into the source and into ``face_flux_correction``.
 
 from __future__ import annotations
 
-from typing import override
+from typing import final, override
 
 import torch
 from jaxtyping import Float
@@ -126,6 +126,7 @@ def div(
     ).evaluate(field, phi)
 
 
+@final
 class GaussDiv(IDivOperator):
     """Implicit and explicit div share one selected face scheme."""
 

@@ -1,4 +1,4 @@
-# Steady Poisson problem solved by examples/custom_equation/run.py.
+# Steady Poisson problem solved by examples/extending/custom_equation/run.py.
 # The script reads this file, builds the grid, then assembles the equation
 # and the linear solver itself. It does not call Runner. The manufactured
 # source varies in space, so it is not the uniform `source` below.
@@ -27,7 +27,7 @@ simulator:
     writeInterval: 1
     precision: float64
     output:
-      output_dir: examples/custom_equation/outputs
+      output_dir: examples/extending/custom_equation/outputs
       base_name: poisson
       overwrite_file: true
       export_field_names: [psi, psi_exact, error]

@@ -6,7 +6,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import override
+from typing import final, override
 
 import pyvista as pv
 import torch
@@ -19,6 +19,7 @@ from gridfoam.meta.config.base import Float3
 from gridfoam.meta.field_names import VELOCITY
 from gridfoam.runner import (
     ICase,
+    ISnapshotWriter,
     Runner,
     RunState,
     Simulation,
@@ -103,9 +104,11 @@ def refresh_flux(case: Simulation) -> None:
     case.state = case.state.with_initial_flow(case.pressure_name)
 
 
-class SurfaceSnapshotWriter(SnapshotWriter):
+@final
+class SurfaceSnapshotWriter(ISnapshotWriter):
     """Field snapshots plus the translated body surface of each sample.
 
+    Field snapshots are delegated to a wrapped :class:`SnapshotWriter`.
     The surface is read from the rest-position STL, moved on a copy by
     ``translation`` and saved as a separate VTU. ``finish`` also writes its
     PVD series.
@@ -117,10 +120,14 @@ class SurfaceSnapshotWriter(SnapshotWriter):
     """
 
     def __init__(self, logger: logging.Logger) -> None:
-        super().__init__()
+        self._fields = SnapshotWriter()
         self._logger = logger
         self._surfaces: list[tuple[float, str]] = []
         self.translation: Float3 = (0.0, 0.0, 0.0)
+
+    @override
+    def start(self, case: ICase) -> None:
+        self._fields.start(case)
 
     @override
     def write(self, case: ICase, state: RunState) -> None:
@@ -133,7 +140,7 @@ class SurfaceSnapshotWriter(SnapshotWriter):
         )
         if path.exists() and not output.overwrite_file:
             raise FileExistsError(path)
-        super().write(case, state)
+        self._fields.write(case, state)
         surface = pv.read(mesh_path)
         assert isinstance(surface, pv.PolyData)
         translation = self.translation
@@ -151,7 +158,7 @@ class SurfaceSnapshotWriter(SnapshotWriter):
 
     @override
     def finish(self, case: ICase) -> None:
-        super().finish(case)
+        self._fields.finish(case)
         output = case.config.simulator.control.output
         write_pvd(
             output.output_dir / f"{output.base_name}_surface.pvd",

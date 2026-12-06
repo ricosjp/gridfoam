@@ -27,6 +27,8 @@ from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
+from gridfoam.fv.interfaces import IDiscretization
+from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.linalg.performance import SolveRecords
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import GridfoamConfig
@@ -90,8 +92,8 @@ class FlowProblem:
     """
 
     grid: IGrid
-    scheme: FvDiscretization
-    solution: SolverProvider
+    scheme: IDiscretization
+    solution: ISolverProvider
     _config: GridfoamConfig
     _forces: ForceEvaluator | None
 
@@ -341,7 +343,7 @@ def prepare_flow_problem(source: CaseSource) -> FlowProblem:
 
 
 def _validate_flow_case(
-    config: GridfoamConfig, scheme: FvDiscretization
+    config: GridfoamConfig, scheme: IDiscretization
 ) -> None:
     sim = config.simulator
     if sim.application is not ApplicationType.INCOMPRESSIBLE_FLOW:

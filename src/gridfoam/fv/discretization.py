@@ -11,7 +11,7 @@ keys.  A missing key uses ``default``.  ``none`` selects no scheme.
 
 from __future__ import annotations
 
-from typing import override
+from typing import final, override
 
 from jaxtyping import Float
 from torch import Tensor
@@ -38,6 +38,7 @@ from gridfoam.meta.config.scheme_lines import (
 )
 
 
+@final
 class FvDiscretization(IDiscretization):
     """Discretisation bound to one ``fvSchemes`` configuration."""
 
@@ -210,6 +211,7 @@ class FvDiscretization(IDiscretization):
         )
 
 
+@final
 class Fvm(IImplicitOperators):
     """Implicit operators; each call returns an ``FvMatrix``."""
 
@@ -325,6 +327,7 @@ class Fvm(IImplicitOperators):
         return self._discretization.operators.div(selected).assemble(phi, psi)
 
 
+@final
 class Fvc(IExplicitOperators):
     """Explicit operators evaluated from ``fvSchemes``."""
 

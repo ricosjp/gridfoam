@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from typing import override
+from typing import final, override
 
 from gridfoam.algorithm.coupling.archive import OldTimeArchive
 from gridfoam.algorithm.coupling.corrector import (
@@ -43,10 +43,12 @@ from gridfoam.meta.config import (
     TurbulenceConfig,
 )
 from gridfoam.meta.enums import SolverGradMode
+from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
 
 logger = logging.getLogger(__name__)
 
 
+@final
 class Pimple(IFlowAlgorithm):
     """Transient PIMPLE: archive once, then outer coupling iterations.
 
@@ -124,6 +126,25 @@ class Pimple(IFlowAlgorithm):
             ddt_corr=pressure.options.ddt_corr,
         )
         return cls(archive, iteration, config)
+
+    def with_turbulence(self, turbulence: ITurbulenceModel | None) -> Pimple:
+        """Copy whose iteration corrects ``turbulence`` instead.
+
+        Parameters
+        ----------
+        turbulence : ITurbulenceModel or None
+            Model corrected after pressure; ``None`` for laminar flow.
+
+        Returns
+        -------
+        Pimple
+            Algorithm with its other stages and settings kept.
+        """
+        return type(self)(
+            self.archive,
+            self.iteration.with_turbulence(turbulence),
+            self.config,
+        )
 
     @override
     def step(

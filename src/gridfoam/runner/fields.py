@@ -119,6 +119,49 @@ def create_fields(
     return fields
 
 
+type BoundaryOverrides = Mapping[
+    FieldName, Mapping[PatchName, BoundaryCondition]
+]
+"""Patch conditions that replace configured ones, by field and patch."""
+
+
+def override_boundaries(
+    fields: Mapping[FieldName, CellField], overrides: BoundaryOverrides
+) -> dict[FieldName, CellField]:
+    """Replace named patch conditions of ``fields``.
+
+    Parameters
+    ----------
+    fields : mapping of FieldName to CellField
+        Fields whose other patches keep their conditions.
+    overrides : BoundaryOverrides
+        Replacement condition per field and patch.
+
+    Returns
+    -------
+    dict of FieldName to CellField
+        Fields with the replaced conditions, not evaluated.
+
+    Raises
+    ------
+    ValueError
+        ``overrides`` names a field or patch the fields do not have.
+    """
+    result = dict(fields)
+    for name, patches in overrides.items():
+        if name not in result:
+            raise ValueError(f"boundary conditions name unknown field {name}")
+        current = result[name].boundary
+        known = {} if current is None else current.patches
+        unknown = sorted(str(patch) for patch in set(patches) - set(known))
+        if unknown:
+            raise ValueError(f"{name}: unknown patches {unknown}")
+        result[name] = result[name].with_boundary_conditions(
+            {**known, **patches}
+        )
+    return result
+
+
 def initialise_flow(
     fields: Mapping[FieldName, CellField], pressure_name: FieldName
 ) -> tuple[dict[FieldName, CellField], FaceField]:

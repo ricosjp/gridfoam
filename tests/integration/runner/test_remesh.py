@@ -8,7 +8,11 @@ from typing import Any
 import pytest
 import torch
 
+from gridfoam.algorithm import IFlowAlgorithm
+from gridfoam.boundary.conditions.basic import DirichletBC
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config import GridfoamConfig
+from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.meta.field_names import PHI, VELOCITY
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
@@ -59,6 +63,43 @@ class TestNumerics:
         state = dynamic_case.step(1, 1.0, 1.0, 1.0)
         assert torch.isfinite(state.velocity.data).all()
         assert torch.isfinite(state.pressure.data).all()
+
+    def test_algorithm_factory_runs_again_on_the_new_grid(
+        self, flow_case: CaseFactory
+    ) -> None:
+        """A replaced algorithm is rebuilt after a remesh, not dropped."""
+        config = flow_case(
+            motion="dynamic", resolution=(8, 8, 8), upper=(1.0, 1.0, 1.0)
+        )
+        built: list[tuple[IGrid, IFlowAlgorithm]] = []
+
+        def factory(case: Simulation) -> IFlowAlgorithm:
+            assert case.algorithm is not None
+            built.append((case.mesh.grid, case.algorithm))
+            return case.algorithm
+
+        case = Runner.from_config(config).prepare(algorithm_factory=factory)
+        grid = case.remesh(translation=SHIFT)
+        assert [g for g, _ in built][1] is grid
+        assert case.algorithm is built[1][1]
+        assert built[0][1] is not built[1][1]
+        assert case.algorithm_factory is factory
+
+    def test_boundary_overrides_survive_remesh(
+        self, flow_case: CaseFactory
+    ) -> None:
+        """A condition given to ``prepare`` is attached again after remesh."""
+        config = flow_case(
+            motion="dynamic", resolution=(8, 8, 8), upper=(1.0, 1.0, 1.0)
+        )
+        inlet = DirichletBC(torch.tensor([0.5, 0.0, 0.0], dtype=torch.float64))
+        case = Runner.from_config(config).prepare(
+            boundary_conditions={VELOCITY: {DomainBoundaryPatch.X_MINUS: inlet}}
+        )
+        case.remesh(translation=SHIFT)
+        boundary = case.fields[VELOCITY].boundary
+        assert boundary is not None
+        assert boundary.patches[DomainBoundaryPatch.X_MINUS] is inlet
 
     def test_before_step_hook_remeshes_in_run(
         self, dynamic_case: Simulation

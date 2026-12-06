@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 
 import torch
@@ -13,7 +14,7 @@ from gridfoam.meta.enums import DdtScheme
 from gridfoam.meta.field_names import (
     FieldName,
 )
-from gridfoam.runner.physics_modules import select_modules
+from gridfoam.runner.physics_modules import IPhysicsModule, select_modules
 from gridfoam.utils.dimensions import (
     PhlowerDimensionTensor,
     assert_compatible,
@@ -68,10 +69,34 @@ def validate_case(config: GridfoamConfig, scheme: IDiscretization) -> None:
         A field shape, dimension, equation or solver requirement is not
         met.
     """
+    validate_modules(config, scheme, select_modules(config))
+
+
+def validate_modules(
+    config: GridfoamConfig,
+    scheme: IDiscretization,
+    modules: Iterable[IPhysicsModule],
+) -> None:
+    """Check the fields and solvers that ``modules`` declare.
+
+    Parameters
+    ----------
+    config : GridfoamConfig
+        Case whose conditions and solvers must meet the declarations.
+    scheme : IDiscretization
+        Discretization used to detect ``localEuler`` time schemes.
+    modules : iterable of IPhysicsModule
+        Modules whose :meth:`~IPhysicsModule.fields` are checked.
+
+    Raises
+    ------
+    ValueError
+        A field shape, dimension or solver requirement is not met.
+    """
     solution = config.simulator.fv_solution
     conditions = config.simulator.conditions
     transient_fields: set[FieldName] = set()
-    for module in select_modules(config):
+    for module in modules:
         for name, requirement in module.fields().items():
             if requirement.shape is not None:
                 _require_shape(config, name, requirement.shape)

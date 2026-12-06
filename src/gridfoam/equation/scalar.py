@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import final
+
 from gridfoam.boundary.conditions.interfaces import BoundaryInputs
 from gridfoam.boundary.correct import (
     correct_coupled_boundary,
@@ -26,6 +28,7 @@ from gridfoam.meta.term_names import (
 _STEADY = TimeLevel()
 
 
+@final
 class ScalarTransportEquation(IEquation):
     """``ddt(psi) + div(flux, psi) - laplacian(gamma, psi) = Su``.
 

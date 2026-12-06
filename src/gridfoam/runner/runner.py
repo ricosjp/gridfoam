@@ -15,20 +15,24 @@ output such as the moving body surface.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 
+from gridfoam.fv.interfaces import IDiscretization
+from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.field_names import PHI
+from gridfoam.post.regions import IRegion
 from gridfoam.runner._initialise import initialise_models
 from gridfoam.runner._loader import load_case
 from gridfoam.runner._validation import CaseSource
-from gridfoam.runner.fields import create_fields
+from gridfoam.runner.fields import BoundaryOverrides, create_fields
 from gridfoam.runner.interfaces import ISnapshotWriter
 from gridfoam.runner.mesh import CaseMesh
 from gridfoam.runner.output import SnapshotWriter
+from gridfoam.runner.physics_modules import IPhysicsModule
 from gridfoam.runner.postprocess import PostProcessor
-from gridfoam.runner.simulation import Simulation
+from gridfoam.runner.simulation import AlgorithmFactory, Simulation
 from gridfoam.runner.state import RunState
 from gridfoam.runner.time_control import TimeControl
 
@@ -50,6 +54,8 @@ class Runner:
         Validated case settings.
     writer : ISnapshotWriter
         Field snapshots and their VTK conversion.
+    regions : mapping of str to IRegion
+        Regions that ``regionStatistics`` queries name instead of a box.
 
     Examples
     --------
@@ -59,6 +65,7 @@ class Runner:
 
     config: GridfoamConfig
     writer: ISnapshotWriter = field(default_factory=SnapshotWriter)
+    regions: Mapping[str, IRegion] = field(default_factory=dict)
 
     @classmethod
     def from_config(cls, source: CaseSource) -> Runner:
@@ -77,8 +84,34 @@ class Runner:
         """
         return cls(load_case(source))
 
-    def prepare(self) -> Simulation:
+    def prepare(
+        self,
+        *,
+        scheme: IDiscretization | None = None,
+        solution: ISolverProvider | None = None,
+        modules: Sequence[IPhysicsModule] = (),
+        algorithm_factory: AlgorithmFactory | None = None,
+        boundary_conditions: BoundaryOverrides | None = None,
+    ) -> Simulation:
         """Build the mesh, fields and models of a runnable case.
+
+        The keyword arguments plug user code in before the models are
+        assembled; see :meth:`Simulation.create`.
+
+        Parameters
+        ----------
+        scheme : IDiscretization, optional
+            ``fvSchemes`` lookup replacing the configured one.
+        solution : ISolverProvider, optional
+            Linear solvers replacing the configured ones.
+        modules : sequence of IPhysicsModule, optional
+            User modules run after the configured ones.
+        algorithm_factory : AlgorithmFactory, optional
+            Builds the flow algorithm in place of the configured one,
+            again after every remesh.
+        boundary_conditions : BoundaryOverrides, optional
+            Patch conditions replacing configured ones, by field and
+            patch, again after every remesh.
 
         Returns
         -------
@@ -89,9 +122,17 @@ class Runner:
         config = self.config
         mesh = CaseMesh.from_config(config)
         fields = create_fields(mesh.grid, config.simulator.conditions)
-        return initialise_models(
-            Simulation.create(config, mesh, fields), potential=True
+        case = Simulation.create(
+            config,
+            mesh,
+            fields,
+            scheme=scheme,
+            solution=solution,
+            modules=modules,
+            algorithm_factory=algorithm_factory,
+            boundary_conditions=boundary_conditions,
         )
+        return initialise_models(case, potential=True)
 
     def iterate(
         self,
@@ -123,7 +164,7 @@ class Runner:
         """
         case = self.prepare() if case is None else case
         clock = TimeControl(case.config.simulator.control)
-        observer = PostProcessor(case)
+        observer = PostProcessor(case, self.regions)
         self.writer.start(case)
         while not clock.finished:
             if before_step is not None:

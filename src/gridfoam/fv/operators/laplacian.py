@@ -12,7 +12,7 @@ the explicit boundary source is added to ``source``.
 from __future__ import annotations
 
 import math
-from typing import override
+from typing import final, override
 
 import torch
 from jaxtyping import Float
@@ -74,6 +74,7 @@ def fvc_laplacian(
     return GaussLaplacian(scheme, coeff=coeff).evaluate(psi)
 
 
+@final
 class GaussLaplacian(ILaplacianOperator):
     """Gauss Laplacian with face interpolation and a normal gradient."""
 

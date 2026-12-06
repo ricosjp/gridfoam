@@ -1,27 +1,37 @@
-"""Assemble a Poisson equation and its linear solver from a YAML case.
+"""Write a new equation: a manufactured Poisson problem.
 
-The case file supplies the mesh, schemes, boundary conditions, diffusivity
-and the ``fvSolution`` entry. This script builds the grid, then assembles
+Interface implemented
+    :class:`~gridfoam.equation.interfaces.IEquation` (``PoissonEquation``).
 
-``-laplacian(gamma, psi) = gamma * 2 pi^2 sin(pi x) sin(pi y)``
+Where it plugs in
+    The equation layer. :class:`~gridfoam.equation.weighted.WeightedEquation`
+    weights the named terms the equation assembles and sums them into one
+    matrix; the solver comes from ``fvSolution`` through
+    :func:`~gridfoam.linalg.solve.make_solver`. ``Runner`` is not used: the
+    YAML case only supplies the mesh, schemes, boundary conditions,
+    diffusivity and solver entry.
 
-and the linear solver named for that unknown. On the unit square the
-cell values are ``sin(pi x) sin(pi y)``. The spanwise direction is empty.
-The script writes a PNG of the field and centreline, and a VTK collection
-of ``psi``, ``psi_exact`` and ``error``.
+What it computes
+    ``-laplacian(gamma, psi) = gamma * 2 pi^2 sin(pi x) sin(pi y)`` on the
+    unit square, whose cell values are ``sin(pi x) sin(pi y)``. The
+    spanwise direction is empty. ``main`` also writes a PNG of the field
+    and centreline, and a VTK collection of ``psi``, ``psi_exact`` and
+    ``error``.
 
 Run from the repository root:
 
-    uv run python examples/custom_equation/run.py
+    uv run python examples/extending/custom_equation/run.py
 """
 
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import torch
+import yaml
 from matplotlib.tri import Triangulation
 
 from gridfoam.boundary.correct import correct_boundary
@@ -45,7 +55,6 @@ from gridfoam.meta.config import (
     ConstantDiffusivity,
     GridfoamConfig,
     ScalarTransportConfig,
-    load_config,
 )
 from gridfoam.meta.enums import (
     DomainBoundaryPatch,
@@ -60,8 +69,7 @@ from gridfoam.meta.term_names import (
 from gridfoam.runner import CaseMesh
 from gridfoam.runner.fields import create_fields
 
-_CASE = Path("examples/custom_equation/case.yaml")
-_PLOT = Path("examples/custom_equation/plots/solution.png")
+_CASE = Path(__file__).parent / "case.yaml"
 _EMPTY = (DomainBoundaryPatch.Z_MINUS, DomainBoundaryPatch.Z_PLUS)
 
 _STEADY = TimeLevel()
@@ -318,20 +326,56 @@ def _write_plot(grid: IGrid, values: torch.Tensor, path: Path) -> None:
     plt.close(figure)
 
 
-def main() -> None:
-    """Read the case, assemble the equation and solver, and check ``psi``.
+@dataclass(frozen=True)
+class PoissonSummary:
+    """Outcome of one Poisson solve.
+
+    Attributes
+    ----------
+    max_error : float
+        Largest cell deviation from ``sin(pi x) sin(pi y)``.
+    residual : float
+        Final linear-solver residual.
+    iterations : int
+        Linear-solver iterations.
+    cells : Path
+        VTK cell collection of ``psi``, ``psi_exact`` and ``error``.
+    """
+
+    max_error: float
+    residual: float
+    iterations: int
+    cells: Path
+
+
+def run(
+    output_dir: Path, *, resolution: int = 16, plot: bool = False
+) -> PoissonSummary:
+    """Read the case, assemble the equation and solver, and solve ``psi``.
+
+    Parameters
+    ----------
+    output_dir : Path
+        Directory of the VTK files and, with ``plot``, ``solution.png``.
+    resolution : int, optional
+        Cells along each side of the unit square.
+    plot : bool, optional
+        Also write the field and centreline as a PNG.
+
+    Returns
+    -------
+    PoissonSummary
+        Error against the manufactured solution and solver statistics.
 
     Raises
     ------
-    SystemExit
-        The working directory is not the repository root, or the
-        solution leaves the manufactured sine.
     RuntimeError
         The linear solver does not converge.
     """
-    if not _CASE.is_file():
-        raise SystemExit("run from the repository root")
-    config = load_config(_CASE)
+    data = yaml.safe_load(_CASE.read_text())
+    data["fluxel"]["root_resolution"] = [resolution, resolution, 1]
+    data["simulator"]["control"]["output"]["output_dir"] = str(output_dir)
+    config = GridfoamConfig.model_validate(data)
     spec = _equation_spec(config)
     mesh, grid = _grid(config)
     psi = create_fields(grid, config.simulator.conditions)[
@@ -349,17 +393,28 @@ def main() -> None:
             f"residual {performance.final_residual:.3e}"
         )
     exact = _manufactured(grid)
-    error = float((values - exact).abs().max())
     cells = _write_vtk(config, mesh, psi, values, exact)
-    _write_plot(grid, values, _PLOT)
-    print(
-        f"{spec.field}: residual {performance.final_residual:.3e} "
-        f"in {performance.n_iterations} iterations, "
-        f"max |error| {error:.3e}"
+    if plot:
+        _write_plot(grid, values, output_dir / "solution.png")
+    return PoissonSummary(
+        float((values - exact).abs().max()),
+        float(performance.final_residual),
+        performance.n_iterations,
+        cells,
     )
-    print(cells)
-    print(_PLOT)
-    if error > 1.0e-2:
+
+
+def main() -> None:
+    """Solve on a 33 x 33 grid and print the error.
+
+    Raises
+    ------
+    SystemExit
+        The solution leaves the manufactured sine.
+    """
+    summary = run(Path(__file__).parent / "outputs", resolution=33, plot=True)
+    print(summary)
+    if summary.max_error > 1.0e-2:
         raise SystemExit("Poisson solution left the manufactured sine")
 
 

@@ -10,7 +10,7 @@ uses ``1/|n · d|``.  ``corrected`` adds the hanging-face correction.
 
 from __future__ import annotations
 
-from typing import override
+from typing import final, override
 
 import torch
 from jaxtyping import Float, Int
@@ -102,6 +102,7 @@ def internal_correction(
     return broadcast_to(limiter, corr) * corr
 
 
+@final
 class SnGrad(ISnGradOperator):
     """Surface-normal derivative and its non-orthogonal correction."""
 

@@ -68,6 +68,24 @@ class PatchFaces:
     wall_normal: Float[Tensor, " Fp 3"]
     half_width: Float[Tensor, " Fp"]
 
+    def face_centers(
+        self, cell_centers: Float[Tensor, " C 3"]
+    ) -> Float[Tensor, " Fp 3"]:
+        """Return the boundary point of each face.
+
+        Parameters
+        ----------
+        cell_centers : Tensor
+            Cell centres of the grid the patch belongs to.
+
+        Returns
+        -------
+        Tensor
+            Adjacent cell centre plus ``d_vec``: the face centre of a
+            domain face, the surface point of an immersed one.
+        """
+        return cell_centers[self.adj_cells] + self.d_vec
+
     @classmethod
     def from_domain_patch(
         cls,

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import final
+
 from gridfoam.boundary.correct import correct_inlet_outlet
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.equation.context import TimeLevel
@@ -28,6 +30,7 @@ from gridfoam.utils.dimensions import (
 _STEADY = TimeLevel()
 
 
+@final
 class MomentumEquation(IEquation):
     """ddt(U) + div(phi,U) - laplacian(nuEff,U) - div(stress)."""
 

@@ -12,8 +12,8 @@ stage and stores the result once::
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import final, override
 
 import fluxel
@@ -29,12 +29,14 @@ from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.context import TimeHistory
 from gridfoam.fv.discretization import FvDiscretization
+from gridfoam.fv.interfaces import IDiscretization
+from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.linalg.performance import SolveRecords
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.base import Float3
 from gridfoam.meta.config.property import ArrheniusTransportConfig
-from gridfoam.meta.enums import EquationStage
+from gridfoam.meta.enums import ApplicationType, EquationStage
 from gridfoam.meta.field_names import (
     PRESSURE,
     VELOCITY,
@@ -44,9 +46,18 @@ from gridfoam.meta.field_names import (
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
 from gridfoam.runner._equations import R_DELTA_T, UserEquations
 from gridfoam.runner._remesh import transfer_simulation
+from gridfoam.runner._validation import validate_modules
+from gridfoam.runner.fields import BoundaryOverrides, override_boundaries
 from gridfoam.runner.interfaces import ICase, IMeshBuilder
 from gridfoam.runner.physics_modules import IPhysicsModule, select_modules
 from gridfoam.runner.state import CaseState, RunState
+
+type AlgorithmFactory = Callable[[Simulation], IFlowAlgorithm]
+"""Build the flow algorithm of an initialised case.
+
+It receives the case on its current grid, with the configured algorithm
+in ``algorithm``, and returns the algorithm to run instead.
+"""
 
 
 @final
@@ -91,6 +102,7 @@ class _AfterPressureEquations(IAfterPressureCorrection):
         )
 
 
+@final
 @dataclass
 class Simulation(ICase):
     """Case dependencies and the current state, owned by one run.
@@ -98,6 +110,9 @@ class Simulation(ICase):
     Build with :meth:`create`; ``initialise_models`` then returns the case
     with its flux, models and ``algorithm``. ``state`` is the only value
     that changes between steps, and each step or remesh replaces it once.
+    A remesh rebuilds ``algorithm`` on the new grid, through
+    ``algorithm_factory`` when set; an algorithm assigned directly does
+    not survive it.
 
     Attributes
     ----------
@@ -107,14 +122,20 @@ class Simulation(ICase):
         Owner of the current grid.
     state : CaseState
         Current fields, fluxes, model state and Crank-Nicolson histories.
-    scheme : FvDiscretization
+    scheme : IDiscretization
         ``fvSchemes`` lookup.
-    solution : SolverProvider
+    solution : ISolverProvider
         Linear solvers and relaxation factors.
     algorithm : IFlowAlgorithm or None
         Pressure–velocity driver; ``None`` for an equations-only case.
     modules : tuple of IPhysicsModule
         Physical models the case enables, in initialisation order.
+    algorithm_factory : AlgorithmFactory or None
+        Builds ``algorithm`` in place of the configured one, at startup
+        and after every remesh.
+    boundary_conditions : BoundaryOverrides
+        Patch conditions that replace configured ones, at startup and
+        after every remesh.
     pressure_name : FieldName
         Solved pressure, ``p`` or ``p_rgh``.
     initial_residuals : dict of str to float or None
@@ -124,10 +145,12 @@ class Simulation(ICase):
     config: GridfoamConfig
     mesh: IMeshBuilder
     state: CaseState
-    scheme: FvDiscretization
-    solution: SolverProvider
+    scheme: IDiscretization
+    solution: ISolverProvider
     algorithm: IFlowAlgorithm | None = None
     modules: tuple[IPhysicsModule, ...] = ()
+    algorithm_factory: AlgorithmFactory | None = None
+    boundary_conditions: BoundaryOverrides = field(default_factory=dict)
     pressure_name: FieldName = PRESSURE
     initial_residuals: dict[str, float] | None = None
 
@@ -137,6 +160,12 @@ class Simulation(ICase):
         config: GridfoamConfig,
         mesh: IMeshBuilder,
         fields: dict[FieldName, CellField],
+        *,
+        scheme: IDiscretization | None = None,
+        solution: ISolverProvider | None = None,
+        modules: Sequence[IPhysicsModule] = (),
+        algorithm_factory: AlgorithmFactory | None = None,
+        boundary_conditions: BoundaryOverrides | None = None,
     ) -> Simulation:
         """Case with fresh solvers and histories, before model assembly.
 
@@ -148,24 +177,60 @@ class Simulation(ICase):
             Owner of the grid the fields live on.
         fields : dict of FieldName to CellField
             Initial cell fields.
+        scheme : IDiscretization, optional
+            ``fvSchemes`` lookup replacing the configured one, for
+            example with user operators.
+        solution : ISolverProvider, optional
+            Linear solvers replacing the configured ones, for example
+            with a user solver factory.
+        modules : sequence of IPhysicsModule, optional
+            User modules run after the configured ones. Their
+            :meth:`~IPhysicsModule.fields` are checked against
+            ``config`` and their ``memory_fields`` get histories.
+        algorithm_factory : AlgorithmFactory, optional
+            Builds the flow algorithm in place of the configured one,
+            again after every remesh.
+        boundary_conditions : BoundaryOverrides, optional
+            Patch conditions replacing configured ones on ``fields``,
+            again after every remesh.
 
         Returns
         -------
         Simulation
             Case whose models are not assembled yet.
+
+        Raises
+        ------
+        ValueError
+            A user module's field or solver requirement is not met, an
+            equations-only case is given an algorithm factory, or
+            ``boundary_conditions`` names an unknown field or patch.
         """
         sim = config.simulator
-        modules = select_modules(config)
+        if (
+            algorithm_factory is not None
+            and sim.application is ApplicationType.EQUATIONS
+        ):
+            raise ValueError("an equations-only case has no flow algorithm")
+        if scheme is None:
+            scheme = FvDiscretization(sim.fv_schemes)
+        if solution is None:
+            solution = SolverProvider(sim.fv_solution)
+        validate_modules(config, scheme, modules)
+        selected = (*select_modules(config), *modules)
+        overrides = dict(boundary_conditions or {})
         history = TimeHistory.fresh(
-            name for module in modules for name in module.memory_fields()
+            name for module in selected for name in module.memory_fields()
         )
         return cls(
             config,
             mesh,
-            CaseState(fields, history=history),
-            FvDiscretization(sim.fv_schemes),
-            SolverProvider(sim.fv_solution),
-            modules=modules,
+            CaseState(override_boundaries(fields, overrides), history=history),
+            scheme,
+            solution,
+            modules=selected,
+            algorithm_factory=algorithm_factory,
+            boundary_conditions=overrides,
         )
 
     @property

@@ -27,11 +27,18 @@ class BoxRegionConfig(OpenFoamModel, extra="forbid"):
         return self
 
 
+type RegionName = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")]
+
+
 class RegionQueryConfig(OpenFoamModel, extra="forbid"):
-    """Reduce a cell field over a box (mean, min, max, or integral)."""
+    """Reduce a cell field over a region (mean, min, max, or integral).
+
+    ``region`` is a box, or the name of a region the runner was given
+    from Python.
+    """
 
     field: str = Field(min_length=1)
-    region: BoxRegionConfig
+    region: BoxRegionConfig | RegionName
     operation: RegionOperation = RegionOperation.MEAN
     component: int | None = Field(default=None, ge=0, strict=True)
     magnitude: bool = False

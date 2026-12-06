@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import replace
 from itertools import product
 from pathlib import Path
@@ -23,7 +24,7 @@ from gridfoam.post.csv_series import CsvSeries
 from gridfoam.post.diagnostics import DiagnosticsCollector
 from gridfoam.post.forces import ForceEvaluator
 from gridfoam.post.forces.evaluator import COEFFICIENT_COLUMNS
-from gridfoam.post.regions import RegionEvaluator
+from gridfoam.post.regions import IRegion, RegionEvaluator
 from gridfoam.runner.interfaces import ICase
 from gridfoam.runner.state import RunState
 
@@ -67,15 +68,21 @@ class PostProcessor:
     ----------
     case : Simulation
         Prepared case whose fields select the reported quantities.
+    regions : mapping of str to IRegion, optional
+        Regions that ``regionStatistics`` queries name.
 
     Raises
     ------
     ValueError
-        ``solverInfo`` names a field the case does not have.
+        ``solverInfo`` names a field the case does not have, or a query
+        names a region not in ``regions``.
     """
 
-    def __init__(self, case: Simulation) -> None:
+    def __init__(
+        self, case: Simulation, regions: Mapping[str, IRegion] | None = None
+    ) -> None:
         sim = case.config.simulator
+        self._named_regions = dict(regions or {})
         self._scheme = case.scheme
         self.config = sim.post_processing or PostProcessingConfig()
         output = sim.control.output
@@ -84,7 +91,11 @@ class PostProcessor:
         self.regions = (
             None
             if self.config.region_statistics is None
-            else RegionEvaluator(case.mesh.grid, self.config.region_statistics)
+            else RegionEvaluator(
+                case.mesh.grid,
+                self.config.region_statistics,
+                self._named_regions,
+            )
         )
         # Validate query fields and component choices before creating reports.
         samples = (
@@ -204,7 +215,9 @@ class PostProcessor:
             return {}
         assert self.regions is not None and self._regions is not None
         if self.regions.grid is not case.mesh.grid:
-            self.regions = RegionEvaluator(case.mesh.grid, config)
+            self.regions = RegionEvaluator(
+                case.mesh.grid, config, self._named_regions
+            )
         results = self.regions.evaluate(state.fields)
         if {name: tuple(value.shape) for name, value in results.items()} != (
             self._region_shapes

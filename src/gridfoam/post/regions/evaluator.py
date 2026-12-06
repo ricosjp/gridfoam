@@ -9,9 +9,13 @@ from torch import Tensor
 from gridfoam.core.fields import CellField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config.base import Float3
-from gridfoam.meta.config.regions import RegionStatisticsConfig
+from gridfoam.meta.config.regions import (
+    BoxRegionConfig,
+    RegionStatisticsConfig,
+)
 from gridfoam.meta.enums import RegionOperation
 from gridfoam.meta.field_names import FieldName, field_name
+from gridfoam.post.regions.interfaces import IRegion
 from gridfoam.post.regions.reduction import (
     region_integral,
     region_max,
@@ -34,19 +38,45 @@ class RegionEvaluator:
     Supply the current fields on every call; results retain autograd and
     are never cached. Create a new evaluator after remeshing. This class
     does not schedule evaluations or write files.
+
+    Parameters
+    ----------
+    grid : IGrid
+        Grid the selections are made on.
+    config : RegionStatisticsConfig
+        Named queries.
+    regions : mapping of str to IRegion, optional
+        Regions that queries name instead of giving a box.
+
+    Raises
+    ------
+    ValueError
+        A query names a region not in ``regions``, or a region selects
+        no cell.
     """
 
-    def __init__(self, grid: IGrid, config: RegionStatisticsConfig) -> None:
+    def __init__(
+        self,
+        grid: IGrid,
+        config: RegionStatisticsConfig,
+        regions: Mapping[str, IRegion] | None = None,
+    ) -> None:
         self.grid = grid
         self.config = config
         self.selections: dict[str, CellSelection] = {}
-        boxes: dict[tuple[Float3, Float3], CellSelection] = {}
+        named = dict(regions or {})
+        cache: dict[tuple[Float3, Float3] | str, CellSelection] = {}
         for name, query in config.queries.items():
-            bounds = (query.region.lower, query.region.upper)
+            region = query.region
+            key = (
+                region
+                if isinstance(region, str)
+                else (region.lower, region.upper)
+            )
             try:
-                if bounds not in boxes:
-                    boxes[bounds] = BoxRegion(*bounds).select(grid)
-                self.selections[name] = boxes[bounds]
+                if key not in cache:
+                    cache[key] = _region(region, named).select(grid)
+                self.selections[name] = cache[key]
             except ValueError as exc:
                 raise ValueError(f"regionStatistics.{name}: {exc}") from exc
 
@@ -88,3 +118,14 @@ class RegionEvaluator:
             except ValueError as exc:
                 raise ValueError(f"regionStatistics.{name}: {exc}") from exc
         return results
+
+
+def _region(
+    region: BoxRegionConfig | str, named: Mapping[str, IRegion]
+) -> IRegion:
+    """Return the region a query selects."""
+    if not isinstance(region, str):
+        return BoxRegion(region.lower, region.upper)
+    if region not in named:
+        raise ValueError(f"unknown region {region!r}")
+    return named[region]
