@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING
 
 import pytest
 import torch
 from pydantic import TypeAdapter
 from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import make_grid
+from tests.helpers.shear_flow import ShearFlow
 from torch import Tensor
 
 from gridfoam.core.fields import CellField
@@ -37,9 +37,6 @@ from gridfoam.utils.dimensions import (
     dimless,
     dimViscosity,
 )
-
-if TYPE_CHECKING:
-    from tests.unit.physics.turbulence.conftest import ShearFlow
 
 DTYPE = torch.float64
 ADAPTER: TypeAdapter[TurbulenceConfig] = TypeAdapter(TurbulenceConfig)
@@ -356,11 +353,10 @@ class TestNumerics:
     @pytest.mark.gpu
     def test_step_matches_cuda(
         self,
-        flow_on: Callable[[AxisProjectedGrid], ShearFlow],
         transport: ITurbulenceModel,
     ) -> None:
         def run(grid: AxisProjectedGrid) -> Tensor:
-            flow = flow_on(grid)
+            flow = ShearFlow(grid)
             return (
                 _step(transport, flow, _state(flow, 1e-2))
                 .transported[NU_TILDA]

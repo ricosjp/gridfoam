@@ -13,7 +13,11 @@ import math
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
-from tests.helpers.fields import linear_scalar_field, uniform_velocity
+from tests.helpers.fields import (
+    linear_scalar_field,
+    uniform_patches,
+    uniform_velocity,
+)
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
@@ -202,14 +206,7 @@ class TestErrorHandling:
         )
         tensor = CellField(grid, data, dimless, name=field_name("R"))
         value = torch.zeros(3, 3, dtype=grid.dtype, device=grid.device)
-        patches: dict[PatchName, DirichletBC | EmptyBC] = {}
-        for name, blocks in grid.patches.items():
-            if not blocks:
-                continue
-            if all(block.Sf.abs().sum() == 0 for block in blocks):
-                patches[name] = EmptyBC()
-            else:
-                patches[name] = DirichletBC(value)
+        patches = uniform_patches(grid, DirichletBC(value))
         tensor = correct_boundary(
             tensor.with_boundary_conditions(patches)
         ).store_old_time(0.1)

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from pathlib import Path
 
 import torch
+from tests.helpers.cases import build_flow_case
 
 from gridfoam.algorithm import Simple
 from gridfoam.boundary.correct import correct_boundary
@@ -20,8 +21,6 @@ from gridfoam.runner._initialise import rebuild_models, start_models
 from gridfoam.runner.fields import create_fields
 from gridfoam.runner.mesh import CaseMesh
 from gridfoam.runner.simulation import Simulation
-
-type CaseFactory = Callable[..., GridfoamConfig]
 
 
 def _with_potential(config: GridfoamConfig) -> GridfoamConfig:
@@ -61,11 +60,11 @@ class TestNumerics:
     """Flux, algorithm and turbulence state are built from the fields."""
 
     def test_uniform_start_gives_solenoidal_flux_and_models(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
         """U and phi are finite, the uniform flux is divergence free, and
         the algorithm and turbulence state are built."""
-        case = _fresh_case(flow_case())
+        case = _fresh_case(build_flow_case(tmp_path))
         case = rebuild_models(case)
         assert torch.isfinite(case.fields[VELOCITY].data).all()
         phi = case.fluxes[PHI]
@@ -77,17 +76,17 @@ class TestNumerics:
         assert case.state.turbulence_state is not None
 
     def test_non_solenoidal_start_gives_divergent_flux(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
         """A start that is not solenoidal gives a flux with divergence."""
-        case = _fresh_case(flow_case())
+        case = _fresh_case(build_flow_case(tmp_path))
         _perturb_velocity(case)
         case = rebuild_models(case)
         phi = case.fluxes[PHI]
         assert gauss_div(phi.grid, phi).abs().max() > 1e-2
 
     def test_potential_flow_makes_perturbed_start_solenoidal(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
         """``start_models`` replaces a perturbed U by an irrotational one.
 
@@ -96,7 +95,7 @@ class TestNumerics:
         perturbed start are kept, so the result is close to, but not
         exactly, the uniform inflow.
         """
-        case = _fresh_case(_with_potential(flow_case()))
+        case = _fresh_case(_with_potential(build_flow_case(tmp_path)))
         _perturb_velocity(case)
         start = case.fields[VELOCITY].data.clone()
         case = start_models(case)
@@ -108,13 +107,13 @@ class TestNumerics:
         assert (velocity[:, 0] - 1.0).abs().max() < 0.1
 
     def test_rebuild_keeps_the_transferred_velocity(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
         """``rebuild_models`` does not run a configured potential solve.
 
         A remesh relies on this: it keeps the transferred solution.
         """
-        case = _fresh_case(_with_potential(flow_case()))
+        case = _fresh_case(_with_potential(build_flow_case(tmp_path)))
         _perturb_velocity(case)
         start = case.fields[VELOCITY].data.clone()
         case = rebuild_models(case)

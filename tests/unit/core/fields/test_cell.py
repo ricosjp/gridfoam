@@ -5,15 +5,15 @@ from __future__ import annotations
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
+from tests.helpers.fields import uniform_patches
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
-from gridfoam.boundary.conditions.basic import DirichletBC, EmptyBC
+from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
-from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.field_names import field_name
 from gridfoam.utils.dimensions import dimless
 
@@ -25,14 +25,7 @@ def _uniform(grid: AxisProjectedGrid, value: float) -> CellField:
     )
     field = CellField(grid, data, dimless, name=field_name("c"))
     sample = torch.tensor(value, dtype=grid.dtype, device=grid.device)
-    patches: dict[PatchName, DirichletBC | EmptyBC] = {}
-    for name, blocks in grid.patches.items():
-        if not blocks:
-            continue
-        if all(block.Sf.abs().sum() == 0 for block in blocks):
-            patches[name] = EmptyBC()
-        else:
-            patches[name] = DirichletBC(sample)
+    patches = uniform_patches(grid, DirichletBC(sample))
     return correct_boundary(field.with_boundary_conditions(patches))
 
 

@@ -282,11 +282,10 @@ class TestNumerics:
         assert not require_boundary(correct_boundary(field)).implicit
 
     @pytest.mark.parametrize(
-        ("fraction", "expected"),
-        [(1.0, 7.0), (0.0, None), (0.5, None)],
+        "fraction", [1.0, 0.0, 0.5], ids=["fixed", "gradient", "mixed"]
     )
     def test_explicit_evaluation_overrides_local_result(
-        self, fraction: float, expected: float | None
+        self, fraction: float
     ) -> None:
         grid = make_grid()
         field = _field(grid)
@@ -301,10 +300,9 @@ class TestNumerics:
             require_boundary(correct_boundary(field, evaluations)).psi
         )
         owner = field.data[grid.patches[_X_PLUS][0].adj_cells]
+        # A fully fixed face (fraction 1) gives exactly the value 7.
         blended = fraction * 7.0 + (1.0 - fraction) * (owner + 0.125 * 2.0)
-        if expected is not None:
-            assert psi.tolist() == [expected] * 4
-        torch.testing.assert_close(psi, blended)
+        torch.testing.assert_close(psi, blended, rtol=0.0, atol=0.0)
 
     def test_immersed_dirichlet_snaps_cell_on_plane(
         self, tmp_path: Path

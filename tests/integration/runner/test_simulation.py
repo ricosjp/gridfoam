@@ -6,12 +6,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from pathlib import Path
-from typing import final, override
+from typing import Any, final, override
 
 import pytest
 import torch
+from tests.helpers.cases import build_flow_case
 
 from gridfoam.algorithm import IFlowAlgorithm
 from gridfoam.algorithm.coupling.interfaces import ICoupledStage
@@ -19,7 +20,7 @@ from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
-from gridfoam.meta.config import GridfoamConfig, load_config
+from gridfoam.meta.config import load_config
 from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.meta.field_names import (
     PHI,
@@ -37,8 +38,6 @@ from gridfoam.runner.physics_modules import (
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
 from gridfoam.runner.state import CaseState
-
-type CaseFactory = Callable[..., GridfoamConfig]
 
 _TRACER = field_name("tracer")
 _POISSON = (
@@ -82,9 +81,9 @@ class TestNumerics:
     """Hooks replace configured parts; one step updates the case."""
 
     def test_scheme_and_solution_replace_the_configured_ones(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
-        runner = Runner.from_config(flow_case())
+        runner = Runner.from_config(build_flow_case(tmp_path))
         sim = runner.config.simulator
         scheme = FvDiscretization(sim.fv_schemes)
         solution = SolverProvider(sim.fv_solution)
@@ -93,23 +92,25 @@ class TestNumerics:
         assert case.solution is solution
 
     def test_user_module_runs_last_and_gets_a_history(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
         module = _Module({})
-        case = Runner.from_config(flow_case()).prepare(modules=(module,))
+        case = Runner.from_config(build_flow_case(tmp_path)).prepare(
+            modules=(module,)
+        )
         assert case.modules[-1] is module
         assert module.initialised
         assert _TRACER in case.state.history.memories
 
     def test_boundary_override_is_attached_at_startup(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
         """The override replaces only its patch; remeshing is in test_remesh."""
         inlet = DirichletBC(torch.tensor([0.5, 0.0, 0.0], dtype=torch.float64))
         overrides: BoundaryOverrides = {
             VELOCITY: {DomainBoundaryPatch.X_MINUS: inlet}
         }
-        case = Runner.from_config(flow_case()).prepare(
+        case = Runner.from_config(build_flow_case(tmp_path)).prepare(
             boundary_conditions=overrides
         )
         boundary = case.fields[VELOCITY].boundary
@@ -137,12 +138,14 @@ class TestNumerics:
     )
     def test_step_returns_finite_state_at_requested_time(
         self,
-        flow_case: CaseFactory,
-        options: dict[str, object],
+        tmp_path: Path,
+        options: dict[str, Any],
         dt: float,
         steady: bool,
     ) -> None:
-        case = Runner.from_config(flow_case(**options)).prepare()
+        case = Runner.from_config(
+            build_flow_case(tmp_path, **options)
+        ).prepare()
         assert case.steady is steady
         state = case.step(1, dt, dt, dt)
         assert (state.index, state.time, state.delta_t) == (1, dt, dt)
@@ -154,18 +157,18 @@ class TestNumerics:
             assert torch.isfinite(tensor).all()
         assert state.velocity.data.shape == (case.mesh.grid.num_cells, 3)
 
-    def test_step_stores_result_on_case(self, flow_case: CaseFactory) -> None:
+    def test_step_stores_result_on_case(self, tmp_path: Path) -> None:
         """The state's fields are the case's current fields."""
-        case = Runner.from_config(flow_case()).prepare()
+        case = Runner.from_config(build_flow_case(tmp_path)).prepare()
         state = case.step(1, 1.0, 1.0, 1.0)
         assert case.fields[VELOCITY] is state.fields[VELOCITY]
         assert case.fields[PRESSURE] is state.fields[PRESSURE]
         assert case.fluxes[PHI] is state.fluxes[PHI]
 
     def test_step_records_converged_velocity_and_pressure_solves(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
-        case = Runner.from_config(flow_case()).prepare()
+        case = Runner.from_config(build_flow_case(tmp_path)).prepare()
         state = case.step(1, 1.0, 1.0, 1.0)
         names = [record.name for record in state.records]
         assert names == [VELOCITY, PRESSURE]
@@ -176,12 +179,14 @@ class TestErrorHandling:
     """Hooks that do not fit the case are rejected at creation."""
 
     def test_user_module_with_unmet_field_requirement_is_rejected(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
         """The shared check is ``validate_modules``; this is its caller."""
         module = _Module({_TRACER: FieldRequirement(shape=())})
         with pytest.raises(ValueError, match="conditions must include tracer"):
-            Runner.from_config(flow_case()).prepare(modules=(module,))
+            Runner.from_config(build_flow_case(tmp_path)).prepare(
+                modules=(module,)
+            )
 
     def test_algorithm_factory_for_equations_only_case_is_rejected(
         self,

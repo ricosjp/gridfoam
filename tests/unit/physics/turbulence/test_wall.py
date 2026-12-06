@@ -29,7 +29,7 @@ from gridfoam.utils.dimensions import (
 )
 
 if TYPE_CHECKING:
-    from tests.unit.physics.turbulence.conftest import ShearFlow
+    from tests.helpers.shear_flow import ShearFlow
 
 DTYPE = torch.float64
 

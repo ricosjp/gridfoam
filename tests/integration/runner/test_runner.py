@@ -6,25 +6,13 @@ here a real run checks that the files it writes are the ones detected.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
+from tests.helpers.cases import build_flow_case
 
-from gridfoam.meta.config import GridfoamConfig
 from gridfoam.runner.runner import Runner
-
-type CaseFactory = Callable[..., GridfoamConfig]
-
-
-def _without_overwrite(config: GridfoamConfig) -> GridfoamConfig:
-    """Copy of ``config`` that refuses to replace existing output."""
-    simulator = config.simulator
-    control = simulator.control
-    output = control.output.model_copy(update={"overwrite_file": False})
-    control = control.model_copy(update={"output": output})
-    simulator = simulator.model_copy(update={"control": control})
-    return config.model_copy(update={"simulator": simulator})
 
 
 class TestNumerics:
@@ -77,8 +65,8 @@ class TestNumerics:
     )
     def test_final_state_matches_stop_rule(
         self,
-        flow_case: CaseFactory,
-        options: dict[str, object],
+        tmp_path: Path,
+        options: dict[str, Any],
         last_index: int,
         last_time: float,
         last_delta_t: float,
@@ -88,16 +76,16 @@ class TestNumerics:
         A transient run always ends at ``endTime``, shortening the last
         step when ``endTime`` is not a multiple of ``deltaT``.
         """
-        steps = list(Runner.from_config(flow_case(**options)).iterate())
+        steps = list(
+            Runner.from_config(build_flow_case(tmp_path, **options)).iterate()
+        )
         assert [step.index for step in steps] == list(range(1, last_index + 1))
         assert steps[-1].time == pytest.approx(last_time)
         assert steps[-1].delta_t == pytest.approx(last_delta_t)
 
-    def test_run_returns_last_iterated_step(
-        self, flow_case: CaseFactory
-    ) -> None:
+    def test_run_returns_last_iterated_step(self, tmp_path: Path) -> None:
         """``run`` and the last yielded state describe the same step."""
-        config = flow_case(end_time=2)
+        config = build_flow_case(tmp_path, end_time=2)
         last = Runner.from_config(config).run()
         assert last.index == 2
         assert last.time == pytest.approx(2.0)
@@ -106,18 +94,14 @@ class TestNumerics:
 class TestErrorHandling:
     """Output that already exists is protected before any mesh is built."""
 
-    def test_rerun_without_overwrite_is_rejected(
-        self, flow_case: CaseFactory
-    ) -> None:
-        config = _without_overwrite(flow_case())
+    def test_rerun_without_overwrite_is_rejected(self, tmp_path: Path) -> None:
+        config = build_flow_case(tmp_path, overwrite=False)
         Runner.from_config(config).run()
         with pytest.raises(FileExistsError, match="output already exists"):
             Runner.from_config(config)
 
-    def test_rerun_with_overwrite_succeeds(
-        self, flow_case: CaseFactory, tmp_path: Path
-    ) -> None:
-        config = flow_case()
+    def test_rerun_with_overwrite_succeeds(self, tmp_path: Path) -> None:
+        config = build_flow_case(tmp_path)
         Runner.from_config(config).run()
         assert (tmp_path / "out").is_dir()
         assert Runner.from_config(config).run().index == 1

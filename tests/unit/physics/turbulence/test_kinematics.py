@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
+from tests.helpers.grids import make_grid
+from tests.helpers.shear_flow import ShearFlow
 
 from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.boundary.correct import correct_boundary
@@ -21,9 +21,6 @@ from gridfoam.physics.turbulence._kinematics import (
     velocity_gradient,
 )
 from gridfoam.utils.dimensions import dimVelocity
-
-if TYPE_CHECKING:
-    from tests.unit.physics.turbulence.conftest import ShearFlow
 
 DTYPE = torch.float64
 
@@ -62,10 +59,9 @@ class TestNumerics:
         expected[:, 0, 1] = 2.0
         torch.testing.assert_close(gradient, expected)
 
-    def test_velocity_divergence_of_a_uniform_stretch_is_one(
-        self, fine_flow: ShearFlow
-    ) -> None:
+    def test_velocity_divergence_of_a_uniform_stretch_is_one(self) -> None:
         # U = (x, 0, 0) with exact wall values: div(phi) = 1 per volume.
+        fine_flow = ShearFlow(make_grid((8, 8, 1)))
         grid = fine_flow.grid
         data = torch.zeros(grid.num_cells, 3, dtype=DTYPE)
         data[:, 0] = grid.cell_centers[:, 0]

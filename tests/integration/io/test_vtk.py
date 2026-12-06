@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 import pyvista as pv
+from tests.helpers.cases import build_flow_case
 
 from gridfoam.io import (
     export_snapshots,
@@ -24,8 +25,6 @@ from gridfoam.io.paths import (
 from gridfoam.meta.config import GridfoamConfig, OutputConfig
 from gridfoam.meta.field_names import PHI, PRESSURE, VELOCITY
 from gridfoam.runner.runner import Runner
-
-type CaseFactory = Callable[..., GridfoamConfig]
 
 
 def _write_step(
@@ -60,9 +59,9 @@ class TestNumerics:
     """Snapshots become VTU/VTP datasets listed in PVD collections."""
 
     def test_cell_only_snapshot_exports_vtu_and_cell_collection(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
-        output, n_cells = _write_step(flow_case(), faces=False)
+        output, n_cells = _write_step(build_flow_case(tmp_path), faces=False)
         assert field_snapshot_path(output, 1).is_file()
         assert grid_snapshot_path(output, 0).is_file()
         cell_pvd, face_pvd = export_snapshots(output)
@@ -80,10 +79,10 @@ class TestNumerics:
         assert mesh.cell_data[PRESSURE].shape == (n_cells,)
 
     def test_face_field_adds_vtp_and_face_collection(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
         """A face field adds a VTP dataset and its own collection."""
-        output, _ = _write_step(flow_case(), faces=True)
+        output, _ = _write_step(build_flow_case(tmp_path), faces=True)
         cell_pvd, face_pvd = export_snapshots(output)
         assert face_pvd is not None
         assert face_pvd == faces_pvd_path(output)
@@ -100,9 +99,9 @@ class TestErrorHandling:
     """Invalid export requests leave the saved snapshots untouched."""
 
     def test_refuses_to_replace_vtk_without_overwrite(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
-        output, _ = _write_step(flow_case(), faces=False)
+        output, _ = _write_step(build_flow_case(tmp_path), faces=False)
         export_snapshots(output)
         with pytest.raises(FileExistsError):
             export_snapshots(output, overwrite=False)
@@ -117,12 +116,12 @@ class TestErrorHandling:
     )
     def test_rejects_invalid_face_geometry_before_writing(
         self,
-        flow_case: CaseFactory,
+        tmp_path: Path,
         shrink: float,
         offset: float,
         message: str,
     ) -> None:
-        output, _ = _write_step(flow_case(), faces=False)
+        output, _ = _write_step(build_flow_case(tmp_path), faces=False)
         with pytest.raises(ValueError, match=message):
             export_snapshots(output, shrink=shrink, offset=offset)
         assert not time_vtu_path(output, 1).exists()

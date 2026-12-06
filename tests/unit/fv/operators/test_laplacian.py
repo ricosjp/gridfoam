@@ -14,7 +14,11 @@ import math
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
-from tests.helpers.fields import interior_mask, linear_scalar_field
+from tests.helpers.fields import (
+    interior_mask,
+    is_empty_patch,
+    linear_scalar_field,
+)
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
@@ -52,9 +56,7 @@ def _quadratic_field(grid: AxisProjectedGrid) -> CellField:
     field = CellField(grid, data, dimless, name=field_name("T"))
     patches: dict[PatchName, DirichletBC | EmptyBC] = {}
     for name, blocks in grid.patches.items():
-        if not blocks:
-            continue
-        if all(block.Sf.abs().sum() == 0 for block in blocks):
+        if is_empty_patch(grid, name):
             patches[name] = EmptyBC()
             continue
         block = blocks[0]

@@ -11,11 +11,12 @@ full study.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
 import torch
+from tests.helpers.cases import build_flow_case
 from torch import Tensor
 
 from gridfoam.adjoint import IterationControl
@@ -27,13 +28,11 @@ from gridfoam.runner.flow_problem import (
     prepare_flow_problem,
 )
 
-type CaseFactory = Callable[..., GridfoamConfig]
-
 
 @pytest.fixture
-def problem(flow_case: CaseFactory) -> FlowProblem:
+def problem(tmp_path: Path) -> FlowProblem:
     """Laminar SIMPLE channel prepared once."""
-    return prepare_flow_problem(flow_case())
+    return prepare_flow_problem(build_flow_case(tmp_path))
 
 
 def _perturbed_velocity(problem: FlowProblem) -> torch.Tensor:
@@ -118,10 +117,12 @@ class TestNumerics:
         )
 
     def test_transient_solve_advances_time_by_delta_t(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
         """PISO steps from time zero with the configured fixed ``deltaT``."""
-        config = flow_case(algorithm="PISO", end_time=0.2, delta_t=0.1)
+        config = build_flow_case(
+            tmp_path, algorithm="PISO", end_time=0.2, delta_t=0.1
+        )
         result = prepare_flow_problem(config).solve(steps=2)
         assert result.iterations == 2
         assert result.time == pytest.approx(0.2)
@@ -148,15 +149,16 @@ class TestNumerics:
         assert result.convergence.converged
 
     def test_simple_gradient_matches_finite_differences(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
-        config = flow_case(resolution=(8, 8, 1), end_time=10)
+        config = build_flow_case(tmp_path, resolution=(8, 8, 1), end_time=10)
         assert _gradient_mismatch(config, steps=10) < _FD_TOLERANCE
 
     def test_piso_gradient_matches_finite_differences(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
-        config = flow_case(
+        config = build_flow_case(
+            tmp_path,
             algorithm="PISO",
             resolution=(8, 8, 1),
             end_time=0.25,
@@ -199,12 +201,12 @@ class TestErrorHandling:
     )
     def test_unsupported_case_is_rejected_at_preparation(
         self,
-        flow_case: CaseFactory,
-        options: dict[str, object],
+        tmp_path: Path,
+        options: dict[str, Any],
         message: str,
     ) -> None:
         with pytest.raises(NotImplementedError, match=message):
-            prepare_flow_problem(flow_case(**options))
+            prepare_flow_problem(build_flow_case(tmp_path, **options))
 
     @pytest.mark.parametrize(
         ("kwargs", "message"),
@@ -233,9 +235,11 @@ class TestErrorHandling:
             problem.solve(**kwargs)
 
     def test_convergence_control_on_transient_case_is_rejected(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
-        config = flow_case(algorithm="PISO", end_time=0.1, delta_t=0.1)
+        config = build_flow_case(
+            tmp_path, algorithm="PISO", end_time=0.1, delta_t=0.1
+        )
         problem = prepare_flow_problem(config)
         with pytest.raises(ValueError, match=r"requires a steady algorithm"):
             problem.solve(convergence=IterationControl())

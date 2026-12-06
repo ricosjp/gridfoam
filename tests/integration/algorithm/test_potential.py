@@ -10,10 +10,11 @@ equation loses nothing, so ``-writep`` converges to that pressure.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 import torch
+from tests.helpers.cases import build_flow_case
 from tests.helpers.fields import exact_patches
 from torch import Tensor
 
@@ -29,7 +30,6 @@ from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.operators.div import gauss_div
 from gridfoam.meta.config import (
     FvSchemesConfig,
-    GridfoamConfig,
     KrylovSolverConfig,
     PotentialFlowConfig,
 )
@@ -38,8 +38,6 @@ from gridfoam.meta.field_names import PRESSURE, VELOCITY, VELOCITY_POTENTIAL
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
 from gridfoam.utils.dimensions import dimVelocityPotential
-
-type CaseFactory = Callable[..., GridfoamConfig]
 
 SOURCE = (-1.0, -1.0)
 # Converged far below the discretisation error of the 8 and 16 cell grids.
@@ -115,9 +113,9 @@ def _mean_error(computed: Tensor, exact: Tensor) -> float:
 
 
 @pytest.fixture
-def case(flow_case: CaseFactory) -> Simulation:
+def case(tmp_path: Path) -> Simulation:
     """Prepared slip channel with uniform inflow and a fixed outlet ``p``."""
-    return Runner.from_config(flow_case()).prepare()
+    return Runner.from_config(build_flow_case(tmp_path)).prepare()
 
 
 class TestNumerics:
@@ -163,7 +161,7 @@ class TestNumerics:
         assert len(result.performances) >= 1
 
     def test_euler_pressure_converges_to_bernoulli_at_second_order(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
         """Halving the spacing cuts the mean ``U`` and ``p`` errors by ``4``.
 
@@ -173,7 +171,9 @@ class TestNumerics:
         """
         errors: dict[str, list[float]] = {"U": [], "p": []}
         for n in (8, 16):
-            case = Runner.from_config(flow_case(resolution=(n, n, 1))).prepare()
+            case = Runner.from_config(
+                build_flow_case(tmp_path, resolution=(n, n, 1))
+            ).prepare()
             result = _source_flow(case)
             centers = case.mesh.grid.cell_centers
             errors["U"].append(

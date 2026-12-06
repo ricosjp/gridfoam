@@ -111,6 +111,7 @@ def build_flow_case(
     motion: str = "static",
     mesh_path: Path | None = None,
     device: str = "cpu",
+    overwrite: bool = True,
 ) -> GridfoamConfig:
     """Build a laminar slip-channel case on ``directory``.
 
@@ -144,6 +145,8 @@ def build_flow_case(
         Immersed surface. ``None`` builds an empty channel.
     device : str, optional
         ``cpu`` or ``cuda``.
+    overwrite : bool, optional
+        ``output.overwrite_file``; ``False`` refuses to replace output.
 
     Returns
     -------
@@ -215,7 +218,7 @@ def build_flow_case(
                 "output": {
                     "output_dir": str(directory / "out"),
                     "base_name": "channel",
-                    "overwrite_file": True,
+                    "overwrite_file": overwrite,
                 },
             },
             "fvSchemes": {

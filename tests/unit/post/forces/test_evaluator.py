@@ -7,14 +7,15 @@ import math
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
+from tests.helpers.fields import uniform_patches
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import (
     DirichletBC,
-    EmptyBC,
     ZeroGradientBC,
 )
+from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
@@ -59,15 +60,8 @@ def _config(**overrides: object) -> ForceCoeffConfig:
     return ForceCoeffConfig.model_validate(data)
 
 
-def _conditions(grid: IGrid) -> dict[PatchName, EmptyBC | ZeroGradientBC]:
-    return {
-        name: (
-            EmptyBC()
-            if all(block.Sf.abs().sum() == 0 for block in blocks)
-            else ZeroGradientBC()
-        )
-        for name, blocks in grid.patches.items()
-    }
+def _conditions(grid: IGrid) -> dict[PatchName, BoundaryCondition]:
+    return uniform_patches(grid, ZeroGradientBC())
 
 
 def _pressure(
@@ -80,7 +74,7 @@ def _pressure(
 
 
 def _velocity(grid: IGrid) -> CellField:
-    conditions: dict[PatchName, EmptyBC | ZeroGradientBC | DirichletBC] = {}
+    conditions: dict[PatchName, BoundaryCondition] = {}
     for name, base in _conditions(grid).items():
         if name in (Patch.Y_MINUS, Patch.Y_PLUS):
             wall = 0.0 if name == Patch.Y_MINUS else 1.0

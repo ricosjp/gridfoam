@@ -22,7 +22,7 @@ from gridfoam.meta.config import FvSolutionConfig
 from gridfoam.post.regions import BoxRegion, region_mean
 
 if TYPE_CHECKING:
-    from tests.unit.adjoint.conftest import Cavity
+    from tests.helpers.cavity import Cavity
 
 DTYPE = torch.float64
 TIGHT = IterationControl(max_iterations=1000, atol=1e-11, rtol=1e-10)

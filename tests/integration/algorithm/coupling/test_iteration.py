@@ -7,6 +7,7 @@ from typing import override
 
 import pytest
 import torch
+from tests.helpers.turbulence import StubTurbulence
 
 from gridfoam.algorithm import CouplingState, StepTime
 from gridfoam.algorithm.coupling.corrector import (
@@ -30,7 +31,6 @@ from gridfoam.linalg.performance import (
     SolverPerformance,
 )
 from gridfoam.meta.field_names import PRESSURE, VELOCITY, FieldName
-from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
 from gridfoam.runner.simulation import Simulation
 
 
@@ -203,9 +203,9 @@ class TestNumerics:
     def test_with_turbulence_swaps_viscosity_and_model_only(
         self,
         iteration: CouplingIteration,
-        turbulence_model: ITurbulenceModel,
     ) -> None:
         """Momentum reads the new model's ``nuEff``; other stages are kept."""
+        turbulence_model = StubTurbulence()
         swapped = iteration.with_turbulence(turbulence_model)
         assert swapped.turbulence is turbulence_model
         assert isinstance(swapped.viscosity, TurbulentViscosity)

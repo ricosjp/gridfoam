@@ -14,7 +14,7 @@ from gridfoam.meta.field_names import FieldName
 from gridfoam.utils.dimensions import dimKinematicPressure, dimVolumetricFlux
 
 if TYPE_CHECKING:
-    from tests.unit.adjoint.conftest import Cavity
+    from tests.helpers.cavity import Cavity
 
 N_BLOCKS = 2 * 7 + 1
 
@@ -37,25 +37,23 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="share one grid"):
             FlowState(state.velocity, state.pressure, phi)
 
-    @pytest.mark.parametrize(
-        "which", ["velocity", "pressure", "phi"], ids=["U", "p", "phi"]
-    )
+    @pytest.mark.parametrize("position", [0, 1, 2], ids=["U", "p", "phi"])
     def test_wrong_component_shape_is_rejected(
-        self, cavity: Cavity, which: str
+        self, cavity: Cavity, position: int
     ) -> None:
         """``U`` must be a vector, ``p`` and ``phi`` scalars."""
         state = cavity.flow_state()
-        velocity, pressure, phi = state.velocity, state.pressure, state.phi
-        if which == "velocity":
-            velocity = state.pressure
-        elif which == "pressure":
-            pressure = state.velocity
-        else:
-            phi = FaceField.zeros(
-                cavity.grid, dimVolumetricFlux, (3,), name=FieldName("phi")
-            )
+        vector_flux = FaceField.zeros(
+            cavity.grid, dimVolumetricFlux, (3,), name=FieldName("phi")
+        )
+        velocity, pressure = state.velocity, state.pressure
+        arguments = [
+            (pressure, pressure, state.phi),
+            (velocity, velocity, state.phi),
+            (velocity, pressure, vector_flux),
+        ][position]
         with pytest.raises(ValueError, match="vector U and scalar"):
-            FlowState(velocity, pressure, phi)
+            FlowState(*arguments)
 
     @pytest.mark.parametrize("length", [0, 1, N_BLOCKS - 1, N_BLOCKS + 1])
     def test_with_tensors_rejects_a_wrong_block_count(

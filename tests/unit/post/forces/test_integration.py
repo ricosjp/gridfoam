@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
+from tests.helpers.fields import is_empty_patch, uniform_patches
 from tests.helpers.grids import immersed_plane_grid, make_grid
 from torch import Tensor
 
@@ -43,16 +44,9 @@ SCHEME = FvDiscretization(
 )
 
 
-def _is_empty(grid: IGrid, name: PatchName) -> bool:
-    return all(block.Sf.abs().sum() == 0 for block in grid.patches[name])
-
-
 def _pressure(grid: IGrid, values: Tensor) -> CellField:
     """Cell pressure whose boundary faces copy the adjacent cell."""
-    conditions = {
-        name: EmptyBC() if _is_empty(grid, name) else ZeroGradientBC()
-        for name in grid.patches
-    }
+    conditions = uniform_patches(grid, ZeroGradientBC())
     field = CellField(grid, values, dimKinematicPressure, name=PRESSURE)
     return correct_boundary(field.with_boundary_conditions(conditions))
 
@@ -66,10 +60,7 @@ def _ramp_pressure(grid: IGrid, slope: float = 1.0) -> CellField:
 
 
 def _rest(grid: IGrid) -> CellField:
-    conditions = {
-        name: EmptyBC() if _is_empty(grid, name) else ZeroGradientBC()
-        for name in grid.patches
-    }
+    conditions = uniform_patches(grid, ZeroGradientBC())
     field = CellField.zeros(
         grid, dimVelocity, (3,), name=VELOCITY, boundary_conditions=conditions
     )
@@ -80,7 +71,7 @@ def _shear(grid: IGrid, rate: float = SHEAR) -> CellField:
     """``U = (rate * y, 0, 0)`` with exact wall values on the y patches."""
     conditions: dict[PatchName, EmptyBC | ZeroGradientBC | DirichletBC] = {}
     for name in grid.patches:
-        if _is_empty(grid, name):
+        if is_empty_patch(grid, name):
             conditions[name] = EmptyBC()
         elif name in (Patch.Y_MINUS, Patch.Y_PLUS):
             wall = 0.0 if name == Patch.Y_MINUS else 1.0

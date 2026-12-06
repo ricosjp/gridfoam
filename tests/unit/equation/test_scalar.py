@@ -5,10 +5,11 @@ from __future__ import annotations
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
+from tests.helpers.fields import uniform_patches
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
-from gridfoam.boundary.conditions.basic import EmptyBC, ZeroGradientBC
+from gridfoam.boundary.conditions.basic import ZeroGradientBC
 from gridfoam.boundary.conditions.flow import InletOutletBC
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields.cell import CellField
@@ -18,7 +19,6 @@ from gridfoam.equation.context import TimeLevel
 from gridfoam.equation.scalar import ScalarTransportEquation
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.meta.config.fvschemes import FvSchemesConfig
-from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.config.user_defined_eq import (
     ConstantDiffusivity,
     ScalarTransportConfig,
@@ -61,14 +61,7 @@ def _uniform(grid: AxisProjectedGrid, value: float) -> CellField:
         (grid.num_cells,), value, dtype=grid.dtype, device=grid.device
     )
     field = CellField(grid, data, dimless, name=field_name("T"))
-    patches: dict[PatchName, ZeroGradientBC | EmptyBC] = {}
-    for name, blocks in grid.patches.items():
-        if not blocks:
-            continue
-        if all(block.Sf.abs().sum() == 0 for block in blocks):
-            patches[name] = EmptyBC()
-        else:
-            patches[name] = ZeroGradientBC()
+    patches = uniform_patches(grid, ZeroGradientBC())
     return correct_boundary(field.with_boundary_conditions(patches))
 
 

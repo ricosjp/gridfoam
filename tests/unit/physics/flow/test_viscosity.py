@@ -8,6 +8,7 @@ import pytest
 import torch
 from pydantic import TypeAdapter
 from tests.helpers.devices import assert_matches_cuda
+from tests.helpers.fields import is_empty_patch
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
@@ -310,8 +311,8 @@ class TestNumerics:
     def test_missing_gradient_is_computed_from_the_velocity(self) -> None:
         grid = make_grid()
         conditions: dict[PatchName, EmptyBC | ZeroGradientBC | DirichletBC] = {}
-        for name, blocks in grid.patches.items():
-            if all(block.Sf.abs().sum() == 0 for block in blocks):
+        for name in grid.patches:
+            if is_empty_patch(grid, name):
                 conditions[name] = EmptyBC()
             elif name in (Patch.Y_MINUS, Patch.Y_PLUS):
                 wall = 0.0 if name == Patch.Y_MINUS else 1.0

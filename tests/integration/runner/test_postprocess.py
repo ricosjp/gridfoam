@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import csv
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from tests.helpers.cases import build_flow_case
 
 from gridfoam.meta.config import GridfoamConfig, PostProcessingConfig
 from gridfoam.runner.runner import Runner
-
-type CaseFactory = Callable[..., GridfoamConfig]
 
 SOLVER_SUFFIXES = ("solver", "initial", "final", "iters", "converged")
 
@@ -56,13 +54,12 @@ class TestNumerics:
     )
     def test_solver_info_writes_selected_columns_each_step(
         self,
-        flow_case: CaseFactory,
         tmp_path: Path,
         reports: dict[str, object],
         columns: list[str],
     ) -> None:
         """Vector fields report one block of columns per component."""
-        config = _with_reports(flow_case(end_time=2), reports)
+        config = _with_reports(build_flow_case(tmp_path, end_time=2), reports)
         Runner.from_config(config).run()
         path = tmp_path / "out" / "solver_info.csv"
         with path.open(encoding="utf-8") as stream:
@@ -74,31 +71,32 @@ class TestNumerics:
             assert row["p_converged"] == "1"
 
     def test_continuity_error_rows_are_near_zero_each_step(
-        self, flow_case: CaseFactory, tmp_path: Path
+        self, tmp_path: Path
     ) -> None:
-        config = _with_reports(flow_case(end_time=2), {"continuityError": {}})
+        config = _with_reports(
+            build_flow_case(tmp_path, end_time=2), {"continuityError": {}}
+        )
         Runner.from_config(config).run()
         rows = _read(tmp_path / "out" / "continuity_error.csv")
         assert list(rows[0]) == ["time", "local", "global", "cumulative"]
         assert [float(row["time"]) for row in rows] == [1.0, 2.0]
         assert all(abs(float(row["local"])) < 1e-8 for row in rows)
 
-    def test_write_interval_keeps_final_step(
-        self, flow_case: CaseFactory, tmp_path: Path
-    ) -> None:
+    def test_write_interval_keeps_final_step(self, tmp_path: Path) -> None:
         """Every second step is written, and the last step always is."""
         config = _with_reports(
-            flow_case(end_time=3), {"solverInfo": {"writeInterval": 2}}
+            build_flow_case(tmp_path, end_time=3),
+            {"solverInfo": {"writeInterval": 2}},
         )
         Runner.from_config(config).run()
         rows = _read(tmp_path / "out" / "solver_info.csv")
         assert [float(row["time"]) for row in rows] == [2.0, 3.0]
 
-    def test_final_state_carries_continuity_error(
-        self, flow_case: CaseFactory
-    ) -> None:
+    def test_final_state_carries_continuity_error(self, tmp_path: Path) -> None:
         """The final ``RunState`` carries the continuity diagnostic."""
-        config = _with_reports(flow_case(), {"continuityError": {}})
+        config = _with_reports(
+            build_flow_case(tmp_path), {"continuityError": {}}
+        )
         state = Runner.from_config(config).run()
         assert state.continuity is not None
         assert abs(state.continuity.local) < 1e-8
@@ -108,9 +106,11 @@ class TestErrorHandling:
     """Reports that cannot be built are rejected before the first step."""
 
     def test_unknown_solver_info_field_is_rejected_before_writing(
-        self, flow_case: CaseFactory, tmp_path: Path
+        self, tmp_path: Path
     ) -> None:
-        config = _with_reports(flow_case(), {"solverInfo": {"fields": ["T"]}})
+        config = _with_reports(
+            build_flow_case(tmp_path), {"solverInfo": {"fields": ["T"]}}
+        )
         with pytest.raises(ValueError, match="unknown field"):
             Runner.from_config(config).run()
         assert not (tmp_path / "out" / "solver_info.csv").exists()

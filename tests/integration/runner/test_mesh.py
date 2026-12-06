@@ -8,28 +8,25 @@ layer.  Snapshots of the merged mesh are tested in ``test_output.py``.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 import torch
-from tests.helpers.cases import refine_centre
+from tests.helpers.cases import build_flow_case, refine_centre
 
-from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.mesh import RefinementRegionConfig
 from gridfoam.runner.mesh import CaseMesh
 from gridfoam.runner.runner import Runner
-
-type CaseFactory = Callable[..., GridfoamConfig]
 
 
 class TestNumerics:
     """Mesh and solution of the collapsed case."""
 
     def test_refined_case_mesh_is_collapsed_to_one_layer(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
         mesh = CaseMesh.from_config(
-            refine_centre(flow_case(resolution=(8, 8, 1)))
+            refine_centre(build_flow_case(tmp_path, resolution=(8, 8, 1)))
         )
         grid = mesh.grid
         assert grid.collapse_map is not None
@@ -40,18 +37,20 @@ class TestNumerics:
             torch.full((grid.num_cells,), 0.05, dtype=grid.dtype),
         )
 
-    def test_uniform_channel_is_not_collapsed(
-        self, flow_case: CaseFactory
-    ) -> None:
-        mesh = CaseMesh.from_config(flow_case(resolution=(8, 8, 1)))
+    def test_uniform_channel_is_not_collapsed(self, tmp_path: Path) -> None:
+        mesh = CaseMesh.from_config(
+            build_flow_case(tmp_path, resolution=(8, 8, 1))
+        )
         assert mesh.grid.collapse_map is None
         assert mesh.grid.num_cells == 64
 
     def test_uniform_stream_stays_exact_on_collapsed_mesh(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
         """A uniform slip-channel stream is an exact discrete solution."""
-        config = refine_centre(flow_case(resolution=(8, 8, 1), end_time=3))
+        config = refine_centre(
+            build_flow_case(tmp_path, resolution=(8, 8, 1), end_time=3)
+        )
         state = Runner(config).run()
         expected = torch.tensor([1.0, 0.0, 0.0], dtype=torch.float64)
         torch.testing.assert_close(
@@ -66,9 +65,9 @@ class TestErrorHandling:
     """Unsupported refinement is rejected; first-order schemes warn."""
 
     def test_partial_thickness_refinement_is_rejected(
-        self, flow_case: CaseFactory
+        self, tmp_path: Path
     ) -> None:
-        config = flow_case(resolution=(8, 8, 1))
+        config = build_flow_case(tmp_path, resolution=(8, 8, 1))
         region = RefinementRegionConfig(
             min=(0.25, 0.25, 0.0), max=(0.75, 0.75, 0.02), level=2
         )
@@ -80,20 +79,22 @@ class TestErrorHandling:
 
     def test_uncorrected_schemes_on_refined_mesh_warn(
         self,
-        flow_case: CaseFactory,
+        tmp_path: Path,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         with caplog.at_level(logging.WARNING, logger="gridfoam.runner.mesh"):
-            CaseMesh.from_config(refine_centre(flow_case(resolution=(8, 8, 1))))
+            CaseMesh.from_config(
+                refine_centre(build_flow_case(tmp_path, resolution=(8, 8, 1)))
+            )
         assert "first-order" in caplog.text
         assert "laplacianSchemes.default" in caplog.text
 
     def test_corrected_schemes_on_refined_mesh_do_not_warn(
         self,
-        flow_case: CaseFactory,
+        tmp_path: Path,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        config = refine_centre(flow_case(resolution=(8, 8, 1)))
+        config = refine_centre(build_flow_case(tmp_path, resolution=(8, 8, 1)))
         schemes = config.simulator.fv_schemes.model_validate(
             {
                 **config.simulator.fv_schemes.model_dump(by_alias=True),
@@ -109,8 +110,10 @@ class TestErrorHandling:
         assert "first-order" not in caplog.text
 
     def test_uncorrected_schemes_on_uniform_mesh_do_not_warn(
-        self, flow_case: CaseFactory, caplog: pytest.LogCaptureFixture
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         with caplog.at_level(logging.WARNING, logger="gridfoam.runner.mesh"):
-            CaseMesh.from_config(flow_case(resolution=(8, 8, 1)))
+            CaseMesh.from_config(
+                build_flow_case(tmp_path, resolution=(8, 8, 1))
+            )
         assert "first-order" not in caplog.text

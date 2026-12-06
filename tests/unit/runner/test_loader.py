@@ -13,17 +13,7 @@ from gridfoam.io.paths import (
     snapshot_dir,
     snapshot_series_path,
 )
-from gridfoam.meta.config import GridfoamConfig
 from gridfoam.runner._loader import load_case
-
-
-def _protect(config: GridfoamConfig) -> GridfoamConfig:
-    output = config.simulator.control.output.model_copy(
-        update={"overwrite_file": False}
-    )
-    control = config.simulator.control.model_copy(update={"output": output})
-    simulator = config.simulator.model_copy(update={"control": control})
-    return config.model_copy(update={"simulator": simulator})
 
 
 def _touch(path: Path) -> None:
@@ -76,7 +66,7 @@ class TestErrorHandling:
         tmp_path: Path,
         locate: Callable[[object], Path],
     ) -> None:
-        config = _protect(build_flow_case(tmp_path))
+        config = build_flow_case(tmp_path, overwrite=False)
         _touch(locate(config.simulator.control.output))
         with pytest.raises(FileExistsError, match="output already exists"):
             load_case(config)
@@ -90,7 +80,7 @@ class TestNumerics:
         assert load_case(config) == config
 
     def test_empty_output_directory_is_accepted(self, tmp_path: Path) -> None:
-        config = _protect(build_flow_case(tmp_path))
+        config = build_flow_case(tmp_path, overwrite=False)
         assert load_case(config) == config
 
     def test_existing_output_is_ignored_when_overwriting(
@@ -104,7 +94,7 @@ class TestNumerics:
     def test_overwrite_check_ignores_other_base_names(
         self, tmp_path: Path
     ) -> None:
-        config = _protect(build_flow_case(tmp_path))
+        config = build_flow_case(tmp_path, overwrite=False)
         output = config.simulator.control.output
         _touch(output.output_dir / "other_000001.vtu")
         assert load_case(config) == config

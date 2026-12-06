@@ -6,20 +6,17 @@ save the merged mesh and its fields, not the Fluxel cells.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
 import pyvista as pv
-from tests.helpers.cases import refine_centre
+from tests.helpers.cases import build_flow_case, refine_centre
 
 from gridfoam.io.snapshot import read_field_snapshot
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import BoundaryKind
 from gridfoam.runner.mesh import CaseMesh
 from gridfoam.runner.runner import Runner
-
-type CaseFactory = Callable[..., GridfoamConfig]
 
 
 def _debug_faces(config: GridfoamConfig) -> GridfoamConfig:
@@ -35,10 +32,10 @@ def _debug_faces(config: GridfoamConfig) -> GridfoamConfig:
 class TestNumerics:
     """Saved cells and faces match the merged mesh."""
 
-    def test_snapshots_describe_the_merged_mesh(
-        self, flow_case: CaseFactory, tmp_path: Path
-    ) -> None:
-        config = refine_centre(flow_case(resolution=(8, 8, 1), end_time=1))
+    def test_snapshots_describe_the_merged_mesh(self, tmp_path: Path) -> None:
+        config = refine_centre(
+            build_flow_case(tmp_path, resolution=(8, 8, 1), end_time=1)
+        )
         Runner(config).run()
         out = tmp_path / "out"
         snapshots = sorted((out / "snapshots").glob("fields_*.npz"))
@@ -52,10 +49,12 @@ class TestNumerics:
         np.testing.assert_allclose(cells.cell_data["U"], velocity)
 
     def test_face_snapshots_follow_the_merged_faces(
-        self, flow_case: CaseFactory, tmp_path: Path
+        self, tmp_path: Path
     ) -> None:
         config = _debug_faces(
-            refine_centre(flow_case(resolution=(8, 8, 1), end_time=1))
+            refine_centre(
+                build_flow_case(tmp_path, resolution=(8, 8, 1), end_time=1)
+            )
         )
         mesh = CaseMesh.from_config(config)
         Runner(config).run()

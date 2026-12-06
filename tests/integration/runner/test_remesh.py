@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
 import torch
+from tests.helpers.cases import build_flow_case
 
 from gridfoam.algorithm import IFlowAlgorithm
 from gridfoam.boundary.conditions.basic import DirichletBC
@@ -17,16 +18,14 @@ from gridfoam.meta.field_names import PHI, VELOCITY
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
 
-type CaseFactory = Callable[..., GridfoamConfig]
-
 SHIFT = (0.1, 0.0, 0.0)
 
 
 @pytest.fixture
-def dynamic_config(flow_case: CaseFactory) -> GridfoamConfig:
+def dynamic_config(tmp_path: Path) -> GridfoamConfig:
     """Cubic dynamic channel without an immersed body."""
-    return flow_case(
-        motion="dynamic", resolution=(8, 8, 8), upper=(1.0, 1.0, 1.0)
+    return build_flow_case(
+        tmp_path, motion="dynamic", resolution=(8, 8, 8), upper=(1.0, 1.0, 1.0)
     )
 
 
@@ -127,10 +126,8 @@ class TestNumerics:
 class TestErrorHandling:
     """Remesh requests that the mesh cannot honour."""
 
-    def test_remesh_of_static_mesh_is_rejected(
-        self, flow_case: CaseFactory
-    ) -> None:
-        case = Runner.from_config(flow_case()).prepare()
+    def test_remesh_of_static_mesh_is_rejected(self, tmp_path: Path) -> None:
+        case = Runner.from_config(build_flow_case(tmp_path)).prepare()
         with pytest.raises(ValueError, match="dynamic"):
             case.remesh(translation=SHIFT)
 

@@ -11,13 +11,13 @@ study.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 import torch
-from tests.helpers.cases import run_perturbed
+from tests.helpers.cases import build_flow_case, run_perturbed
 from tests.helpers.devices import assert_case_matches_cuda
+from tests.helpers.turbulence import StubTurbulence
 from torch import Tensor
 
 from gridfoam.algorithm import Simple
@@ -26,12 +26,9 @@ from gridfoam.fv.operators.div import gauss_div
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.meta.field_names import VELOCITY
-from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
 from gridfoam.runner.state import RunState
-
-type CaseFactory = Callable[..., GridfoamConfig]
 
 LOOSE = {"p": 1e20, "U": 1e20}
 UNSATISFIABLE = {"p": -1.0}
@@ -207,7 +204,7 @@ class TestNumerics:
     )
     def test_residual_control_decides_when_the_run_stops(
         self,
-        flow_case: CaseFactory,
+        tmp_path: Path,
         residual: dict[str, float],
         n_steps: int,
         converged: bool,
@@ -219,23 +216,23 @@ class TestNumerics:
         """
         steps = list(
             Runner.from_config(
-                flow_case(residual=residual, end_time=2)
+                build_flow_case(tmp_path, residual=residual, end_time=2)
             ).iterate()
         )
         assert len(steps) == n_steps
         assert steps[-1].converged is converged
         assert [step.index for step in steps] == list(range(1, n_steps + 1))
 
-    def test_corrected_flux_is_divergence_free(
-        self, flow_case: CaseFactory
-    ) -> None:
+    def test_corrected_flux_is_divergence_free(self, tmp_path: Path) -> None:
         """Continuity holds to the pressure-solver tolerance.
 
         The flux is rebuilt from the unrelaxed pressure solution, so its
         divergence is limited only by the ``1e-8`` PCG tolerance, even
         from a start that is not solenoidal.
         """
-        steps = run_perturbed(flow_case(residual=LOOSE, end_time=2))
+        steps = run_perturbed(
+            build_flow_case(tmp_path, residual=LOOSE, end_time=2)
+        )
         state = steps[-1]
         divergence = gauss_div(state.phi.grid, state.phi)
         assert torch.isfinite(divergence).all()
@@ -253,12 +250,13 @@ class TestNumerics:
         assert math.log2(errors[0] / errors[1]) > 1.8
 
     def test_with_turbulence_keeps_the_driver_and_its_settings(
-        self, flow_case: CaseFactory, turbulence_model: ITurbulenceModel
+        self, tmp_path: Path
     ) -> None:
         """The iteration swap is checked in ``coupling/test_iteration.py``."""
-        config = flow_case()
+        config = build_flow_case(tmp_path)
         configured = Runner.from_config(config).prepare().algorithm
         assert isinstance(configured, Simple)
+        turbulence_model = StubTurbulence()
         swapped = configured.with_turbulence(turbulence_model)
         assert isinstance(swapped, Simple)
         assert swapped.iteration.turbulence is turbulence_model
@@ -266,7 +264,7 @@ class TestNumerics:
 
 
 @pytest.mark.gpu
-def test_cuda_matches_cpu(flow_case: CaseFactory) -> None:
+def test_cuda_matches_cpu(tmp_path: Path) -> None:
     """Final ``U`` and ``p`` of two SIMPLE iterations agree on CUDA.
 
     The linear solves are iterative (PCG and PBiCGStab, stopped at
@@ -277,7 +275,9 @@ def test_cuda_matches_cpu(flow_case: CaseFactory) -> None:
     """
 
     def final_flow(device: str) -> tuple[Tensor, Tensor]:
-        config = flow_case(residual=UNSATISFIABLE, end_time=2, device=device)
+        config = build_flow_case(
+            tmp_path, residual=UNSATISFIABLE, end_time=2, device=device
+        )
         final = run_perturbed(config)[-1]
         return final.velocity.data, final.pressure.data
 

@@ -29,6 +29,47 @@ from gridfoam.utils.dimensions import (
 )
 
 
+def is_empty_patch(grid: IGrid, name: PatchName) -> bool:
+    """Whether every block of patch ``name`` has zero area, as ``empty``.
+
+    Parameters
+    ----------
+    grid : IGrid
+        Grid that owns the patch.
+    name : PatchName
+        Patch looked up in ``grid.patches``.
+
+    Returns
+    -------
+    bool
+        ``True`` for a patch without area, such as a 2-D ``z`` side.
+    """
+    return all(block.Sf.abs().sum() == 0 for block in grid.patches[name])
+
+
+def uniform_patches(
+    grid: IGrid, condition: BoundaryCondition
+) -> dict[PatchName, BoundaryCondition]:
+    """``condition`` on every patch with area, ``empty`` on the others.
+
+    Parameters
+    ----------
+    grid : IGrid
+        Grid whose patches are named.
+    condition : BoundaryCondition
+        Condition shared by every patch with area.
+
+    Returns
+    -------
+    dict
+        Condition of every patch.
+    """
+    return {
+        name: EmptyBC() if is_empty_patch(grid, name) else condition
+        for name in grid.patches
+    }
+
+
 def linear_scalar_field(grid: IGrid, *, slope: float = 1.0) -> CellField:
     """Scalar ``slope * x`` with Dirichlet values on the domain boundary.
 
@@ -91,14 +132,7 @@ def uniform_velocity(
     vector = torch.tensor(value, dtype=grid.dtype, device=grid.device)
     data = vector.expand(grid.num_cells, 3).clone()
     field = CellField(grid, data, dimVelocity, name=field_name("U"))
-    patches: dict[PatchName, DirichletBC | EmptyBC] = {}
-    for name, blocks in grid.patches.items():
-        if not blocks:
-            continue
-        if all(block.Sf.abs().sum() == 0 for block in blocks):
-            patches[name] = EmptyBC()
-        else:
-            patches[name] = DirichletBC(vector)
+    patches = uniform_patches(grid, DirichletBC(vector))
     return correct_boundary(field.with_boundary_conditions(patches))
 
 
@@ -107,9 +141,7 @@ def _dirichlet_scalar(grid: IGrid, data: Tensor, *, name: str) -> CellField:
     field = CellField(grid, data, dimless, name=field_name(name))
     patches: dict[PatchName, DirichletBC | EmptyBC] = {}
     for name_key, blocks in grid.patches.items():
-        if not blocks:
-            continue
-        if all(block.Sf.abs().sum() == 0 for block in blocks):
+        if is_empty_patch(grid, name_key):
             patches[name_key] = EmptyBC()
             continue
         face_value = data[blocks[0].adj_cells]

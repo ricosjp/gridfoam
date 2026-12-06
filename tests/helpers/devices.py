@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-import pytest
 import torch
 from torch import Tensor
 
@@ -35,13 +34,11 @@ def assert_matches_cuda[T](
     **kwargs
         Keyword inputs passed through unchanged.
 
-    Raises
-    ------
-    pytest.skip.Exception
-        CUDA is not available.
+    Notes
+    -----
+    Call it only from a test marked ``gpu``; ``tests/conftest.py`` skips
+    those when CUDA is not available.
     """
-    if not torch.cuda.is_available():
-        pytest.skip("CUDA is not available")
     cpu = function(*_move(args, "cpu"), **kwargs)
     cuda = function(*_move(args, "cuda"), **kwargs)
     _assert_close(cuda, cpu, rtol=rtol, atol=atol)
@@ -63,22 +60,18 @@ def assert_case_matches_cuda[T](
     rtol, atol : float
         Relative and absolute tolerances; the caller records why.
 
-    Raises
-    ------
-    pytest.skip.Exception
-        CUDA is not available.
+    Notes
+    -----
+    Call it only from a test marked ``gpu``; ``tests/conftest.py`` skips
+    those when CUDA is not available.
     """
-    if not torch.cuda.is_available():
-        pytest.skip("CUDA is not available")
     _assert_close(run("cuda"), run("cpu"), rtol=rtol, atol=atol)
 
 
 def _move(values: Sequence[object], device: str) -> tuple[object, ...]:
     moved: list[object] = []
     for value in values:
-        if isinstance(value, Tensor):
-            moved.append(value.to(device))
-        elif hasattr(value, "to"):
+        if hasattr(value, "to"):
             moved.append(value.to(device))
         else:
             moved.append(value)

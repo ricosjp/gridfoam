@@ -1,10 +1,8 @@
-"""Stub turbulence model for the ``with_turbulence`` checks."""
+"""Turbulence model that is only swapped into an algorithm, never run."""
 
 from __future__ import annotations
 
 from typing import final, override
-
-import pytest
 
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.equation.context import SolvePass, TimeLevel
@@ -16,8 +14,8 @@ _STEADY = TimeLevel()
 
 
 @final
-class _StubTurbulence(ITurbulenceModel):
-    """Model that is only swapped in, never run."""
+class StubTurbulence(ITurbulenceModel):
+    """Model for checking that ``with_turbulence`` installs it."""
 
     @override
     def momentum_viscosity(
@@ -35,9 +33,3 @@ class _StubTurbulence(ITurbulenceModel):
         time: TimeLevel = _STEADY,
     ) -> TurbulenceState:
         return state
-
-
-@pytest.fixture
-def turbulence_model() -> ITurbulenceModel:
-    """Stub model for checking that ``with_turbulence`` installs it."""
-    return _StubTurbulence()

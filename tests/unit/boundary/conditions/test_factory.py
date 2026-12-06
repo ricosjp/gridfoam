@@ -130,24 +130,23 @@ class TestNumerics:
         assert condition.value.dtype == dtype
         assert condition.value.tolist() == [1.0, 2.0, 3.0]
 
-    @pytest.mark.parametrize(
-        ("value", "expected"),
-        [(None, None), ([0.0, 1.0, 0.0], [0.0, 1.0, 0.0])],
-    )
-    def test_pressure_inlet_outlet_tangential_velocity_is_optional(
-        self, value: list[float] | None, expected: list[float] | None
+    def test_pressure_inlet_outlet_without_value_has_no_tangential_velocity(
+        self,
     ) -> None:
-        entry: dict[str, object] = {"type": "pressureInletOutletVelocity"}
-        if value is not None:
-            entry["value"] = value
-        condition = _build(entry)
+        condition = _build({"type": "pressureInletOutletVelocity"})
+        assert isinstance(condition, PressureInletOutletVelocityBC)
+        assert condition.tangential_velocity is None
+
+    def test_pressure_inlet_outlet_value_is_the_tangential_velocity(
+        self,
+    ) -> None:
+        condition = _build(
+            {"type": "pressureInletOutletVelocity", "value": [0.0, 1.0, 0.0]}
+        )
         assert isinstance(condition, PressureInletOutletVelocityBC)
         tangential = condition.tangential_velocity
-        if expected is None:
-            assert tangential is None
-        else:
-            assert tangential is not None
-            assert tangential.tolist() == expected
+        assert tangential is not None
+        assert tangential.tolist() == [0.0, 1.0, 0.0]
 
     def test_total_pressure_reads_gamma(self) -> None:
         condition = _build(

@@ -25,7 +25,7 @@ from gridfoam.physics.turbulence.ras.k_omega_sst import (
 from gridfoam.physics.turbulence.state import TurbulenceState
 
 if TYPE_CHECKING:
-    from tests.unit.physics.turbulence.conftest import ShearFlow
+    from tests.helpers.shear_flow import ShearFlow
 
 DTYPE = torch.float64
 ADAPTER: TypeAdapter[TurbulenceConfig] = TypeAdapter(TurbulenceConfig)
