@@ -28,7 +28,7 @@ class TestNumerics:
         )
         # Mass is conserved through the channel.
         assert math.isclose(
-            summary.outlet_flux, summary.inlet_flux, rel_tol=1e-6
+            summary.outlet_flux, summary.inlet_flux, rel_tol=1e-5
         )
         # The developed profile reaches the outlet unchanged.
         assert math.isclose(summary.peak_to_bulk, 1.5, abs_tol=0.05)

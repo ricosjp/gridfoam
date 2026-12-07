@@ -171,6 +171,60 @@ class TestErrorHandling:
             )
 
 
+class TestCsrProduct:
+    """The CSR product used without autograd equals the scatter form."""
+
+    @staticmethod
+    def _system_with_isolated_cells() -> LduSystem:
+        """Unordered couplings; cell 5 has no face."""
+        generator = torch.Generator().manual_seed(1)
+        lower_addr = torch.tensor([2, 0, 1, 0, 3])
+        upper_addr = torch.tensor([3, 1, 2, 2, 4])
+        return LduSystem.from_couplings(
+            torch.rand(6, generator=generator, dtype=torch.float64) + 4.0,
+            lower_addr,
+            upper_addr,
+            -torch.rand(5, generator=generator, dtype=torch.float64),
+            -torch.rand(5, generator=generator, dtype=torch.float64),
+        )
+
+    @staticmethod
+    def _scatter_products(
+        system: LduSystem, psi: Tensor
+    ) -> tuple[Tensor, Tensor]:
+        """``amul`` and ``tmul`` through the differentiable scatter form."""
+        tracked = psi.clone().requires_grad_()
+        return system.amul(tracked).detach(), system.tmul(tracked).detach()
+
+    @pytest.mark.parametrize("skew", [0.0, 0.3])
+    def test_grid_system(self, skew: float) -> None:
+        grid = make_grid()
+        system = LduSystem.from_matrix(five_point_matrix(grid, skew=skew))
+        psi = torch.linspace(-1.0, 2.0, grid.num_cells, dtype=grid.dtype)
+        amul, tmul = self._scatter_products(system, psi)
+        torch.testing.assert_close(system.amul(psi), amul)
+        torch.testing.assert_close(system.tmul(psi), tmul)
+
+    def test_trailing_cells_without_faces(self) -> None:
+        """Rows past the last addressed cell are empty CSR rows."""
+        system = self._system_with_isolated_cells()
+        psi = torch.arange(1.0, 7.0, dtype=torch.float64)
+        amul, tmul = self._scatter_products(system, psi)
+        torch.testing.assert_close(system.amul(psi), amul)
+        torch.testing.assert_close(system.tmul(psi), tmul)
+        torch.testing.assert_close(system.amul(psi)[5], system.diag[5] * 6.0)
+
+    def test_coefficient_gradients_keep_the_scatter_form(self) -> None:
+        """``d(1^T A psi)/d upper = psi[upper_addr]``, as with index_add."""
+        base = self._system_with_isolated_cells()
+        upper = base.upper.clone().requires_grad_()
+        system = replace(base, upper=upper)
+        psi = torch.arange(1.0, 7.0, dtype=torch.float64)
+        system.amul(psi).sum().backward()
+        assert upper.grad is not None
+        torch.testing.assert_close(upper.grad, psi[system.upper_addr])
+
+
 def _products(grid: AxisProjectedGrid, psi: Tensor) -> tuple[Tensor, ...]:
     system = LduSystem.from_matrix(five_point_matrix(grid, skew=0.3))
     return system.amul(psi), system.tmul(psi), system.sum_a()

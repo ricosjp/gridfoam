@@ -5,6 +5,12 @@ index, then faces are grouped by the lower cell. ``amul`` therefore reads
 
 ``A[upper] += lower * psi[lower]``, ``A[lower] += upper * psi[upper]``.
 
+Without autograd, ``amul`` and ``tmul`` evaluate the same sums as one
+CSR sparse matrix-vector product. The CSR pattern is cached on the graph
+and the CSR values on the system, so a Krylov solve builds them once.
+When the coefficients or the unknown need gradients, the scatter form
+above is used so differentiation is unchanged.
+
 The off-diagonal graph is the single-sided internal faces. Immersed cuts
 are boundary sides: their diagonals arrive through ``internal_coeffs``
 and their stored ``upper`` / ``lower`` entries are ignored. The fine grid
@@ -14,6 +20,7 @@ owns the graph built with :meth:`LduSystem.from_couplings`.
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -48,6 +55,11 @@ class LduGraph:
     upper_addr: Int[Tensor, " Fs"]
 
     @cached_property
+    def csr(self) -> CsrPattern:
+        """Off-diagonal pattern in CSR row order, built once per graph."""
+        return CsrPattern.of(self.lower_addr, self.upper_addr)
+
+    @cached_property
     def forward_levels(self) -> tuple[Int[Tensor, " _"], ...]:
         """Faces of the forward substitution, one batch per wavefront.
 
@@ -73,6 +85,87 @@ class LduGraph:
         """
         level = _wavefront(self.upper_addr, self.lower_addr)
         return _batches(level[self.upper_addr])
+
+
+@dataclass(frozen=True)
+class CsrPattern:
+    """CSR rows of the off-diagonal entries of an :class:`LduGraph`.
+
+    Entry ``k`` of the concatenation ``[lower, upper]`` sits at row
+    ``[upper_addr, lower_addr][k]`` and column
+    ``[lower_addr, upper_addr][k]``. ``perm`` sorts those entries by row,
+    and stably, so each row keeps the face order.
+
+    Attributes
+    ----------
+    row_counts : torch.Tensor
+        Off-diagonal entries per row, up to the largest addressed cell.
+    col_indices : torch.Tensor
+        Column of each entry in CSR order, shape ``[2 Fs]``.
+    perm : torch.Tensor
+        Position in ``[lower, upper]`` of each CSR entry, shape ``[2 Fs]``.
+    """
+
+    row_counts: Int[Tensor, " _"]
+    col_indices: Int[Tensor, " Fs2"]
+    perm: Int[Tensor, " Fs2"]
+
+    @classmethod
+    def of(
+        cls, lower_addr: Int[Tensor, " Fs"], upper_addr: Int[Tensor, " Fs"]
+    ) -> CsrPattern:
+        """Sort the off-diagonal entries of one graph by row.
+
+        Parameters
+        ----------
+        lower_addr, upper_addr : torch.Tensor
+            Lower and upper cell of each face, shape ``[Fs]``.
+
+        Returns
+        -------
+        CsrPattern
+            Rows, columns and value permutation of the entries.
+        """
+        rows = torch.cat((upper_addr, lower_addr))
+        cols = torch.cat((lower_addr, upper_addr))
+        perm = torch.argsort(rows, stable=True)
+        return cls(torch.bincount(rows), cols[perm], perm)
+
+    def matrix(
+        self,
+        row_values: Float[Tensor, " Fs"],
+        col_values: Float[Tensor, " Fs"],
+        n_cells: int,
+    ) -> Float[Tensor, "C C"]:
+        """Sparse CSR matrix of the off-diagonal coefficients.
+
+        Parameters
+        ----------
+        row_values : torch.Tensor
+            Value at ``(upper_addr, lower_addr)`` of each face.
+        col_values : torch.Tensor
+            Value at ``(lower_addr, upper_addr)`` of each face.
+        n_cells : int
+            Number of rows and columns.
+
+        Returns
+        -------
+        Tensor
+            ``n_cells x n_cells`` sparse CSR matrix with zero diagonal.
+        """
+        counts = self.row_counts
+        crow = counts.new_zeros(n_cells + 1)
+        crow[1 : counts.shape[0] + 1] = torch.cumsum(counts, 0)
+        crow[counts.shape[0] + 1 :] = crow[counts.shape[0]]
+        values = torch.cat((row_values, col_values))[self.perm]
+        with warnings.catch_warnings():
+            # torch flags sparse CSR as beta; addmv on it is stable.
+            warnings.filterwarnings(
+                "ignore", message="Sparse CSR tensor support is in beta"
+            )
+            return torch.sparse_csr_tensor(
+                crow, self.col_indices, values, (n_cells, n_cells)
+            )
 
 
 def _wavefront(
@@ -321,6 +414,24 @@ class LduSystem:
         """Upper cell of each face."""
         return self.graph.upper_addr
 
+    @cached_property
+    def _off_diagonal(self) -> Float[Tensor, "C C"]:
+        """CSR off-diagonal part of ``A``, built on first use."""
+        return self.graph.csr.matrix(self.lower, self.upper, self.n_cells)
+
+    @cached_property
+    def _off_diagonal_transpose(self) -> Float[Tensor, "C C"]:
+        """CSR off-diagonal part of ``A`` transpose, built on first use."""
+        return self.graph.csr.matrix(self.upper, self.lower, self.n_cells)
+
+    def _scatter(self, psi: Float[Tensor, " C"]) -> bool:
+        """Whether a product keeps the differentiable scatter form."""
+        return torch.is_grad_enabled() and (
+            psi.requires_grad
+            or self.upper.requires_grad
+            or self.lower.requires_grad
+        )
+
     def amul(self, psi: Float[Tensor, " C"]) -> Float[Tensor, " C"]:
         """Return ``A psi`` without coupled boundary sides.
 
@@ -337,6 +448,8 @@ class LduSystem:
         result = self.diag * psi
         if self.n_faces == 0:
             return result
+        if not self._scatter(psi):
+            return torch.addmv(result, self._off_diagonal, psi)
         result = result.index_add(
             0, self.upper_addr, self.lower * psi[self.lower_addr]
         )
@@ -360,6 +473,8 @@ class LduSystem:
         result = self.diag * psi
         if self.n_faces == 0:
             return result
+        if not self._scatter(psi):
+            return torch.addmv(result, self._off_diagonal_transpose, psi)
         result = result.index_add(
             0, self.upper_addr, self.upper * psi[self.lower_addr]
         )
