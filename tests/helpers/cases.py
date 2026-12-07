@@ -112,8 +112,9 @@ def build_flow_case(
     mesh_path: Path | None = None,
     device: str = "cpu",
     overwrite: bool = True,
+    walls: str = "slip",
 ) -> GridfoamConfig:
-    """Build a laminar slip-channel case on ``directory``.
+    """Build a laminar channel case on ``directory``, slip walls by default.
 
     Parameters
     ----------
@@ -147,6 +148,8 @@ def build_flow_case(
         ``cpu`` or ``cuda``.
     overwrite : bool, optional
         ``output.overwrite_file``; ``False`` refuses to replace output.
+    walls : str, optional
+        Velocity condition on the y walls, ``slip`` or ``noSlip``.
 
     Returns
     -------
@@ -259,7 +262,7 @@ def build_flow_case(
                             "patches": ["domain:xPlus"],
                         },
                         "walls": {
-                            "type": "slip",
+                            "type": walls,
                             "patches": ["domain:yMinus", "domain:yPlus"],
                         },
                         "frontAndBack": {

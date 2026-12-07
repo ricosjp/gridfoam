@@ -11,6 +11,7 @@ full study.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -21,10 +22,15 @@ from torch import Tensor
 
 from gridfoam.adjoint import IterationControl
 from gridfoam.meta.config import GridfoamConfig
+from gridfoam.meta.config.post_process import PostProcessingConfig
+from gridfoam.meta.enums import DomainBoundaryPatch as Patch
+from gridfoam.meta.field_names import VELOCITY
 from gridfoam.post.regions import BoxRegion, region_mean
 from gridfoam.runner.flow_problem import (
     FlowConvergenceError,
+    FlowParameters,
     FlowProblem,
+    FlowResult,
     prepare_flow_problem,
 )
 
@@ -258,3 +264,253 @@ class TestErrorHandling:
         control = IterationControl(max_iterations=1, atol=1e-14, rtol=0.0)
         with pytest.raises(FlowConvergenceError, match="did not converge"):
             problem.solve(_perturbed_velocity(problem), convergence=control)
+
+
+def _wall_problem(tmp_path: Path) -> FlowProblem:
+    """No-slip channel whose steady state depends on nu and inflow."""
+    config = build_flow_case(tmp_path, resolution=(8, 8, 1), walls="noSlip")
+    return prepare_flow_problem(_tight(config))
+
+
+def _parameters(nu: Tensor, speed: Tensor) -> FlowParameters:
+    """Viscosity and a uniform inflow ``speed * (1, 0, 0)``."""
+    direction = torch.tensor([1.0, 0.0, 0.0], dtype=torch.float64)
+    return FlowParameters(
+        nu=nu, dirichlet={VELOCITY: {Patch.X_MINUS: speed * direction}}
+    )
+
+
+def _mean_pressure(result: FlowResult) -> Tensor:
+    return result.pressure.data.mean()
+
+
+_FORWARD = IterationControl(max_iterations=3000, atol=1e-12, rtol=0.0)
+_BACKWARD = IterationControl(max_iterations=3000, atol=1e-12, rtol=0.0)
+
+
+def _central(
+    objective: Callable[[Tensor], Tensor], value: float, step: float
+) -> float:
+    with torch.no_grad():
+        plus, minus = (
+            float(objective(torch.tensor(v, dtype=torch.float64)))
+            for v in (value + step, value - step)
+        )
+    return (plus - minus) / (2.0 * step)
+
+
+class TestParameters:
+    """Viscosity and boundary values bound into unrolled and adjoint solves."""
+
+    def test_case_values_as_parameters_change_nothing(
+        self, problem: FlowProblem
+    ) -> None:
+        start = _perturbed_velocity(problem)
+        reference = problem.solve(start, steps=3)
+        bound = problem.solve(
+            start,
+            parameters=_parameters(
+                torch.tensor(0.01, dtype=torch.float64),
+                torch.tensor(1.0, dtype=torch.float64),
+            ),
+            steps=3,
+        )
+        torch.testing.assert_close(bound.velocity.data, reference.velocity.data)
+        torch.testing.assert_close(bound.pressure.data, reference.pressure.data)
+
+    def test_layout_round_trip_keeps_names(self) -> None:
+        parameters = _parameters(
+            torch.tensor(0.1, dtype=torch.float64),
+            torch.tensor(2.0, dtype=torch.float64),
+        )
+        layout = parameters.layout()
+        restored = layout.unpack(layout.pack(parameters))
+        assert restored.layout() == layout
+        assert restored.nu is parameters.nu
+
+    @pytest.mark.parametrize("name", ["nu", "speed"])
+    def test_unrolled_parameter_gradient_matches_finite_differences(
+        self, tmp_path: Path, name: str
+    ) -> None:
+        problem = _wall_problem(tmp_path)
+
+        def objective(value: Tensor) -> Tensor:
+            nu = value if name == "nu" else torch.tensor(0.1, dtype=value.dtype)
+            speed = (
+                value if name == "speed" else torch.ones((), dtype=value.dtype)
+            )
+            result = problem.solve(parameters=_parameters(nu, speed), steps=10)
+            return _mean_pressure(result)
+
+        point = 0.1 if name == "nu" else 1.0
+        value = torch.tensor(point, dtype=torch.float64, requires_grad=True)
+        objective(value).backward()
+        assert value.grad is not None
+        central = _central(objective, point, 1e-5 * point)
+        assert abs(central) > 1e-6
+        assert abs(float(value.grad) - central) < _FD_TOLERANCE * abs(central)
+
+    def test_fixed_point_forward_matches_converged_unroll(
+        self, tmp_path: Path
+    ) -> None:
+        problem = _wall_problem(tmp_path)
+        parameters = _parameters(
+            torch.tensor(0.1, dtype=torch.float64),
+            torch.tensor(1.0, dtype=torch.float64),
+        )
+        with torch.no_grad():
+            unrolled = problem.solve(
+                parameters=parameters, convergence=_FORWARD
+            )
+            fixed = problem.solve_fixed_point(parameters, forward=_FORWARD)
+        assert fixed.convergence is not None and fixed.convergence.converged
+        assert fixed.adjoint is not None
+        assert fixed.iterations == unrolled.iterations
+        torch.testing.assert_close(fixed.velocity.data, unrolled.velocity.data)
+        torch.testing.assert_close(fixed.pressure.data, unrolled.pressure.data)
+
+    def test_fixed_point_gradient_matches_finite_differences(
+        self, tmp_path: Path
+    ) -> None:
+        problem = _wall_problem(tmp_path)
+
+        def objective(nu: Tensor, speed: Tensor) -> Tensor:
+            result = problem.solve_fixed_point(
+                _parameters(nu, speed), forward=_FORWARD, backward=_BACKWARD
+            )
+            return _mean_pressure(result)
+
+        nu = torch.tensor(0.1, dtype=torch.float64, requires_grad=True)
+        speed = torch.tensor(1.0, dtype=torch.float64, requires_grad=True)
+        objective(nu, speed).backward()
+        assert nu.grad is not None and speed.grad is not None
+        one = torch.ones((), dtype=torch.float64)
+        for grad, central in (
+            (nu.grad, _central(lambda v: objective(v, one), 0.1, 1e-6)),
+            (
+                speed.grad,
+                _central(lambda v: objective(0.1 * one, v), 1.0, 1e-5),
+            ),
+        ):
+            assert abs(central) > 1e-6
+            assert abs(float(grad) - central) < 1e-5 * abs(central)
+
+    def test_fixed_point_initial_velocity_gets_no_gradient(
+        self, tmp_path: Path
+    ) -> None:
+        problem = _wall_problem(tmp_path)
+        start = torch.zeros(problem.grid.num_cells, 3, dtype=torch.float64)
+        start[:, 0] = 1.0
+        start.requires_grad_()
+        nu = torch.tensor(0.1, dtype=torch.float64, requires_grad=True)
+        result = problem.solve_fixed_point(
+            _parameters(nu, torch.ones((), dtype=torch.float64)),
+            initial_velocity=start,
+            forward=_FORWARD,
+            backward=_BACKWARD,
+        )
+        _mean_pressure(result).backward()
+        assert start.grad is None
+        assert nu.grad is not None
+
+    @pytest.mark.parametrize(
+        ("parameters", "message"),
+        [
+            pytest.param(
+                FlowParameters(nu=torch.tensor(-1.0, dtype=torch.float64)),
+                "finite and positive",
+                id="negative-nu",
+            ),
+            pytest.param(
+                FlowParameters(nu=torch.ones(2, dtype=torch.float64)),
+                "scalar",
+                id="nonscalar-nu",
+            ),
+            pytest.param(
+                FlowParameters(
+                    dirichlet={
+                        VELOCITY: {
+                            Patch.X_PLUS: torch.zeros(3, dtype=torch.float64)
+                        }
+                    }
+                ),
+                "fixedValue",
+                id="not-fixed-value",
+            ),
+        ],
+    )
+    def test_invalid_parameters_are_rejected(
+        self, problem: FlowProblem, parameters: FlowParameters, message: str
+    ) -> None:
+        with pytest.raises(ValueError, match=message):
+            problem.solve(parameters=parameters, steps=1)
+
+    def test_fixed_point_on_transient_case_is_rejected(
+        self, tmp_path: Path
+    ) -> None:
+        config = build_flow_case(
+            tmp_path, algorithm="PISO", end_time=0.1, delta_t=0.1
+        )
+        problem = prepare_flow_problem(config)
+        with pytest.raises(ValueError, match="require SIMPLE"):
+            problem.solve_fixed_point(FlowParameters())
+
+    def test_parameters_equality_handles_vector_dirichlet(self) -> None:
+        direction = torch.tensor([1.0, 0.0, 0.0], dtype=torch.float64)
+        first = FlowParameters(dirichlet={VELOCITY: {Patch.X_MINUS: direction}})
+        second = FlowParameters(
+            dirichlet={VELOCITY: {Patch.X_MINUS: direction.clone()}}
+        )
+        assert first == first
+        assert first != second
+
+    def test_empty_dirichlet_field_entry_is_rejected(self) -> None:
+        with pytest.raises(ValueError, match="has no patches"):
+            FlowParameters(dirichlet={VELOCITY: {}})
+
+    def test_fixed_point_force_gradient_includes_direct_nu_dependence(
+        self, tmp_path: Path
+    ) -> None:
+        config = _tight(
+            build_flow_case(tmp_path, resolution=(8, 8, 1), walls="noSlip")
+        )
+        post = PostProcessingConfig.model_validate(
+            {
+                "forceCoeff": {
+                    "patches": ["domain:yMinus", "domain:yPlus"],
+                    "local_coord": {
+                        "drag_dir": [1.0, 0.0, 0.0],
+                        "lift_dir": [0.0, 1.0, 0.0],
+                        "center_of_rotation": [0.5, 0.5, 0.05],
+                    },
+                    "rho": 1.0,
+                    "magUInf": 1.0,
+                    "Aref": 1.0,
+                    "lRef": 1.0,
+                }
+            }
+        )
+        simulator = config.simulator.model_copy(
+            update={"post_processing": post}
+        )
+        problem = prepare_flow_problem(
+            config.model_copy(update={"simulator": simulator})
+        )
+        one = torch.ones((), dtype=torch.float64)
+
+        def drag(nu: Tensor) -> Tensor:
+            result = problem.solve_fixed_point(
+                _parameters(nu, one),
+                forward=_FORWARD,
+                backward=_BACKWARD,
+                evaluate_forces=True,
+            )
+            assert result.forces is not None
+            return result.forces.coefficients.Cd
+
+        nu = torch.tensor(0.1, dtype=torch.float64, requires_grad=True)
+        drag(nu).backward()
+        assert nu.grad is not None
+        central = _central(drag, 0.1, 1e-6)
+        assert abs(central) > 1e-6
+        assert abs(float(nu.grad) - central) < 1e-5 * abs(central)

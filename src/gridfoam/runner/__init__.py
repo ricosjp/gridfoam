@@ -12,6 +12,8 @@ scheduled output. YAML paths are relative to the working directory.
 
 from gridfoam.runner.flow_problem import (
     FlowConvergenceError,
+    FlowParameterLayout,
+    FlowParameters,
     FlowProblem,
     FlowResult,
     prepare_flow_problem,
@@ -32,6 +34,8 @@ from gridfoam.runner.time_control import TimeControl
 __all__ = [
     "CaseMesh",
     "FlowConvergenceError",
+    "FlowParameterLayout",
+    "FlowParameters",
     "FlowProblem",
     "FlowResult",
     "ICase",

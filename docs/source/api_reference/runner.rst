@@ -78,6 +78,8 @@ Flow results
    :template: autosummary/class.rst
 
    FlowProblem
+   FlowParameters
+   FlowParameterLayout
    FlowResult
    FlowConvergenceError
 

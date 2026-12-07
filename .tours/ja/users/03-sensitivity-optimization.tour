@@ -35,7 +35,7 @@
     },
     {
       "title": "ライブラリとしての入口",
-      "description": "`prepare_flow_problem` は格子とスキームを一度組みます。`solve` のたびに場とアルゴリズムを作り直します。スナップショットは書きません。\n\n`steps` か `convergence` のどちらか一方を渡します。`steps` は、場がすでに定常に見えてもその回数だけ更新します。`convergence` は SIMPLE 専用で、停止するまでに実行した更新を微分します。停止判定そのものは微分しません。YAML の `endTime` と `residualControl` は、このループを止めません。\n\n初期速度の形状は `(セル数, 3)` です。格子の dtype への変換は勾配を保持します。対応範囲は固定格子、層流 Stokes、Newton 流体、場は `U` と `p` です。熱と移動格子は `examples/_differentiable.py` を使います。",
+      "description": "`prepare_flow_problem` は格子とスキームを一度組みます。`solve` のたびに場とアルゴリズムを作り直します。スナップショットは書きません。\n\n`steps` か `convergence` のどちらか一方を渡します。`steps` は、場がすでに定常に見えてもその回数だけ更新します。`convergence` は SIMPLE 専用で、停止するまでに実行した更新を微分します。停止判定そのものは微分しません。YAML の `endTime` と `residualControl` は、このループを止めません。\n\n初期速度の形状は `(セル数, 3)` です。格子の dtype への変換は勾配を保持します。対応範囲は固定格子、層流 Stokes、Newton 流体、場は `U` と `p` です。熱と移動格子は `examples/_differentiable.py` を使います。\n\n`parameters=FlowParameters(nu=..., dirichlet=...)` で粘性と `fixedValue` の境界値を置き換えられ、勾配はそれらにも戻ります。`solve_fixed_point(parameters)` は SIMPLE を収束させ、定常解を不動点随伴で微分します。このとき初期速度は初期推定値としてだけ使います。",
       "file": "src/gridfoam/runner/flow_problem.py",
       "pattern": "Differentiate the executed updates"
     }
