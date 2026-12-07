@@ -106,7 +106,7 @@ class TurbulenceClosure[C: TurbulenceConfig]:
         config : TurbulenceConfig
             Configuration of this closure.
         context : SolverContext
-            Discretisation, solvers, term weights and time histories.
+            Discretisation, solvers and term weights.
 
         Returns
         -------

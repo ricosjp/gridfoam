@@ -157,7 +157,7 @@ class SpalartAllmarasTransport(ITurbulenceModel):
     config : SpalartAllmarasTurbulence
         Model coefficients.
     context : SolverContext
-        Discretisation, solvers, term weights and time histories.
+        Discretisation, solvers and term weights.
     updater : EddyViscosityUpdater
         ``nut`` refresh of the closure.
     """

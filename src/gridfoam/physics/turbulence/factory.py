@@ -24,7 +24,7 @@ def make_turbulence(
     model : TurbulenceConfig
         Incompressible turbulence model from the case.
     context : SolverContext
-        Discretisation, solvers, term weights and time histories.
+        Discretisation, solvers and term weights.
 
     Returns
     -------

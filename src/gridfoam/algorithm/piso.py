@@ -73,8 +73,7 @@ class Piso(IFlowAlgorithm):
         Parameters
         ----------
         context : SolverContext
-            Discretisation, solvers, term weights and the Crank-Nicolson
-            histories the caller keeps across steps.
+            Discretisation, solvers and term weights.
         config : PISOAlgorithm
             Pressure correctors, momentum predictor and the reference pressure.
         turbulence_model : TurbulenceConfig, optional

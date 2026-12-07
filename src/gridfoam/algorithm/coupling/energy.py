@@ -87,7 +87,7 @@ def solve_heat(
     radiation : RadiationState or None
         P1 state. Omitted radiation skips that solve.
     context : SolverContext
-        Discretisation, solvers, term weights and the temperature history.
+        Discretisation, solvers and term weights.
     time : StepTime
         Step widths; a steady driver passes ``dt=None``.
     solve_pass : SolvePass
@@ -142,7 +142,7 @@ class BoussinesqEnergy(ICoupledStage):
     Parameters
     ----------
     context : SolverContext
-        Discretisation, solvers, term weights and the temperature history.
+        Discretisation, solvers and term weights.
     heat : BoussinesqConfig
         Temperature-equation settings.
     radiation : RadiationConfig, optional

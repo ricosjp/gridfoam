@@ -131,8 +131,8 @@ def assemble_momentum(
         Velocity, whose boundaries are corrected before assembly, the
         convecting flux and the effective viscosity.
     context : SolverContext
-        Discretisation, relaxation, term weights under the fixed
-        ``MOMENTUM`` name and the momentum history.
+        Discretisation, relaxation and term weights under the fixed
+        ``MOMENTUM`` name.
     time : StepTime
         Step widths; ``dt=None`` omits the time derivative.
     solve_pass : SolvePass
@@ -185,8 +185,8 @@ def solve_momentum_predictor(
         Velocity, pressure, convecting flux and effective viscosity. The
         pressure gradient is a source of the predictor only.
     context : SolverContext
-        Discretisation, velocity solver and relaxation, term weights
-        under the fixed ``MOMENTUM`` name and the momentum history.
+        Discretisation, velocity solver, relaxation and term weights
+        under the fixed ``MOMENTUM`` name.
     time : StepTime
         Step widths; ``dt=None`` omits the time derivative.
     solve_pass : SolvePass
@@ -266,7 +266,7 @@ class MomentumAssembler(IMomentumPredictor):
     Parameters
     ----------
     context : SolverContext
-        Discretisation, relaxation, term weights and the momentum history.
+        Discretisation, relaxation and term weights.
     """
 
     def __init__(self, context: SolverContext) -> None:
@@ -289,7 +289,7 @@ class MomentumPredictor(IMomentumPredictor):
     Parameters
     ----------
     context : SolverContext
-        Discretisation, solvers, term weights and the momentum history.
+        Discretisation, solvers and term weights.
     heat : BoussinesqConfig, optional
         Buoyancy settings; ``None`` omits the body force.
     """

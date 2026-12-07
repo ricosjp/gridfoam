@@ -56,7 +56,7 @@ class TwoEquationTransport(ITurbulenceModel):
     second : ISecondEquation
         Closure-specific field, diffusivities and sources.
     context : SolverContext
-        Discretisation, solvers, term weights and time histories.
+        Discretisation, solvers and term weights.
     updater : EddyViscosityUpdater
         ``nut`` refresh of the closure.
     """

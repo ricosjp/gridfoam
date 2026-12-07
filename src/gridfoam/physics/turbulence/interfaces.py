@@ -34,9 +34,9 @@ _STEADY = TimeLevel()
 class ITurbulenceModel(ABC):
     """Momentum viscosity and the correction after the pressure equation.
 
-    The discretisation, linear solvers, operator weights and
-    Crank-Nicolson histories are fixed for a case and belong to the
-    implementation. Methods receive the evolving fields and the time step.
+    The discretisation, linear solvers and operator weights are fixed for
+    a case and belong to the implementation. Methods receive the evolving
+    fields and the time level, which carries the Crank-Nicolson histories.
     """
 
     @abstractmethod

@@ -87,8 +87,7 @@ class Pimple(IFlowAlgorithm):
         Parameters
         ----------
         context : SolverContext
-            Discretisation, solvers, term weights and the Crank-Nicolson
-            histories the caller keeps across steps.
+            Discretisation, solvers and term weights.
         config : PIMPLEAlgorithm
             Outer and pressure correctors, relaxation and residual control.
         turbulence_model : TurbulenceConfig, optional

@@ -163,7 +163,7 @@ class CouplingIteration:
 
         # The hook sees the corrected flow before turbulence changes it.
         if after_pressure is not None:
-            hooked = after_pressure.apply(state)
+            hooked = after_pressure.apply(state, solve_pass)
             state = hooked.state
             records.extend(hooked.records)
 
@@ -202,8 +202,7 @@ def coupling_iteration(
     Parameters
     ----------
     context : SolverContext
-        Discretisation, solvers, term weights and time histories. A
-        steady algorithm passes it without histories.
+        Discretisation, solvers and term weights.
     pressure : IPressureCorrector
         Pressure stage, which carries the algorithm-specific options.
     momentum_predictor : bool
@@ -250,7 +249,7 @@ def default_coupled_stages(
     Parameters
     ----------
     context : SolverContext
-        Discretisation, solvers, term weights and time histories.
+        Discretisation, solvers and term weights.
     heat : BoussinesqConfig or None
         Boussinesq settings; ``None`` means isothermal flow.
     radiation : RadiationConfig, optional
@@ -274,7 +273,7 @@ def make_turbulence_model(
     Parameters
     ----------
     context : SolverContext
-        Discretisation, solvers, term weights and time histories.
+        Discretisation, solvers and term weights.
     model : TurbulenceConfig or None
         Closure from the case.
 
