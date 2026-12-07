@@ -14,6 +14,7 @@ from abc import ABC, abstractmethod
 
 from gridfoam.algorithm.result import AlgorithmResult, StageResult
 from gridfoam.algorithm.state import CouplingState, StepTime
+from gridfoam.equation.context import SolvePass
 from gridfoam.meta.enums import SolverGradMode
 
 
@@ -25,13 +26,16 @@ class IAfterPressureCorrection(ABC):
     """
 
     @abstractmethod
-    def apply(self, state: CouplingState) -> StageResult:
+    def apply(self, state: CouplingState, solve_pass: SolvePass) -> StageResult:
         """Receive the flow immediately after the pressure correction.
 
         Parameters
         ----------
         state : CouplingState
             Fields after this correction. Turbulence is not yet corrected.
+        solve_pass : SolvePass
+            ``Final`` selection and differentiation of the pass that
+            produced ``state``; the hook's own solves follow it.
 
         Returns
         -------

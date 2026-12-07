@@ -121,6 +121,14 @@ class TestErrorHandling:
         with pytest.raises(RuntimeError, match="did not converge"):
             result.sum().backward()
 
+    def test_second_derivatives_raise(self) -> None:
+        """``create_graph`` would otherwise yield silent zero curvature."""
+        matrix = five_point_matrix(make_grid())
+        system, _, _, _, source = _leaves(matrix)
+        result = _forward(matrix, system, source)
+        with pytest.raises(NotImplementedError, match="first derivatives"):
+            torch.autograd.grad(result.sum(), source, create_graph=True)
+
 
 def _source_gradient(grid: AxisProjectedGrid) -> Tensor:
     matrix = five_point_matrix(grid, skew=0.3)

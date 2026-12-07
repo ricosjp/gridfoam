@@ -100,6 +100,12 @@ def _adjoint_vjp(
     ``dL/dupper = -lambda[lower] psi[upper]`` and
     ``dL/dlower = -lambda[upper] psi[lower]``.
     """
+    if torch.is_grad_enabled():
+        # The transposed solve runs without a graph, so ``create_graph``
+        # would return second derivatives that are silently zero.
+        raise NotImplementedError(
+            "linear-solve adjoints support first derivatives only"
+        )
     diag, upper, lower, lower_addr, upper_addr, solved = cast(
         tuple[Tensor, Tensor, Tensor, Tensor, Tensor, Tensor],
         ctx.saved_tensors,  # pyrefly: ignore [missing-attribute]

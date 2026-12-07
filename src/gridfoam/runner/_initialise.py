@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from gridfoam.algorithm import make_flow_algorithm, potential_flow
+from gridfoam.algorithm.factory import make_flow_algorithm
+from gridfoam.algorithm.potential import potential_flow
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.equation.context import SolverContext

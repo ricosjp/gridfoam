@@ -7,20 +7,13 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
-from gridfoam.adjoint import (
-    FlowState,
-    IterationControl,
-    IterationReport,
-    SimpleInputs,
-    SimpleProblem,
-    TensorState,
-)
-from gridfoam.algorithm import (
-    CouplingState,
-    Simple,
-    StepTime,
-    make_flow_algorithm,
-)
+from gridfoam.adjoint.flow_state import FlowState
+from gridfoam.adjoint.result import IterationControl, IterationReport
+from gridfoam.adjoint.simple import SimpleInputs, SimpleProblem
+from gridfoam.adjoint.state import TensorState
+from gridfoam.algorithm.factory import make_flow_algorithm
+from gridfoam.algorithm.simple import Simple
+from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.boundary.conditions.basic import ZeroGradientBC
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
@@ -44,7 +37,7 @@ from gridfoam.meta.enums import (
 )
 from gridfoam.meta.field_names import PRESSURE, VELOCITY
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
-from gridfoam.post.forces import ForceEvaluator, ForceResult
+from gridfoam.post.forces.evaluator import ForceEvaluator, ForceResult
 from gridfoam.runner._validation import CaseSource, read_config, validate_case
 from gridfoam.runner.fields import create_fields, initialise_flow
 from gridfoam.runner.mesh import CaseMesh

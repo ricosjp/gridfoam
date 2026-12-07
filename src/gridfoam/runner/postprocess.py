@@ -21,10 +21,14 @@ from gridfoam.meta.field_names import (
 )
 from gridfoam.physics.heat.buoyancy import absolute_pressure
 from gridfoam.post.csv_series import CsvSeries
-from gridfoam.post.diagnostics import DiagnosticsCollector
-from gridfoam.post.forces import ForceEvaluator, ForceResult
-from gridfoam.post.forces.evaluator import COEFFICIENT_COLUMNS
-from gridfoam.post.regions import IRegion, RegionEvaluator
+from gridfoam.post.diagnostics.collector import DiagnosticsCollector
+from gridfoam.post.forces.evaluator import (
+    COEFFICIENT_COLUMNS,
+    ForceEvaluator,
+    ForceResult,
+)
+from gridfoam.post.regions.evaluator import RegionEvaluator
+from gridfoam.post.regions.interfaces import IRegion
 from gridfoam.runner.interfaces import ICase
 from gridfoam.runner.state import RunState
 

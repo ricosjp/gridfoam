@@ -22,7 +22,7 @@ from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.field_names import PHI
-from gridfoam.post.regions import IRegion
+from gridfoam.post.regions.interfaces import IRegion
 from gridfoam.runner._initialise import start_models
 from gridfoam.runner._loader import load_case
 from gridfoam.runner._validation import CaseSource
@@ -30,7 +30,7 @@ from gridfoam.runner.fields import BoundaryOverrides, create_fields
 from gridfoam.runner.interfaces import ISnapshotWriter
 from gridfoam.runner.mesh import CaseMesh
 from gridfoam.runner.output import SnapshotWriter
-from gridfoam.runner.physics_modules import IPhysicsModule
+from gridfoam.runner.physics_modules.interfaces import IPhysicsModule
 from gridfoam.runner.postprocess import PostProcessor
 from gridfoam.runner.simulation import AlgorithmFactory, Simulation
 from gridfoam.runner.state import RunState

@@ -14,7 +14,7 @@ from types import MappingProxyType
 
 from torch import Tensor
 
-from gridfoam.algorithm import CouplingState
+from gridfoam.algorithm.state import CouplingState
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.equation.context import TimeHistory
 from gridfoam.linalg.performance import SolveRecords
@@ -28,8 +28,8 @@ from gridfoam.meta.field_names import (
     FieldName,
 )
 from gridfoam.physics.turbulence.state import TurbulenceState
-from gridfoam.post.diagnostics import ContinuityError
-from gridfoam.post.forces import ForceResult
+from gridfoam.post.diagnostics.collector import ContinuityError
+from gridfoam.post.forces.evaluator import ForceResult
 from gridfoam.runner.fields import initialise_flow
 
 

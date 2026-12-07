@@ -40,6 +40,7 @@ from gridfoam.algorithm import (
     IFlowAlgorithm,
     StepTime,
 )
+from gridfoam.equation.context import SolvePass
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import DomainBoundaryPatch, SolverGradMode
 from gridfoam.meta.field_names import PHI, PRESSURE, VELOCITY, field_name
@@ -68,7 +69,9 @@ class FrozenFlow(IFlowAlgorithm):
     ) -> AlgorithmResult:
         if after_pressure is None:
             return AlgorithmResult(state, (), converged=True, n_iterations=1)
-        result = after_pressure.apply(state)
+        # One pass per step, so it is also the final one.
+        solve_pass = SolvePass(final=True, grad_mode=grad_mode)
+        result = after_pressure.apply(state, solve_pass)
         return AlgorithmResult(
             result.state, result.records, converged=True, n_iterations=1
         )

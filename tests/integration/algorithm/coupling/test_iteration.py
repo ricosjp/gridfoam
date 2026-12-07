@@ -150,7 +150,9 @@ class TestNumerics:
         seen: list[float] = []
 
         class _Hook(IAfterPressureCorrection):
-            def apply(self, state: CouplingState) -> StageResult:
+            def apply(
+                self, state: CouplingState, solve_pass: SolvePass
+            ) -> StageResult:
                 divergence = gauss_div(state.phi.grid, state.phi)
                 seen.append(float(divergence.abs().max()))
                 return StageResult(state)
@@ -158,6 +160,23 @@ class TestNumerics:
         iteration.run(state, StepTime.steady(), after_pressure=_Hook())
         assert len(seen) == 1
         assert seen[0] < 1e-6
+
+    def test_after_pressure_hook_receives_the_solve_pass(
+        self, iteration: CouplingIteration, state: CouplingState
+    ) -> None:
+        """A final pass reaches the hook so its solves pick ``Final``."""
+        seen: list[SolvePass] = []
+
+        class _Hook(IAfterPressureCorrection):
+            def apply(
+                self, state: CouplingState, solve_pass: SolvePass
+            ) -> StageResult:
+                seen.append(solve_pass)
+                return StageResult(state)
+
+        final = SolvePass(final=True)
+        iteration.run(state, StepTime.steady(), final, after_pressure=_Hook())
+        assert seen == [final]
 
     def test_hook_records_follow_the_pressure_solve(
         self, iteration: CouplingIteration, state: CouplingState
@@ -168,7 +187,9 @@ class TestNumerics:
         )
 
         class _Hook(IAfterPressureCorrection):
-            def apply(self, state: CouplingState) -> StageResult:
+            def apply(
+                self, state: CouplingState, solve_pass: SolvePass
+            ) -> StageResult:
                 return StageResult(state, (extra,))
 
         result = iteration.run(state, StepTime.steady(), after_pressure=_Hook())
@@ -193,7 +214,9 @@ class TestNumerics:
         self, iteration: CouplingIteration, state: CouplingState
     ) -> None:
         class _Hook(IAfterPressureCorrection):
-            def apply(self, state: CouplingState) -> StageResult:
+            def apply(
+                self, state: CouplingState, solve_pass: SolvePass
+            ) -> StageResult:
                 extra = state.pressure.with_name(FieldName("s"))
                 return StageResult(state.with_fields({FieldName("s"): extra}))
 

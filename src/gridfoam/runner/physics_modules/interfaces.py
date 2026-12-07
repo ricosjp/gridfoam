@@ -61,7 +61,31 @@ class FieldRequirement:
         -------
         FieldRequirement
             Each check that either requirement asks for.
+
+        Raises
+        ------
+        ValueError
+            Both requirements set a ``dimension`` or a ``shape`` and the
+            two differ, so no field satisfies both.
         """
+        if (
+            self.dimension is not None
+            and other.dimension is not None
+            and not self.dimension == other.dimension
+        ):
+            raise ValueError(
+                "conflicting dimension requirements: "
+                f"{self.dimension.to_dict()} and {other.dimension.to_dict()}"
+            )
+        if (
+            self.shape is not None
+            and other.shape is not None
+            and self.shape != other.shape
+        ):
+            raise ValueError(
+                f"conflicting shape requirements: {self.shape} and "
+                f"{other.shape}"
+            )
         return FieldRequirement(
             self.dimension if other.dimension is None else other.dimension,
             self.shape if other.shape is None else other.shape,
@@ -154,7 +178,7 @@ class IPhysicsModule(ABC):
         Parameters
         ----------
         context : SolverContext
-            Discretisation, solvers, weights and histories of the case.
+            Discretisation, solvers and term weights of the case.
 
         Returns
         -------

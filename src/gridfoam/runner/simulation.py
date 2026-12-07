@@ -19,16 +19,15 @@ from typing import final, override
 
 import fluxel
 
-from gridfoam.algorithm import (
-    CouplingState,
+from gridfoam.algorithm.interfaces import (
     IAfterPressureCorrection,
     IFlowAlgorithm,
-    StepTime,
 )
 from gridfoam.algorithm.result import StageResult, residuals_met
+from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
-from gridfoam.equation.context import TimeHistory
+from gridfoam.equation.context import SolvePass, TimeHistory
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.linalg.interfaces import ISolverProvider
@@ -51,7 +50,8 @@ from gridfoam.runner._remesh import transfer_simulation
 from gridfoam.runner._validation import validate_modules
 from gridfoam.runner.fields import BoundaryOverrides, override_boundaries
 from gridfoam.runner.interfaces import ICase, IMeshBuilder
-from gridfoam.runner.physics_modules import IPhysicsModule, select_modules
+from gridfoam.runner.physics_modules.interfaces import IPhysicsModule
+from gridfoam.runner.physics_modules.selection import select_modules
 from gridfoam.runner.state import CaseState, RunState
 
 
@@ -85,11 +85,11 @@ class _AfterPressureEquations(IAfterPressureCorrection):
         self.dt = dt
 
     @override
-    def apply(self, state: CouplingState) -> StageResult:
+    def apply(self, state: CouplingState, solve_pass: SolvePass) -> StageResult:
         """Solve the equations on the corrected flow and return them."""
         view = self.base.with_coupling(state, self.pressure_name)
         stage = EquationStage.AFTER_PRESSURE
-        solved, records = self.equations.solve(view, stage, self.dt)
+        solved, records = self.equations.solve(view, stage, self.dt, solve_pass)
         unknowns = self.equations.unknowns(stage)
         return StageResult(
             state.with_fields({name: solved.fields[name] for name in unknowns}),

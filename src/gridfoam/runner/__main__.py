@@ -4,7 +4,7 @@ import argparse
 import logging
 from pathlib import Path
 
-from gridfoam.runner import Runner
+from gridfoam.runner.runner import Runner
 
 
 def main() -> None:

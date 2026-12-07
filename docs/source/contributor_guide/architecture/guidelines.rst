@@ -308,7 +308,8 @@ Some of these guidelines are checked mechanically; the rest rely on review.
      - Argument types and array shapes of every annotated call in the
        test suite. See :doc:`../development_setup`.
    * - ``tests/unit/test_architecture.py``
-     - Classes inherit only interfaces.
+     - Classes inherit only interfaces. Modules import names from their
+       owning module, not from a package ``__init__``.
    * - ``tests/unit/test_case_configs.py``
      - Every YAML case file outside ``src`` validates against the current
        configuration schema.
@@ -316,6 +317,6 @@ Some of these guidelines are checked mechanically; the rest rely on review.
      - Every CodeTour step points at an existing file, and its ``pattern``
        matches exactly once.
 
-Review checks the rest: the owning-module import rule and private modules,
-the placement of interfaces, their data and enumerations, where input is
-validated, and composition over inheritance outside ``src``.
+Review checks the rest: private modules, the placement of interfaces,
+their data and enumerations, where input is validated, and composition
+over inheritance outside ``src``.

@@ -15,7 +15,8 @@ from gridfoam.meta.field_names import (
     R_DELTA_T,
     FieldName,
 )
-from gridfoam.runner.physics_modules import IPhysicsModule, select_modules
+from gridfoam.runner.physics_modules.interfaces import IPhysicsModule
+from gridfoam.runner.physics_modules.selection import select_modules
 from gridfoam.utils.dimensions import (
     PhlowerDimensionTensor,
     assert_compatible,

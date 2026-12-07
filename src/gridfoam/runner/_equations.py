@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import final
 
-from gridfoam.equation.context import TimeLevel
+from gridfoam.equation.context import SolvePass, TimeLevel
 from gridfoam.equation.scalar import ScalarTransportEquation
 from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.interfaces import IDiscretization
@@ -20,6 +20,8 @@ from gridfoam.meta.config.user_defined_eq import (
 from gridfoam.meta.enums import EquationStage
 from gridfoam.meta.field_names import R_DELTA_T, FieldName, field_name
 from gridfoam.runner.state import CaseState
+
+_DEFAULT_PASS = SolvePass()
 
 
 @final
@@ -106,7 +108,11 @@ class UserEquations:
         return state
 
     def solve(
-        self, state: CaseState, stage: EquationStage, dt: float
+        self,
+        state: CaseState,
+        stage: EquationStage,
+        dt: float,
+        solve_pass: SolvePass = _DEFAULT_PASS,
     ) -> tuple[CaseState, SolveRecords]:
         """Solve the stage's scalar equations in YAML order.
 
@@ -121,6 +127,9 @@ class UserEquations:
             Slot inside the step.
         dt : float
             Width of this step.
+        solve_pass : SolvePass, optional
+            ``Final`` solver selection and differentiation of the
+            enclosing pass; the default is a non-final adjoint pass.
 
         Returns
         -------
@@ -140,7 +149,7 @@ class UserEquations:
                 state.history,
             )
             result = WeightedEquation(self._equation(state, spec)).solve(
-                state.fields[label], self.solution, time=time
+                state.fields[label], self.solution, solve_pass, time=time
             )
             state = state.with_fields({label: result.field})
             records.append(SolveRecord(result.field.name, result.performance))
