@@ -205,7 +205,7 @@ class PressureCorrector(IPressureCorrector):
     Parameters
     ----------
     context : SolverContext
-        Discretisation, pressure solver, relaxation and term weights.
+        Discretization, pressure solver, relaxation and term weights.
     algorithm : SIMPLEAlgorithm or PISOAlgorithm or PIMPLEAlgorithm
         Non-orthogonal correctors and the pressure reference.
     options : PressureOptions

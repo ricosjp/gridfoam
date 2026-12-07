@@ -5,7 +5,7 @@ constant pressure gradient ``G``.  The exact profile is
 
 ``u = n/(n+1) (G/k)^(1/n) (h^((n+1)/n) - |y-h|^((n+1)/n))``
 
-with ``h = 1/2``.  This is the channel check used for generalised
+with ``h = 1/2``.  This is the channel check used for generalized
 Newtonian models in commercial solvers and in rheology.
 
 Run from the repository root:
@@ -19,7 +19,7 @@ from pathlib import Path
 
 import torch
 from torch import Tensor
-from verifications.analytical._generalised_newtonian import (
+from verifications.analytical._generalized_newtonian import (
     GRADIENT,
     HALF,
     diagonal_pcg,

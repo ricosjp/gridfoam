@@ -22,7 +22,7 @@ from gridfoam.linalg.performance import (
     iteration_limit,
     magnitude,
     norm_factor,
-    normalised_residual,
+    normalized_residual,
 )
 from gridfoam.meta.enums import NormType
 
@@ -50,9 +50,9 @@ class TestNumerics:
         field = torch.tensor([3.0, -4.0, 0.0], dtype=torch.float64)
         assert magnitude(field, norm) == pytest.approx(expected)
 
-    def test_normalised_residual_divides_by_factor(self) -> None:
+    def test_normalized_residual_divides_by_factor(self) -> None:
         residual = torch.tensor([1.0, -1.0], dtype=torch.float64)
-        assert normalised_residual(
+        assert normalized_residual(
             residual, 4.0, NormType.L_1
         ) == pytest.approx(0.5)
 
@@ -111,7 +111,7 @@ class TestNumerics:
         ("max_iter", "min_iter", "expected"),
         [(0, 0, 1), (10, 0, 10), (3, 7, 7), (0, 2, 2)],
     )
-    def test_iteration_limit_honours_min_iter_and_runs_once(
+    def test_iteration_limit_honors_min_iter_and_runs_once(
         self, max_iter: int, min_iter: int, expected: int
     ) -> None:
         assert iteration_limit(max_iter, min_iter) == expected

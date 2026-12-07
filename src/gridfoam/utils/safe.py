@@ -1,4 +1,4 @@
-"""Division and normalisation that stay finite at zero."""
+"""Division and normalization that stay finite at zero."""
 
 from __future__ import annotations
 

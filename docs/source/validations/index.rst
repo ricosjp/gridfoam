@@ -9,7 +9,7 @@ here can come from a model, such as a turbulence closure, or from a setup
 that differs from the reference, as well as from the numerics; the
 verifications are meant to rule out the numerics first.
 
-How the pages are organised
+How the pages are organized
 ---------------------------
 
 Every page has the same parts as a verification page (see
@@ -41,7 +41,7 @@ Laminar flow
      - Reference
      - Result
    * - :doc:`flow/ghia_cavity`
-     - Ghia, Ghia & Shin (1982), centreline velocities
+     - Ghia, Ghia & Shin (1982), centerline velocities
      - Mean gap 0.001 (:math:`u`) and 0.003 (:math:`v`) on
        :math:`41\times41`
    * - :doc:`flow/ghia_re1000`

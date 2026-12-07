@@ -326,7 +326,7 @@ def _wall_shear(
         stress = float(loads.viscous_force[0]) / area
         # Fluxel puts the owner on the minus side, so the neighbour side
         # of the lower wall faces the channel, even for a cell whose
-        # centre lies on the wall.
+        # center lies on the wall.
         if side.side is FaceSide.NEIGHBOUR:
             channel += stress
         else:
@@ -575,7 +575,7 @@ def _plot(
         linewidth=1.5,
         label="both sides, total",
     )
-    axis.axhline(0.0, color="grey", linewidth=0.8)
+    axis.axhline(0.0, color="gray", linewidth=0.8)
     axis.set_xlabel("wall offset theta (cell widths)")
     axis.set_ylabel("error")
     axis.set_title(f"Offset sweep, {_SWEEP_CELLS} cells across")
@@ -608,7 +608,7 @@ def _guides(axis: plt.Axes, sizes: np.ndarray, top: float) -> None:
         axis.loglog(
             sizes,
             top * (sizes / sizes[0]) ** order,
-            color="grey",
+            color="gray",
             linestyle=style,
             linewidth=1.0,
             label=f"slope {order}",

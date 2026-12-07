@@ -225,7 +225,7 @@ def _plot(results: dict[str, list[tuple[float, float]]]) -> None:
             axis.loglog(
                 sizes,
                 top * 1.4 * (sizes / sizes[0]) ** order,
-                color="grey",
+                color="gray",
                 linestyle=style,
                 linewidth=1.0,
                 label=f"slope {order}",

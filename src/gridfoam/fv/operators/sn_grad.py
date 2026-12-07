@@ -4,7 +4,7 @@ On this grid the owner--neighbour line is orthogonal except at 2:1
 hanging faces.  ``orthogonal`` uses ``1/|C_N - C_O|``.  ``uncorrected``
 uses ``1/|n · d|``.  ``corrected`` adds the hanging-face correction.
 ``limited`` scales that correction by the OpenFOAM coefficient in
-``[0, 1]``.  Boundary faces use the linearisation stored by
+``[0, 1]``.  Boundary faces use the linearization stored by
 ``correct_boundary``.
 """
 
@@ -38,7 +38,7 @@ def internal_delta(grid: IGrid, scheme: SnGradScheme) -> Float[Tensor, " Fs"]:
     Parameters
     ----------
     grid : IGrid
-        Grid supplying cell centres and the stored delta coefficients.
+        Grid supplying cell centers and the stored delta coefficients.
     scheme : SnGradScheme
         Surface-normal scheme that selects the coefficient.
 
@@ -185,7 +185,7 @@ def _boundary_sn_grad(field: CellField) -> FaceField:
         result = result.with_boundary_side(
             kind,
             side,
-            _linearised_sn_grad(
+            _linearized_sn_grad(
                 psi,
                 cells,
                 corrected.gradient_internal.boundary_side(kind, side),
@@ -195,7 +195,7 @@ def _boundary_sn_grad(field: CellField) -> FaceField:
     return result
 
 
-def _linearised_sn_grad(
+def _linearized_sn_grad(
     psi: Float[Tensor, " C *s"],
     cells: Int[Tensor, " Fb"],
     internal: Float[Tensor, " Fb *s"],

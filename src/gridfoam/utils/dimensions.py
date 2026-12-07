@@ -68,7 +68,7 @@ def to_dimensions(value: object) -> PhlowerDimensionTensor:
     Raises
     ------
     TypeError, ValueError
-        Unrecognised input or invalid exponents.
+        Unrecognized input or invalid exponents.
     """
     if isinstance(value, PhlowerDimensionTensor):
         return value

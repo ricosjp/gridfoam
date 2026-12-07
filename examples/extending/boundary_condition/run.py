@@ -69,7 +69,7 @@ class ParabolicInlet(LocalBoundaryCondition):
     Parameters
     ----------
     u_max : float
-        Centreline speed.
+        Centerline speed.
     lower, upper : float
         ``y`` of the two walls.
     """
@@ -160,7 +160,7 @@ def run(
     steps : int, optional
         Largest number of SIMPLE iterations.
     u_max : float, optional
-        Centreline speed of the inlet profile.
+        Centerline speed of the inlet profile.
 
     Returns
     -------

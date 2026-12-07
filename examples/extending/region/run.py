@@ -2,7 +2,7 @@
 
 Interface
     ``IRegion`` (post layer): ``select(grid)`` returns the
-    ``CellSelection`` of cells whose centres lie in the shape.
+    ``CellSelection`` of cells whose centers lie in the shape.
 Where it plugs in
     ``Runner.from_config(config, regions={"core": region})`` names the
     region for the YAML ``regionStatistics`` block, whose queries may
@@ -12,7 +12,7 @@ Where it plugs in
     ``region_mean`` and friends also take ``region.select(grid)``
     directly.
 What it computes
-    A cylinder along ``z`` through the centre of the lid-driven cavity:
+    A cylinder along ``z`` through the center of the lid-driven cavity:
     its selected volume against ``pi r^2 h``, the mean of the ``x``
     coordinate, and the mean speed inside it after each step.
 
@@ -38,14 +38,14 @@ from gridfoam.meta.field_names import PRESSURE
 from gridfoam.post.regions import CellSelection, IRegion, region_mean
 from gridfoam.runner import CaseMesh, Runner
 
-_CENTRE: Float3 = (0.05, 0.05, 0.0)
+_CENTER: Float3 = (0.05, 0.05, 0.0)
 _DEPTH = 0.01
 
 
 @final
 @dataclass(frozen=True)
 class CylinderRegion(IRegion):
-    """Infinite circular cylinder, selected by cell centres.
+    """Infinite circular cylinder, selected by cell centers.
 
     Attributes
     ----------
@@ -54,7 +54,7 @@ class CylinderRegion(IRegion):
     axis : Float3
         Axis direction, not necessarily of unit length.
     radius : float
-        Radius; centres on the surface are included.
+        Radius; centers on the surface are included.
     """
 
     point: Float3
@@ -66,12 +66,12 @@ class CylinderRegion(IRegion):
             raise ValueError("cylinder needs a positive radius and an axis")
 
     def distance(self, grid: IGrid) -> torch.Tensor:
-        """Return the distance of each cell centre from the axis.
+        """Return the distance of each cell center from the axis.
 
         Parameters
         ----------
         grid : IGrid
-            Grid whose cell centres are measured.
+            Grid whose cell centers are measured.
 
         Returns
         -------
@@ -100,7 +100,7 @@ class Summary:
     exact_volume : float
         ``pi r^2`` times the cavity depth.
     largest_distance : float
-        Largest axis distance of a selected cell centre.
+        Largest axis distance of a selected cell center.
     mean_x : float
         Volume mean of the ``x`` coordinate over the selection.
     mean_speeds : tuple of float
@@ -197,7 +197,7 @@ def run(
     Summary
         Selected volume, geometric checks and the mean speeds.
     """
-    region = CylinderRegion(_CENTRE, (0.0, 0.0, 1.0), radius)
+    region = CylinderRegion(_CENTER, (0.0, 0.0, 1.0), radius)
     config = region_config(output_dir, resolution=resolution, steps=steps)
     runner = Runner.from_config(config, regions={"core": region})
     case = runner.prepare()

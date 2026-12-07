@@ -5,7 +5,7 @@ uniform stream ``U = 1`` with ``nu = 1e-6``, so ``Re_x`` reaches ``2e6``
 at the outlet.  The plate is the floor of the domain (wall functions on
 an immersed wall are checked in ``verifications/consistency/wall_offset``);
 the top is a slip surface 0.5 above it.  The near-wall cells
-are refined so that the first cell centre sits near ``y+ = 60``, inside
+are refined so that the first cell center sits near ``y+ = 60``, inside
 the log layer where the wall functions (``nutkWallFunction``,
 ``omegaWallFunction``, ``kqRWallFunction``) apply.  The inflow carries
 5 % turbulence with an eddy-viscosity ratio of 100 so that the layer is
@@ -320,14 +320,14 @@ def _plot(
     axis.plot(
         line,
         _schlichting(line),
-        color="grey",
+        color="gray",
         linestyle="--",
         label="1/7-power law",
     )
     axis.plot(
         reynolds, friction, marker="o", linestyle="none", label="kOmegaSST"
     )
-    axis.axvspan(*_RANGE, color="grey", alpha=0.1)
+    axis.axvspan(*_RANGE, color="gray", alpha=0.1)
     axis.set_xscale("log")
     axis.set_xlabel("Re_x")
     axis.set_ylabel("Cf")

@@ -48,7 +48,7 @@ class TestErrorHandling:
     def test_cell_limited_coefficient_outside_unit_interval_raises(
         self,
     ) -> None:
-        """A recognised limiter with a bad coefficient is not 'unknown'."""
+        """A recognized limiter with a bad coefficient is not 'unknown'."""
         with pytest.raises(ValueError, match="in \\[0, 1\\]"):
             parse_grad(("cellLimited", "Gauss", "linear", "1.5"), "grad")
 
@@ -113,7 +113,7 @@ class TestNumerics:
     @pytest.mark.parametrize(
         "name", ["Euler", "backward", "steadyState", "localEuler"]
     )
-    def test_standalone_ddt_has_unit_off_centre_coefficient(
+    def test_standalone_ddt_has_unit_off_center_coefficient(
         self, name: str
     ) -> None:
         parsed = parse_ddt((name,), "ddt")

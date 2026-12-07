@@ -124,7 +124,7 @@ class Simulation(ICase):
     algorithm : IFlowAlgorithm or None
         Pressure–velocity driver; ``None`` for an equations-only case.
     modules : tuple of IPhysicsModule
-        Physical models the case enables, in initialisation order.
+        Physical models the case enables, in initialization order.
     algorithm_factory : AlgorithmFactory or None
         Builds ``algorithm`` in place of the configured one, at startup
         and after every remesh.
@@ -441,7 +441,7 @@ class Simulation(ICase):
 
 
 type AlgorithmFactory = Callable[[Simulation], IFlowAlgorithm]
-"""Build the flow algorithm of an initialised case.
+"""Build the flow algorithm of an initialized case.
 
 It receives the case on its current grid, with the configured algorithm
 in ``algorithm``, and returns the algorithm to run instead.

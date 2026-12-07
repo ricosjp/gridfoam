@@ -40,7 +40,7 @@ from gridfoam.runner.simulation import Simulation
 from gridfoam.utils.dimensions import dimVelocityPotential
 
 SOURCE = (-1.0, -1.0)
-# Converged far below the discretisation error of the 8 and 16 cell grids.
+# Converged far below the discretization error of the 8 and 16 cell grids.
 TIGHT_PCG = KrylovSolverConfig.model_validate(
     {
         "solver": "PCG",

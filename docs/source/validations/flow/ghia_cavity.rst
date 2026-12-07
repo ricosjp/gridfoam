@@ -8,23 +8,23 @@ Purpose
 -------
 
 Benchmark the steady laminar incompressible solver on the classic
-lid-driven cavity against the centreline tables of Ghia, Ghia and Shin
+lid-driven cavity against the centerline tables of Ghia, Ghia and Shin
 (1982).
 
 Benchmark origin
 ----------------
 
-Ghia, Ghia and Shin (1982) published fine-mesh centreline velocities for
+Ghia, Ghia and Shin (1982) published fine-mesh centerline velocities for
 the lid-driven square cavity, including the secondary corner eddies on
 which earlier fields disagreed.  This page uses the :math:`Re = 100`
-columns of their Table I (:math:`u` on the vertical centreline) and
-Table II (:math:`v` on the horizontal centreline).
+columns of their Table I (:math:`u` on the vertical centerline) and
+Table II (:math:`v` on the horizontal centerline).
 
 Method
 ------
 
 .. figure:: /_static/validations/flow_ghia_cavity.svg
-   :alt: Lid-driven square cavity with clockwise circulation and two centreline sampling cuts.
+   :alt: Lid-driven square cavity with clockwise circulation and two centerline sampling cuts.
    :align: center
    :width: 65%
 
@@ -35,7 +35,7 @@ Method
 A unit square has a moving lid of speed 1 and no-slip on the other
 walls.  With :math:`\nu = 0.01` the Reynolds number is
 :math:`Re = 100`.  Steady SIMPLE on a :math:`41\times 41` mesh compares
-the vertical and horizontal centreline samples with Tables I and II.
+the vertical and horizontal centerline samples with Tables I and II.
 Ghia's mesh for this Reynolds number is :math:`129\times 129`.  The run
 must reach its residual control (about 270 iterations), and the mean
 absolute gap to the tabulated points must stay below :math:`0.008` for
@@ -45,13 +45,13 @@ both components.  That is about three times the converged gap; a run at
 Results
 -------
 
-.. figure:: /_static/validations/flow/ghia_cavity/centrelines.png
-   :alt: Ghia cavity Re 100 centreline velocities
+.. figure:: /_static/validations/flow/ghia_cavity/centerlines.png
+   :alt: Ghia cavity Re 100 centerline velocities
    :align: center
    :width: 95%
 
-   Left: :math:`u(y)` on the vertical centreline.  Right: :math:`v(x)`
-   on the horizontal centreline.  Markers are Ghia's tabulated points.
+   Left: :math:`u(y)` on the vertical centerline.  Right: :math:`v(x)`
+   on the horizontal centerline.  Markers are Ghia's tabulated points.
 
 How to read the figure
   The left panel shows secondary motion near the bottom wall (negative

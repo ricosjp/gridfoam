@@ -86,7 +86,7 @@ class CrankNicolsonMemory:
     :meth:`advance` returns the history of the new step, and every
     ``ddt`` call of that step only reads it. The first step
     (``steps == 1``) is Euler. The next step blends with the first-order
-    derivative. Later steps use the off-centred derivative from the
+    derivative. Later steps use the off-centered derivative from the
     previous step.
 
     Attributes
@@ -124,7 +124,7 @@ class CrankNicolsonMemory:
             ``field`` has no old level, the history was already advanced
             for ``field.old_time``, or ``oc_coeff`` is out of range.
         """
-        _off_centre_scale(oc_coeff)
+        _off_center_scale(oc_coeff)
         old = field.old_time
         if old is None:
             raise ValueError("CrankNicolson history needs store_old_time")
@@ -198,7 +198,7 @@ class DdtCorrMemory:
             The old levels are missing or out of step, or the history was
             already advanced for them.
         """
-        _off_centre_scale(oc_coeff)
+        _off_center_scale(oc_coeff)
         velocity0, phi0 = velocity.old_time, phi.old_time
         if velocity0 is None or phi0 is None:
             raise ValueError("ddtCorr requires store_old_time on U and phi")
@@ -217,7 +217,7 @@ class DdtCorrMemory:
         out_of_step = (older_u is None) != (older_flux is None)
         if out_of_step or (older_u is not None and dt0 != phi_dt0):
             raise ValueError(
-                "CrankNicolson ddtCorr needs synchronised U/phi history"
+                "CrankNicolson ddtCorr needs synchronized U/phi history"
             )
         steps = self.steps
         return DdtCorrMemory(
@@ -237,7 +237,7 @@ class DdtCorrMemory:
 
 @final
 class TimeDerivative(IDdtOperator):
-    """Time discretisation and its consistent pressure-flux correction."""
+    """Time discretization and its consistent pressure-flux correction."""
 
     def __init__(self, scheme: DdtScheme, *, oc_coeff: float = 1.0) -> None:
         self.scheme = scheme
@@ -289,7 +289,7 @@ class TimeDerivative(IDdtOperator):
                     raise ValueError(
                         "CrankNicolson ddt requires the history of its unknown"
                     )
-                scale = _off_centre_scale(oc_coeff)
+                scale = _off_center_scale(oc_coeff)
                 if memory.old is not old:
                     raise ValueError(
                         "CrankNicolson history was not advanced after "
@@ -351,7 +351,7 @@ class TimeDerivative(IDdtOperator):
                         or velocity.delta_t0 != phi.delta_t0
                     ):
                         raise ValueError(
-                            "backward ddtCorr needs synchronised U/phi history"
+                            "backward ddtCorr needs synchronized U/phi history"
                         )
                     history = history - _phi_minus_flux(
                         velocity00, phi00
@@ -407,7 +407,7 @@ def ddt(
         One of the ``ddtSchemes`` names.
     oc_coeff : float, optional
         Crank-Nicolson off-centering coefficient in ``[0, 1]``.  ``0`` is
-        Euler and ``1`` is fully centred.
+        Euler and ``1`` is fully centered.
     r_delta_t : Tensor or CellField, optional
         Reciprocal local time step, one value per cell.
     memory : CrankNicolsonMemory, optional
@@ -500,7 +500,7 @@ def _backward_coefficients(
     return a, a + c, c
 
 
-def _off_centre_scale(oc_coeff: float) -> float:
+def _off_center_scale(oc_coeff: float) -> float:
     """Validate and return the off-centering multiplier."""
     if not math.isfinite(oc_coeff) or not 0.0 <= oc_coeff <= 1.0:
         raise ValueError("CrankNicolson coefficient must be in [0, 1]")
@@ -650,7 +650,7 @@ def _cn_corr(
             "CrankNicolson ddtCorr history was not advanced after "
             "store_old_time"
         )
-    scale = _off_centre_scale(oc_coeff)
+    scale = _off_center_scale(oc_coeff)
     updated_u, updated_phi, updated_ub = memory.ddt0, memory.dphi0, memory.ub
     assert (
         updated_u is not None

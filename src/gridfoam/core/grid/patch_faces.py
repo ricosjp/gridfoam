@@ -34,11 +34,11 @@ class PatchFaces:
     adj_cells : torch.Tensor
         Adjacent cell of each selected face, ``[Fp]``.
     d_vec : torch.Tensor
-        Cell centre to boundary point, ``[Fp, 3]``.
+        Cell center to boundary point, ``[Fp, 3]``.
     Sf : torch.Tensor
         Outward area vector, ``[Fp, 3]``.
     near_boundary : torch.Tensor
-        Immersed faces whose cell centre lies (numerically) on the boundary;
+        Immersed faces whose cell center lies (numerically) on the boundary;
         their Dirichlet value is imposed on the cell (Gibou snapping).
         All ``False`` for domain faces.
     anchor_id : torch.Tensor
@@ -49,7 +49,7 @@ class PatchFaces:
         Note that this normal is the normal of the surface-mesh
         boundary that crosses the grid faces.
     half_width : torch.Tensor
-        Distance along the face axis from the adjacent cell centre to
+        Distance along the face axis from the adjacent cell center to
         that cell's own face plane, ``[Fp]``.
     """
 
@@ -76,12 +76,12 @@ class PatchFaces:
         Parameters
         ----------
         cell_centers : Tensor
-            Cell centres of the grid the patch belongs to.
+            Cell centers of the grid the patch belongs to.
 
         Returns
         -------
         Tensor
-            Adjacent cell centre plus ``d_vec``: the face centre of a
+            Adjacent cell center plus ``d_vec``: the face center of a
             domain face, the surface point of an immersed one.
         """
         return cell_centers[self.adj_cells] + self.d_vec
@@ -164,7 +164,7 @@ class PatchFaces:
 
     @property
     def wall_law_distance(self) -> Float[Tensor, " Fp"]:
-        """Wall-normal distance ``|d . n|`` of the adjacent cell centre.
+        """Wall-normal distance ``|d . n|`` of the adjacent cell center.
 
         It equals ``axis_cosine * mag_d`` and may be zero.
         """

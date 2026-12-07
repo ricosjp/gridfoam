@@ -10,7 +10,7 @@ Purpose
 Check that the converged SIMPLE solution does not depend on how it was
 reached: the pressure relaxation factor and the SIMPLE/SIMPLEC choice
 must not move it, and the momentum relaxation factor, which enters the
-Rhie–Chow face flux, may move it only far below the discretisation
+Rhie–Chow face flux, may move it only far below the discretization
 error.
 
 Method
@@ -54,18 +54,18 @@ and :math:`r_{AU} = \alpha/A_0`, so the Rhie–Chow pressure smoothing in
 the face flux scales with the momentum factor :math:`\alpha`. This is the
 OpenFOAM formulation that gridfoam follows. The smoothing term is of
 higher order in the mesh spacing on a smooth flow, so its effect must be
-small against the discretisation error and fall at least as fast.
+small against the discretization error and fall at least as fast.
 
 Results
 -------
 
 .. figure:: /_static/verifications/consistency/relaxation/relaxation.png
-   :alt: Discretisation error and the differences caused by the relaxation factors against cell size
+   :alt: Discretization error and the differences caused by the relaxation factors against cell size
    :align: center
    :width: 100%
 
    Every curve is a velocity difference against the cell size. Blue: the
-   discretisation error, for scale. Orange: how far the momentum factor
+   discretization error, for scale. Orange: how far the momentum factor
    moves the converged solution from the reference run. Dashed: how far
    the pressure factor and SIMPLEC move it, at round-off level.
 
@@ -73,7 +73,7 @@ Results
    :header-rows: 1
 
    * - Mesh
-     - Discretisation error
+     - Discretization error
      - Momentum factor 0.7 → 0.9
      - Pressure factor, SIMPLEC
    * - 12 × 16
@@ -96,13 +96,13 @@ Results
 How to read the figure
   The pressure factor and SIMPLEC agree with the reference to the
   convergence level. The momentum factor moves the solution by 6–8 % of
-  the discretisation error, and that share shrinks with the mesh.
+  the discretization error, and that share shrinks with the mesh.
 
 What good looks like
   The script fails if the pressure factor or SIMPLEC moves the velocity
   by more than :math:`10^{-9}`, if the momentum factor moves it by more
-  than 15 % of the discretisation error on any mesh, or if that shift
-  falls more slowly than the discretisation error.
+  than 15 % of the discretization error on any mesh, or if that shift
+  falls more slowly than the discretization error.
 
 Notes
 -----

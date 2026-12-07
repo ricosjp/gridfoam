@@ -76,7 +76,7 @@ class Simple(IFlowAlgorithm):
         Parameters
         ----------
         context : SolverContext
-            Discretisation, solvers and term weights.
+            Discretization, solvers and term weights.
         config : SIMPLEAlgorithm
             Pressure correction, reference pressure and residual control.
         turbulence_model : TurbulenceConfig, optional

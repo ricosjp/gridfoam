@@ -23,7 +23,7 @@ from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.field_names import PHI
 from gridfoam.post.regions.interfaces import IRegion
-from gridfoam.runner._initialise import start_models
+from gridfoam.runner._initialize import start_models
 from gridfoam.runner._loader import load_case
 from gridfoam.runner._validation import CaseSource
 from gridfoam.runner.fields import BoundaryOverrides, create_fields
@@ -134,7 +134,7 @@ class Runner:
         -------
         Simulation
             Case ready for its first step, including potential-flow
-            initialisation when configured.
+            initialization when configured.
         """
         config = self.config
         mesh = CaseMesh.from_config(config)

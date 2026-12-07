@@ -51,7 +51,7 @@ class _Module(IPhysicsModule):
 
     def __init__(self, required: Mapping[FieldName, FieldRequirement]) -> None:
         self.required = dict(required)
-        self.initialised = False
+        self.initialized = False
 
     @override
     def fields(self) -> Mapping[FieldName, FieldRequirement]:
@@ -66,8 +66,8 @@ class _Module(IPhysicsModule):
         return ()
 
     @override
-    def initialise(self, state: CaseState, setup: ModuleSetup) -> CaseState:
-        self.initialised = True
+    def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+        self.initialized = True
         return state
 
     @override
@@ -99,7 +99,7 @@ class TestNumerics:
             modules=(module,)
         )
         assert case.modules[-1] is module
-        assert module.initialised
+        assert module.initialized
         assert _TRACER in case.state.history.memories
 
     def test_boundary_override_is_attached_at_startup(

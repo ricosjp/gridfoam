@@ -19,7 +19,7 @@ from pathlib import Path
 
 import torch
 from torch import Tensor
-from verifications.analytical._generalised_newtonian import (
+from verifications.analytical._generalized_newtonian import (
     GRADIENT,
     HALF,
     diagonal_pcg,

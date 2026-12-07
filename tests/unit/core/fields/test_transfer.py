@@ -57,7 +57,7 @@ class TestErrorHandling:
 
 
 class TestNumerics:
-    """Constant fields stay constant; nearest centres match a dense search."""
+    """Constant fields stay constant; nearest centers match a dense search."""
 
     def test_same_grid_preserves_cell_values(self) -> None:
         grid = make_grid()

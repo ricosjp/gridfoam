@@ -19,7 +19,7 @@ Method
    :width: 100%
 
    Left: sheared layers surround the shaded plug; velocity is scaled to fit
-   the sketch. Right: the analytical profile using the same unnormalised
+   the sketch. Right: the analytical profile using the same unnormalized
    :math:`u` and :math:`y` as Results.
 
 Herschel–Bulkley with :math:`n = 1` reduces to a Bingham fluid,

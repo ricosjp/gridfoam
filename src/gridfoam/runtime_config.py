@@ -32,7 +32,7 @@ def runtime_type_checks_enabled(*, default: bool = False) -> bool:
     Raises
     ------
     ValueError
-        The variable is set to a value other than a recognised true or
+        The variable is set to a value other than a recognized true or
         false token.
     """
     value = os.environ.get(RUNTIME_TYPE_CHECKS_ENV)

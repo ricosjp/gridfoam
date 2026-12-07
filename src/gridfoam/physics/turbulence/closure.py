@@ -82,7 +82,7 @@ class TurbulenceClosure[C: TurbulenceConfig]:
         config : TurbulenceConfig
             Configuration of this closure.
         context : SolverContext
-            Discretisation used for ``grad(U)``.
+            Discretization used for ``grad(U)``.
 
         Returns
         -------
@@ -106,7 +106,7 @@ class TurbulenceClosure[C: TurbulenceConfig]:
         config : TurbulenceConfig
             Configuration of this closure.
         context : SolverContext
-            Discretisation, solvers and term weights.
+            Discretization, solvers and term weights.
 
         Returns
         -------

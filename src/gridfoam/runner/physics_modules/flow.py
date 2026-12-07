@@ -40,7 +40,7 @@ class FlowModule(IPhysicsModule):
     pressure : FieldName
         Solved pressure, ``p`` or ``p_rgh``.
     potential : bool
-        The case initialises the flow with potential flow.
+        The case initializes the flow with potential flow.
     """
 
     def __init__(self, pressure: FieldName, *, potential: bool) -> None:
@@ -73,8 +73,8 @@ class FlowModule(IPhysicsModule):
         return (VELOCITY, self.pressure)
 
     @override
-    def initialise(self, state: CaseState, setup: ModuleSetup) -> CaseState:
-        # The core initialises velocity, pressure and phi itself.
+    def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+        # The core initializes velocity, pressure and phi itself.
         return state
 
     @override

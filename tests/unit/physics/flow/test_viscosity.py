@@ -422,7 +422,7 @@ class TestNumerics:
             ("ArrheniusCasson", {"type": "Casson", **CASSON}),
         ],
     )
-    def test_generalised_arrhenius_models_multiply_the_base_law(
+    def test_generalized_arrhenius_models_multiply_the_base_law(
         self, kind: str, base: dict[str, object]
     ) -> None:
         grid = make_grid()
@@ -436,7 +436,7 @@ class TestNumerics:
         plain = _nu(_model(**base), 1.3, grid)
         torch.testing.assert_close(scaled, plain * math.exp(-0.02 * 10.0))
 
-    def test_stored_viscosity_is_ignored_by_generalised_arrhenius_models(
+    def test_stored_viscosity_is_ignored_by_generalized_arrhenius_models(
         self,
     ) -> None:
         grid = make_grid()

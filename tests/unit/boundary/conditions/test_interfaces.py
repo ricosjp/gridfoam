@@ -1,4 +1,4 @@
-"""Contracts every packaged boundary condition fulfils."""
+"""Contracts every packaged boundary condition fulfills."""
 
 from __future__ import annotations
 

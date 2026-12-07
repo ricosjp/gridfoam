@@ -69,8 +69,8 @@ class EquationsModule(IPhysicsModule):
         return tuple(field_name(spec.field) for spec in self.specs)
 
     @override
-    def initialise(self, state: CaseState, setup: ModuleSetup) -> CaseState:
-        # User fields are initialised from their conditions.
+    def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+        # User fields are initialized from their conditions.
         return state
 
     @override

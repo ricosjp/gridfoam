@@ -185,7 +185,7 @@ def available_devices(requested: list[str]) -> list[str]:
 
 
 def configure_device(device: str, cpu_threads: int | None) -> None:
-    """Set torch CPU threads and initialise CUDA before measurement.
+    """Set torch CPU threads and initialize CUDA before measurement.
 
     Parameters
     ----------
@@ -333,7 +333,7 @@ class CaseResult:
     Attributes
     ----------
     setup_s : float
-        Mesh, fields and model initialisation.
+        Mesh, fields and model initialization.
     solve_s : float
         Fixed SIMPLE iterations.
     write_s : float
@@ -397,7 +397,7 @@ def device_name(device: str) -> str:
 
 
 def run_case(config: GridfoamConfig) -> CaseResult:
-    """Measure mesh, initialisation and a fixed number of SIMPLE steps.
+    """Measure mesh, initialization and a fixed number of SIMPLE steps.
 
     The runner modules are imported inside the timed setup. CUDA is
     synchronized before and after each timed region. Convergence does
@@ -420,7 +420,7 @@ def run_case(config: GridfoamConfig) -> CaseResult:
 
     synchronize(device)
     start = time.perf_counter()
-    from gridfoam.runner._initialise import start_models  # noqa: PLC0415
+    from gridfoam.runner._initialize import start_models  # noqa: PLC0415
     from gridfoam.runner.fields import create_fields  # noqa: PLC0415
     from gridfoam.runner.mesh import CaseMesh  # noqa: PLC0415
     from gridfoam.runner.simulation import Simulation  # noqa: PLC0415

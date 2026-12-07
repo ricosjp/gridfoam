@@ -1,4 +1,4 @@
-"""Discretisation and solver settings shared by the physics tests."""
+"""Discretization and solver settings shared by the physics tests."""
 
 from __future__ import annotations
 

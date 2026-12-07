@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from gridfoam.core.fields import transfer_cell_fields
 from gridfoam.equation.context import TimeHistory
 from gridfoam.meta.field_names import NU
-from gridfoam.runner._initialise import rebuild_models
+from gridfoam.runner._initialize import rebuild_models
 from gridfoam.runner.fields import create_fields, override_boundaries
 from gridfoam.runner.state import CaseState
 
@@ -34,7 +34,7 @@ def transfer_simulation(case: Simulation) -> Simulation:
     Returns
     -------
     Simulation
-        Copy of ``case`` initialised on the current grid.
+        Copy of ``case`` initialized on the current grid.
     """
     grid = case.mesh.grid
     templates = override_boundaries(

@@ -1,5 +1,5 @@
 # Inverse: recover the inlet pressure of a Stokes Poiseuille channel.
-# Outlet pressure is fixed at 0; centreline speed rises with Delta p.
+# Outlet pressure is fixed at 0; centerline speed rises with Delta p.
 version: 0.0.1
 
 fluxel:

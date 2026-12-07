@@ -1,4 +1,4 @@
-"""Construct configured cell fields and initialise flow boundaries."""
+"""Construct configured cell fields and initialize flow boundaries."""
 
 from __future__ import annotations
 
@@ -191,7 +191,7 @@ def _require_grid_value(
             raise
 
 
-def initialise_flow(
+def initialize_flow(
     fields: Mapping[FieldName, CellField], pressure_name: FieldName
 ) -> tuple[dict[FieldName, CellField], FaceField]:
     """Seed inlet/outlet conditions with zero flux, then form ``Sf & U``.
@@ -201,12 +201,12 @@ def initialise_flow(
     fields : mapping of FieldName to CellField
         Case fields with the starting velocity and pressure; not changed.
     pressure_name : FieldName
-        Pressure field initialised from the flux.
+        Pressure field initialized from the flux.
 
     Returns
     -------
     dict of FieldName to CellField
-        Copy of ``fields`` with the corrected velocity and initialised
+        Copy of ``fields`` with the corrected velocity and initialized
         pressure.
     FaceField
         Volumetric flux formed from the corrected velocity.

@@ -159,7 +159,7 @@ def _plot(
 ) -> None:
     """RMS error and the error next to 2:1 faces against root cell size."""
     figure, axes = plt.subplots(1, 2, figsize=(10.0, 4.2), sharex=True)
-    colours = dict(zip(results, ("C0", "C1", "C2"), strict=True))
+    colors = dict(zip(results, ("C0", "C1", "C2"), strict=True))
     spacing = np.array([row[0] for row in next(iter(results.values()))])
     panels = (
         (axes[0], {k: [r[1] for r in v] for k, v in results.items()}),
@@ -168,14 +168,14 @@ def _plot(
     for axis, series in panels:
         for label, values in series.items():
             axis.loglog(
-                spacing, values, marker="o", color=colours[label], label=label
+                spacing, values, marker="o", color=colors[label], label=label
             )
         top = max(values[0] for values in series.values())
         for order, style in ((1, "--"), (2, ":")):
             axis.loglog(
                 spacing,
                 top * 1.3 * (spacing / spacing[0]) ** order,
-                color="grey",
+                color="gray",
                 linestyle=style,
                 linewidth=1.0,
                 label=f"slope {order}",

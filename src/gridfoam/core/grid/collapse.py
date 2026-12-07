@@ -2,11 +2,11 @@
 
 Fluxel refines isotropically, so a refined box in a one-cell-thick 2-D
 case is also split along the spanwise (``empty``) axis.  The stacked
-cells then carry internal faces along that axis, their centres are
+cells then carry internal faces along that axis, their centers are
 offset from the mid-plane, and an ``empty`` face sits next to an
 internal face of non-zero area.  The Gauss gradient of a linear field is
 no longer exact and every hanging face picks up a spurious spanwise
-offset, so the discretisation stops converging.
+offset, so the discretization stops converging.
 
 This module rebuilds the 2-D mesh OpenFOAM would use: every stack of
 cells with the same in-plane footprint becomes one cell spanning the
@@ -28,7 +28,7 @@ from torch import Tensor
 
 from gridfoam.core.grid._fluxel_geometry import FluxelGeometry
 
-# In-plane centres are compared after scaling the domain to 2**40 units.
+# In-plane centers are compared after scaling the domain to 2**40 units.
 _KEY_RESOLUTION = float(2**40)
 
 
@@ -283,7 +283,7 @@ def collapse_mesh_arrays(
     merged grid, so readers of grid snapshots need no special case.
     Extensive quantities (volumes, sizes along a collapsed axis, areas)
     are summed; boxes are united; per-face labels are taken from the
-    first member; cell centres and centroids are volume-weighted.
+    first member; cell centers and centroids are volume-weighted.
 
     Parameters
     ----------
@@ -416,7 +416,7 @@ def _merged_corners(
 
 
 def _columns(geometry: FluxelGeometry, axis: int) -> Int[Tensor, " C"]:
-    """Column index of each cell: same level and same in-plane centre."""
+    """Column index of each cell: same level and same in-plane center."""
     plane = [index for index in range(3) if index != axis]
     centers = geometry.cell_centers[:, plane].to(torch.float64)
     lower = centers.min(dim=0).values
@@ -468,9 +468,9 @@ def _merge_cells(
     column: Int[Tensor, " C"],
     num_columns: int,
 ) -> tuple[Tensor, Tensor, Tensor]:
-    """Volume, volume-weighted centre and level of each column.
+    """Volume, volume-weighted center and level of each column.
 
-    The stack is symmetric about the mid-plane, so the weighted centre
+    The stack is symmetric about the mid-plane, so the weighted center
     lies on it.
     """
     volumes = geometry.cell_volumes
@@ -531,7 +531,7 @@ def _count(
 def _merge_faces(
     Sf: Tensor, centers: Tensor, group: Int[Tensor, " N"], num_groups: int
 ) -> tuple[Tensor, Tensor]:
-    """Sum the area vectors and area-weight the centres of each group."""
+    """Sum the area vectors and area-weight the centers of each group."""
     area = torch.linalg.vector_norm(Sf, dim=1)
     merged_Sf = Sf.new_zeros(num_groups, 3).index_add(0, group, Sf)
     weight = area.new_zeros(num_groups).index_add(0, group, area)

@@ -14,7 +14,7 @@ class TestNumerics:
     ) -> None:
         summary = run(tmp_path, resolution=16, steps=10, dt=0.02)
         t = summary.time
-        ages = summary.centreline_age
+        ages = summary.centerline_age
         assert summary.min_age >= 0.0
         assert summary.max_age <= t * (1.0 + 1.0e-3)
         assert all(

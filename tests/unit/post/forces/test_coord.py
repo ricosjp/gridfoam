@@ -83,7 +83,7 @@ class TestErrorHandling:
 
 
 class TestNumerics:
-    """Directions are orthogonalised against drag and normalised."""
+    """Directions are orthogonalized against drag and normalized."""
 
     @pytest.mark.parametrize(
         "vector", [(3.0, 0.0, 4.0), (-2.0, 2.0, 1.0), (1e-3, 0.0, 0.0)]

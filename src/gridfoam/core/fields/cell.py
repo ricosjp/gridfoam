@@ -1,4 +1,4 @@
-"""Cell-centred fields with boundary conditions and time history."""
+"""Cell-centered fields with boundary conditions and time history."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class CellField:
-    """Cell-centred tensor field with boundary conditions.
+    """Cell-centered tensor field with boundary conditions.
 
     Attributes
     ----------
@@ -257,7 +257,7 @@ class CellField:
         Returns
         -------
             CellField
-                Copy relabelled with ``dimension`` and unchanged numeric values.
+                Copy relabeled with ``dimension`` and unchanged numeric values.
         """
         boundary = self.boundary
         if boundary is not None and boundary.values is not None:

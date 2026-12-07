@@ -48,21 +48,21 @@ class TestErrorHandling:
 
 
 class TestNumerics:
-    """A linear field is exact at face centres after the hanging correction."""
+    """A linear field is exact at face centers after the hanging correction."""
 
-    def test_nonhanging_faces_match_the_face_centre(
+    def test_nonhanging_faces_match_the_face_center(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         grid = cartesian_grid
         values = linear_face_values(grid, linear_scalar_field(grid).data)
-        centres = grid.face_centers[grid.internal.single_idx, 0]
+        centers = grid.face_centers[grid.internal.single_idx, 0]
         hanging = torch.zeros(
             grid.internal.num_single_faces, dtype=torch.bool, device=grid.device
         )
         hanging[grid.internal.hang_idx] = True
-        torch.testing.assert_close(values[~hanging], centres[~hanging])
+        torch.testing.assert_close(values[~hanging], centers[~hanging])
 
-    def test_exact_gradient_recovers_the_face_centre(
+    def test_exact_gradient_recovers_the_face_center(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         grid = cartesian_grid
@@ -76,7 +76,7 @@ class TestNumerics:
         torch.testing.assert_close(correction, torch.zeros_like(correction))
 
     @pytest.mark.gpu
-    def test_face_centre_matches_cuda(
+    def test_face_center_matches_cuda(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         assert_matches_cuda(_corrected_face_x, cartesian_grid)

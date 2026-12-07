@@ -1,7 +1,7 @@
 """Internal-face geometry across a periodic seam and its use by operators.
 
 Fluxel wraps a periodic axis by joining the last and first cells.  Their
-centres lie a domain length apart, so ``InternalFaces`` shifts the
+centers lie a domain length apart, so ``InternalFaces`` shifts the
 neighbour to its image one length on.  The geometry test checks the
 spacing, weights and shift directly; the order tests check that the
 gradient and Laplacian operators built on that geometry stay second order

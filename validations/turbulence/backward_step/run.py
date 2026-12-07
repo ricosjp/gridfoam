@@ -184,15 +184,15 @@ def _plot(results: list[StepResult]) -> None:
         color="0.85",
         label="Driver & Seegmiller x_r/H = 6.26",
     )
-    for colour, result in zip(("C0", "C1"), results, strict=True):
+    for color, result in zip(("C0", "C1"), results, strict=True):
         axis.plot(
             result.x_coord.numpy(),
             result.speed.numpy(),
-            color=colour,
+            color=color,
             label=result.label,
         )
         if result.length is not None:
-            axis.axvline(result.length, color=colour, linestyle=":")
+            axis.axvline(result.length, color=color, linestyle=":")
     axis.set_xlim(0.0, 15.0)
     axis.set_xlabel("x / H behind the step")
     axis.set_ylabel("u / U_ref in the floor cells")

@@ -290,7 +290,7 @@ def require_distance(
     Parameters
     ----------
     wall_distance : Tensor, optional
-        Distance of each cell centre to the nearest wall.
+        Distance of each cell center to the nearest wall.
     nu : CellField
         Supplies the mesh size, dtype and device.
 

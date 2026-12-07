@@ -30,7 +30,7 @@ from gridfoam.meta.field_names import (
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.post.diagnostics.collector import ContinuityError
 from gridfoam.post.forces.evaluator import ForceResult
-from gridfoam.runner.fields import initialise_flow
+from gridfoam.runner.fields import initialize_flow
 
 
 @dataclass(frozen=True, eq=False)
@@ -96,7 +96,7 @@ class CaseState:
 
         Inlet/outlet conditions are seeded with zero flux, the velocity
         is corrected and the pressure boundary evaluated; see
-        :func:`~gridfoam.runner.fields.initialise_flow`.
+        :func:`~gridfoam.runner.fields.initialize_flow`.
 
         Parameters
         ----------
@@ -106,10 +106,10 @@ class CaseState:
         Returns
         -------
         CaseState
-            State with the corrected velocity, initialised pressure and
+            State with the corrected velocity, initialized pressure and
             the new ``phi``.
         """
-        fields, phi = initialise_flow(self.fields, pressure_name)
+        fields, phi = initialize_flow(self.fields, pressure_name)
         return self.with_fields(fields).with_fluxes({PHI: phi})
 
     def coupling(

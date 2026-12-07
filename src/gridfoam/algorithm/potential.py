@@ -94,7 +94,7 @@ class PotentialFlow:
 
 
 class PotentialFlowSolver:
-    """Potential-flow initialisation with explicit solver dependencies."""
+    """Potential-flow initialization with explicit solver dependencies."""
 
     def __init__(
         self,
@@ -115,7 +115,7 @@ class PotentialFlowSolver:
         *,
         pressure: CellField | None = None,
         potential: CellField | None = None,
-        initialise_boundary: bool = False,
+        initialize_boundary: bool = False,
         write_pressure: bool = False,
     ) -> PotentialFlow:
         """Solve potential, reconstruct velocity, optionally solve pressure.
@@ -129,7 +129,7 @@ class PotentialFlowSolver:
             Case pressure, or patch types inferred from the velocity.
         potential : CellField, optional
             Velocity potential, or patch types inferred from the pressure.
-        initialise_boundary : bool, optional
+        initialize_boundary : bool, optional
             Re-evaluate velocity boundaries after the internal field is
             zeroed.
         write_pressure : bool, optional
@@ -154,7 +154,7 @@ class PotentialFlowSolver:
                 + f"got {velocity.component_shape}"
             )
         # Drop the internal velocity. Boundary values stay unless asked.
-        flow = _zero_internal(velocity, initialise_boundary)
+        flow = _zero_internal(velocity, initialize_boundary)
         # Face flux of that boundary velocity, before the potential solve.
         phi = flux(flow)
         # Case pressure, or patch types inferred by inverting those of U.
@@ -227,11 +227,11 @@ def potential_flow(
     *,
     pressure: CellField | None = None,
     potential: CellField | None = None,
-    initialise_boundary: bool = False,
+    initialize_boundary: bool = False,
     write_pressure: bool = False,
     pressure_solver: SolverConfig | ILinearSolver | None = None,
 ) -> PotentialFlow:
-    """Initialise an irrotational velocity field from a potential solve.
+    """Initialize an irrotational velocity field from a potential solve.
 
     Solves for a velocity potential, reconstructs a divergence-free
     flux, and optionally a Bernoulli pressure (OpenFOAM
@@ -242,7 +242,7 @@ def potential_flow(
     velocity : CellField
         Velocity, component shape ``(3,)``.  The internal field is set to
         zero and the patch conditions are kept.  Without
-        ``initialise_boundary`` the evaluated boundary values are kept as
+        ``initialize_boundary`` the evaluated boundary values are kept as
         well, which is how an outlet ``zeroGradient`` still carries the
         velocity stored on the patch.
     scheme : IDiscretization
@@ -260,7 +260,7 @@ def potential_flow(
         Velocity potential read from the case.  When omitted, a patch
         that fixes ``p`` gets ``fixedValue`` zero and every other patch
         gets ``zeroGradient``.
-    initialise_boundary : bool, optional
+    initialize_boundary : bool, optional
         OpenFOAM ``-initialiseUBCs``.  Re-evaluate the velocity boundary
         after the internal field is zeroed, then rebuild ``phi``.
     write_pressure : bool, optional
@@ -283,19 +283,19 @@ def potential_flow(
         velocity,
         pressure=pressure,
         potential=potential,
-        initialise_boundary=initialise_boundary,
+        initialize_boundary=initialize_boundary,
         write_pressure=write_pressure,
     )
 
 
-def _zero_internal(velocity: CellField, initialise_boundary: bool) -> CellField:
+def _zero_internal(velocity: CellField, initialize_boundary: bool) -> CellField:
     """Set the internal velocity to zero, optionally re-evaluating patches."""
     flow = replace(velocity, data=torch.zeros_like(velocity.data))
     if not flow.name:
         flow = flow.with_name(VELOCITY)
     boundary = flow.boundary
     evaluated = boundary is not None and boundary.values is not None
-    if initialise_boundary or not evaluated:
+    if initialize_boundary or not evaluated:
         # No flux exists yet; inlet/outlet patches start as zero gradient.
         zero_gradient = ZeroGradientBC()
         flow = correct_coupled_boundary(
@@ -415,7 +415,7 @@ def _euler_pressure(
         ),
         boundary_inputs=BoundaryInputs(phi=phi, velocity=velocity),
         # The momentum flux constraint is not available during
-        # potential-flow initialisation; fixedFluxPressure starts as
+        # potential-flow initialization; fixedFluxPressure starts as
         # zero gradient.
         substitutes={FixedFluxPressureBC: ZeroGradientBC()},
     )

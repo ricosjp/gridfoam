@@ -88,7 +88,7 @@ Choose the condition that represents the physical boundary:
   on outflow.
 
 For axis-projected immersed boundaries, a fixed-value face sufficiently close
-to a cell centre constrains that cell directly. The algorithms preserve the
+to a cell center constrains that cell directly. The algorithms preserve the
 value during velocity and pressure updates. This requires no extra YAML
 setting; see :ref:`architecture-data-contracts` for the geometric criterion
 and accuracy limits.

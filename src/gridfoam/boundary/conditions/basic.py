@@ -195,7 +195,7 @@ class SlipBC(LocalBoundaryCondition):
     retain the impermeable boundary value in the predicted flux.
 
     Immersed patches mirror with ``PatchFaces.wall_unit_normal`` when
-    an STL normal is attached; the mixed linearisation distance stays
+    an STL normal is attached; the mixed linearization distance stays
     ``mag_d`` so the discrete flux geometry is unchanged.
     """
 

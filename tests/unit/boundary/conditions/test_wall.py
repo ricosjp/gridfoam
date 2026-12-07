@@ -41,7 +41,7 @@ _Y_MINUS = DomainBoundaryPatch.Y_MINUS
 _EMPTY = (DomainBoundaryPatch.Z_MINUS, DomainBoundaryPatch.Z_PLUS)
 _NU = 1e-5
 _Y = 0.125
-# k whose wall cell centre sits at y+ = 5, inside the viscous sublayer.
+# k whose wall cell center sits at y+ = 5, inside the viscous sublayer.
 _K_SUBLAYER = (5.0 * _NU / _Y) ** 2 / 0.3
 _Y_PLUS_LAM = float(
     y_plus_laminar(kappa=0.41, E=9.8, like=torch.zeros((), dtype=torch.float64))
@@ -238,8 +238,8 @@ class TestNumerics:
     @pytest.mark.parametrize(
         ("condition", "log_law"),
         [
-            # OpenFOAM's log-layer values at the centre of a domain wall cell;
-            # a domain wall cell's centroid is its centre.
+            # OpenFOAM's log-layer values at the center of a domain wall cell;
+            # a domain wall cell's centroid is its center.
             (
                 OmegaWallFunctionBC(),
                 lambda k: 0.09**0.25 * math.sqrt(k) / (0.3 * 0.41 * _Y),
@@ -268,10 +268,10 @@ class TestNumerics:
         )
         assert not bool(values[4:].any())
 
-    def test_omega_with_a_centre_on_the_wall_stays_finite(
+    def test_omega_with_a_center_on_the_wall_stays_finite(
         self, grid: AxisProjectedGrid
     ) -> None:
-        # The wall passes through the cell centre: the fluid part is
+        # The wall passes through the cell center: the fluid part is
         # [0, h/2] and its centroid sits at h/4.
         patch = _patch(grid)
         on_wall = replace(patch, mag_d=torch.zeros_like(patch.mag_d))
@@ -331,7 +331,7 @@ class TestNumerics:
     def test_epsilon_in_the_sublayer_uses_the_low_re_value(
         self, grid: AxisProjectedGrid
     ) -> None:
-        # y+ = 5 at the centre: OpenFOAM's 2 k nu / y^2.
+        # y+ = 5 at the center: OpenFOAM's 2 k nu / y^2.
         assert _y_plus(_K_SUBLAYER) < _Y_PLUS_LAM
         value = _cell_value(EpsilonWallFunctionBC(), grid, _K_SUBLAYER)
         expected = 2.0 * _K_SUBLAYER * _NU / _Y**2

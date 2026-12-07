@@ -143,14 +143,14 @@ def write_stl(path: Path, alpha: float) -> np.ndarray:
         a1, b1 = np.append(a, z1), np.append(b, z1)
         triangles += [(a0, b0, b1), (a0, b1, a1)]
     # The airfoil is convex: fan both ends from an interior point.
-    centre = to_world(np.array([[0.3, 0.0]]), alpha)[0]
+    center = to_world(np.array([[0.3, 0.0]]), alpha)[0]
     for i in range(count):
         a, b = contour[i], contour[(i + 1) % count]
         triangles.append(
-            (np.append(centre, z0), np.append(b, z0), np.append(a, z0))
+            (np.append(center, z0), np.append(b, z0), np.append(a, z0))
         )
         triangles.append(
-            (np.append(centre, z1), np.append(a, z1), np.append(b, z1))
+            (np.append(center, z1), np.append(a, z1), np.append(b, z1))
         )
     lines = [f"solid {PATCH}"]
     for p, q, r in triangles:
@@ -260,8 +260,8 @@ def _faces(state: RunState, alpha: float) -> list[PatchFaces]:
     for side in grid.patches[PATCH]:
         if not side.num_faces:
             continue
-        centres = grid.cell_centers[side.adj_cells, :2].detach().cpu().numpy()
-        fluid = ~contour.contains_points(to_airfoil(centres, alpha))
+        centers = grid.cell_centers[side.adj_cells, :2].detach().cpu().numpy()
+        fluid = ~contour.contains_points(to_airfoil(centers, alpha))
         if fluid.any():
             sides.append(
                 _subset(side, torch.as_tensor(fluid, device=side.idx.device))
@@ -269,9 +269,9 @@ def _faces(state: RunState, alpha: float) -> list[PatchFaces]:
     return sides
 
 
-def _positions(side: PatchFaces, grid_centres: Tensor) -> np.ndarray:
-    centres = grid_centres[side.adj_cells] + side.d_vec
-    return centres[:, :2].detach().cpu().numpy()
+def _positions(side: PatchFaces, grid_centers: Tensor) -> np.ndarray:
+    centers = grid_centers[side.adj_cells] + side.d_vec
+    return centers[:, :2].detach().cpu().numpy()
 
 
 def surface_pressure(state: RunState, alpha: float) -> dict[str, np.ndarray]:

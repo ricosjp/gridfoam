@@ -138,7 +138,7 @@ def turbulent_viscosity(
     wall_distance: Float[Tensor, " C"] | None = None,
     gradient: Float[Tensor, " C 3 3"] | None = None,
 ) -> CellField:
-    """Cell-centred turbulent kinematic viscosity ``nut``.
+    """Cell-centered turbulent kinematic viscosity ``nut``.
 
     Parameters
     ----------

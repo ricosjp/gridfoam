@@ -4,7 +4,7 @@ A cylinder of diameter ``D = 1`` in a uniform stream ``U = 1`` on a
 ``45 D x 30 D`` slab, with ``nu = 1/Re``.  Each Reynolds number is solved
 on three meshes whose wall spacing is ``D/8``, ``D/16`` and ``D/32``.
 The drag coefficient ``Cd`` and the length ``L/D`` of the closed wake,
-from the rear of the cylinder to the point on the centreline where the
+from the rear of the cylinder to the point on the centerline where the
 streamwise velocity turns positive, are compared on the finest mesh with
 the spread of the literature:
 
@@ -171,7 +171,7 @@ def _inside_drag(state: RunState) -> float:
 def _wake_length(state: RunState) -> float:
     """``L/D`` from the rear of the cylinder to where ``U_x`` turns positive.
 
-    The centreline ``y = 0`` is a face line.  Behind the cylinder the
+    The centerline ``y = 0`` is a face line.  Behind the cylinder the
     cells whose ``y`` extent touches it, one on each side at every ``x``,
     are averaged.
     """

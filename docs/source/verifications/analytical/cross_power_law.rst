@@ -19,7 +19,7 @@ Method
    :width: 100%
 
    Left: the channel and a velocity distribution scaled to fit the sketch.
-   Right: the integrated reference profile using the same unnormalised
+   Right: the integrated reference profile using the same unnormalized
    :math:`u` and :math:`y` as Results.
 
 Viscosity follows the ``nonNewtonianIcoFoam/offsetCylinder`` model,

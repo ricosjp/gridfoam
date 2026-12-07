@@ -5,7 +5,7 @@ stores those components on :class:`SolverPerformance`. The scalar
 properties are the maximum across components, which is the value residual
 control reads.
 
-The normalised residual is ``||r|| / norm_factor``. ``norm_factor``
+The normalized residual is ``||r|| / norm_factor``. ``norm_factor``
 follows OpenFOAM ``lduMatrix::solver::normFactor``: compare ``A psi`` and
 the source with the row-sum matrix applied to the mean of ``psi``.
 ``NORM_SMALL`` (``1e-20``) keeps an exact zero matrix finite. Convergence
@@ -66,9 +66,9 @@ class ResidualMonitor:
     Attributes
     ----------
     initial : float
-        Normalised residual before the first iteration.
+        Normalized residual before the first iteration.
     tolerance : float
-        Absolute limit of the normalised residual.
+        Absolute limit of the normalized residual.
     rel_tol : float
         Limit relative to ``initial``, active above ``NORM_SMALL``.
     min_iter : int, optional
@@ -86,7 +86,7 @@ class ResidualMonitor:
         Parameters
         ----------
         final : float
-            Normalised residual to test.
+            Normalized residual to test.
 
         Returns
         -------
@@ -118,7 +118,7 @@ class ResidualMonitor:
         Parameters
         ----------
         final : float
-            Normalised residual after the iteration.
+            Normalized residual after the iteration.
         n_iterations : int
             Iterations performed so far.
 
@@ -389,7 +389,7 @@ def norm_factor(
     a_psi: Float[Tensor, " C"],
     norm: NormType,
 ) -> float:
-    """Denominator of a normalised residual.
+    """Denominator of a normalized residual.
 
     Parameters
     ----------
@@ -407,7 +407,7 @@ def norm_factor(
     Returns
     -------
     float
-        Denominator used to normalise the residual.
+        Denominator used to normalize the residual.
     """
     reference = system.sum_a() * psi.mean()
     return (
@@ -417,7 +417,7 @@ def norm_factor(
     )
 
 
-def normalised_residual(
+def normalized_residual(
     residual: Float[Tensor, " C"], factor: float, norm: NormType
 ) -> float:
     """``||residual|| / factor`` in ``norm``.

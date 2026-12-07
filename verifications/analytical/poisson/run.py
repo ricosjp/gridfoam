@@ -1,7 +1,7 @@
 """Unit-square Poisson problem with a sine solution.
 
 ``-laplacian(psi) = 2 pi^2 sin(pi x) sin(pi y)`` and ``psi = 0`` on the
-boundary, so ``psi = sin(pi x) sin(pi y)``.  The figure is the centreline
+boundary, so ``psi = sin(pi x) sin(pi y)``.  The figure is the centerline
 ``y = 0.5``.
 
 Run from the repository root:
@@ -37,16 +37,16 @@ from gridfoam.utils.dimensions import dimless
 
 _N = 33
 _HERE = Path(__file__).resolve().parent
-_PLOT = _HERE / "plots" / "centreline.png"
+_PLOT = _HERE / "plots" / "centerline.png"
 
 
 def main() -> None:
-    """Solve the Poisson problem and write the centreline."""
+    """Solve the Poisson problem and write the centerline."""
     x_coord, values, exact = _solve()
     error = float((values - exact).abs().max())
     print(f"max |psi - sin| = {error:.3e}")
     if error > 1e-2:
-        raise SystemExit("Poisson centreline left the sine")
+        raise SystemExit("Poisson centerline left the sine")
     _plot(x_coord, values)
     print(_PLOT)
 
@@ -120,7 +120,7 @@ def _plot(x_coord: Tensor, values: Tensor) -> None:
     )
     axis.set_xlabel("x")
     axis.set_ylabel("psi")
-    axis.set_title("Poisson centreline, y = 0.5")
+    axis.set_title("Poisson centerline, y = 0.5")
     axis.legend(loc="best")
     figure.tight_layout()
     save_figure(figure, _PLOT)

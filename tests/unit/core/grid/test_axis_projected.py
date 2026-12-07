@@ -32,7 +32,7 @@ class TestErrorHandling:
 class TestNumerics:
     """Cell counts, box volume, empty areas and device copies."""
 
-    def test_uniform_mesh_cell_count_and_centre_shape(self) -> None:
+    def test_uniform_mesh_cell_count_and_center_shape(self) -> None:
         grid = make_grid((4, 4, 1))
         assert grid.num_cells == 16
         assert grid.cell_centers.shape == (16, 3)

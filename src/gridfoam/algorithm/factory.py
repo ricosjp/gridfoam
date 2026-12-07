@@ -33,7 +33,7 @@ def make_flow_algorithm(
     Parameters
     ----------
     context : SolverContext
-        Discretisation, solvers and term weights.
+        Discretization, solvers and term weights.
     config : FvSolutionConfig
         Exactly one of ``SIMPLE``, ``PISO`` or ``PIMPLE``.
     turbulence_model : TurbulenceConfig, optional

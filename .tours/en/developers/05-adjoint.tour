@@ -59,7 +59,7 @@
     },
     {
       "title": "SIMPLE as a fixed-point problem",
-      "description": "`setup` does not solve. It rebinds only the tensors and field templates that depend on the parameters. The grid, discretisation, and linear solvers are reused. The same callback runs during backward on detached parameter leaves.\n\nThe current adapter is laminar SIMPLE without energy. Transported turbulence, heat, radiation, user equations, and transient algorithms are outside it; they are not silently frozen. A change in the set of fixed boundary cells during replay is an error, as is a linear solve that does not converge.",
+      "description": "`setup` does not solve. It rebinds only the tensors and field templates that depend on the parameters. The grid, discretization, and linear solvers are reused. The same callback runs during backward on detached parameter leaves.\n\nThe current adapter is laminar SIMPLE without energy. Transported turbulence, heat, radiation, user equations, and transient algorithms are outside it; they are not silently frozen. A change in the set of fixed boundary cells during replay is an error, as is a linear solve that does not converge.",
       "file": "src/gridfoam/adjoint/simple.py",
       "pattern": "def step"
     },

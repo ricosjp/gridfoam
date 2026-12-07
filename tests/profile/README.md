@@ -1,7 +1,7 @@
 # motorBike benchmarks and profiles
 
 All tools measure the same laminar motorBike case,
-`tests/profile/data/config.yaml`: mesh generation, initialisation and a
+`tests/profile/data/config.yaml`: mesh generation, initialization and a
 fixed number of SIMPLE iterations (`case.run_case`). Overrides such as
 `--steps`, `--end-time`, `--resolution` and `--cpu-threads` are applied
 in memory; the YAML file is never rewritten.
@@ -31,7 +31,7 @@ a fresh pytest-benchmark process; CUDA tests carry the `gpu` marker.
   thread count is the `cpu_threads` column.
 - `mean_s` is end-to-end: for OpenFOAM the whole `Allrun` (snappyHexMesh,
   decomposition, potentialFoam, simpleFoam, reconstruction, VTK), for
-  gridfoam mesh, initialisation and the steps. `solve_s` is the solver
+  gridfoam mesh, initialization and the steps. `solve_s` is the solver
   alone: the last `ExecutionTime` of `log.simpleFoam` (rank-0 CPU time,
   including simpleFoam start-up) and the timed SIMPLE loop of gridfoam.
   Compare solvers with `solve_s` / `solve_per_step_s`.

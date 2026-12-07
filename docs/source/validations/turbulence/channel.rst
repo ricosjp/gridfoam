@@ -12,7 +12,7 @@ One mesh uses high-Re :math:`k`–:math:`\varepsilon` with
 ``nutkWallFunction``, laid out as OpenFOAM
 ``boundaryFoam/steadyBoundaryLayer``.  gridfoam's ``nutkWallFunction``
 matches the wall law averaged over the wall cell rather than read at its
-centre (see :doc:`../../verifications/consistency/wall_offset`), so the numbers differ slightly from
+center (see :doc:`../../verifications/consistency/wall_offset`), so the numbers differ slightly from
 OpenFOAM's.  A second mesh resolves the viscous sublayer with
 Spalart–Allmaras.
 
@@ -64,9 +64,9 @@ direction is ``empty``, so fully developed flux need not be periodic.
 
 Two uniform meshes are solved:
 
-* 40 cells.  The first cell centre is at :math:`y^+ \approx 40`.
+* 40 cells.  The first cell center is at :math:`y^+ \approx 40`.
   Turbulence is ``kEpsilon`` with ``nutkWallFunction``.
-* 1600 cells.  The first cell centre is at :math:`y^+ \approx 1`.
+* 1600 cells.  The first cell center is at :math:`y^+ \approx 1`.
   High-Re wall functions are outside their range there, so the closure
   is Spalart–Allmaras, which integrates through the viscous sublayer.
 
@@ -98,7 +98,7 @@ How to read the figure
   markers start near :math:`y^+ \approx 40`, in the log layer.  The
   Spalart–Allmaras markers start near :math:`y^+ \approx 1`, follow
   :math:`u^+ = y^+` through the viscous sublayer, and then join the
-  log layer.  Towards the centreline the computed profile falls below
+  log layer.  Towards the centerline the computed profile falls below
   the curve: Spalding's law extends the log law across the whole
   channel, while the RANS outer layer bends away from it.
 

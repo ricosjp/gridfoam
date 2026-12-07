@@ -235,7 +235,7 @@ def _plot(mismatch: dict[str, list[float]]) -> None:
     axis.loglog(
         steps,
         start * 1.6 * (steps / steps[0]) ** 2,
-        color="grey",
+        color="gray",
         linestyle=":",
         linewidth=1.0,
         label="slope 2",

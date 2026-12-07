@@ -41,7 +41,7 @@ class EddyViscosityUpdater:
         Closure settings: the ``turbulence`` switch and, for a
         generalized-Newtonian case, the molecular viscosity model.
     context : SolverContext
-        Discretisation used for ``grad(U)``.
+        Discretization used for ``grad(U)``.
     eddy : IEddyViscosity
         ``nut`` formula of the closure.
     needs_gradient : bool

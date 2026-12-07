@@ -6,12 +6,12 @@ A transient algorithm first archives old time levels once per step::
 
 Each outer iteration then calls, in this order::
 
-    IViscosityStage.apply        effective viscosity for momentum
-    IMomentumPredictor.predict   relaxed momentum matrix and predictor
-    ICoupledStage.solve          temperature, radiation, scalars ...
-    IPressureCorrector.correct   pressure equations and flux correction
+    ITurbulenceModel.momentum_viscosity   effective viscosity for momentum
+    IMomentumPredictor.predict            relaxed momentum matrix and predictor
+    ICoupledStage.solve                   temperature, radiation, scalars ...
+    IPressureCorrector.correct            pressure equations and flux correction
     (after-pressure hook)
-    ITurbulenceModel.correct     when the TurbulencePolicy allows it
+    ITurbulenceModel.correct              when the TurbulencePolicy allows it
 
 Every stage returns new fields instead of mutating its input state, so a
 step can be replayed for fixed-point adjoints.
@@ -55,25 +55,6 @@ class ITimeArchive(ABC):
         -------
         CouplingState
             State whose transported fields carry ``old_time``.
-        """
-
-
-class IViscosityStage(ABC):
-    """Select the viscosity used by the momentum equation."""
-
-    @abstractmethod
-    def apply(self, state: CouplingState) -> CouplingState:
-        """Return the state with ``nu_eff`` ready for momentum.
-
-        Parameters
-        ----------
-        state : CouplingState
-            Current fields.
-
-        Returns
-        -------
-        CouplingState
-            State whose ``nu_eff`` and ``turbulence_state`` are consistent.
         """
 
 

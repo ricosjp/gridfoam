@@ -157,7 +157,7 @@ def _mean_gap(eta: Tensor, speed: Tensor) -> float:
     if float(eta[-1]) < 5.0:
         raise ValueError("Blasius profile must cover eta <= 5")
     # Include the no-slip wall so coarse grids do not silently drop the
-    # reference points below the first cell centre from the error metric.
+    # reference points below the first cell center from the error metric.
     eta = torch.cat((eta.new_zeros(1), eta))
     speed = torch.cat((speed.new_zeros(1), speed))
     place = eta.new_tensor([item[0] for item in _HOWARTH])

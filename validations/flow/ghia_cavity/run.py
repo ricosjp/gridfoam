@@ -1,6 +1,6 @@
 """Lid-driven cavity at Re = 100 against Ghia, Ghia and Shin (1982).
 
-The centreline samples are Tables I (u) and II (v) of that paper.  The
+The centerline samples are Tables I (u) and II (v) of that paper.  The
 mesh is 41x41, coarser than Ghia's 129x129.
 
 Run from the repository root:
@@ -16,8 +16,8 @@ from validations.flow._ghia import check_cavity
 
 _HERE = Path(__file__).resolve().parent
 _CASE = _HERE / "case.yaml"
-_PLOT = _HERE / "plots" / "centrelines.png"
-# y, u on the vertical centreline. x, v on the horizontal centreline.
+_PLOT = _HERE / "plots" / "centerlines.png"
+# y, u on the vertical centerline. x, v on the horizontal centerline.
 _U = (
     (0.0000, 0.00000),
     (0.0547, -0.03717),
@@ -59,7 +59,7 @@ _V = (
 
 
 def main() -> None:
-    """Run SIMPLE and write the two centreline profiles."""
+    """Run SIMPLE and write the two centerline profiles."""
     # About 3x the converged error: Re = 50 (0.018) or Stokes flow fails.
     check_cavity(
         _CASE,

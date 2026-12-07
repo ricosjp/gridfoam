@@ -1,4 +1,4 @@
-"""Cell-centred gradients for the ``gradSchemes`` in ``GradScheme``.
+"""Cell-centered gradients for the ``gradSchemes`` in ``GradScheme``.
 
 Concrete gradient objects implement ``IGradOperator``; ``cellLimited``
 composes a limiter with another gradient implementation.
@@ -77,7 +77,7 @@ def grad(
     coeff: float = 1.0,
     base: GradScheme = GradScheme.GAUSS_LINEAR,
 ) -> Float[Tensor, " C *s 3"]:
-    """Cell-centred gradient for the configured ``gradSchemes`` entry.
+    """Cell-centered gradient for the configured ``gradSchemes`` entry.
 
     ``Gauss linear`` interpolates with ``interpolate`` and integrates
     ``psi_f Sf``.  ``leastSquares`` is ``least_squares_gradient``.

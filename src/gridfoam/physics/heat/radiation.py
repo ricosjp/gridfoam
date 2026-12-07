@@ -5,7 +5,7 @@ Follows OpenFOAM ``radiationModels::P1``:
 ``laplacian(gamma, G) - Sp(a, G) = -4 e sigma T^4 - E``
 
 with ``gamma = 1 / max(3 a + sigmaEff, SMALL)``. The temperature source is
-the OpenFOAM ``ST(rhoCpRef, T)`` linearisation of ``T^4``. Coefficients
+the OpenFOAM ``ST(rhoCpRef, T)`` linearization of ``T^4``. Coefficients
 come from the radiation and heat configuration. The ``G`` equation
 accepts operator weights on ``laplacian(gammaRad, G)``,
 ``dissipation(G)`` and ``source(G)``.
@@ -213,7 +213,7 @@ def correct_radiation(
 ) -> tuple[RadiationState, SolverPerformance]:
     """Solve P1 and refresh ``qr``, selecting weights by ``RADIATION``.
 
-    The unknown and its discretisation and solver settings remain ``G``.
+    The unknown and its discretization and solver settings remain ``G``.
     Zero absorption and emission still leave boundary-driven diffusion.
 
     Parameters
@@ -225,7 +225,7 @@ def correct_radiation(
     phi : FaceField
         Scalar volume flux used by ``inletOutlet`` boundaries.
     context : SolverContext
-        ``G`` discretisation, solver and relaxation, and the weights of
+        ``G`` discretization, solver and relaxation, and the weights of
         the radiation terms.
     solve_pass : SolvePass
         ``Final`` entries and the differentiation of the solve.
@@ -260,7 +260,7 @@ def temperature_radiation_matrix(
     Parameters
     ----------
     temperature : CellField
-        Temperature field in the linearised emission.
+        Temperature field in the linearized emission.
     state : RadiationState or None
         P1 state supplying ``G``, or ``None`` when there is no source.
     heat : BoussinesqConfig
@@ -269,7 +269,7 @@ def temperature_radiation_matrix(
     Returns
     -------
     FvMatrix
-        Linearised radiation source, or a zero matrix when radiation
+        Linearized radiation source, or a zero matrix when radiation
         is off.
 
     Raises

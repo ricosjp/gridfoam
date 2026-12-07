@@ -134,7 +134,7 @@ def _sources(
     return production, destruction
 
 
-def _linearised(
+def _linearized(
     model: SpalartAllmarasTurbulence, tilda: float, *, ft2: bool = False
 ) -> tuple[float, float, float]:
     """``P``, ``D`` and ``-dN/dnuTilda`` with ``N = P - D nuTilda``."""
@@ -156,7 +156,7 @@ def _newton_step(
     The implicit coefficient is ``a = max(D, -dN/dnuTilda)``, and the
     destruction gains the explicit part ``(a - D) nuTilda``.
     """
-    production, destruction, slope = _linearised(model, tilda, ft2=ft2)
+    production, destruction, slope = _linearized(model, tilda, ft2=ft2)
     implicit = max(destruction, slope)
     source = production + (implicit - destruction) * tilda
     if dt is None:
@@ -292,7 +292,7 @@ class TestNumerics:
         # At this nuTilda the lagged map nuTilda -> P/D has slope
         # 1 - (-N')/D < -1, so it would oscillate with growing amplitude.
         tilda = 2e-3
-        _, lagged, newton = _linearised(MODEL, tilda)
+        _, lagged, newton = _linearized(MODEL, tilda)
         assert 1.0 - newton / lagged < -1.0
         history = _march(transport, flow, tilda, 20)
         steps = torch.diff(torch.stack([h[0] for h in history]))

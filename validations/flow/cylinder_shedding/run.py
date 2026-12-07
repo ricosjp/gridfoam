@@ -46,7 +46,7 @@ _HISTORY = _HERE / "outputs" / "history.npz"
 _LEVEL = 4
 _DT = 0.05
 _END = 80.0
-_WINDOW = 40.0  # last stretch of time analysed, about seven periods
+_WINDOW = 40.0  # last stretch of time analyzed, about seven periods
 _STROUHAL = (0.155, 0.180)
 # The D/16 wall spacing under-predicts the drag by about 8 %, as in the
 # steady runs of validations/flow/cylinder; the bands allow for that.
@@ -144,10 +144,10 @@ def _disturb(case: Simulation, index: int, time: float) -> None:
 
 def _period(times: np.ndarray, lift: np.ndarray) -> tuple[float, int]:
     """Mean period from linearly interpolated upward zero crossings."""
-    centred = lift - lift.mean()
-    up = np.nonzero((centred[:-1] < 0.0) & (centred[1:] >= 0.0))[0]
-    crossings = times[up] - centred[up] * (times[up + 1] - times[up]) / (
-        centred[up + 1] - centred[up]
+    centered = lift - lift.mean()
+    up = np.nonzero((centered[:-1] < 0.0) & (centered[1:] >= 0.0))[0]
+    crossings = times[up] - centered[up] * (times[up + 1] - times[up]) / (
+        centered[up + 1] - centered[up]
     )
     if crossings.size < 2:
         return math.inf, int(crossings.size)
@@ -157,11 +157,11 @@ def _period(times: np.ndarray, lift: np.ndarray) -> tuple[float, int]:
 def _plot(
     times: np.ndarray, drag: np.ndarray, lift: np.ndarray, strouhal: float
 ) -> None:
-    """Drag and lift histories with the analysed window shaded."""
+    """Drag and lift histories with the analyzed window shaded."""
     figure, axis = plt.subplots(figsize=(10.0, 4.0))
     axis.plot(times, drag, label="Cd")
     axis.plot(times, lift, label="Cl")
-    axis.axvspan(times[-1] - _WINDOW, times[-1], color="grey", alpha=0.15)
+    axis.axvspan(times[-1] - _WINDOW, times[-1], color="gray", alpha=0.15)
     # The first steps carry a start-up transient far outside the range.
     settled = times > 5.0
     low = min(float(lift[settled].min()), float(drag[settled].min()))
@@ -171,7 +171,7 @@ def _plot(
     axis.set_ylabel("coefficient")
     axis.set_title(
         f"Re = 100, wall spacing D/{2**_LEVEL}: St = {strouhal:.3f} "
-        "(analysed window shaded)"
+        "(analyzed window shaded)"
     )
     axis.legend(loc="center left", bbox_to_anchor=(1.01, 0.5))
     axis.grid(True, alpha=0.3)

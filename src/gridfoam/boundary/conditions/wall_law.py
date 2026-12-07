@@ -242,7 +242,7 @@ def layer_nut(
     nu: Tensor,
     u_k: Tensor,
     *,
-    centre: Tensor,
+    center: Tensor,
     lower: Tensor,
     upper: Tensor,
     kappa: float,
@@ -251,11 +251,11 @@ def layer_nut(
     """Wall ``nut`` that matches the wall law averaged over the cell.
 
     A finite-volume cell value is the mean over the cell, not the value
-    at its centre. The wall flux ``(nu + nut) U_P / y_c`` therefore
+    at its center. The wall flux ``(nu + nut) U_P / y_c`` therefore
     reproduces the wall shear ``u_k^2`` when ``U_P`` is the wall law
     averaged over ``[lower, upper]``, so ``nu + nut = nu y_c+ / mean(u+)``.
     A zero-width interval recovers OpenFOAM ``nutkWallFunction``. ``nut``
-    is negative when the centre lies closer to the wall than the cell
+    is negative when the center lies closer to the wall than the cell
     mean does; ``nu + nut`` stays positive.
 
     Parameters
@@ -264,8 +264,8 @@ def layer_nut(
         Positive molecular kinematic viscosity on each wall face.
     u_k : Tensor
         Velocity scale ``Cmu^(1/4) sqrt(k)``.
-    centre : Tensor
-        Wall-normal distance of the adjacent cell centre.
+    center : Tensor
+        Wall-normal distance of the adjacent cell center.
     lower : Tensor
         Near end of the cell's wall-normal extent.
     upper : Tensor
@@ -284,7 +284,7 @@ def layer_nut(
     mean = mean_u_plus(lower * scale, upper * scale, kappa=kappa, E=E)
     moving = mean > 0
     safe_mean = torch.where(moving, mean, torch.ones_like(mean))
-    ratio = centre * scale / safe_mean
+    ratio = center * scale / safe_mean
     return torch.where(moving, nu * (ratio - 1.0), torch.zeros_like(nu))
 
 
@@ -292,7 +292,7 @@ def layer_alphat(
     nu: Tensor,
     u_k: Tensor,
     *,
-    centre: Tensor,
+    center: Tensor,
     lower: Tensor,
     upper: Tensor,
     pr: Tensor,
@@ -308,7 +308,7 @@ def layer_alphat(
     ``nu/Pr + alphat = nu y_c+ / mean(T+)``. A zero-width interval
     recovers OpenFOAM ``alphatJayatillekeWallFunction``: zero inside the
     thermal sublayer and ``nu (y+ / (Prt (ln(E y+)/kappa + P)) - 1/Pr)``
-    above it. ``alphat`` is negative when the centre lies closer to the
+    above it. ``alphat`` is negative when the center lies closer to the
     wall than the cell mean does; ``nu/Pr + alphat`` stays positive.
 
     Parameters
@@ -317,8 +317,8 @@ def layer_alphat(
         Positive molecular kinematic viscosity on each wall face.
     u_k : Tensor
         Velocity scale ``Cmu^(1/4) sqrt(k)``.
-    centre : Tensor
-        Wall-normal distance of the adjacent cell centre.
+    center : Tensor
+        Wall-normal distance of the adjacent cell center.
     lower : Tensor
         Near end of the cell's wall-normal extent.
     upper : Tensor
@@ -343,7 +343,7 @@ def layer_alphat(
     )
     moving = mean > 0
     safe_mean = torch.where(moving, mean, torch.ones_like(mean))
-    ratio = centre * scale / safe_mean
+    ratio = center * scale / safe_mean
     return torch.where(moving, nu * (ratio - 1.0 / pr), torch.zeros_like(nu))
 
 

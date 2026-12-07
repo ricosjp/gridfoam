@@ -51,7 +51,7 @@ def wall_distance(
     """Propagate wall origins over connected fluid cells (meshWave).
 
     Each wall face supplies an origin on the wall. Immersed faces use
-    the normal projection of their adjacent cell centre, consistent with
+    the normal projection of their adjacent cell center, consistent with
     :meth:`PatchFaces.wall_law_distance`; domain faces use their boundary
     point. Neighbours compare Euclidean distances to the propagated
     origin, rather than accumulating graph-edge lengths. Immersed faces

@@ -78,7 +78,7 @@ def linear_scalar_field(grid: IGrid, *, slope: float = 1.0) -> CellField:
     grid : IGrid
         Grid that owns the cells.
     slope : float, optional
-        Coefficient of the cell-centre x coordinate.
+        Coefficient of the cell-center x coordinate.
 
     Returns
     -------

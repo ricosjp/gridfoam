@@ -101,7 +101,7 @@ def p_exact(x: torch.Tensor, y: torch.Tensor, z: torch.Tensor) -> torch.Tensor:
     Parameters
     ----------
     x, y, z : torch.Tensor
-        Cell-centre coordinates.
+        Cell-center coordinates.
 
     Returns
     -------
@@ -125,7 +125,7 @@ def source_term(
     Parameters
     ----------
     x, y, z : torch.Tensor
-        Cell-centre coordinates.
+        Cell-center coordinates.
 
     Returns
     -------

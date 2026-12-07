@@ -15,7 +15,7 @@ Benchmark origin
 
 Stokes (1851) derived the velocity above an impulsively started wall
 and above an oscillating wall.  The first problem is an erfc profile;
-the second is a damped travelling wave.  Either solution checks
+the second is a damped traveling wave.  Either solution checks
 unsteady viscous diffusion with no pressure–velocity coupling.
 
 Method

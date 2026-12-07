@@ -10,7 +10,7 @@ fluxel:
     coordinate_system: cartesian
     lower: [0.0, 0.0, 0.0]
     upper: [34.0, 9.0, 0.1]
-  # h = H/6: the first centre sits near y+ = 100 for the wall functions.
+  # h = H/6: the first center sits near y+ = 100 for the wall functions.
   root_resolution: [204, 54, 1]
   target_level: 0
   n_leaf_refinement: 0

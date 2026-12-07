@@ -55,7 +55,7 @@ def validate_case(config: GridfoamConfig, scheme: IDiscretization) -> None:
 
     Structural rules (algorithm choice, reserved names, flux names) are
     enforced when the YAML is loaded. This pass checks what each
-    physics module declares in ``fields``, and needs the discretisation
+    physics module declares in ``fields``, and needs the discretization
     to detect ``localEuler`` and to look up linear solvers.
 
     Parameters

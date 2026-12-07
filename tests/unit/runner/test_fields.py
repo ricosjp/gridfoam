@@ -1,4 +1,4 @@
-"""Field construction, boundary overrides and flow initialisation."""
+"""Field construction, boundary overrides and flow initialization."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from gridfoam.post.diagnostics.continuity import compute_continuity_error
 from gridfoam.runner.fields import (
     create_fields,
     initial_pressure,
-    initialise_flow,
+    initialize_flow,
     override_boundaries,
 )
 from gridfoam.utils.dimensions import dimKinematicPressure, dimVelocity
@@ -327,7 +327,7 @@ class TestNumerics:
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
     ) -> None:
-        fields, phi = initialise_flow(create_fields(grid, conditions), PRESSURE)
+        fields, phi = initialize_flow(create_fields(grid, conditions), PRESSURE)
         local, global_error = compute_continuity_error(phi, 1.0)
         assert phi.name == PHI
         assert local == pytest.approx(0.0, abs=1e-12)
@@ -338,7 +338,7 @@ class TestNumerics:
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
     ) -> None:
-        fields, phi = initialise_flow(create_fields(grid, conditions), PRESSURE)
+        fields, phi = initialize_flow(create_fields(grid, conditions), PRESSURE)
         expected = flux(fields[VELOCITY])
         torch.testing.assert_close(phi.single, expected.single)
 
@@ -347,20 +347,20 @@ class TestNumerics:
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
     ) -> None:
-        fields, phi = initialise_flow(create_fields(grid, conditions), PRESSURE)
+        fields, phi = initialize_flow(create_fields(grid, conditions), PRESSURE)
         (block,) = grid.patches[INLET]
         inlet = phi.boundary_side(block.kind, block.side)
         inflow = inlet[inlet < 0.0]
         assert inflow.numel() == 4
         torch.testing.assert_close(inflow, torch.full_like(inflow, -0.25 * 0.1))
 
-    def test_initialise_flow_evaluates_pressure_boundary(
+    def test_initialize_flow_evaluates_pressure_boundary(
         self,
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
     ) -> None:
         start = create_fields(grid, conditions)
-        fields, _ = initialise_flow(start, PRESSURE)
+        fields, _ = initialize_flow(start, PRESSURE)
         assert fields is not start
         pressure_boundary = fields[PRESSURE].boundary
         velocity_boundary = fields[VELOCITY].boundary
@@ -374,7 +374,7 @@ class TestNumerics:
         grid: AxisProjectedGrid,
         conditions: dict[str, ConditionConfig],
     ) -> None:
-        fields, phi = initialise_flow(create_fields(grid, conditions), PRESSURE)
+        fields, phi = initialize_flow(create_fields(grid, conditions), PRESSURE)
         pressure = initial_pressure(fields[PRESSURE], fields[VELOCITY], phi)
         torch.testing.assert_close(pressure.data, fields[PRESSURE].data)
         updated = pressure.boundary

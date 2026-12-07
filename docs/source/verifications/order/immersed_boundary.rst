@@ -77,7 +77,7 @@ Results
    :width: 100%
 
    Left: velocity error over all regions (solid) and channel-side wall
-   shear error (dashed), one colour per wall offset :math:`\theta`. Centre: wall shear errors on each side and their
+   shear error (dashed), one color per wall offset :math:`\theta`. Center: wall shear errors on each side and their
    total through one cell of wall offset. Right: temperature error over
    all regions and heat-rate error for the curved walls.
 
@@ -111,7 +111,7 @@ How to read the figure
   half a cell width times :math:`|u''|` through the whole offset sweep.
   The two sides err in opposite directions, so the patch total, which is
   what a force coefficient reports, is far more accurate than either
-  side, except when a cell centre lies on the wall and both sides use a
+  side, except when a cell center lies on the wall and both sides use a
   one-sided gradient. On the curved walls the error concentrates in cut
   cells at an angle to the grid, so the field converges between first and
   second order while the integrated heat rate keeps second order.
@@ -128,7 +128,7 @@ Notes
 -----
 
 Found by this case
-  A cell whose centre lies within about a tenth of a cell of the wall is
+  A cell whose center lies within about a tenth of a cell of the wall is
   held at the wall value. The force integration used to difference that
   cell against the wall and reported zero shear stress on that side, and
   its Gauss gradient, which places the wall value on the cut cell face,

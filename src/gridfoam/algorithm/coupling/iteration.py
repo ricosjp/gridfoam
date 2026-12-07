@@ -17,13 +17,11 @@ from gridfoam.algorithm.coupling.interfaces import (
     ICoupledStage,
     IMomentumPredictor,
     IPressureCorrector,
-    IViscosityStage,
     TurbulencePolicy,
 )
 from gridfoam.algorithm.coupling.predictor import (
     MomentumAssembler,
     MomentumPredictor,
-    TurbulentViscosity,
 )
 from gridfoam.algorithm.interfaces import IAfterPressureCorrection
 from gridfoam.algorithm.state import CouplingState, StepTime
@@ -62,8 +60,6 @@ class CouplingIteration:
 
     Attributes
     ----------
-    viscosity : IViscosityStage
-        Effective viscosity for momentum.
     predictor : IMomentumPredictor
         Momentum matrix and predictor solve.
     coupled : tuple of ICoupledStage
@@ -72,12 +68,12 @@ class CouplingIteration:
     pressure : IPressureCorrector
         Pressure equations and flux correction.
     turbulence : ITurbulenceModel or None
-        Model corrected after pressure, or ``None`` to skip it.
+        Model that supplies ``nu_eff`` and is corrected after pressure,
+        or ``None`` to keep the state's ``nu_eff``.
     turbulence_policy : TurbulencePolicy
         Whether turbulence runs on every or only the final iteration.
     """
 
-    viscosity: IViscosityStage
     predictor: IMomentumPredictor
     pressure: IPressureCorrector
     coupled: tuple[ICoupledStage, ...] = ()
@@ -87,10 +83,7 @@ class CouplingIteration:
     def with_turbulence(
         self, turbulence: ITurbulenceModel | None
     ) -> CouplingIteration:
-        """Copy that corrects and reads ``turbulence``.
-
-        Both the viscosity stage and the corrected model change, so
-        momentum sees the ``nuEff`` the model produces.
+        """Copy that reads and corrects ``turbulence``.
 
         Parameters
         ----------
@@ -102,11 +95,7 @@ class CouplingIteration:
         CouplingIteration
             Iteration with the other stages kept.
         """
-        return replace(
-            self,
-            viscosity=TurbulentViscosity(turbulence),
-            turbulence=turbulence,
-        )
+        return replace(self, turbulence=turbulence)
 
     def run(
         self,
@@ -136,7 +125,16 @@ class CouplingIteration:
             Fields after the iteration and its linear solves.
         """
         # Effective viscosity for the momentum equation (nu + nut).
-        state = self.viscosity.apply(state)
+        if self.turbulence is not None and state.turbulence_state is not None:
+            turbulence_state = self.turbulence.momentum_viscosity(
+                state.turbulence_state, state.velocity, state.phi
+            )
+            assert turbulence_state.nu_eff is not None
+            state = replace(
+                state,
+                nu_eff=turbulence_state.nu_eff,
+                turbulence_state=turbulence_state,
+            )
 
         # Momentum predictor. The matrix keeps A and H without grad(p).
         prediction = self.predictor.predict(state, time, solve_pass)
@@ -197,12 +195,12 @@ def coupling_iteration(
     heat: BoussinesqConfig | None = None,
     coupled: Sequence[ICoupledStage] | None = None,
 ) -> CouplingIteration:
-    """Default viscosity, predictor and coupled stages around ``pressure``.
+    """Build the default predictor and coupled stages around ``pressure``.
 
     Parameters
     ----------
     context : SolverContext
-        Discretisation, solvers and term weights.
+        Discretization, solvers and term weights.
     pressure : IPressureCorrector
         Pressure stage, which carries the algorithm-specific options.
     momentum_predictor : bool
@@ -227,7 +225,6 @@ def coupling_iteration(
     if coupled is None:
         coupled = default_coupled_stages(context, heat)
     return CouplingIteration(
-        viscosity=TurbulentViscosity(turbulence),
         predictor=MomentumPredictor(context, heat=heat)
         if momentum_predictor
         else MomentumAssembler(context),
@@ -244,12 +241,12 @@ def default_coupled_stages(
     *,
     radiation: RadiationConfig | None = None,
 ) -> tuple[ICoupledStage, ...]:
-    """Coupled stages a case's physical properties select.
+    """Coupled stages selected by the case's physical properties.
 
     Parameters
     ----------
     context : SolverContext
-        Discretisation, solvers and term weights.
+        Discretization, solvers and term weights.
     heat : BoussinesqConfig or None
         Boussinesq settings; ``None`` means isothermal flow.
     radiation : RadiationConfig, optional
@@ -258,7 +255,7 @@ def default_coupled_stages(
     Returns
     -------
     tuple of ICoupledStage
-        ``BoussinesqEnergy`` for a heated case, else nothing.
+        ``BoussinesqEnergy`` for a heated case, else empty.
     """
     if heat is None:
         return ()
@@ -268,12 +265,12 @@ def default_coupled_stages(
 def make_turbulence_model(
     context: SolverContext, model: TurbulenceConfig | None
 ) -> ITurbulenceModel | None:
-    """Turbulence model of a driver, or ``None`` for an unmodelled flow.
+    """Turbulence model of a driver, or ``None`` for unmodeled flow.
 
     Parameters
     ----------
     context : SolverContext
-        Discretisation, solvers and term weights.
+        Discretization, solvers and term weights.
     model : TurbulenceConfig or None
         Closure from the case.
 

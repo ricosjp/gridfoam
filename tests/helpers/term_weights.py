@@ -2,7 +2,7 @@
 
 Scaling every term of one equation by the same factor leaves its solution
 unchanged, so the weight sensitivities of that equation sum to zero.  A
-part of the discretisation left outside every named term (a deferred
+part of the discretization left outside every named term (a deferred
 correction, a relaxation or wall-cell row assembled after the weights)
 breaks the sum.  Moving a part from one term to another keeps the sum,
 so this check does not tell which term a part belongs to.

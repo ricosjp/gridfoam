@@ -15,7 +15,7 @@ passes per step.  The same runs on uniform meshes give the reference
 error.
 
 Checks: ``upwind`` and ``limitedLinear`` stay in ``[0, 1]``; ``vanLeer``,
-whose gradient ratio is extrapolated along a centre-to-centre line that
+whose gradient ratio is extrapolated along a center-to-center line that
 is not normal to a 2:1 face, stays within 0.5 %; every scheme conserves
 the total amount; and the smooth-pulse error on the refined mesh is no
 larger than on the uniform mesh and converges at the uniform-mesh order.
@@ -155,14 +155,14 @@ def main() -> None:
 
 
 def _smooth(x_coord: Tensor) -> Tensor:
-    """``cos^4`` pulse of half-width ``_HALF`` centred at ``_START``."""
+    """``cos^4`` pulse of half-width ``_HALF`` centered at ``_START``."""
     r = (x_coord - _START) / _HALF
     pulse = torch.cos(0.5 * math.pi * r) ** 4
     return torch.where(r.abs() < 1.0, pulse, torch.zeros_like(r))
 
 
 def _square(x_coord: Tensor) -> Tensor:
-    """Unit square wave of width ``2 _HALF`` centred at ``_START``."""
+    """Unit square wave of width ``2 _HALF`` centered at ``_START``."""
     return ((x_coord - _START).abs() < _HALF).to(x_coord.dtype)
 
 
@@ -278,7 +278,7 @@ def _plot(
     )
     for scheme, run in squares.items():
         right.plot(run.x_coord.numpy(), run.values.numpy(), label=scheme.value)
-    right.axvspan(_BOX[0][0], _BOX[1][0], color="grey", alpha=0.15)
+    right.axvspan(_BOX[0][0], _BOX[1][0], color="gray", alpha=0.15)
     right.set_xlabel("x")
     right.set_ylabel("q")
     right.set_title(f"Square wave, {_SQUARE_CELLS} root cells (box shaded)")

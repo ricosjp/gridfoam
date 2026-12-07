@@ -197,7 +197,7 @@ class TestNumerics:
             fraction, torch.full_like(fraction, expected)
         )
 
-    def test_heat_flux_emissivity_adds_linearised_radiation(self) -> None:
+    def test_heat_flux_emissivity_adds_linearized_radiation(self) -> None:
         """Radiation adds ``eps sigma (Ta^3 + T^3 + Ta T (Ta + T))`` to h."""
         condition = ExternalWallHeatFluxTemperatureBC(
             mode=_COEFFICIENT, h=1.0, Ta=280.0, emissivity=0.9

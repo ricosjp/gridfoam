@@ -77,7 +77,7 @@ def kinematic_viscosity(
     temperature: CellField | None = None,
     previous: CellField | None = None,
 ) -> CellField:
-    """Cell-centred laminar kinematic viscosity.
+    """Cell-centered laminar kinematic viscosity.
 
     Parameters
     ----------

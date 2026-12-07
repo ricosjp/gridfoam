@@ -2,7 +2,7 @@
 
 Herschel-Bulkley with ``n = 1`` is a Bingham fluid,
 ``tau = tau0 + k |strain|`` once ``|tau|`` exceeds ``tau0``.  The channel
-``y in [0, 1]`` then has a rigid plug around the centreline.  Yield-stress
+``y in [0, 1]`` then has a rigid plug around the centerline.  Yield-stress
 channel flow is a standard commercial-solver and rheology check.
 
 Run from the repository root:
@@ -16,7 +16,7 @@ from pathlib import Path
 
 import torch
 from torch import Tensor
-from verifications.analytical._generalised_newtonian import (
+from verifications.analytical._generalized_newtonian import (
     GRADIENT,
     HALF,
     diagonal_pcg,

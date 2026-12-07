@@ -20,9 +20,9 @@ from gridfoam.algorithm.coupling.iteration import (
     coupling_iteration,
     make_turbulence_model,
 )
-from gridfoam.algorithm.coupling.predictor import TurbulentViscosity
 from gridfoam.algorithm.interfaces import IAfterPressureCorrection
 from gridfoam.algorithm.result import StageResult
+from gridfoam.boundary.correct import zero_gradient_field
 from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.fv.operators.div import gauss_div
 from gridfoam.linalg.performance import (
@@ -223,7 +223,7 @@ class TestNumerics:
         result = iteration.run(state, StepTime.steady(), after_pressure=_Hook())
         assert FieldName("s") in result.state.fields
 
-    def test_with_turbulence_swaps_viscosity_and_model_only(
+    def test_with_turbulence_swaps_model_only(
         self,
         iteration: CouplingIteration,
     ) -> None:
@@ -231,9 +231,23 @@ class TestNumerics:
         turbulence_model = StubTurbulence()
         swapped = iteration.with_turbulence(turbulence_model)
         assert swapped.turbulence is turbulence_model
-        assert isinstance(swapped.viscosity, TurbulentViscosity)
-        assert swapped.viscosity.turbulence_model is turbulence_model
         assert swapped.pressure is iteration.pressure
         assert swapped.predictor is iteration.predictor
         assert swapped.coupled == iteration.coupled
         assert iteration.turbulence is not turbulence_model
+
+    def test_iteration_without_turbulence_keeps_nu_eff(
+        self, iteration: CouplingIteration, state: CouplingState
+    ) -> None:
+        """Laminar flow without a turbulence model preserves ``nu_eff``."""
+        nu_eff = zero_gradient_field(
+            state.nu_eff.grid,
+            state.nu_eff.data,
+            state.nu_eff.dimension,
+            name=state.nu_eff.name,
+        )
+        laminar_state = replace(state, nu_eff=nu_eff)
+        result = iteration.with_turbulence(None).run(
+            laminar_state, StepTime.steady()
+        )
+        assert result.state.nu_eff is nu_eff

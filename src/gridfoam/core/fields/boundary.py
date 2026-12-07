@@ -79,7 +79,7 @@ class BoundaryEvaluation:
         Returns
         -------
         BoundaryEvaluation
-            Evaluation whose unknown is relabelled to ``dimension``.
+            Evaluation whose unknown is relabeled to ``dimension``.
         """
         return replace(
             self,
@@ -122,7 +122,7 @@ class BoundaryField:
     patches : Mapping
         Boundary condition per patch name.
     values : BoundaryEvaluation or None
-        Evaluated face values and linearisation, or ``None`` until
+        Evaluated face values and linearization, or ``None`` until
         filled.
     """
 

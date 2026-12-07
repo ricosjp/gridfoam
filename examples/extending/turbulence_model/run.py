@@ -29,7 +29,7 @@ What it computes
 
     where ``y`` is the wall distance and ``delta`` the channel
     half-height. Across the outlet ``nut`` rises from the wall, peaks in
-    the layer and dips at the centreline, where ``|S|`` vanishes. The
+    the layer and dips at the centerline, where ``|S|`` vanishes. The
     same case is run laminar for comparison: ``nuEff >= nu`` raises the
     wall friction, so the pressure drop grows.
 
@@ -72,7 +72,7 @@ class MixingLength(IEddyViscosity):
     Parameters
     ----------
     wall_distance : Tensor
-        Distance from each cell centre to the nearest wall, ``(cells,)``.
+        Distance from each cell center to the nearest wall, ``(cells,)``.
     kappa : float, optional
         von Karman constant of the near-wall length ``kappa y``.
     c_outer : float, optional
@@ -130,7 +130,7 @@ def mixing_length_algorithm(case: Simulation) -> Simple | Piso | Pimple:
     Parameters
     ----------
     case : Simulation
-        Initialised case holding the configured algorithm.
+        Initialized case holding the configured algorithm.
 
     Returns
     -------

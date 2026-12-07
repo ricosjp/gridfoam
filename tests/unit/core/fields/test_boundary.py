@@ -1,4 +1,4 @@
-"""Boundary-condition storage and calculated-face linearisation."""
+"""Boundary-condition storage and calculated-face linearization."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from gridfoam.utils.dimensions import dimless
 
 
 def _jump(grid: AxisProjectedGrid) -> Tensor:
-    """``(psi_b - psi_O) / |d|`` from a calculated linearisation."""
+    """``(psi_b - psi_O) / |d|`` from a calculated linearization."""
     psi = FaceField.filled(grid, dimless, 4.0, name=field_name("p"))
     evaluation = calculated_boundary(psi)
     owner = torch.full(

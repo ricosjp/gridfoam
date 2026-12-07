@@ -80,7 +80,7 @@ def main() -> None:
     harmonic = "harmonic interpolation"
     if errors[harmonic] >= errors[linear]:
         raise SystemExit("harmonic is not closer to the analytical temperature")
-    # The interface face lies midway between two centres, so harmonic
+    # The interface face lies midway between two centers, so harmonic
     # interpolation reproduces the piecewise-linear profile; what is left
     # is the linear-solver tolerance against the 1e6 contrast (~3e-6).
     if worst[harmonic] > 1e-5:

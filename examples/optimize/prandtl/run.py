@@ -2,7 +2,7 @@
 
 The temperature Laplacian is scaled by ``Pr_case / Pr``. With
 fixed inlet speed and floor/ceiling temperatures, a mid-channel probe
-responds to ``Pr``. The optimiser steps ``log(Pr)`` so the update stays
+responds to ``Pr``. The optimizer steps ``log(Pr)`` so the update stays
 well-scaled for a positive coefficient.
 
 Run from the repository root:

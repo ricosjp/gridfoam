@@ -14,7 +14,7 @@ class TestNumerics:
     ) -> None:
         summary = run(tmp_path, resolution=16, steps=3, radius=0.02)
         assert summary.largest_distance <= 0.02
-        # The cylinder is centred on the grid, so the mean x is its axis.
+        # The cylinder is centered on the grid, so the mean x is its axis.
         assert math.isclose(summary.mean_x, 0.05, abs_tol=1e-12)
         # The lid sets the fluid in motion and the speed inside grows.
         speeds = summary.mean_speeds

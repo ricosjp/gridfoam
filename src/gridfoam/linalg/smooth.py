@@ -23,7 +23,7 @@ from gridfoam.linalg.performance import (
     SolverPerformance,
     iteration_limit,
     norm_factor,
-    normalised_residual,
+    normalized_residual,
 )
 from gridfoam.meta.config.fvsolution import SmoothSolverConfig
 from gridfoam.meta.enums import SmootherType, SolverGradMode
@@ -135,7 +135,7 @@ class SmoothSolver(ILinearSolver):
         norm = config.norm_type
         factor = norm_factor(system, psi, source, product, norm)
         monitor = ResidualMonitor(
-            normalised_residual(residual, factor, norm),
+            normalized_residual(residual, factor, norm),
             config.tolerance,
             config.rel_tol,
             config.min_iter,
@@ -156,7 +156,7 @@ class SmoothSolver(ILinearSolver):
                 config.smoother,
                 omega=config.omega,
             )
-            final = normalised_residual(source - system.amul(psi), factor, norm)
+            final = normalized_residual(source - system.amul(psi), factor, norm)
             n_iterations += n_sweeps
             record = monitor.update(final, n_iterations)
             if monitor.stops(record):

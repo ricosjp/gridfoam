@@ -3,7 +3,7 @@
   "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
 <svg role="img" aria-labelledby="concept-title concept-desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="547.2pt" height="331.2pt" viewBox="0 0 547.2 331.2" xmlns="http://www.w3.org/2000/svg" version="1.1">
 <title id="concept-title">Turbulent channel between immersed walls</title>
-<desc id="concept-desc">A 44-cell column bounded by two immersed walls, and a zoom on the first fluid cell: the wall cuts it at distance s below the centre, and the wall functions use the extent y1 to y2 and the centroid of the fluid part.</desc>
+<desc id="concept-desc">A 44-cell column bounded by two immersed walls, and a zoom on the first fluid cell: the wall cuts it at distance s below the center, and the wall functions use the extent y1 to y2 and the centroid of the fluid part.</desc>
  <title>Turbulent channel between immersed walls</title>
  <metadata>
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
@@ -11,7 +11,7 @@
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
     <dc:title>Turbulent channel between immersed walls</dc:title>
     <dc:date>2026-11-25T22:47:58.876545</dc:date>
-    <dc:description>A 44-cell column bounded by two immersed walls, and a zoom on the first fluid cell: the wall cuts it at distance s below the centre, and the wall functions use the extent y1 to y2 and the centroid of the fluid part.</dc:description>
+    <dc:description>A 44-cell column bounded by two immersed walls, and a zoom on the first fluid cell: the wall cuts it at distance s below the center, and the wall functions use the extent y1 to y2 and the centroid of the fluid part.</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -279,7 +279,7 @@ z
     </g>
    </g>
    <g id="text_6">
-    <text style="font-size: 8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #233349" x="338.730211" y="229.417055" transform="rotate(-0 338.730211 229.417055)">cell centre</text>
+    <text style="font-size: 8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #233349" x="338.730211" y="229.417055" transform="rotate(-0 338.730211 229.417055)">cell center</text>
    </g>
    <g id="text_7">
     <text style="font-size: 8px; font-family: 'DejaVu Sans'; fill: #008577" transform="translate(282.046387 204.791635)">centroid of</text>

@@ -10,7 +10,7 @@ Every driver implements :class:`IFlowAlgorithm`. ``step`` takes a
 
     ITimeArchive.archive              PISO and PIMPLE, once per step
     CouplingIteration.run             once (SIMPLE, PISO) or per outer
-        IViscosityStage.apply             (PIMPLE)
+        ITurbulenceModel.momentum_viscosity
         IMomentumPredictor.predict
         ICoupledStage.solve
         IPressureCorrector.correct

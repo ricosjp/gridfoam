@@ -15,7 +15,7 @@ What it computes
     ``-laplacian(gamma, psi) = gamma * 2 pi^2 sin(pi x) sin(pi y)`` on the
     unit square, whose cell values are ``sin(pi x) sin(pi y)``. The
     spanwise direction is empty. ``main`` also writes a PNG of the field
-    and centreline, and a VTK collection of ``psi``, ``psi_exact`` and
+    and centerline, and a VTK collection of ``psi``, ``psi_exact`` and
     ``error``.
 
 Run from the repository root:
@@ -150,9 +150,9 @@ class PoissonEquation(IEquation):
             )
         if field.component_shape != ():
             raise ValueError(f"{label} must be a scalar")
-        centres = field.grid.cell_centers
-        sine = torch.sin(math.pi * centres[:, 0]) * torch.sin(
-            math.pi * centres[:, 1]
+        centers = field.grid.cell_centers
+        sine = torch.sin(math.pi * centers[:, 0]) * torch.sin(
+            math.pi * centers[:, 1]
         )
         density = self.diffusivity * (2.0 * math.pi**2) * sine
         source = FvMatrix.zeros(field.grid, ()).add_source(
@@ -212,10 +212,10 @@ def _grid(config: GridfoamConfig) -> tuple[CaseMesh, IGrid]:
 
 
 def _manufactured(grid: IGrid) -> torch.Tensor:
-    """Return ``sin(pi x) sin(pi y)`` at the cell centres."""
-    centres = grid.cell_centers
-    return torch.sin(math.pi * centres[:, 0]) * torch.sin(
-        math.pi * centres[:, 1]
+    """Return ``sin(pi x) sin(pi y)`` at the cell centers."""
+    centers = grid.cell_centers
+    return torch.sin(math.pi * centers[:, 0]) * torch.sin(
+        math.pi * centers[:, 1]
     )
 
 
@@ -268,21 +268,21 @@ def _write_vtk(
 
 
 def _write_plot(grid: IGrid, values: torch.Tensor, path: Path) -> None:
-    """Write the field and the centreline nearest ``y = 0.5``.
+    """Write the field and the centerline nearest ``y = 0.5``.
 
     Parameters
     ----------
     grid : IGrid
-        Grid whose cell centres locate the samples.
+        Grid whose cell centers locate the samples.
     values : Tensor
         Solved cell values.
     path : Path
         Destination PNG.
     """
-    centres = grid.cell_centers.detach().cpu()
+    centers = grid.cell_centers.detach().cpu()
     numerical = values.detach().cpu()
-    x_coord = centres[:, 0]
-    y_coord = centres[:, 1]
+    x_coord = centers[:, 0]
+    y_coord = centers[:, 1]
     target = y_coord[torch.argmin((y_coord - 0.5).abs())]
     row = torch.isclose(y_coord, target)
     order = torch.argsort(x_coord[row])
@@ -318,7 +318,7 @@ def _write_plot(grid: IGrid, values: torch.Tensor, path: Path) -> None:
     )
     axes[1].set_xlabel("x")
     axes[1].set_ylabel("psi")
-    axes[1].set_title(f"centreline y = {float(target):.3f}")
+    axes[1].set_title(f"centerline y = {float(target):.3f}")
     axes[1].legend(loc="best")
     figure.tight_layout()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -360,7 +360,7 @@ def run(
     resolution : int, optional
         Cells along each side of the unit square.
     plot : bool, optional
-        Also write the field and centreline as a PNG.
+        Also write the field and centerline as a PNG.
 
     Returns
     -------

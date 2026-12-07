@@ -9,9 +9,9 @@ Purpose
 
 Check that the turbulence and thermal wall functions do not depend on
 where an immersed wall cuts the grid.  On the axis-projected grid the first cell
-centre can sit anywhere from on the wall to a full cell away, and no
+center can sit anywhere from on the wall to a full cell away, and no
 boundary-layer mesh fixes its :math:`y^+`.  A wall function that reads the
-wall law only at the cell centre then changes the flow with the cut.
+wall law only at the cell center then changes the flow with the cut.
 
 Benchmark origin
 ----------------
@@ -22,25 +22,25 @@ the same channel heated uniformly and compared with Jayatilleke's
 thermal law of the wall.  Here
 both walls are immersed STL surfaces, and they slide through one cell
 width while the grid stays fixed.  The reference does not change with the
-offset, so any change of the profile is an artefact of the wall
+offset, so any change of the profile is an artifact of the wall
 treatment.
 
 Method
 ------
 
 .. figure:: /_static/verifications/consistency_wall_offset.svg
-   :alt: A channel column between two immersed walls, and the first fluid cell cut by the wall at distance s below its centre.
+   :alt: A channel column between two immersed walls, and the first fluid cell cut by the wall at distance s below its center.
    :align: center
    :width: 90%
 
    Left: the channel. Right: the first fluid cell. The wall slides
    through the cell, so the distance :math:`s` from the wall to the cell
-   centre takes any value in :math:`(0, h)`.
+   center takes any value in :math:`(0, h)`.
 
 The column has 44 cells of height :math:`h = 0.05`.  Two STL slabs bound
 the channel; the cells behind them stay in the grid as disconnected solid
 regions and are not scored.  Both walls are moved by the same fraction of
-a cell, so the first fluid centre lies at the same distance :math:`s` from
+a cell, so the first fluid center lies at the same distance :math:`s` from
 each wall, and six offsets sweep :math:`0 < s/h < 1`.  The half-height
 shrinks by at most one cell; the drive :math:`u_\tau^2/\delta` keeps
 :math:`u_\tau = 0.16` fixed.
@@ -49,7 +49,7 @@ Each offset is solved with ``kEpsilon`` (``epsilonWallFunction``) and with
 ``kOmegaSST`` (``omegaWallFunction``), both with ``nutkWallFunction`` and
 ``kqRWallFunction``.  The wall functions average the wall law over the
 cell's wall-normal extent :math:`[y_1, y_2]` instead of reading it at the
-centre:
+center:
 
 * ``nutkWallFunction`` chooses :math:`\nu_{t,w}` so that the wall flux
   :math:`(\nu + \nu_{t,w})\,U_P / y_c` carries the wall shear when the
@@ -58,8 +58,8 @@ centre:
 * ``epsilonWallFunction`` and ``omegaWallFunction`` fix the wall cell to
   :math:`\varepsilon` or :math:`\omega = \varepsilon/(C_\mu k)` read at
   the centroid :math:`(y_1 + y_2)/2` of the fluid part of the cell, the
-  cell centre on a domain wall.  The centroid lies at least a quarter cell
-  from the wall, so the values stay finite however close the centre is.
+  cell center on a domain wall.  The centroid lies at least a quarter cell
+  from the wall, so the values stay finite however close the center is.
   A mean over :math:`[y_1, y_2]` is not used: these quantities grow like
   :math:`1/y`, and the mean over a coarse wall cell is dominated by the
   wall and carried downstream.
@@ -87,35 +87,35 @@ Results
 -------
 
 .. figure:: /_static/verifications/consistency/wall_offset/offset.png
-   :alt: Channel u+ and T+ profiles at six wall offsets for k-epsilon and k-omega SST, and their scores against the first centre distance
+   :alt: Channel u+ and T+ profiles at six wall offsets for k-epsilon and k-omega SST, and their scores against the first center distance
    :align: center
    :width: 100%
 
    Top: :math:`u^+`; bottom: :math:`T^+`.  Left: profiles against
-   :math:`y^+`, coloured by the first centre distance :math:`s/h`, with
-   one marker per closure.  Right, against :math:`s/h`: the centreline
+   :math:`y^+`, colored by the first center distance :math:`s/h`, with
+   one marker per closure.  Right, against :math:`s/h`: the centerline
    value minus its mean over the sweep (solid) and the mean log-layer gap
-   to Spalding or Jayatilleke (dashed).  The grey dashed band is the
-   allowed spread of the centreline value, the dotted line the allowed
+   to Spalding or Jayatilleke (dashed).  The gray dashed band is the
+   allowed spread of the centerline value, the dotted line the allowed
    gap.
 
 How to read the figure
   The first point of each profile is a cell mean over the layer it
-  covers, so it sits above the law at its centre :math:`y^+`
-  when that centre is close to the wall.  The remaining points should
+  covers, so it sits above the law at its center :math:`y^+`
+  when that center is close to the wall.  The remaining points should
   follow the curve for every offset.  On the right, the solid lines stay
   inside the dashed band and the dashed lines stay below the dotted
   line when the cut does not matter.
 
 What good looks like
   For both closures the mean gaps on :math:`30 < y^+ < 300` stay below 1.25
-  and the centreline :math:`u^+` and :math:`T^+` vary by less than 2
-  across the sweep.  Reading the wall laws at the centre instead, the
-  centreline moved by about 10 in :math:`u^+` with the centre at
-  :math:`y^+ \approx 4`, and by about 6 in :math:`T^+` with the centre at
+  and the centerline :math:`u^+` and :math:`T^+` vary by less than 2
+  across the sweep.  Reading the wall laws at the center instead, the
+  centerline moved by about 10 in :math:`u^+` with the center at
+  :math:`y^+ \approx 4`, and by about 6 in :math:`T^+` with the center at
   :math:`y^+ \approx 7`.  The
   remaining spread of about 0.9 comes from the linear flux between the
-  first two centres, which cannot follow the logarithmic profile.
+  first two centers, which cannot follow the logarithmic profile.
 
 References
 ----------

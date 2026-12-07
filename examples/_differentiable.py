@@ -42,7 +42,7 @@ from gridfoam.meta.field_names import (
 from gridfoam.meta.term_names import EquationKey, TermName, laplacian_name
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
 from gridfoam.post.regions import RegionEvaluator
-from gridfoam.runner.fields import create_fields, initialise_flow
+from gridfoam.runner.fields import create_fields, initialize_flow
 from gridfoam.runner.mesh import CaseMesh
 
 
@@ -106,7 +106,7 @@ def solve(
         )
     fields = create_fields(grid, sim.conditions, dirichlet=dirichlet)
     pressure_name = P_RGH if P_RGH in fields else PRESSURE
-    fields, phi = initialise_flow(fields, pressure_name)
+    fields, phi = initialize_flow(fields, pressure_name)
     if TEMPERATURE in fields:
         fields[TEMPERATURE] = correct_boundary(fields[TEMPERATURE])
     scheme = FvDiscretization(sim.fv_schemes)

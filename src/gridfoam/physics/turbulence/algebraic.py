@@ -113,7 +113,7 @@ def algebraic_model(
     config : TurbulenceConfig
         Unused; the updater carries what the model reads.
     context : SolverContext
-        Unused; the updater carries the discretisation.
+        Unused; the updater carries the discretization.
     updater : EddyViscosityUpdater
         Formula of the closure and the ``nut`` refresh.
 
@@ -135,7 +135,7 @@ def laminar_model(
     config : TurbulenceConfig
         Closure settings; only the molecular viscosity is read.
     context : SolverContext
-        Discretisation, unused without a gradient.
+        Discretization, unused without a gradient.
 
     Returns
     -------

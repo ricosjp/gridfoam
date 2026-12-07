@@ -99,7 +99,7 @@ collects the records in order. A tuple of ``SolveRecord`` is called
 
 Arguments that always travel together are one value object. ``SolvePass``
 carries the ``Final`` selection and the gradient mode through every stage,
-model and equation solve; ``SolverContext`` carries the discretisation,
+model and equation solve; ``SolverContext`` carries the discretization,
 solvers and term weights, so a function takes ``context`` instead of
 ``scheme``, ``solution`` and ``operators``. A stage function that reads
 several fields of ``CouplingState`` takes the state, not each field.
@@ -122,7 +122,7 @@ a new ``TimeHistory`` once per step and stores it in
 being called, so calling it twice gives the same matrix. The runner keeps
 the rule for a whole run: ``Simulation.step`` passes a frozen ``CaseState``
 through the user equations and the flow algorithm, each stage returning a
-new one, and stores the last one on the case once. Initialisation and
+new one, and stores the last one on the case once. Initialization and
 remesh return a new case the same way. ``Simulation.state`` is the only
 value that changes between steps; ``fields`` and ``fluxes`` are read-only
 views of it. To change a field from a script, replace the state, for
@@ -183,7 +183,7 @@ Place the value objects an interface uses by who shares them:
      - the owning module of its layer (``core/fields``, ``fv/matrix``)
 
 When an interface needs only part of a larger concrete object, pass that
-part as a value instead of the object. ``IPhysicsModule.initialise`` takes a
+part as a value instead of the object. ``IPhysicsModule.initialize`` takes a
 ``CaseState`` and a ``ModuleSetup`` (grid, schemes and solvers) and returns a
 new ``CaseState``, so physics modules neither depend on ``Simulation`` nor
 change it.
@@ -298,7 +298,7 @@ Some of these guidelines are checked mechanically; the rest rely on review.
      - Layer order and independence of sibling packages.
    * - ruff ``INP001`` (``make lint``)
      - Every directory under ``src`` has an ``__init__.py``. import-linter
-       does not analyse namespace subpackages, so a missing file would hide
+       does not analyze namespace subpackages, so a missing file would hide
        their imports from the layer check.
    * - pyrefly (``make lint``)
      - Types in ``src``, ``tests``, ``examples``, ``experiments``,

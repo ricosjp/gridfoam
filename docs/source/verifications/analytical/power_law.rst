@@ -7,7 +7,7 @@ Path
 Purpose
 -------
 
-Verify the generalised-Newtonian viscosity assembly for a power-law
+Verify the generalized-Newtonian viscosity assembly for a power-law
 fluid against the exact channel profile used in commercial rheology
 checks.
 
@@ -20,7 +20,7 @@ Method
    :width: 100%
 
    Left: the channel and a velocity distribution scaled to fit the sketch.
-   Right: the analytical profile using the same unnormalised :math:`u` and
+   Right: the analytical profile using the same unnormalized :math:`u` and
    :math:`y` as Results.
 
 Viscosity is

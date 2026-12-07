@@ -164,7 +164,7 @@ def _plot(rows: list[tuple[float, float, float]], drift: list[float]) -> None:
         left.loglog(
             sizes,
             top * 1.3 * (sizes / sizes[0]) ** order,
-            color="grey",
+            color="gray",
             linestyle=style,
             linewidth=1.0,
             label=f"slope {order}",
@@ -176,7 +176,7 @@ def _plot(rows: list[tuple[float, float, float]], drift: list[float]) -> None:
     left.legend(fontsize="small")
     left.grid(True, which="both", alpha=0.3)
     right.plot(np.arange(1, len(drift) + 1), drift, marker="o")
-    right.axhline(0.0, color="grey", linewidth=0.8)
+    right.axhline(0.0, color="gray", linewidth=0.8)
     right.set_xlabel("back-and-forth remeshes")
     right.set_ylabel("relative change of the total")
     right.set_title(f"Repeated remeshing, {_CYCLE_CELLS} root cells")

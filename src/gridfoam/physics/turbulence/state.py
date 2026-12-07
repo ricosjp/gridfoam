@@ -34,7 +34,7 @@ class TurbulenceState:
         Fields the model solves, keyed by their OpenFOAM name (``k``,
         ``epsilon``, ``nuTilda`` ...). Empty for algebraic closures.
     wall_distance : Tensor or None
-        Distance of each cell centre to the nearest wall.
+        Distance of each cell center to the nearest wall.
     nut : CellField or None
         Turbulent viscosity with its patch conditions.
     nu_eff : CellField or None
@@ -104,7 +104,7 @@ def store_old_time(
     dt : float
         Time step stored as ``delta_t0`` on each archived field.
     scheme : IDiscretization
-        Discretisation whose ``ddt`` scheme sets the archive depth.
+        Discretization whose ``ddt`` scheme sets the archive depth.
 
     Returns
     -------

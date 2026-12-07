@@ -61,7 +61,7 @@ class FluxelGeometry:
         Box size along each world axis, shape ``[3]``.  A face across a
         periodic seam joins cells a domain length apart; this is the
         length its neighbour is shifted by.  Zero on a cylinder, whose
-        centres are world points and whose seam needs no shift.
+        centers are world points and whose seam needs no shift.
     """
 
     dtype: torch.dtype
@@ -250,7 +250,7 @@ def _face_centers(
     dtype: torch.dtype,
     device: torch.device,
 ) -> Float[Tensor, " F 3"]:
-    # Hanging-node faces: centre of the overlap of the two cell boxes.
+    # Hanging-node faces: center of the overlap of the two cell boxes.
     match coordinate_system:
         case CoordinateSystem.CARTESIAN:
             return to_float(

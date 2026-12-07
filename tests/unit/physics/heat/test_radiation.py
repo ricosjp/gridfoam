@@ -362,7 +362,7 @@ class TestNumerics:
             matrix.source, torch.zeros_like(matrix.source)
         )
 
-    def test_temperature_source_is_the_linearised_emission(self) -> None:
+    def test_temperature_source_is_the_linearized_emission(self) -> None:
         # a=1, e=1/2, E=2, sigma=1, T=2, G=3, rhoCp=4:
         #   Rp = 4 e sigma = 2, Sp = 4 Rp T^3 / rhoCp = 16,
         #   Su = (a G - E + 3 Rp T^4) / rhoCp = 97 / 4.
@@ -398,9 +398,9 @@ class TestNumerics:
         together leaves the relaxed solution unchanged.
         """
         grid = make_grid()
-        centres = grid.cell_centers
+        centers = grid.cell_centers
         data = (
-            300.0 + 10.0 * centres[:, 1] + 2.0 * torch.sin(6.0 * centres[:, 0])
+            300.0 + 10.0 * centers[:, 1] + 2.0 * torch.sin(6.0 * centers[:, 0])
         )
         walls: dict[PatchName, BoundaryCondition] = {
             Patch.Y_MINUS: DirichletBC(torch.tensor(300.0, dtype=DTYPE)),

@@ -4,7 +4,7 @@ Under-relaxation only changes the path to a steady state; a sound
 pressure-velocity coupling must reach the same discrete solution for any
 factors.  Kovasznay's exact solution at ``Re = 40`` (the case in
 ``verifications/analytical/kovasznay``) is converged far below the
-discretisation error with:
+discretization error with:
 
 * ``SIMPLE``, ``U 0.7, p 0.3`` (reference);
 * ``SIMPLE``, ``U 0.7, p 0.6``: pressure relaxation only;
@@ -15,7 +15,7 @@ The pressure factor and the SIMPLEC variant must not move the solution
 beyond the solver tolerance.  The momentum factor enters the Rhie-Chow
 face flux through ``rAU = alpha / A`` exactly as in OpenFOAM, so it does
 move the solution, by a term of higher order in the mesh spacing; that
-difference must be far below the discretisation error and fall faster
+difference must be far below the discretization error and fall faster
 than it.
 
 Run from the repository root:
@@ -69,7 +69,7 @@ _SAME = (
 _MOMENTUM = Variant("SIMPLE U 0.9 p 0.1", False, 0.9, 0.1)
 # Converged to residuals near 1e-11, so the same discrete solution agrees
 # to about 1e-11; observed shifts of the momentum factor are 6-8 % of the
-# discretisation error.
+# discretization error.
 _SAME_TOL = 1e-9
 _SHIFT_RATIO = 0.15
 
@@ -81,7 +81,7 @@ def main() -> None:
     for nx, ny in MESHES:
         reference = _run(_REFERENCE, nx, ny)
         exact = _exact(reference)
-        discretisation = _l2(reference.velocity.data - exact)
+        discretization = _l2(reference.velocity.data - exact)
         moved = _l2(
             _run(_MOMENTUM, nx, ny).velocity.data - reference.velocity.data
         )
@@ -89,9 +89,9 @@ def main() -> None:
             _max(_run(variant, nx, ny).velocity.data - reference.velocity.data)
             for variant in _SAME
         ]
-        rows.append((1.5 / nx, discretisation, moved, same))
+        rows.append((1.5 / nx, discretization, moved, same))
         print(
-            f"{nx}x{ny}: |U - exact| {discretisation:.3e}  "
+            f"{nx}x{ny}: |U - exact| {discretization:.3e}  "
             f"momentum factor moves {moved:.3e}  "
             + "  ".join(
                 f"{variant.label}: {value:.1e}"
@@ -102,7 +102,7 @@ def main() -> None:
     order_error = log_slope(spacing, [row[1] for row in rows])
     order_moved = log_slope(spacing, [row[2] for row in rows])
     print(
-        f"orders: discretisation {order_error:.2f}, "
+        f"orders: discretization {order_error:.2f}, "
         f"momentum-factor shift {order_moved:.2f}"
     )
     for spacing_h, error, moved, same in rows:
@@ -111,12 +111,12 @@ def main() -> None:
         if moved > _SHIFT_RATIO * error:
             failed.append(
                 f"momentum factor moved {moved / error:.0%} of the "
-                f"discretisation error at h = {spacing_h:.3f}"
+                f"discretization error at h = {spacing_h:.3f}"
             )
     if order_moved < order_error - 0.2:
         failed.append(
             f"momentum-factor shift order {order_moved:.2f} below the "
-            f"discretisation order {order_error:.2f}"
+            f"discretization order {order_error:.2f}"
         )
     _plot(rows)
     print(_PLOT)
@@ -150,7 +150,7 @@ def _run(variant: Variant, nx: int, ny: int) -> RunState:
 
 
 def _exact(state: RunState) -> Tensor:
-    """Exact velocity at the cell centres."""
+    """Exact velocity at the cell centers."""
     grid: IGrid = state.velocity.grid
     return exact_velocity(grid.cell_centers)
 
@@ -173,14 +173,14 @@ def _describe(variant: Variant) -> str:
 
 
 def _plot(rows: list[tuple[float, float, float, list[float]]]) -> None:
-    """Discretisation error and relaxation-induced differences against h."""
+    """Discretization error and relaxation-induced differences against h."""
     spacing = np.array([row[0] for row in rows])
     figure, axis = plt.subplots(figsize=(10.0, 4.5))
     axis.loglog(
         spacing,
         [row[1] for row in rows],
         marker="o",
-        label="discretisation error |U - U_exact| (RMS)",
+        label="discretization error |U - U_exact| (RMS)",
     )
     axis.loglog(
         spacing,
@@ -201,7 +201,7 @@ def _plot(rows: list[tuple[float, float, float, list[float]]]) -> None:
         axis.loglog(
             spacing,
             top * (spacing / spacing[0]) ** order,
-            color="grey",
+            color="gray",
             linestyle=style,
             linewidth=1.0,
             label=f"slope {order}",

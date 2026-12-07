@@ -1,22 +1,22 @@
 """Channel wall law while the immersed walls slide across the grid.
 
-The axis-projected grid places cell centres wherever the geometry cuts
-them, so the first centre can sit anywhere from on the wall to a full
-cell away. A wall treatment that reads only the centre distance would
+The axis-projected grid places cell centers wherever the geometry cuts
+them, so the first center can sit anywhere from on the wall to a full
+cell away. A wall treatment that reads only the center distance would
 change the flow with that cut. This case drives the channel of
 ``validations/turbulence/channel`` between two immersed STL walls and
 moves both walls through one cell width in ``_OFFSETS`` steps. The first
-centre then sweeps ``0 < s/h < 1`` while the grid stays fixed.
+center then sweeps ``0 < s/h < 1`` while the grid stays fixed.
 
 For each offset and for ``kEpsilon`` and ``kOmegaSST`` the fluid cells
-are compared with Spalding's law, and the centreline ``u+`` is tracked.
+are compared with Spalding's law, and the centerline ``u+`` is tracked.
 On the converged flow a uniform heat source ``S`` is then conducted to
 walls held at ``T = 0`` through ``nu/Pr + alphat`` with
 ``alphatWallFunction``. The wall heat flux ``q_w = S delta`` falls
 linearly across the channel like the shear stress, so
 ``T+ = T u_tau / q_w`` is compared with Jayatilleke's thermal law of the
 wall. A wall treatment that is independent of the cut keeps the
-log-layer gaps and the centreline ``u+`` and ``T+`` flat across the
+log-layer gaps and the centerline ``u+`` and ``T+`` flat across the
 sweep.
 
 Run from the repository root:
@@ -116,8 +116,8 @@ _ITERS = 300
 _TOLERANCE = 1.0e-5
 _RELAX = 0.4
 _LOG_GAP = 1.25
-# The linear flux between the first two centres still leaves ~0.9 u+.
-_CENTRE_SPREAD = 2.0
+# The linear flux between the first two centers still leaves ~0.9 u+.
+_CENTER_SPREAD = 2.0
 _PR = 0.7
 _PRT = 0.85
 _SOURCE = 1.0
@@ -145,20 +145,20 @@ class OffsetResult:
     Attributes
     ----------
     first : float
-        First fluid centre distance over the cell width, ``s/h``.
+        First fluid center distance over the cell width, ``s/h``.
     y_plus : Tensor
         Wall distance of each fluid cell in wall units.
     u_plus : Tensor
         Streamwise speed of each fluid cell in wall units.
     log_gap : float
         Mean ``|u+|`` gap to Spalding on ``30 < y+ < 300``.
-    centre : float
+    center : float
         Largest ``u+`` of the channel.
     t_plus : Tensor
         Temperature of each fluid cell in wall units.
     thermal_gap : float
         Mean ``|T+|`` gap to Jayatilleke on ``30 < y+ < 300``.
-    thermal_centre : float
+    thermal_center : float
         Largest ``T+`` of the channel.
     steps : int
         Iterations to the steady profile.
@@ -168,10 +168,10 @@ class OffsetResult:
     y_plus: Tensor
     u_plus: Tensor
     log_gap: float
-    centre: float
+    center: float
     t_plus: Tensor
     thermal_gap: float
-    thermal_centre: float
+    thermal_center: float
     steps: int
 
 
@@ -192,30 +192,30 @@ def main() -> None:
                 f"{label}: s/h {result.first:.3f}, "
                 f"first y+ {float(result.y_plus.min()):6.2f}, "
                 f"log-layer |u+| {result.log_gap:.3f}, "
-                f"centre u+ {result.centre:.3f}, "
+                f"center u+ {result.center:.3f}, "
                 f"log-layer |T+| {result.thermal_gap:.3f}, "
-                f"centre T+ {result.thermal_centre:.3f}, "
+                f"center T+ {result.thermal_center:.3f}, "
                 f"steps {result.steps}"
             )
-        for name, gaps, centres in (
+        for name, gaps, centers in (
             (
                 "u+",
                 [result.log_gap for result in results],
-                [result.centre for result in results],
+                [result.center for result in results],
             ),
             (
                 "T+",
                 [result.thermal_gap for result in results],
-                [result.thermal_centre for result in results],
+                [result.thermal_center for result in results],
             ),
         ):
-            spread = max(centres) - min(centres)
+            spread = max(centers) - min(centers)
             print(
                 f"{label}: worst log-layer |{name}| {max(gaps):.3f}, "
-                f"centre {name} spread {spread:.3f}"
+                f"center {name} spread {spread:.3f}"
             )
             failed = failed or max(gaps) > _LOG_GAP
-            failed = failed or spread > _CENTRE_SPREAD
+            failed = failed or spread > _CENTER_SPREAD
         series.append((label, results))
     _plot(series)
     print(_PLOT)
@@ -233,8 +233,8 @@ def _run(model: TurbulenceConfig, fraction: float) -> OffsetResult:
     upper = _CELLS * _SPACING - lower
     drive = _UTAU**2 / (0.5 * (upper - lower))
     mesh = _mesh(lower, upper)
-    centres = mesh.cell_centers[:, 1]
-    fluid = (centres > lower) & (centres < upper)
+    centers = mesh.cell_centers[:, 1]
+    fluid = (centers > lower) & (centers < upper)
     distance = wall_distance(mesh, _WALLS)
     speed = _spalding(distance * _UTAU / _NU) * _UTAU
     state = _initial(model, mesh, distance)
@@ -258,7 +258,7 @@ def _run(model: TurbulenceConfig, fraction: float) -> OffsetResult:
             break
     half = 0.5 * (upper - lower)
     temperature = _temperature(mesh, state, phi)
-    wall_gap = torch.minimum(centres - lower, upper - centres)[fluid]
+    wall_gap = torch.minimum(centers - lower, upper - centers)[fluid]
     y_plus = wall_gap * _UTAU / _NU
     u_plus = speed[fluid] / _UTAU
     # q_w = S delta: all heat of a half channel leaves through its wall.
@@ -269,10 +269,10 @@ def _run(model: TurbulenceConfig, fraction: float) -> OffsetResult:
         y_plus=y_plus,
         u_plus=u_plus,
         log_gap=_log_gap(y_plus, u_plus),
-        centre=float(u_plus.max()),
+        center=float(u_plus.max()),
         t_plus=t_plus,
         thermal_gap=_thermal_gap(y_plus, t_plus),
-        thermal_centre=float(t_plus.max()),
+        thermal_center=float(t_plus.max()),
         steps=steps,
     )
 
@@ -522,24 +522,24 @@ def _plot(series: list[tuple[str, list[OffsetResult]]]) -> None:
         profile.set_ylabel(name)
         profile.set_title(f"{name} profiles at every wall offset")
         profile.legend(loc="upper left", title="marker = closure")
-        score.axhline(_LOG_GAP, color="grey", linestyle=":", linewidth=1.0)
-        for bound in (-_CENTRE_SPREAD / 2.0, _CENTRE_SPREAD / 2.0):
-            score.axhline(bound, color="grey", linestyle="--", linewidth=1.0)
-        score.axhline(0.0, color="grey", linewidth=0.6)
+        score.axhline(_LOG_GAP, color="gray", linestyle=":", linewidth=1.0)
+        for bound in (-_CENTER_SPREAD / 2.0, _CENTER_SPREAD / 2.0):
+            score.axhline(bound, color="gray", linestyle="--", linewidth=1.0)
+        score.axhline(0.0, color="gray", linewidth=0.6)
         score.set_xlim(0.0, 1.0)
-        score.set_xlabel("first centre distance from the wall s/h")
+        score.set_xlabel("first center distance from the wall s/h")
         score.set_ylabel(name)
         score.set_title(
-            f"{name}: centreline change (solid), log-layer gap (dashed)"
+            f"{name}: centerline change (solid), log-layer gap (dashed)"
         )
         score.legend(loc="lower left", fontsize="small")
-    colourbar = figure.colorbar(
+    colorbar = figure.colorbar(
         ScalarMappable(norm=Normalize(0.0, 1.0), cmap="viridis"),
         ax=[axes[0][0], axes[1][0]],
         location="bottom",
         shrink=0.8,
     )
-    colourbar.set_label("first centre distance s/h")
+    colorbar.set_label("first center distance s/h")
     save_figure(figure, _PLOT, bbox_inches="tight")
 
 
@@ -551,11 +551,11 @@ def _plot_series(
 ) -> None:
     """One quantity, ``u+`` or ``T+``, of every closure and offset.
 
-    The score panel shows each centreline value minus its mean over the
+    The score panel shows each centerline value minus its mean over the
     sweep, which must stay inside the dashed band, and the mean log-layer
     gap to the wall law, which must stay below the dotted line.
     """
-    colours = plt.get_cmap("viridis")
+    colors = plt.get_cmap("viridis")
     thermal = name == "T+"
     for (label, results), shape in zip(series, ("o", "^"), strict=False):
         for result in results:
@@ -566,21 +566,21 @@ def _plot_series(
                 marker=shape,
                 linestyle="none",
                 markersize=3.0,
-                color=colours(result.first),
+                color=colors(result.first),
             )
         profile.plot(
-            [], [], marker=shape, linestyle="none", color="grey", label=label
+            [], [], marker=shape, linestyle="none", color="gray", label=label
         )
         ordered = sorted(results, key=lambda result: result.first)
         first = [result.first for result in ordered]
-        centres = np.array(
+        centers = np.array(
             [
-                result.thermal_centre if thermal else result.centre
+                result.thermal_center if thermal else result.center
                 for result in ordered
             ]
         )
         (line,) = score.plot(
-            first, centres - centres.mean(), marker=shape, label=label
+            first, centers - centers.mean(), marker=shape, label=label
         )
         score.plot(
             first,

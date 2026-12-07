@@ -2,13 +2,13 @@
 
 ``nutkWallFunction`` and ``alphatWallFunction`` average the wall law over
 the wall-normal extent of the wall cell instead of reading it at the cell
-centre, unlike OpenFOAM: the wall flux of momentum or heat then matches a
+center, unlike OpenFOAM: the wall flux of momentum or heat then matches a
 cell value that is the mean velocity or temperature of the layer it
-covers, wherever the cut puts the centre. With a zero-width extent they
+covers, wherever the cut puts the center. With a zero-width extent they
 reduce to OpenFOAM's ``nutkWallFunction`` and incompressible
 ``alphatJayatillekeWallFunction``. ``epsilonWallFunction`` and
 ``omegaWallFunction`` fix the wall cell to the wall law read at the
-centroid of the fluid part of that extent, which is the cell centre on a
+centroid of the fluid part of that extent, which is the cell center on a
 domain wall. They read only the adjacent cell and
 the face axis, so thin bodies and narrow gaps need no neighbour, and the
 values stay finite as ``y`` tends to zero or the axis grazes the wall.
@@ -56,7 +56,7 @@ def wall_extent(patch: PatchFaces) -> tuple[Tensor, Tensor]:
     """Wall-normal extent ``[y1, y2]`` of each wall cell.
 
     The cell spans ``s - h`` to ``s + h`` along the face axis, where ``s``
-    is the axial distance of its centre to the wall and ``h`` its half
+    is the axial distance of its center to the wall and ``h`` its half
     width. The part beyond the wall is dropped and the axis is projected
     on the wall normal, so ``y1`` is zero when the wall cuts the cell.
 
@@ -125,9 +125,9 @@ class NutKWallFunctionBC(CoupledBoundaryCondition):
     must give the shear ``u_k^2`` when the cell value ``U_P`` is the wall
     law averaged over the cell's wall-normal extent ``[y1, y2]``; see
     :func:`~gridfoam.boundary.conditions.wall_law.layer_nut`. ``y_c`` is
-    the distance of the cell centre. On a uniform domain wall
-    ``[y1, y2] = [0, 2 y_c]``. Reading the law at the centre instead, as
-    OpenFOAM does, lets a cut cell whose centre lies almost on the wall
+    the distance of the cell center. On a uniform domain wall
+    ``[y1, y2] = [0, 2 y_c]``. Reading the law at the center instead, as
+    OpenFOAM does, lets a cut cell whose center lies almost on the wall
     pin a near-zero velocity and shift the whole profile.
 
     YAML name: ``nutkWallFunction``.
@@ -195,7 +195,7 @@ class NutKWallFunctionBC(CoupledBoundaryCondition):
         value = layer_nut(
             nu_wall,
             u_k,
-            centre=patch.wall_law_distance,
+            center=patch.wall_law_distance,
             lower=y1,
             upper=y2,
             kappa=self.kappa,
@@ -594,7 +594,7 @@ class AlphatWallFunctionBC(CoupledBoundaryCondition):
     is ``Pr y+`` inside the thermal sublayer and
     ``Prt (ln(E y+)/kappa + P)`` above it. With a zero-width extent this
     is OpenFOAM's incompressible ``alphatJayatillekeWallFunction``; reading
-    the law at the centre lets a cut cell whose centre lies almost on the
+    the law at the center lets a cut cell whose center lies almost on the
     wall shift the whole temperature profile, as ``nutkWallFunction``
     does for velocity.
     """
@@ -682,7 +682,7 @@ class AlphatWallFunctionBC(CoupledBoundaryCondition):
         value = layer_alphat(
             nu_wall,
             u_k,
-            centre=patch.wall_law_distance,
+            center=patch.wall_law_distance,
             lower=y1,
             upper=y2,
             pr=pr,

@@ -18,7 +18,7 @@ fluxel:
     lower: [-12.0, -12.5, 0.0]
     upper: [18.0, 12.5, 0.078125]
   # Root cells of c/12.8. Surface level 6 gives c/819 at the wall, so the
-  # first cell centres sit near y+ = 100 for the wall functions.
+  # first cell centers sit near y+ = 100 for the wall functions.
   root_resolution: [384, 320, 1]
   target_level: 6
   n_leaf_refinement: 0

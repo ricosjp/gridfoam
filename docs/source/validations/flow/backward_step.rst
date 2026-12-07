@@ -52,7 +52,7 @@ Convection uses ``linearUpwind``; first-order upwind shortens the bubble
 to :math:`x_r/h \approx 4.26` on this grid.
 
 The script samples streamwise velocity in the lowest row of cells behind
-the step; these centres lie above the no-slip wall, where the velocity
+the step; these centers lie above the no-slip wall, where the velocity
 itself is zero.  The reattachment point is the last change from negative
 to positive velocity along that row, interpolated linearly, and
 :math:`x_r` is measured from the step.  The run fails when
@@ -67,7 +67,7 @@ Results
    :width: 90%
 
    Floor velocity behind the step.  The dashed line is the literature
-   reattachment :math:`x_r/h = 4.95`, the grey band the acceptance range
+   reattachment :math:`x_r/h = 4.95`, the gray band the acceptance range
    and the dotted line the computed reattachment.
 
 How to read the figure

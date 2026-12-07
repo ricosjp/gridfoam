@@ -49,22 +49,22 @@ def _mean_t(lower: Tensor, upper: Tensor) -> Tensor:
 
 
 def _nut(
-    nu: Tensor, u_k: Tensor, *, centre: Tensor, lower: Tensor, upper: Tensor
+    nu: Tensor, u_k: Tensor, *, center: Tensor, lower: Tensor, upper: Tensor
 ) -> Tensor:
     """``layer_nut`` with this file's constants."""
     return layer_nut(
-        nu, u_k, centre=centre, lower=lower, upper=upper, kappa=_KAPPA, E=_E
+        nu, u_k, center=center, lower=lower, upper=upper, kappa=_KAPPA, E=_E
     )
 
 
 def _alphat(
-    nu: Tensor, u_k: Tensor, *, centre: Tensor, lower: Tensor, upper: Tensor
+    nu: Tensor, u_k: Tensor, *, center: Tensor, lower: Tensor, upper: Tensor
 ) -> Tensor:
     """``layer_alphat`` with this file's constants."""
     return layer_alphat(
         nu,
         u_k,
-        centre=centre,
+        center=center,
         lower=lower,
         upper=upper,
         pr=_PR,
@@ -145,34 +145,34 @@ class TestNumerics:
 
     def test_layer_nut_of_zero_width_recovers_open_foam(self) -> None:
         # y+ = 5 (sublayer) and y+ = 50 (log layer).
-        centre = _values(1e-3, 1e-2)
+        center = _values(1e-3, 1e-2)
         nut = _nut(
             _NU.expand(2),
             _U_K.expand(2),
-            centre=centre,
-            lower=centre,
-            upper=centre,
+            center=center,
+            lower=center,
+            upper=center,
         )
         expected = 1e-5 * (_KAPPA * 50.0 / math.log(_E * 50.0) - 1.0)
         torch.testing.assert_close(nut, _values(0.0, expected))
 
     def test_layer_nut_wall_flux_carries_the_wall_shear(self) -> None:
-        # A centre at y+ = 0.5 under a cell reaching y+ = 150.
-        centre, upper = _values(1e-4), _values(3e-2)
-        nut = _nut(_NU, _U_K, centre=centre, lower=_ZERO, upper=upper)
+        # A center at y+ = 0.5 under a cell reaching y+ = 150.
+        center, upper = _values(1e-4), _values(3e-2)
+        nut = _nut(_NU, _U_K, center=center, lower=_ZERO, upper=upper)
         cell_speed = _U_K * _mean_u(_ZERO, upper * _U_K / _NU)
         assert bool((nut < 0).all()) and bool((_NU + nut > 0).all())
-        torch.testing.assert_close((_NU + nut) * cell_speed / centre, _U_K**2)
+        torch.testing.assert_close((_NU + nut) * cell_speed / center, _U_K**2)
 
     def test_layer_alphat_of_zero_width_recovers_jayatilleke(self) -> None:
         # y+ = 5 (thermal sublayer) and y+ = 50 (log layer).
-        centre = _values(1e-3, 1e-2)
+        center = _values(1e-3, 1e-2)
         alphat = _alphat(
             _NU.expand(2),
             _U_K.expand(2),
-            centre=centre,
-            lower=centre,
-            upper=centre,
+            center=center,
+            lower=center,
+            upper=center,
         )
         jay = float(jayatilleke_p(_PR / _PRT))
         thermal = 0.85 * (math.log(_E * 50.0) / _KAPPA + jay)
@@ -181,12 +181,12 @@ class TestNumerics:
 
     def test_layer_alphat_wall_flux_carries_the_heat_flux(self) -> None:
         # Unit wall heat flux: the cell holds T_P = mean(T+) / u_k.
-        centre, upper = _values(1e-4), _values(3e-2)
-        alphat = _alphat(_NU, _U_K, centre=centre, lower=_ZERO, upper=upper)
+        center, upper = _values(1e-4), _values(3e-2)
+        alphat = _alphat(_NU, _U_K, center=center, lower=_ZERO, upper=upper)
         cell = _mean_t(_ZERO, upper * _U_K / _NU) / _U_K
         conductivity = _NU / _PR + alphat
         assert bool((alphat < 0).all()) and bool((conductivity > 0).all())
-        torch.testing.assert_close(conductivity * cell / centre, _values(1.0))
+        torch.testing.assert_close(conductivity * cell / center, _values(1.0))
 
     @pytest.mark.parametrize("layer", [_nut, _alphat], ids=["nut", "alphat"])
     def test_layer_without_turbulence_is_zero(
@@ -194,16 +194,16 @@ class TestNumerics:
         layer: Callable[..., Tensor],
     ) -> None:
         value = layer(
-            _NU, _ZERO, centre=_values(1e-3), lower=_ZERO, upper=_values(2e-3)
+            _NU, _ZERO, center=_values(1e-3), lower=_ZERO, upper=_values(2e-3)
         )
         torch.testing.assert_close(value, _ZERO)
 
 
 def _layer_nut(
-    nu: Tensor, u_k: Tensor, centre: Tensor, upper: Tensor
+    nu: Tensor, u_k: Tensor, center: Tensor, upper: Tensor
 ) -> Tensor:
     return _nut(
-        nu, u_k, centre=centre, lower=torch.zeros_like(centre), upper=upper
+        nu, u_k, center=center, lower=torch.zeros_like(center), upper=upper
     )
 
 

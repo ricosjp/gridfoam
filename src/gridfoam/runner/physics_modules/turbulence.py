@@ -65,7 +65,7 @@ class TurbulenceModule(IPhysicsModule):
         return self.info.transported if self.transports else ()
 
     @override
-    def initialise(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+    def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
         fields = state.fields
         distance = (
             wall_distance(setup.grid, wall_patch_names(fields))

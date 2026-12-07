@@ -1,6 +1,6 @@
 """Settings every equation solve reads.
 
-A discretisation, the linear solvers and the term weights are fixed for a
+A discretization, the linear solvers and the term weights are fixed for a
 case. :class:`SolverContext` carries them together, so a stage or driver
 takes one argument instead of three. :class:`SolvePass` carries what
 changes between passes of one step: whether the ``Final`` entries apply
@@ -244,7 +244,7 @@ class TimeLevel:
 
 @dataclass(frozen=True)
 class SolverContext:
-    """Discretisation, solvers and term weights of a case.
+    """Discretization, solvers and term weights of a case.
 
     Attributes
     ----------

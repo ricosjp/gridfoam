@@ -125,7 +125,7 @@ def main() -> None:
 
 
 def _smooth(x_coord: Tensor) -> Tensor:
-    """``cos^4`` pulse of half-width ``0.15`` centred at ``x = 0.3``."""
+    """``cos^4`` pulse of half-width ``0.15`` centered at ``x = 0.3``."""
     r = (x_coord - 0.3) / 0.15
     pulse = torch.cos(0.5 * math.pi * r) ** 4
     return torch.where(r.abs() < 1.0, pulse, torch.zeros_like(r))
@@ -149,7 +149,7 @@ def _advect(
     Returns
     -------
     tuple
-        Sorted cell centres, final values, translated exact profile, and
+        Sorted cell centers, final values, translated exact profile, and
         ``(minimum, maximum, relative change of the total amount)`` over
         every step.
     """
@@ -207,7 +207,7 @@ def _plot_order(errors: dict[DivScheme, list[float]]) -> None:
         axis.loglog(
             sizes,
             top * 1.3 * (sizes / sizes[0]) ** order,
-            color="grey",
+            color="gray",
             linestyle=style,
             linewidth=1.0,
             label=f"slope {order}",

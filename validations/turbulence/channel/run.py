@@ -107,7 +107,7 @@ _WALLS = (DomainBoundaryPatch.Y_MINUS, DomainBoundaryPatch.Y_PLUS)
 def main() -> None:
     """Run the wall-function and the wall-resolved channel, then plot both.
 
-    ``_N`` places the first cell centre near ``y+ = 40`` for
+    ``_N`` places the first cell center near ``y+ = 40`` for
     ``nutkWallFunction``. ``_FINE_N`` places it near ``y+ = 1`` for
     Spalart–Allmaras.
     """
@@ -304,7 +304,7 @@ def _dirichlet_walls() -> dict[PatchName, BoundaryCondition]:
 def _mesh(n_cells: int) -> IGrid:
     """Column from ``y = 0`` to ``y = 2``. Other faces are empty.
 
-    A uniform spacing ``2/n_cells`` puts the first cell centre at
+    A uniform spacing ``2/n_cells`` puts the first cell center at
     ``y+ = 1600/n_cells`` for this ``Re_tau``.
     """
     return box_grid((1, n_cells, 1), (0.1, _HEIGHT, 0.1), empty=_EMPTY)

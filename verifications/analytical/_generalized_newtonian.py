@@ -1,4 +1,4 @@
-"""Plane Poiseuille flow of a generalised Newtonian fluid.
+"""Plane Poiseuille flow of a generalized Newtonian fluid.
 
 Shared by the ``power_law``, ``cross_power_law`` and ``herschel_bulkley``
 checks.  The channel ``y in [0, 1]`` has no-slip walls and a constant

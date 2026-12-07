@@ -22,7 +22,7 @@ Method
 ------
 
 .. figure:: /_static/validations/flow_ghia_re1000.svg
-   :alt: Lid-driven square cavity with clockwise circulation and two centreline sampling cuts.
+   :alt: Lid-driven square cavity with clockwise circulation and two centerline sampling cuts.
    :align: center
    :width: 65%
 
@@ -32,7 +32,7 @@ Method
 
 Same geometry as the Re = 100 cavity, with :math:`\nu = 0.001` so
 :math:`Re = 1000`.  The mesh is :math:`65\times 65`.  Convection is
-central (``Gauss linear``).  Centreline samples are the Re = 1000 columns
+central (``Gauss linear``).  Centerline samples are the Re = 1000 columns
 of Ghia *et al.*  The run must reach its residual control (about 1050
 iterations), and the mean absolute gap must stay below :math:`0.05` for
 both components; a converged Re = 100 flow scored against this table
@@ -41,12 +41,12 @@ gives about :math:`0.2`.
 Results
 -------
 
-.. figure:: /_static/validations/flow/ghia_re1000/centrelines.png
-   :alt: Ghia cavity Re 1000 centreline velocities
+.. figure:: /_static/validations/flow/ghia_re1000/centerlines.png
+   :alt: Ghia cavity Re 1000 centerline velocities
    :align: center
    :width: 95%
 
-   Centreline :math:`u` and :math:`v` against Ghia's Re = 1000 table.
+   Centerline :math:`u` and :math:`v` against Ghia's Re = 1000 table.
 
 How to read the figure
   Compared with Re = 100, the near-wall peaks are stronger and closer

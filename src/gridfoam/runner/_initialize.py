@@ -1,4 +1,4 @@
-"""Initialise flow and physical models at startup or after remeshing."""
+"""Initialize flow and physical models at startup or after remeshing."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from gridfoam.meta.field_names import (
     VELOCITY_POTENTIAL,
     FieldName,
 )
-from gridfoam.runner.fields import initial_pressure, initialise_flow
+from gridfoam.runner.fields import initial_pressure, initialize_flow
 from gridfoam.runner.physics_modules.interfaces import ModuleSetup
 
 if TYPE_CHECKING:
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 
 def start_models(case: Simulation) -> Simulation:
-    """Initialise a new case, starting from potential flow when configured.
+    """Initialize a new case, starting from potential flow when configured.
 
     Parameters
     ----------
@@ -38,13 +38,13 @@ def start_models(case: Simulation) -> Simulation:
     Returns
     -------
     Simulation
-        Copy of ``case`` with initialised fields, flux, models and
+        Copy of ``case`` with initialized fields, flux, models and
         ``algorithm``.
     """
     if _equations_only(case):
         return _corrected(case)
     pressure_name = _pressure_name(case)
-    fields, phi = initialise_flow(case.state.fields, pressure_name)
+    fields, phi = initialize_flow(case.state.fields, pressure_name)
     config = case.config.simulator.fv_solution.potential_flow
     if config is not None:
         result = potential_flow(
@@ -81,13 +81,13 @@ def rebuild_models(
     Returns
     -------
     Simulation
-        Copy of ``case`` with initialised fields, flux, models and
+        Copy of ``case`` with initialized fields, flux, models and
         ``algorithm``.
     """
     if _equations_only(case):
         return _corrected(case)
     pressure_name = _pressure_name(case)
-    fields, phi = initialise_flow(case.state.fields, pressure_name)
+    fields, phi = initialize_flow(case.state.fields, pressure_name)
     return _assemble(case, fields, phi, pressure_name, previous_nu)
 
 
@@ -127,7 +127,7 @@ def _assemble(
     state = case.state.with_fields(fields).with_fluxes({PHI: phi})
     setup = ModuleSetup(case.mesh.grid, scheme, solution)
     for module in case.modules:
-        state = module.initialise(state, setup)
+        state = module.initialize(state, setup)
     context = SolverContext(scheme, solution)
     algorithm = make_flow_algorithm(
         context,

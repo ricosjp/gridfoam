@@ -28,7 +28,7 @@
       "pattern": "output_dir"
     },
     {
-      "title": "Discretisation schemes",
+      "title": "Discretization schemes",
       "description": "The keys in `fvSchemes` use the same names as OpenFOAM. A term without its own entry uses `default`.\n\nConvection `div(phi,U)` is `Gauss linear`. `default: none` means an unnamed divergence term is an error; lookup does not fall through to another scheme. The Laplacian is `Gauss linear orthogonal`, with no non-orthogonal correction.",
       "file": "examples/cavity/gridfoam/case.yaml",
       "pattern": "divSchemes"
@@ -65,7 +65,7 @@
     },
     {
       "title": "prepare builds everything before the first step",
-      "description": "The order inside `prepare` is fixed: mesh, cell fields, `Simulation`, then potential-flow initialisation when the case configures it. Velocity, pressure, and flux are ready at the end of this method.",
+      "description": "The order inside `prepare` is fixed: mesh, cell fields, `Simulation`, then potential-flow initialization when the case configures it. Velocity, pressure, and flux are ready at the end of this method.",
       "file": "src/gridfoam/runner/runner.py",
       "pattern": "CaseMesh\\.from_config"
     },

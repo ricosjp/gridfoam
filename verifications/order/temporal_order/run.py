@@ -182,7 +182,7 @@ def _plot(errors: dict[DdtScheme, list[float]]) -> None:
         axis.loglog(
             dts,
             guide,
-            color="grey",
+            color="gray",
             linestyle="--" if order == 1 else ":",
             linewidth=1.0,
             label=f"slope {order}",

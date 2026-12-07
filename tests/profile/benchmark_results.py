@@ -43,7 +43,7 @@ def _solve_columns(solve_s: float | None, n_steps: int) -> Row:
 
 
 def benchmark_row(path: Path) -> Row:
-    """Summarise a pytest-benchmark JSON file as one CSV row.
+    """Summarize a pytest-benchmark JSON file as one CSV row.
 
     Parameters
     ----------
@@ -103,7 +103,7 @@ def timing_row(
     config_id: str = "",
     solve_times: Sequence[float] = (),
 ) -> Row:
-    """Summarise raw wall times as one CSV row.
+    """Summarize raw wall times as one CSV row.
 
     Parameters
     ----------

@@ -1,11 +1,7 @@
 """Term names shared by equation assembly and operator weights.
 
-``TermName`` is an assembled equation-term key. It is a
-:class:`typing.NewType` wrapper of ``str``: the type checker treats it
-as distinct from a plain string and from ``FieldName``, and the
-constructor returns that string at runtime. An f-string is a plain
-``str``. The builders below wrap it in ``TermName``. Field labels come
-from :mod:`gridfoam.meta.field_names`.
+``TermName`` is a :class:`typing.NewType` wrapper of ``str`` distinct from
+``FieldName``. Field labels come from :mod:`gridfoam.meta.field_names`.
 """
 
 from __future__ import annotations

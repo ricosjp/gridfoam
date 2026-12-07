@@ -81,7 +81,7 @@ What good looks like
   The mean temperature error with harmonic interpolation must be lower than
   with linear interpolation, and its largest error must stay below
   :math:`10^{-5}`: the interface face lies midway between two cell
-  centres, so harmonic interpolation reproduces the piecewise-linear
+  centers, so harmonic interpolation reproduces the piecewise-linear
   profile up to the linear-solver tolerance (about :math:`3\times
   10^{-6}` against the :math:`10^6` diffusivity contrast). Flux errors are reported and plotted but are
   not a pass/fail criterion. The OpenFOAM ``weightedFlux`` gradient that

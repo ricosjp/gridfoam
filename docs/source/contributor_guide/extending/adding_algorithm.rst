@@ -36,7 +36,7 @@ the old time levels of those fields. Pass the stage in ``coupled`` to
 ``make_flow_algorithm``, or extend ``default_coupled_stages`` when a case
 setting should select it. Neither ``CouplingState`` nor the drivers change.
 
-Every stage and driver takes one ``SolverContext``: the discretisation, the
+Every stage and driver takes one ``SolverContext``: the discretization, the
 linear solvers and the term weights of the case. What changes from step to
 step travels in the state instead: ``CouplingState.history`` holds the
 Crank–Nicolson ``TimeHistory``, and ``state.time_level(time)`` gives the

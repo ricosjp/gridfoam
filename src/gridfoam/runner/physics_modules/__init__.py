@@ -1,6 +1,6 @@
 """Physical models a case enables, and what each asks of the runner.
 
-The runner validates fields, allocates time histories, initialises
+The runner validates fields, allocates time histories, initializes
 fields, reports residuals and assembles coupled stages without knowing
 any model. Each :class:`IPhysicsModule` declares its part, and
 :func:`select_modules` is the one place that decides which modules a

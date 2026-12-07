@@ -41,7 +41,7 @@ from gridfoam.linalg.performance import (
     is_singular,
     iteration_limit,
     norm_factor,
-    normalised_residual,
+    normalized_residual,
 )
 from gridfoam.meta.config.fvsolution import KrylovConfig
 from gridfoam.meta.enums import SolverGradMode
@@ -62,7 +62,7 @@ def _initial_unknown(
 @final
 @dataclass(frozen=True)
 class _KrylovStart:
-    """Initial residual and its OpenFOAM normalisation.
+    """Initial residual and its OpenFOAM normalization.
 
     Attributes
     ----------
@@ -73,7 +73,7 @@ class _KrylovStart:
     residual : Tensor
         ``source - A psi``.
     factor : float
-        Normalisation factor of the residual norm.
+        Normalization factor of the residual norm.
     monitor : ResidualMonitor
         Stopping test seeded with the initial residual.
     """
@@ -118,16 +118,16 @@ class _KrylovStart:
         residual = source - ax
         factor = norm_factor(system, psi, source, ax, config.norm_type)
         monitor = ResidualMonitor(
-            normalised_residual(residual, factor, config.norm_type),
+            normalized_residual(residual, factor, config.norm_type),
             config.tolerance,
             config.rel_tol,
             config.min_iter,
         )
         return cls(config, psi, residual, factor, monitor)
 
-    def normalised(self, residual: Float[Tensor, " C"]) -> float:
-        """Normalised norm of ``residual``, as reported by OpenFOAM."""
-        return normalised_residual(residual, self.factor, self.config.norm_type)
+    def normalized(self, residual: Float[Tensor, " C"]) -> float:
+        """Return OpenFOAM's normalized norm of ``residual``."""
+        return normalized_residual(residual, self.factor, self.config.norm_type)
 
     def performance(self, record: ScalarPerformance) -> SolverPerformance:
         """Report ``record`` under this solver's name."""
@@ -258,7 +258,7 @@ class PcgSolver(ILinearSolver):
             psi = psi + alpha * direction
             residual = residual - alpha * product
             count = n_iterations + 1
-            final = start.normalised(residual)
+            final = start.normalized(residual)
             record = monitor.update(final, count)
             if monitor.stops(record):
                 break
@@ -399,7 +399,7 @@ class PBiCgSolver(ILinearSolver):
             residual = residual - alpha * product
             transpose_residual = transpose_residual - alpha * transpose_product
             count = n_iterations + 1
-            final = start.normalised(residual)
+            final = start.normalized(residual)
             record = monitor.update(final, count)
             if monitor.stops(record):
                 break
@@ -538,7 +538,7 @@ class PBiCgStabSolver(ILinearSolver):
                 break
             alpha = rho / denominator
             intermediate = residual - alpha * product
-            final = start.normalised(intermediate)
+            final = start.normalized(intermediate)
             # An exact solution has no remaining search direction, even when
             # minIter asks for more iterations. Never divide by its zero norm.
             early = n_iterations + 1 >= config.min_iter or final == 0.0
@@ -562,7 +562,7 @@ class PBiCgStabSolver(ILinearSolver):
             psi = psi + alpha * preconditioned + omega * correction
             residual = intermediate - omega * search
             count = n_iterations + 1
-            final = start.normalised(residual)
+            final = start.normalized(residual)
             record = monitor.update(final, count)
             if monitor.stops(record):
                 break

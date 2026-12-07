@@ -173,7 +173,7 @@ class WriteControl(StrEnum):
 # FvSchemes
 # ---------------------------------------------------------------------------
 class DdtScheme(StrEnum):
-    """Time discretisation named in ``ddtSchemes``.
+    """Time discretization named in ``ddtSchemes``.
 
     ``Euler`` is first-order transient; ``backward`` is second-order;
     ``steadyState`` drops the time term. ``CrankNicolson`` is followed by
@@ -189,7 +189,7 @@ class DdtScheme(StrEnum):
 
 
 class GradScheme(StrEnum):
-    """Cell-centred gradient scheme named in ``gradSchemes``.
+    """Cell-centered gradient scheme named in ``gradSchemes``.
 
     ``Gauss linear`` is the usual finite-volume gradient.
     ``leastSquares`` stands alone. ``cellLimited`` wraps one of those
@@ -204,7 +204,7 @@ class GradScheme(StrEnum):
 class DivScheme(StrEnum):
     """Convection / divergence scheme named in ``divSchemes``.
 
-    ``Gauss`` is the discretisation. ``limitedLinear`` is followed by a
+    ``Gauss`` is the discretization. ``limitedLinear`` is followed by a
     coefficient. ``cubic``, ``linearUpwind`` and ``LUST`` are followed by
     a gradient scheme. A ``V`` suffix selects the vector TVD ratio
     (``limitedLinearV``, ``vanLeerV``, ``MinmodV``, ``SuperBeeV``).
@@ -265,7 +265,7 @@ class DivScheme(StrEnum):
 class SnGradScheme(StrEnum):
     """Surface-normal gradient scheme named in ``snGradSchemes``.
 
-    ``orthogonal`` uses the cell-centre delta coefficient.
+    ``orthogonal`` uses the cell-center delta coefficient.
     ``uncorrected`` uses the non-orthogonal delta coefficient. Neither
     adds an explicit correction. ``corrected`` adds the correction from
     the interpolated gradient. ``limited <scheme> <coeff>`` (or
@@ -291,7 +291,7 @@ class SnGradScheme(StrEnum):
 class LaplacianScheme(StrEnum):
     """Diffusion scheme ``Gauss <interp> <snGrad>`` in ``laplacianSchemes``.
 
-    ``Gauss`` is the discretisation. The next word interpolates the
+    ``Gauss`` is the discretization. The next word interpolates the
     diffusivity: ``linear``, or ``harmonic`` when it jumps between cells.
     The last word is an ``SnGradScheme``. ``limited`` is followed on
     the scheme line by its coefficient, which is not part of this name.
@@ -355,7 +355,7 @@ class PreconditionerType(StrEnum):
     """Preconditioner paired with a Krylov ``fvSolution`` solver.
 
     ``none`` / ``diagonal`` are Jacobi-style; ``DIC`` / ``FDIC`` /
-    ``DILU`` are incomplete factorisations; ``GAMG`` runs V-cycles.
+    ``DILU`` are incomplete factorizations; ``GAMG`` runs V-cycles.
     """
 
     NONE = "none"
@@ -497,7 +497,7 @@ class TransportModelType(StrEnum):
 # TurbulenceProperties
 # ---------------------------------------------------------------------------
 class TurbulenceType(StrEnum):
-    """Turbulence modelling level for the flow.
+    """Turbulence modeling level for the flow.
 
     ``laminar`` keeps ``nut = 0`` (aside from generalized-Newtonian
     molecular viscosity); ``RAS`` transports RANS variables; ``LES``

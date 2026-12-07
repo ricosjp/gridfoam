@@ -20,7 +20,7 @@ de Vahl Davis (1983) published an extrapolated solution for air
 made that solution the common reference for a comparison exercise.
 This page uses Table 1 at :math:`Ra = 10^3`.  Convection is still weak
 there, so an error in the buoyancy term or the wall heat flux remains
-visible in the Nusselt number and the centreline velocity peaks.
+visible in the Nusselt number and the centerline velocity peaks.
 
 Method
 ------
@@ -50,9 +50,9 @@ control (about 500 iterations) and compared to the benchmark values,
 which de Vahl Davis extrapolated from meshes up to :math:`81\times 81`:
 
 * mean Nusselt number :math:`1.118`, within :math:`5\%`
-* maximum horizontal velocity :math:`3.649` on the vertical centreline,
+* maximum horizontal velocity :math:`3.649` on the vertical centerline,
   within :math:`10\%`, at :math:`y = 0.813 \pm 0.05`
-* maximum vertical velocity :math:`3.697` on the horizontal centreline,
+* maximum vertical velocity :math:`3.697` on the horizontal centerline,
   within :math:`10\%`, at :math:`x = 0.178 \pm 0.05`
 
 The peak positions are checked as well as the values.  Reversing
@@ -63,27 +63,27 @@ The run also fails when it stops before the residual control.
 Results
 -------
 
-.. figure:: /_static/validations/heat/heated_cavity/centrelines.png
-   :alt: de Vahl Davis cavity centreline velocities and Nusselt number
+.. figure:: /_static/validations/heat/heated_cavity/centerlines.png
+   :alt: de Vahl Davis cavity centerline velocities and Nusselt number
    :align: center
    :width: 95%
 
-   Left: :math:`u` on the vertical centreline.  Right: :math:`v` on the
-   horizontal centreline.  Black markers are the de Vahl Davis peaks;
+   Left: :math:`u` on the vertical centerline.  Right: :math:`v` on the
+   horizontal centerline.  Black markers are the de Vahl Davis peaks;
    the title reports the computed mean Nusselt number (compare to
    :math:`1.118`).
 
 How to read the figure
   The circulation is clockwise for heating on the left: positive
-  :math:`u` in the upper half of the vertical centreline, positive
-  :math:`v` near the hot wall on the horizontal centreline.  Nu is the
+  :math:`u` in the upper half of the vertical centerline, positive
+  :math:`v` near the hot wall on the horizontal centerline.  Nu is the
   area-averaged :math:`-\partial T/\partial x` on the hot wall.
 
 What good looks like
   On :math:`32\times 32` with upwind convection the run gives Nu
   :math:`\approx 1.129` (1 %) and velocity peaks about 2 % low, at
   :math:`y = 0.83` and :math:`x = 0.17`, consistent with mesh truncation.
-  Peaks on the wrong side of the centre mean the wrong sign of buoyancy;
+  Peaks on the wrong side of the center mean the wrong sign of buoyancy;
   larger value errors usually mean an incorrect Rayleigh number setup
   or a broken temperature boundary condition.
 

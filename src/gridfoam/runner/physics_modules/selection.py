@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 
 def select_modules(config: GridfoamConfig) -> tuple[IPhysicsModule, ...]:
-    """Modules a case enables, in initialisation and report order.
+    """Modules a case enables, in initialization and report order.
 
     Parameters
     ----------

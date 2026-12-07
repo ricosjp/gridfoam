@@ -3,7 +3,7 @@
 An ``FvDiscretization`` reads one ``FvSchemesConfig``.
 ``fvm`` and ``fvc`` look up the scheme from the field names, then call the
 operator implementations.  The key is ``op(name)`` or ``op(a, b)``, with a
-comma followed by a space, the same form as the normalised ``fvSchemes``
+comma followed by a space, the same form as the normalized ``fvSchemes``
 keys.  A missing key uses ``default``.  ``none`` selects no scheme.
 ``linearUpwind`` and ``LUST`` read the following gradient entry from
 ``gradSchemes`` when it is a key such as ``grad(U)``.
@@ -40,7 +40,7 @@ from gridfoam.meta.config.scheme_lines import (
 
 @final
 class FvDiscretization(IDiscretization):
-    """Discretisation bound to one ``fvSchemes`` configuration."""
+    """Discretization bound to one ``fvSchemes`` configuration."""
 
     def __init__(
         self,

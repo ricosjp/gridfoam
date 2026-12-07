@@ -3,14 +3,14 @@
   "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
 <svg role="img" aria-labelledby="concept-title concept-desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="560.758345pt" height="249pt" viewBox="0 0 560.758345 249" xmlns="http://www.w3.org/2000/svg" version="1.1">
 <title id="concept-title">analytical poisson</title>
-<desc id="concept-desc">A unit square with zero Dirichlet boundaries, contours of the manufactured solution, and a horizontal centreline sample.</desc>
+<desc id="concept-desc">A unit square with zero Dirichlet boundaries, contours of the manufactured solution, and a horizontal centerline sample.</desc>
  <title>analytical poisson</title>
  <metadata>
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
     <dc:title>analytical poisson</dc:title>
-    <dc:description>A unit square with zero Dirichlet boundaries, contours of the manufactured solution, and a horizontal centreline sample.</dc:description>
+    <dc:description>A unit square with zero Dirichlet boundaries, contours of the manufactured solution, and a horizontal centerline sample.</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -1491,7 +1491,7 @@ L 543.734069 203.04
 " style="fill: none; stroke: #b0bdcc; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
    </g>
    <g id="text_16">
-    <text style="font-size: 13.2px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #233349" x="453.734069" y="24.24" transform="rotate(-0 453.734069 24.24)">Exact centreline</text>
+    <text style="font-size: 13.2px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #233349" x="453.734069" y="24.24" transform="rotate(-0 453.734069 24.24)">Exact centerline</text>
    </g>
   </g>
  </g>

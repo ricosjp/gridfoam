@@ -215,8 +215,8 @@ class IWallCellFunction(ABC):
     :func:`~gridfoam.boundary.conditions.wall.wall_extent`), weighted by
     ``|Sf| c (y2 - y1)`` over the cell's wall faces; see
     :func:`~gridfoam.boundary.conditions.wall.wall_cell_values`. On a
-    domain wall ``y_c`` is the cell centre, as in OpenFOAM. On a cut cell
-    ``y_c >= h/4`` however close the centre lies to the wall, so the value
+    domain wall ``y_c`` is the cell center, as in OpenFOAM. On a cut cell
+    ``y_c >= h/4`` however close the center lies to the wall, so the value
     stays finite and varies continuously with the cut. A layer mean is not
     used: ``epsilon`` and ``omega`` grow like ``1/y``, so the mean over a
     cell much taller than the log layer is dominated by the wall and is

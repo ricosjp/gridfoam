@@ -1,7 +1,7 @@
 """End-to-end check that every bundled asset case prepares on its mesh.
 
 Each ``assets/*/*.yaml`` case is prepared through ``Runner``: the mesh is
-built, boundary patches are matched, fields are initialised and the
+built, boundary patches are matched, fields are initialized and the
 physics modules set up. The test fails when an asset or a change to any
 of these packages leaves a bundled case unusable, for example a patch
 name that is not on the mesh.

@@ -224,7 +224,7 @@ def _face_gh(grid: IGrid, heat: BoussinesqConfig) -> FaceField:
     immersed = []
     for side in (FaceSide.OWNER, FaceSide.NEIGHBOUR):
         # The two cuts can lie at different heights (e.g. a thin solid).
-        # Neither generally coincides with the background face centre.
+        # Neither generally coincides with the background face center.
         points = grid.boundary_centers(BoundaryKind.IMMERSED, side)
         immersed.append(points @ gravity - reference)
     return FaceField(

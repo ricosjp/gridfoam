@@ -30,7 +30,7 @@ Solve
    \qquad T(x, 0) = \sin(\pi x),
 
 on 32 cells with ``Gauss linear orthogonal``. After spatial
-discretisation this is the linear system
+discretization this is the linear system
 :math:`V\,\mathrm{d}\mathbf{T}/\mathrm{d}t = L\,\mathbf{T}`, whose exact
 solution is
 

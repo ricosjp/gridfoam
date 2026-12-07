@@ -66,7 +66,7 @@ Extending gridfoam
 ------------------
 
 ``examples/extending`` holds one small example per extension point: a
-custom equation, boundary condition, discretisation scheme, preconditioner,
+custom equation, boundary condition, discretization scheme, preconditioner,
 turbulence closure, flow algorithm, physics module, region and snapshot
 writer. Its ``README.md`` maps each to the layer it plugs into and the call
 that receives it, and ``tests/integration/examples`` runs each on a small
@@ -107,7 +107,7 @@ observation and adjusts one parameter to recover it. For example:
 * ``wall_temperature`` recovers the hot-wall temperature from a slab probe.
 * ``lid_velocity`` recovers cavity lid speed from a near-lid velocity probe.
 * ``inlet_velocity`` recovers inlet speed from a downstream probe.
-* ``viscosity`` recovers kinematic viscosity from a channel centreline probe.
+* ``viscosity`` recovers kinematic viscosity from a channel centerline probe.
 * ``inlet_pressure`` recovers inlet pressure from channel speed.
 * ``prandtl`` recovers the Prandtl number from a temperature probe.
 

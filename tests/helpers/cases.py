@@ -40,8 +40,8 @@ def load_asset(path: str, **properties: object) -> GridfoamConfig:
     return GridfoamConfig.model_validate(data)
 
 
-def refine_centre(config: GridfoamConfig) -> GridfoamConfig:
-    """Refine the centre of a slip channel from :func:`build_flow_case`.
+def refine_center(config: GridfoamConfig) -> GridfoamConfig:
+    """Refine the center of a slip channel from :func:`build_flow_case`.
 
     The refinement box spans the whole thickness of the one-cell-thick
     channel, so the case mesh collapses the split stacks into one layer.

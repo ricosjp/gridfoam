@@ -45,7 +45,7 @@ Results
    Right: square wave after the crossing, averaged over :math:`y`; the box
    is shaded.
 
-.. list-table:: Smooth-pulse order (finest pair) and square-wave behaviour
+.. list-table:: Smooth-pulse order (finest pair) and square-wave behavior
    :header-rows: 1
 
    * - Scheme
@@ -84,7 +84,7 @@ How to read the figure
   converges at the same rate, and every scheme keeps the total amount to
   round-off. ``upwind`` and ``limitedLinear`` stay inside the initial
   bounds. ``vanLeer`` overshoots by 0.2 %: its gradient ratio is
-  extrapolated with the cell gradient along the centre-to-centre line,
+  extrapolated with the cell gradient along the center-to-center line,
   which is not normal to a 2:1 face, so the TVD bound of a uniform mesh
   (see :doc:`advection`) is not guaranteed there. On these meshes the
   schemes are not yet asymptotic (the upwind diffusion spans the pulse),

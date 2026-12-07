@@ -9,11 +9,11 @@ from gridfoam.meta.enums import DomainBoundaryPatch
 
 
 class TestNumerics:
-    def test_x_minus_face_centres_lie_on_x_zero(self) -> None:
+    def test_x_minus_face_centers_lie_on_x_zero(self) -> None:
         grid = make_grid()
         (patch,) = grid.patches[DomainBoundaryPatch.X_MINUS]
-        centres = patch.face_centers(grid.cell_centers)
-        assert centres.shape == (patch.idx.numel(), 3)
+        centers = patch.face_centers(grid.cell_centers)
+        assert centers.shape == (patch.idx.numel(), 3)
         torch.testing.assert_close(
-            centres[:, 0], torch.zeros_like(centres[:, 0])
+            centers[:, 0], torch.zeros_like(centers[:, 0])
         )

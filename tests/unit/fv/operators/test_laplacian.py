@@ -71,7 +71,7 @@ def _quadratic_laplacian(
     return fvc_laplacian(_quadratic_field(grid), scheme)[interior_mask(grid)]
 
 
-_CENTRE = [((0.25, 0.25, 0.0), (0.75, 0.75, 0.1), 1)]
+_CENTER = [((0.25, 0.25, 0.0), (0.75, 0.75, 0.1), 1)]
 _SPANWISE = (DomainBoundaryPatch.Z_MINUS, DomainBoundaryPatch.Z_PLUS)
 _TIGHT = KrylovSolverConfig(
     solver=SolverType.PCG,
@@ -94,7 +94,7 @@ def _manufactured_error(
     grid = make_grid(
         (cells, cells, 1),
         target_level=1 if refined else 0,
-        refinement_regions=_CENTRE if refined else None,
+        refinement_regions=_CENTER if refined else None,
     )
     zero = torch.zeros((), dtype=grid.dtype)
     patches: dict[PatchName, DirichletBC | EmptyBC] = {

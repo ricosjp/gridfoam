@@ -41,12 +41,12 @@ from gridfoam.runner import (
     SnapshotWriter,
 )
 
-#: Cavity centre and a point just below the moving lid.
+#: Cavity center and a point just below the moving lid.
 PROBES: tuple[Float3, ...] = ((0.05, 0.05, 0.005), (0.05, 0.09, 0.005))
 
 
 def nearest_cells(grid: IGrid, points: Sequence[Float3]) -> Tensor:
-    """Return the cell whose centre is closest to each point.
+    """Return the cell whose center is closest to each point.
 
     Parameters
     ----------

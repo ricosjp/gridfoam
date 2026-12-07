@@ -78,7 +78,7 @@ none:
    each history once per step, after the unknown's old level is stored.
 ``reported_fields``
    Fields whose residuals ``solverInfo`` reports by default.
-``initialise``
+``initialize``
    Field preparation once velocity, pressure, ``phi`` and ``nu`` exist. It
    receives the ``CaseState`` and a ``ModuleSetup`` and returns a new
    ``CaseState``; a module with nothing to prepare returns the state it

@@ -2,8 +2,8 @@
 
 Unlike the Dirichlet examples, the free parameter is a transport
 coefficient by scaling the case viscosity. Fixed inlet and
-outlet pressures make the centreline speed fall as ``nu`` rises
-(plane Poiseuille). The optimiser steps ``log(nu)`` so the update stays
+outlet pressures make the centerline speed fall as ``nu`` rises
+(plane Poiseuille). The optimizer steps ``log(nu)`` so the update stays
 well-scaled while ``U ~ 1/nu``.
 
 Run from the repository root:
@@ -31,11 +31,11 @@ _PROBE = probe("U", (0.4, 0.08, 0.0), (0.7, 0.12, 0.1))
 
 
 def main() -> None:
-    """Match a synthetic centreline ``U_x`` by moving ``nu``."""
+    """Match a synthetic centerline ``U_x`` by moving ``nu``."""
     if not _CASE.is_file():
         raise SystemExit("run from the repository root")
     target = _observe(_TRUTH)
-    print(f"target centreline Ux = {float(target):.4f}")
+    print(f"target centerline Ux = {float(target):.4f}")
     log_nu = nn.Parameter(torch.tensor(math.log(_GUESS), dtype=torch.float64))
 
     def loss_fn() -> Tensor:
@@ -64,7 +64,7 @@ def _observe(value: float) -> Tensor:
 
 
 def _forward(nu: Tensor) -> Tensor:
-    """Centreline mean ``U_x`` for a scalar kinematic viscosity."""
+    """Centerline mean ``U_x`` for a scalar kinematic viscosity."""
     ux = solve(_CASE, _PROBE, iterations=_ITERS, nu=nu)
     return ux[0]
 

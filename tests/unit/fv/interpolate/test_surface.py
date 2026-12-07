@@ -70,7 +70,7 @@ class TestNumerics:
         donor_cells = internal.owner_s if sign > 0.0 else internal.neighbour_s
         torch.testing.assert_close(_upwind(grid, sign), field.data[donor_cells])
 
-    def test_linear_interpolation_of_x_is_face_centre_x(self) -> None:
+    def test_linear_interpolation_of_x_is_face_center_x(self) -> None:
         grid = make_grid()
         expected = grid.face_centers[grid.internal.single_idx, 0]
         torch.testing.assert_close(_linear_face_x(grid), expected)

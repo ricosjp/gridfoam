@@ -21,7 +21,6 @@ from gridfoam.algorithm.coupling.iteration import make_turbulence_model
 from gridfoam.algorithm.coupling.predictor import (
     MomentumAssembler,
     MomentumPredictor,
-    TurbulentViscosity,
     momentum_buoyancy,
 )
 from gridfoam.boundary.correct import correct_boundary
@@ -94,11 +93,18 @@ def context(case: Simulation) -> SolverContext:
 def viscous_state(
     case: Simulation, context: SolverContext, state: CouplingState
 ) -> CouplingState:
-    """Uniform flow after the viscosity stage has set ``nuEff``."""
+    """Uniform flow after the turbulence model has set ``nuEff``."""
     model = make_turbulence_model(
         context, case.config.simulator.flow_properties.turbulence
     )
-    return TurbulentViscosity(model).apply(state)
+    assert model is not None and state.turbulence_state is not None
+    turbulence_state = model.momentum_viscosity(
+        state.turbulence_state, state.velocity, state.phi
+    )
+    assert turbulence_state.nu_eff is not None
+    return replace(
+        state, nu_eff=turbulence_state.nu_eff, turbulence_state=turbulence_state
+    )
 
 
 class TestNumerics:
@@ -132,7 +138,7 @@ class TestNumerics:
         ``A`` and ``b`` alone, which the pressure equation reads as ``A``
         and ``H``. For the linear fields ``grad p = (-G, 0, 0)`` and
         ``B = (0, g_y beta A y, 0)`` exactly. The forces are of order
-        ``1e-2``; PBiCGStab stops at a normalised residual of ``1e-8``
+        ``1e-2``; PBiCGStab stops at a normalized residual of ``1e-8``
         (measured gap ``1e-10``), so ``1e-8`` bounds the solve error.
         """
         pressure = _linear_pressure(viscous_state)
@@ -241,14 +247,7 @@ class TestNumerics:
         assert momentum_buoyancy(temperature, None, context) is None
         assert momentum_buoyancy(None, HEAT, context) is None
 
-    def test_viscosity_stage_without_a_model_keeps_nu_eff(
-        self, state: CouplingState
-    ) -> None:
-        updated = TurbulentViscosity(None).apply(state)
-        assert updated.nu_eff is state.nu_eff
-        assert updated.turbulence_state is state.turbulence_state
-
-    def test_laminar_viscosity_stage_sets_nu_eff_to_nu(
+    def test_laminar_viscosity_sets_nu_eff_to_nu(
         self, state: CouplingState, viscous_state: CouplingState
     ) -> None:
         """The laminar model adds no eddy viscosity: ``nuEff = nu``."""

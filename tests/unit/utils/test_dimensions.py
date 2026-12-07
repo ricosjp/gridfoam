@@ -21,7 +21,7 @@ from gridfoam.utils.dimensions import (
 
 
 class TestErrorHandling:
-    """Unrecognised inputs and unequal exponents."""
+    """Unrecognized inputs and unequal exponents."""
 
     @pytest.mark.parametrize(
         "value",

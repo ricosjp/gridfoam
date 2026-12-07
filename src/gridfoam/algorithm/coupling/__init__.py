@@ -3,7 +3,7 @@
 The stage contracts live in :mod:`.interfaces`. One outer iteration is
 :class:`~gridfoam.algorithm.coupling.iteration.CouplingIteration`::
 
-    IViscosityStage.apply
+    ITurbulenceModel.momentum_viscosity
     IMomentumPredictor.predict
     ICoupledStage.solve
     IPressureCorrector.correct

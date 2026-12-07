@@ -2,7 +2,7 @@
 
 Complements ``inlet_velocity``: here the free Dirichlet value is
 pressure on ``domain:xMinus`` while velocity is zero-gradient at the ends.
-With fixed ``nu``, centreline speed rises nearly linearly with
+With fixed ``nu``, centerline speed rises nearly linearly with
 ``Delta p``.
 
 Run from the repository root:
@@ -31,11 +31,11 @@ _PROBE = probe("U", (0.4, 0.08, 0.0), (0.7, 0.12, 0.1))
 
 
 def main() -> None:
-    """Match a synthetic centreline ``U_x`` by moving inlet pressure."""
+    """Match a synthetic centerline ``U_x`` by moving inlet pressure."""
     if not _CASE.is_file():
         raise SystemExit("run from the repository root")
     target = _observe(_TRUTH)
-    print(f"target centreline Ux = {float(target):.4f}")
+    print(f"target centerline Ux = {float(target):.4f}")
     pressure = nn.Parameter(torch.tensor(_GUESS, dtype=torch.float64))
 
     def loss_fn() -> Tensor:
@@ -57,7 +57,7 @@ def _observe(value: float) -> Tensor:
 
 
 def _forward(pressure: Tensor) -> Tensor:
-    """Centreline mean ``U_x`` for a scalar inlet pressure."""
+    """Centerline mean ``U_x`` for a scalar inlet pressure."""
     ux = solve(
         _CASE,
         _PROBE,

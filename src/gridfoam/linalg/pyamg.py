@@ -25,7 +25,7 @@ from gridfoam.linalg.performance import (
     ResidualMonitor,
     SolverPerformance,
     norm_factor,
-    normalised_residual,
+    normalized_residual,
 )
 from gridfoam.meta.config.fvsolution import PyamgSolverConfig
 from gridfoam.meta.enums import SolverGradMode
@@ -92,7 +92,7 @@ class PyamgSolver(ILinearSolver):
         norm = config.norm_type
         factor = norm_factor(system, psi, source, product, norm)
         monitor = ResidualMonitor(
-            normalised_residual(residual, factor, norm),
+            normalized_residual(residual, factor, norm),
             config.tolerance,
             config.rel_tol,
             config.min_iter,
@@ -118,7 +118,7 @@ class PyamgSolver(ILinearSolver):
             dtype=np.float64,
         )
         psi = torch.tensor(solved, dtype=psi.dtype, device=psi.device)
-        final = normalised_residual(source - system.amul(psi), factor, norm)
+        final = normalized_residual(source - system.amul(psi), factor, norm)
         record = monitor.update(final, iterations)
         return psi, SolverPerformance.from_scalar(name, record)
 

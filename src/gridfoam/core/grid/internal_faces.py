@@ -14,7 +14,7 @@ class InternalFaces:
     """Interpolation weights and hanging-node data for internal faces.
 
     Fields suffixed ``_s`` omit immersed cuts; length ``[Fs]`` not ``[F]``.
-    ``hang_*`` are 2:1 faces whose centre is offset from the owner--neighbour
+    ``hang_*`` are 2:1 faces whose center is offset from the owner--neighbour
     segment, ``[Fh]``.
     """
 
@@ -49,32 +49,32 @@ class InternalFaces:
         axis_s = axis[single_idx]
         fc_s = face_centers[single_idx]
 
-        centre_O, centre_N = centers[owner_s], centers[neighbour_s]
+        center_O, center_N = centers[owner_s], centers[neighbour_s]
         rows = torch.arange(single_idx.shape[0], device=device)
         # Fluxel puts the owner on the minus side.  Only a face across a
         # periodic seam has its neighbour behind the owner; use the
         # neighbour's image one domain length further on.
-        behind = (centre_N - centre_O)[rows, axis_s] < 0
-        shift = torch.zeros_like(centre_N)
+        behind = (center_N - center_O)[rows, axis_s] < 0
+        shift = torch.zeros_like(center_N)
         shift[rows, axis_s] = torch.where(
             behind,
             geo.domain_extent[axis_s],
             torch.zeros_like(rows, dtype=shift.dtype),
         )
-        centre_N = centre_N + shift
-        d_n = torch.abs((centre_N - centre_O)[rows, axis_s])
-        w_s = torch.abs((centre_N - fc_s)[rows, axis_s]) / d_n
+        center_N = center_N + shift
+        d_n = torch.abs((center_N - center_O)[rows, axis_s])
+        w_s = torch.abs((center_N - fc_s)[rows, axis_s]) / d_n
         Sf_s = Sf[single_idx]
         mag_Sf_s = torch.linalg.vector_norm(Sf_s, dim=1)
         delta_coeffs_s = 1.0 / d_n
 
-        centroid = w_s[:, None] * centre_O + (1 - w_s)[:, None] * centre_N
+        centroid = w_s[:, None] * center_O + (1 - w_s)[:, None] * center_N
         offset = fc_s - centroid
         hang_mask = geo.cell_levels[owner_s] != geo.cell_levels[neighbour_s]
         hang_idx = torch.nonzero(hang_mask, as_tuple=True)[0]
 
-        move_O = fc_s[hang_mask] - centre_O[hang_mask]
-        move_N = fc_s[hang_mask] - centre_N[hang_mask]
+        move_O = fc_s[hang_mask] - center_O[hang_mask]
+        move_N = fc_s[hang_mask] - center_N[hang_mask]
         # project onto the face plane
         move_O = move_O.scatter_(1, axis_s[hang_idx, None], 0.0)
         move_N = move_N.scatter_(1, axis_s[hang_idx, None], 0.0)
@@ -94,7 +94,7 @@ class InternalFaces:
             Sf_s=Sf_s,
             mag_Sf_s=mag_Sf_s,
             delta_coeffs_s=delta_coeffs_s,
-            delta_s=centre_N - centre_O,
+            delta_s=center_N - center_O,
             neighbour_shift_s=shift,
             hang_idx=hang_idx,
             hang_offset=offset[hang_idx],

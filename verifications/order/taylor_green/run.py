@@ -296,7 +296,7 @@ def _plot(
     left.loglog(
         sizes,
         space[0][1] * 1.3 * (sizes / sizes[0]) ** 2,
-        color="grey",
+        color="gray",
         linestyle=":",
         label="slope 2",
     )
@@ -312,7 +312,7 @@ def _plot(
         right.loglog(
             steps,
             2e-3 * (steps / steps[0]) ** order,
-            color="grey",
+            color="gray",
             linestyle=style,
             label=f"slope {order}",
         )

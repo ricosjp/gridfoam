@@ -26,7 +26,7 @@ attribute to ``BoundaryInputs`` and pass it where that field is corrected.
 Callers never dispatch on condition types: every stage corrects its field
 with ``correct_coupled_boundary(field, BoundaryInputs(...))``, so a new
 condition works wherever its inputs are supplied. A caller that cannot
-supply an input yet, such as potential-flow initialisation, maps the
+supply an input yet, such as potential-flow initialization, maps the
 condition type to a local stand-in with ``substitutes``.
 
 Each condition declares its ``BoundaryConditionType``. Check the

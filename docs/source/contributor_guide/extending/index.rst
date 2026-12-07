@@ -30,7 +30,7 @@ user code first, ``examples/extending`` holds one runnable example per
 interface: a custom equation, boundary condition, scheme, preconditioner,
 turbulence closure, flow algorithm, physics module, region and snapshot
 writer. ``Runner.prepare(scheme=..., solution=..., modules=...,
-algorithm_factory=..., boundary_conditions=...)`` plugs a discretisation,
+algorithm_factory=..., boundary_conditions=...)`` plugs a discretization,
 solver provider, physics module, flow algorithm or boundary condition into
 a case before its models are assembled; the algorithm factory and the
 boundary conditions are applied again after every remesh. ``Runner.from_config(config,

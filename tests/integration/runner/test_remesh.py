@@ -124,7 +124,7 @@ class TestNumerics:
 
 
 class TestErrorHandling:
-    """Remesh requests that the mesh cannot honour."""
+    """Remesh requests that the mesh cannot honor."""
 
     def test_remesh_of_static_mesh_is_rejected(self, tmp_path: Path) -> None:
         case = Runner.from_config(build_flow_case(tmp_path)).prepare()

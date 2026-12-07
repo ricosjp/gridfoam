@@ -7,7 +7,7 @@ with the ``F1`` blend and cross diffusion, solve ``k`` with the
 production limiter, then rebuild ``nut = a1 k / max(a1 omega, b1 F2 S)``.
 
 The wall distance enters ``F1``, ``F2`` and ``F3`` through ``1/y`` and
-``1/y^2``. A cut cell may have its centre on the wall, so the distance is
+``1/y^2``. A cut cell may have its center on the wall, so the distance is
 floored at a small fraction of the cell size. The blending functions
 saturate long before that floor, and the floor keeps the gradients
 finite.
@@ -336,7 +336,7 @@ def floored_distance(
     Parameters
     ----------
     wall_distance : Tensor or None
-        Distance of each cell centre to the nearest wall.
+        Distance of each cell center to the nearest wall.
     nu : CellField
         Supplies the grid, dtype and device.
 

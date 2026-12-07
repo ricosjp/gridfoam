@@ -19,7 +19,7 @@ Method
    :width: 100%
 
    Left: the driven channel, with velocity arrows and a profile scaled to fit
-   the sketch. Right: the analytical profile using the same unnormalised
+   the sketch. Right: the analytical profile using the same unnormalized
    :math:`u` and :math:`y` as Results.
 
 Solve

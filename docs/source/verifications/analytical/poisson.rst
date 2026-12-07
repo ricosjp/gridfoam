@@ -36,12 +36,12 @@ the cut :math:`y = 0.5`.
 Results
 -------
 
-.. figure:: /_static/verifications/analytical/poisson/centreline.png
-   :alt: Centreline Poisson solution against the sine profile
+.. figure:: /_static/verifications/analytical/poisson/centerline.png
+   :alt: Centerline Poisson solution against the sine profile
    :align: center
    :width: 80%
 
-   Centreline :math:`y = 0.5` compared with the exact sine.
+   Centerline :math:`y = 0.5` compared with the exact sine.
 
 How to read the figure
   The analytical curve peaks at :math:`1` at :math:`x = 0.5` and is zero

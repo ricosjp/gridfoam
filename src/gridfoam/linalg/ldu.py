@@ -67,7 +67,7 @@ class LduGraph:
         cell, so a cell is final once every face that writes it is done.
         Batch ``k`` holds the faces whose lower cell becomes final after
         ``k`` batches; the faces of one batch never read a cell another
-        face of the batch writes, so each batch is one vectorised update.
+        face of the batch writes, so each batch is one vectorized update.
         The number of batches is the longest dependency chain, about the
         sum of the cell counts along each axis, instead of the number of
         cells.
@@ -173,7 +173,7 @@ def _wavefront(
 ) -> Int[Tensor, " C"]:
     """Longest chain of faces ``source -> target`` that ends at each cell.
 
-    Cells no face writes are level ``0``.  Each pass is one vectorised
+    Cells no face writes are level ``0``.  Each pass is one vectorized
     scatter, and the loop stops after the longest chain is found.
     """
     num_cells = int(torch.maximum(source.max(), target.max())) + 1

@@ -1,6 +1,6 @@
 """Interface every physics module implements, and its field requirement.
 
-``IPhysicsModule.initialise`` reads a
+``IPhysicsModule.initialize`` reads a
 :class:`~gridfoam.runner.state.CaseState` and returns a new one, as every
 stage of a step does; :class:`ModuleSetup` carries the grid, schemes and
 solvers it may need.
@@ -96,7 +96,7 @@ class FieldRequirement:
 
 @dataclass(frozen=True)
 class ModuleSetup:
-    """Case-wide inputs a physics module reads while initialising.
+    """Case-wide inputs a physics module reads while initializing.
 
     Attributes
     ----------
@@ -152,8 +152,8 @@ class IPhysicsModule(ABC):
         """
 
     @abstractmethod
-    def initialise(self, state: CaseState, setup: ModuleSetup) -> CaseState:
-        """Prepare the module's fields once the flow is initialised.
+    def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+        """Prepare the module's fields once the flow is initialized.
 
         Parameters
         ----------
@@ -178,7 +178,7 @@ class IPhysicsModule(ABC):
         Parameters
         ----------
         context : SolverContext
-            Discretisation, solvers and term weights of the case.
+            Discretization, solvers and term weights of the case.
 
         Returns
         -------

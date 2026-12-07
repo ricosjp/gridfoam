@@ -38,7 +38,7 @@ cut cells meet coarser cells across 2:1 faces. SIMPLEC with
 :math:`D/32`.
 
 :math:`C_d` comes from the force integration over the cylinder patch.
-:math:`L/D` runs from the rear of the cylinder to where the centreline
+:math:`L/D` runs from the rear of the cylinder to where the centerline
 velocity turns positive. The drag from the faces whose cell lies inside
 the cylinder is reported on its own.
 
@@ -142,7 +142,7 @@ Notes
 
 Found by this case
   Fluxel marked a face immersed only when the axis rays from both of its
-  cell centres hit the surface. Across a 2:1 face the two centres lie on
+  cell centers hit the surface. Across a 2:1 face the two centers lie on
   different lines, so where a cut cell met a coarser cell the surface
   could cross one ray and miss the other; the face stayed an ordinary
   face and joined the inside of the cylinder to the stream. Flow then ran

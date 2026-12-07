@@ -64,7 +64,7 @@ _STEADY = TimeLevel()
 class NuTildaSourceTerms(ISourceTerms):
     """Production, cross diffusion and wall destruction of ``nuTilda``.
 
-    The destruction term is linearised as ``a nuTilda - (a - D) nuTilda_old``
+    The destruction term is linearized as ``a nuTilda - (a - D) nuTilda_old``
     (see ``_newton_split``).  Both parts belong to the destruction term, so
     a term weight scales ``D nuTilda`` as a whole and the production term
     stays ``P``.
@@ -157,7 +157,7 @@ class SpalartAllmarasTransport(ITurbulenceModel):
     config : SpalartAllmarasTurbulence
         Model coefficients.
     context : SolverContext
-        Discretisation, solvers and term weights.
+        Discretization, solvers and term weights.
     updater : EddyViscosityUpdater
         ``nut`` refresh of the closure.
     """
@@ -337,7 +337,7 @@ def _newton_split(
     nu_tilda: Float[Tensor, " C"],
     lagged: Float[Tensor, " C"],
 ) -> tuple[Float[Tensor, " C"], Float[Tensor, " C"]]:
-    """Linearise the wall destruction of ``nuTilda`` with a Newton slope.
+    """Linearize the wall destruction of ``nuTilda`` with a Newton slope.
 
     OpenFOAM evaluates ``fw`` and ``S~`` at the old ``nuTilda`` and treats
     only ``D nuTilda`` implicitly.  Near the wall the net source
@@ -348,7 +348,7 @@ def _newton_split(
     converged solution is unchanged, and ``a >= D`` keeps the explicit
     part bounded by ``P``, so ``nuTilda`` stays non-negative.
 
-    The slope is a linearisation coefficient only, so it is computed
+    The slope is a linearization coefficient only, so it is computed
     without gradient tracking.
 
     Parameters

@@ -1,10 +1,7 @@
 """Reserved field labels.
 
-``FieldName`` names an unknown, coefficient, or flux. It is a
-:class:`typing.NewType` wrapper of ``str``: the type checker treats it
-as distinct from a plain string, and the constructor returns that
-string at runtime. The constants below are the labels the solver
-itself uses. Labels that include another field name are built here too.
+``FieldName`` is a :class:`typing.NewType` wrapper of ``str`` naming an
+unknown, coefficient, or flux.
 """
 
 from __future__ import annotations

@@ -27,7 +27,7 @@ Method
 * Inflow: uniform :math:`U = 1` with 5 % turbulence intensity and an
   eddy-viscosity ratio of 100. With :math:`\nu = 10^{-6}`,
   :math:`\mathrm{Re}_x` reaches :math:`2\times10^6` at the outlet.
-* Mesh: boxes along the plate are refined so that the first cell centre
+* Mesh: boxes along the plate are refined so that the first cell center
   lies near :math:`y^+ = 65`, where the wall functions
   ``nutkWallFunction``, ``omegaWallFunction`` and ``kqRWallFunction``
   apply.

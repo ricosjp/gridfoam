@@ -151,7 +151,7 @@ def wall_generation(
             shear = (nu.data[cells] + face_nut) * torch.linalg.vector_norm(
                 tangential, dim=-1
             )
-            # A snapped cell centre has no axial gradient to the wall.
+            # A snapped cell center has no axial gradient to the wall.
             on_wall = patch.mag_d > 0
             safe_s = torch.where(on_wall, patch.mag_d, torch.ones_like(shear))
             shear = torch.where(

@@ -40,7 +40,7 @@ The step height is :math:`H = 1`, :math:`U_{\mathrm{ref}} = 1` and
 :math:`\nu = 1/36\,000`.  The step is an STL box occupying
 :math:`x \le 4,\ y \le 1`; the channel runs to :math:`x = 34` with the
 roof at :math:`y = 9`.  The grid is uniform with :math:`h = H/6`, so the
-first cell centre lies near :math:`y^+ = 100`, in the range of the wall
+first cell center lies near :math:`y^+ = 100`, in the range of the wall
 functions.  The third direction is ``empty``.
 
 The inlet at :math:`x = 0` carries 1/7-power boundary layers of thickness
@@ -65,7 +65,7 @@ Results
    :align: center
    :width: 90%
 
-   Floor velocity behind the step for both closures.  The grey band is
+   Floor velocity behind the step for both closures.  The gray band is
    the measured reattachment :math:`x_r/H = 6.26 \pm 0.10`; dotted lines
    mark the computed reattachment points.
 

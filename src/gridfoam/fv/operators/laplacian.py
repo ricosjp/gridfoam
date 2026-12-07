@@ -146,7 +146,7 @@ def laplacian(
         ``harmonic`` is the OpenFOAM harmonic mean on internal faces;
         boundary faces use the boundary value.
     psi : CellField
-        Unknown.  Its boundary linearisation supplies the patch
+        Unknown.  Its boundary linearization supplies the patch
         contribution.
     scheme : LaplacianScheme
         ``Gauss <linear|harmonic> <snGrad>``.
@@ -202,19 +202,19 @@ def boundary_flux(
     """Boundary part of ``fvMatrix::flux`` for a Laplacian.
 
     Each boundary side is ``gamma |Sf| snGrad``, positive out of the
-    adjacent cell. ``snGrad`` is the stored linearisation applied to
+    adjacent cell. ``snGrad`` is the stored linearization applied to
     ``psi`` (the cell values when ``psi`` is omitted). A zero-gradient
     side contributes nothing.
 
     Parameters
     ----------
     field : CellField
-        Unknown whose boundary linearisation has been stored.
+        Unknown whose boundary linearization has been stored.
     gamma : CellField or float
         Scalar diffusivity.  A field must already have a corrected
         boundary.
     psi : Tensor, optional
-        Cell values used in the linearisation.  The solved field is
+        Cell values used in the linearization.  The solved field is
         passed here when the coefficients were built before the solve.
 
     Returns

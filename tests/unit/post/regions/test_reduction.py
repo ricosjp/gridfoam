@@ -35,7 +35,7 @@ def _everything(grid: IGrid) -> CellSelection:
 
 
 def _ramp(grid: IGrid) -> CellField:
-    """Scalar equal to the cell-centre x coordinate."""
+    """Scalar equal to the cell-center x coordinate."""
     return CellField(
         grid, grid.cell_centers[:, 0].clone(), dimless, name=FieldName("x")
     )

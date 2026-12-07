@@ -72,7 +72,7 @@ class TurbulenceTransportEquation(IEquation):
     name : EquationName
         Equation identity; selects the operator weights.
     context : SolverContext
-        Discretisation and term weights.
+        Discretization and term weights.
     phi : FaceField
         Convecting flux, also used by ``inletOutlet`` patches.
     diffusivity : CellField

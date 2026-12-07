@@ -33,7 +33,7 @@ class ScalarTransportConfig(OpenFoamModel, frozen=True):
     """Scalar ``ddt + div(flux, psi) - laplacian(gamma, psi) = Su``.
 
     ``name`` identifies the equation in operator weights. ``field`` names
-    the unknown and its boundary, discretisation and solver settings.
+    the unknown and its boundary, discretization and solver settings.
     Both are explicit; neither name is inferred from the other.
 
     ``is_transient`` includes ``ddt`` on a time step; SIMPLE omits it.

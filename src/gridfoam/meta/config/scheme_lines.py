@@ -135,7 +135,7 @@ def try_parse_grad(tokens: Tokens, where: str) -> GradSelection | None:
     """Return the gradient selection, or ``None`` when ``tokens`` is not one.
 
     A ``None`` lets a ``divSchemes`` line name a ``gradSchemes`` key such
-    as ``grad(U)`` instead of an inline scheme.  A recognised scheme with
+    as ``grad(U)`` instead of an inline scheme.  A recognized scheme with
     a bad coefficient raises ``ValueError``.
 
     Parameters
@@ -153,7 +153,7 @@ def try_parse_grad(tokens: Tokens, where: str) -> GradSelection | None:
     Raises
     ------
     ValueError
-        A recognised scheme has a bad coefficient.
+        A recognized scheme has a bad coefficient.
     """
     if not tokens:
         return None

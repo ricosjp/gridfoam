@@ -7,7 +7,7 @@ Interface
     and delegates every other family.
 Where it plugs in
     ``FvDiscretization(fv_schemes, operators=factory)``. Equations call
-    ``scheme.fvc.grad(field)``; the discretisation looks up
+    ``scheme.fvc.grad(field)``; the discretization looks up
     ``grad(<field>)`` and asks its factory for the operator, so the
     equation, physics, algorithm and runner layers use the new gradient
     unchanged. The runner receives it through
@@ -161,12 +161,12 @@ def linear_gradient_error(case: Simulation) -> float:
         Largest component error of ``scheme.fvc.grad(p)``.
     """
     pressure = case.fields[PRESSURE]
-    centres = pressure.grid.cell_centers
-    slope = torch.tensor(_SLOPE, dtype=centres.dtype)
-    linear = correct_boundary(pressure.with_data(centres @ slope + 1.0))
+    centers = pressure.grid.cell_centers
+    slope = torch.tensor(_SLOPE, dtype=centers.dtype)
+    linear = correct_boundary(pressure.with_data(centers @ slope + 1.0))
     gradient = case.scheme.fvc.grad(linear)
-    lower, upper = centres.min(0).values, centres.max(0).values
-    inside = ((centres[:, :2] > lower[:2]) & (centres[:, :2] < upper[:2])).all(
+    lower, upper = centers.min(0).values, centers.max(0).values
+    inside = ((centers[:, :2] > lower[:2]) & (centers[:, :2] < upper[:2])).all(
         1
     )
     return float((gradient[inside] - slope).abs().max())

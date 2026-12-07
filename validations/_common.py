@@ -35,10 +35,10 @@ def floor_profile(
         Distance behind the step over ``height`` and ``u``, ordered by
         ``x``, on the CPU.
     """
-    centres = grid.cell_centers
-    floor = (centres[:, 1] < row) & (centres[:, 0] > step)
-    order = torch.argsort(centres[floor, 0])
-    x_coord = (centres[floor, 0][order] - step) / height
+    centers = grid.cell_centers
+    floor = (centers[:, 1] < row) & (centers[:, 0] > step)
+    order = torch.argsort(centers[floor, 0])
+    x_coord = (centers[floor, 0][order] - step) / height
     return x_coord.cpu(), velocity[floor, 0][order].cpu()
 
 

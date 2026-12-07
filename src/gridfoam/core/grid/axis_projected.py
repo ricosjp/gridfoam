@@ -45,9 +45,9 @@ class ImmersedFaces:
     anchor_id : torch.Tensor
         Surface-mesh face anchoring this side, ``[Fi]``.
     dist : torch.Tensor
-        Distance from the cell centre to the boundary, ``[Fi]``.
+        Distance from the cell center to the boundary, ``[Fi]``.
     is_near : torch.Tensor
-        Cell centre lies on the boundary (Gibou snapping), ``[Fi]``.
+        Cell center lies on the boundary (Gibou snapping), ``[Fi]``.
     wall_normal : torch.Tensor
         Wall normal, ``[Fi 3]``.
     """
@@ -82,9 +82,9 @@ class ImmersedFaces:
         anchor_id : np.ndarray
             Surface-mesh face that anchors each side.
         dist : np.ndarray
-            Distance from each cell centre to the boundary.
+            Distance from each cell center to the boundary.
         is_near : np.ndarray
-            True where the cell centre lies on the boundary.
+            True where the cell center lies on the boundary.
         wall_normal : np.ndarray
             Wall normal of each cut face.
         dtype : torch.dtype
@@ -598,7 +598,7 @@ class AxisProjectedGrid(IGrid):
     def boundary_delta(
         self, kind: BoundaryKind, side: FaceSide
     ) -> Float[Tensor, " Fb 3"]:
-        """Return cell-centre-to-boundary vectors for a boundary side.
+        """Return cell-center-to-boundary vectors for a boundary side.
 
         Parameters
         ----------
@@ -610,7 +610,7 @@ class AxisProjectedGrid(IGrid):
         Returns
         -------
         torch.Tensor
-            Vectors from the cell centres to that side, shape ``[Fb, 3]``.
+            Vectors from the cell centers to that side, shape ``[Fb, 3]``.
         """
         if kind is BoundaryKind.DOMAIN:
             return (
@@ -647,7 +647,7 @@ class AxisProjectedGrid(IGrid):
     def boundary_distance(
         self, kind: BoundaryKind, side: FaceSide
     ) -> Float[Tensor, " Fb"]:
-        """Return cell-centre distances to the faces of a boundary side.
+        """Return cell-center distances to the faces of a boundary side.
 
         Parameters
         ----------
@@ -659,7 +659,7 @@ class AxisProjectedGrid(IGrid):
         Returns
         -------
         torch.Tensor
-            Distances from the cell centres to that side, shape ``[Fb]``.
+            Distances from the cell centers to that side, shape ``[Fb]``.
         """
         match kind:
             case BoundaryKind.DOMAIN:

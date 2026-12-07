@@ -6,7 +6,7 @@ Numerical validation
 The verification scripts check specific properties on controlled problems
 where the exact answer is known. Matching one analytical profile on one
 mesh shows that a case is set up correctly; measuring how the error falls
-as the mesh or time step is refined shows that the discretisation has the
+as the mesh or time step is refined shows that the discretization has the
 order it claims. Each script raises ``SystemExit`` when a threshold is
 missed. For the full list, see :doc:`../verifications/index`; comparisons
 with experiments and published benchmarks are in :doc:`../validations/index`.
@@ -70,7 +70,7 @@ Relaxation
 :doc:`../verifications/consistency/relaxation` converges Kovasznay flow
 with different relaxation factors. The pressure factor and SIMPLEC do not
 move the solution; the momentum factor moves it by 6–8 % of the
-discretisation error, a share that falls with the mesh.
+discretization error, a share that falls with the mesh.
 
 Gradients
 ---------

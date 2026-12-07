@@ -39,7 +39,7 @@ from gridfoam.meta.field_names import PRESSURE, VELOCITY
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
 from gridfoam.post.forces.evaluator import ForceEvaluator, ForceResult
 from gridfoam.runner._validation import CaseSource, read_config, validate_case
-from gridfoam.runner.fields import create_fields, initialise_flow
+from gridfoam.runner.fields import create_fields, initialize_flow
 from gridfoam.runner.mesh import CaseMesh
 
 
@@ -171,7 +171,7 @@ class FlowProblem:
         convergence: IterationControl | None,
         evaluate_forces: bool,
     ) -> FlowResult:
-        velocity, pressure, phi, viscosity = self._initialise(initial_velocity)
+        velocity, pressure, phi, viscosity = self._initialize(initial_velocity)
         algorithm = make_flow_algorithm(
             SolverContext(self.scheme, self.solution),
             self._config.simulator.fv_solution,
@@ -238,7 +238,7 @@ class FlowProblem:
             forces,
         )
 
-    def _initialise(
+    def _initialize(
         self, initial_velocity: Tensor | None
     ) -> tuple[CellField, CellField, FaceField, CellField]:
         sim = self._config.simulator
@@ -258,7 +258,7 @@ class FlowProblem:
             fields[VELOCITY] = fields[VELOCITY].with_data(
                 initial_velocity.to(dtype=self.grid.dtype).clone()
             )
-        fields, phi = initialise_flow(fields, PRESSURE)
+        fields, phi = initialize_flow(fields, PRESSURE)
         viscosity = kinematic_viscosity(
             sim.flow_properties.transport, fields[VELOCITY]
         )
@@ -282,7 +282,7 @@ class FlowProblem:
         def setup(parameters: TensorState) -> SimpleInputs:
             if parameters:
                 raise ValueError("this adapter takes no parameters")
-            velocity, pressure, phi, viscosity = self._initialise(None)
+            velocity, pressure, phi, viscosity = self._initialize(None)
             algorithm = Simple.from_config(
                 SolverContext(self.scheme, self.solution), simple
             )
@@ -357,7 +357,7 @@ def _validate_flow_case(
         raise NotImplementedError("flow problems support only U and p")
     if sim.fv_solution.potential_flow is not None:
         raise NotImplementedError(
-            "flow problems do not support potential-flow initialisation"
+            "flow problems do not support potential-flow initialization"
         )
     if not sim.fv_solution.steady:
         if scheme.ddt_scheme(VELOCITY).scheme is not DdtScheme.EULER:

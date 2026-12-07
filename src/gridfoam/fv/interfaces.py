@@ -1,4 +1,4 @@
-"""Interfaces between equations, discretisation policies and numeric kernels.
+"""Interfaces between equations, discretization policies and numeric kernels.
 
 Fields and matrices cross these boundaries directly. Implementations do not
 receive a case context or look up unrelated physical fields.
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 
 class IGradOperator(ABC):
-    """Cell-centred gradient with the derivative direction on the last axis."""
+    """Cell-centered gradient with the derivative direction on the last axis."""
 
     @abstractmethod
     def evaluate(self, field: CellField) -> Tensor:
@@ -517,7 +517,7 @@ class IExplicitOperators(ABC):
 
 
 class IDiscretization(ABC):
-    """Bind named fields and operators to configured discretisation schemes."""
+    """Bind named fields and operators to configured discretization schemes."""
 
     @property
     @abstractmethod

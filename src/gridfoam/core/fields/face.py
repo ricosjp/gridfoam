@@ -1,4 +1,4 @@
-"""Face-centred fields on single-sided internal faces and boundary sides."""
+"""Face-centered fields on single-sided internal faces and boundary sides."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from gridfoam.utils.dimensions import (
 
 @dataclass(frozen=True)
 class FaceField:
-    """Face-centred tensor field on single-sided faces and boundary sides.
+    """Face-centered tensor field on single-sided faces and boundary sides.
 
     Attributes
     ----------
@@ -452,7 +452,7 @@ class FaceField:
         Returns
         -------
         FaceField
-            Copy relabelled with ``dimension`` and unchanged values.
+            Copy relabeled with ``dimension`` and unchanged values.
         """
         old = (
             None

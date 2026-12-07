@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 import torch
-from tests.helpers.cases import build_flow_case, refine_centre
+from tests.helpers.cases import build_flow_case, refine_center
 
 from gridfoam.meta.config.mesh import RefinementRegionConfig
 from gridfoam.runner.mesh import CaseMesh
@@ -26,7 +26,7 @@ class TestNumerics:
         self, tmp_path: Path
     ) -> None:
         mesh = CaseMesh.from_config(
-            refine_centre(build_flow_case(tmp_path, resolution=(8, 8, 1)))
+            refine_center(build_flow_case(tmp_path, resolution=(8, 8, 1)))
         )
         grid = mesh.grid
         assert grid.collapse_map is not None
@@ -48,7 +48,7 @@ class TestNumerics:
         self, tmp_path: Path
     ) -> None:
         """A uniform slip-channel stream is an exact discrete solution."""
-        config = refine_centre(
+        config = refine_center(
             build_flow_case(tmp_path, resolution=(8, 8, 1), end_time=3)
         )
         state = Runner(config).run()
@@ -84,7 +84,7 @@ class TestErrorHandling:
     ) -> None:
         with caplog.at_level(logging.WARNING, logger="gridfoam.runner.mesh"):
             CaseMesh.from_config(
-                refine_centre(build_flow_case(tmp_path, resolution=(8, 8, 1)))
+                refine_center(build_flow_case(tmp_path, resolution=(8, 8, 1)))
             )
         assert "first-order" in caplog.text
         assert "laplacianSchemes.default" in caplog.text
@@ -94,7 +94,7 @@ class TestErrorHandling:
         tmp_path: Path,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        config = refine_centre(build_flow_case(tmp_path, resolution=(8, 8, 1)))
+        config = refine_center(build_flow_case(tmp_path, resolution=(8, 8, 1)))
         schemes = config.simulator.fv_schemes.model_validate(
             {
                 **config.simulator.fv_schemes.model_dump(by_alias=True),

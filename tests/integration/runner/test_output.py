@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import pyvista as pv
-from tests.helpers.cases import build_flow_case, refine_centre
+from tests.helpers.cases import build_flow_case, refine_center
 
 from gridfoam.io.snapshot import read_field_snapshot
 from gridfoam.meta.config import GridfoamConfig
@@ -33,7 +33,7 @@ class TestNumerics:
     """Saved cells and faces match the merged mesh."""
 
     def test_snapshots_describe_the_merged_mesh(self, tmp_path: Path) -> None:
-        config = refine_centre(
+        config = refine_center(
             build_flow_case(tmp_path, resolution=(8, 8, 1), end_time=1)
         )
         Runner(config).run()
@@ -52,7 +52,7 @@ class TestNumerics:
         self, tmp_path: Path
     ) -> None:
         config = _debug_faces(
-            refine_centre(
+            refine_center(
                 build_flow_case(tmp_path, resolution=(8, 8, 1), end_time=1)
             )
         )

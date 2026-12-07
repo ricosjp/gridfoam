@@ -47,11 +47,11 @@ Results
 -------
 
 .. figure:: /_static/validations/flow/cylinder_shedding/lift.png
-   :alt: Drag and lift coefficient histories with the analysed window shaded
+   :alt: Drag and lift coefficient histories with the analyzed window shaded
    :align: center
    :width: 100%
 
-   Drag and lift histories; the analysed window is shaded.
+   Drag and lift histories; the analyzed window is shaded.
 
 .. list-table::
    :header-rows: 1

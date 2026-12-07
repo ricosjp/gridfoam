@@ -92,7 +92,7 @@ type KrylovSolverKind = Literal[
 
 
 class KrylovSolverConfig(SolverControlsBase, frozen=True):
-    """PCG / PBiCG / PBiCGStab entry with a factorisation preconditioner.
+    """PCG / PBiCG / PBiCGStab entry with a factorization preconditioner.
 
     ``preconditioner`` is ``none``, ``diagonal``, ``DIC``, ``DILU`` or
     ``FDIC``.  ``preconditioner GAMG`` is :class:`KrylovGamgConfig`.

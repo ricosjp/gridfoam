@@ -58,7 +58,7 @@ One-cell-thick 2-D meshes
    thickness of a 2-D mesh into a stack of cells. Left as it is, that
    stack has internal faces next to ``empty`` faces, which breaks the
    closed-surface identity :math:`\sum_f \mathbf{S}_f = 0`, and its cell
-   centres are offset from the mid-plane by a fixed fraction of the
+   centers are offset from the mid-plane by a fixed fraction of the
    thickness while the in-plane cells shrink; the error then stops
    decreasing with refinement. ``AxisProjectedGrid.with_empty_patches``
    and the case runner therefore merge every stack back into one cell
@@ -74,7 +74,7 @@ Results
    :align: center
    :width: 100%
 
-   Error against root cell size. Grey lines are slope 1 and slope 2.
+   Error against root cell size. Gray lines are slope 1 and slope 2.
 
 .. list-table:: Observed order on the two finest meshes
    :header-rows: 1

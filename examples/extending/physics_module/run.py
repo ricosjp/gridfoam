@@ -132,7 +132,7 @@ class AgeStage(ICoupledStage):
     Parameters
     ----------
     context : SolverContext
-        Discretisation, solvers and term weights of the case.
+        Discretization, solvers and term weights of the case.
     diffusivity : float
         Constant diffusivity ``D``.
     """
@@ -195,7 +195,7 @@ class AgeModule(IPhysicsModule):
         return (AGE,)
 
     @override
-    def initialise(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+    def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
         equation = AgeEquation(
             setup.scheme, state.fluxes[PHI], self.diffusivity
         )
@@ -216,17 +216,17 @@ class AgeSummary:
     ----------
     time : float
         Elapsed time.
-    centreline_x : list of float
-        Cell-centre ``x`` of the row nearest the channel axis.
-    centreline_age : list of float
+    centerline_x : list of float
+        Cell-center ``x`` of the row nearest the channel axis.
+    centerline_age : list of float
         Age in those cells.
     min_age, max_age : float
         Extremes over the whole domain.
     """
 
     time: float
-    centreline_x: list[float]
-    centreline_age: list[float]
+    centerline_x: list[float]
+    centerline_age: list[float]
     min_age: float
     max_age: float
 
@@ -276,7 +276,7 @@ def run(
     dt: float = 0.02,
     diffusivity: float = 1.0e-4,
 ) -> AgeSummary:
-    """Run the channel with the age module and summarise the age.
+    """Run the channel with the age module and summarize the age.
 
     Parameters
     ----------
@@ -294,21 +294,21 @@ def run(
     Returns
     -------
     AgeSummary
-        Centreline and extreme ages at the final time.
+        Centerline and extreme ages at the final time.
     """
     runner = Runner.from_config(_config(output_dir, resolution, steps, dt))
     case = runner.prepare(modules=(AgeModule(diffusivity),))
     last = runner.run(case)
 
     age = last.fields[AGE].data
-    centres = case.mesh.grid.cell_centers
-    axis = 0.5 * float(centres[:, 1].max() + centres[:, 1].min())
-    nearest = centres[torch.argmin((centres[:, 1] - axis).abs()), 1]
-    row = torch.nonzero(centres[:, 1] == nearest).squeeze(1)
-    row = row[torch.argsort(centres[row, 0])]
+    centers = case.mesh.grid.cell_centers
+    axis = 0.5 * float(centers[:, 1].max() + centers[:, 1].min())
+    nearest = centers[torch.argmin((centers[:, 1] - axis).abs()), 1]
+    row = torch.nonzero(centers[:, 1] == nearest).squeeze(1)
+    row = row[torch.argsort(centers[row, 0])]
     return AgeSummary(
         last.time,
-        centres[row, 0].tolist(),
+        centers[row, 0].tolist(),
         age[row].tolist(),
         float(age.min()),
         float(age.max()),
@@ -316,7 +316,7 @@ def run(
 
 
 def main() -> None:
-    """Run a finer channel and print the centreline age."""
+    """Run a finer channel and print the centerline age."""
     summary = run(
         Path(__file__).parent / "outputs",
         resolution=48,
@@ -328,7 +328,7 @@ def main() -> None:
         f"{summary.max_age:.4f}]"
     )
     for x, age in zip(
-        summary.centreline_x, summary.centreline_age, strict=True
+        summary.centerline_x, summary.centerline_age, strict=True
     ):
         print(f"x = {x:.3f}  age = {age:.4f}  x/U = {x:.4f}")
 

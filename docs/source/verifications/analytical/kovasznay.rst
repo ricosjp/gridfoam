@@ -7,7 +7,7 @@ Path
 Purpose
 -------
 
-Demonstrate spatial accuracy of the steady Navier–Stokes discretisation
+Demonstrate spatial accuracy of the steady Navier–Stokes discretization
 against an exact solution with non-trivial convection and viscosity.
 
 Benchmark origin
@@ -78,7 +78,7 @@ Results
 How to read the figures
   The profile plot should overlie the exact curve.  On the convergence
   plot, each refinement should drop the error; a slope near 2 is the
-  expected order for this second-order discretisation on smooth data.
+  expected order for this second-order discretization on smooth data.
 
 What good looks like
   Every mesh reaches its residual control.  On the finest mesh,

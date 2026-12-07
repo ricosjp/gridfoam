@@ -7,7 +7,7 @@ Path
 Purpose
 -------
 
-Check that convective discretisations of
+Check that convective discretizations of
 :math:`\partial_t \phi + \nabla\cdot(\mathbf{u}\phi) = 0` transport a
 passive scalar without destroying a sharp front for the schemes
 gridfoam implements.

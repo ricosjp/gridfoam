@@ -1,5 +1,5 @@
 # Inverse: recover kinematic viscosity from a pressure-driven channel probe.
-# Plane Poiseuille: U_max ~ (dp/dx) H^2 / (8 nu), so the centreline speed
+# Plane Poiseuille: U_max ~ (dp/dx) H^2 / (8 nu), so the centerline speed
 # falls when nu rises.
 version: 0.0.1
 

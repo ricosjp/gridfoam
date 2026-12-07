@@ -268,11 +268,11 @@ class TestNumerics:
         names = list(box.patches)
         pressure, velocity = _ramp_pressure(box), _rest(box)
         origin = _integrate(box, names, pressure, velocity)
-        centred = _integrate(
+        centered = _integrate(
             box, names, pressure, velocity, center=(0.5, 0.5, 0.05)
         )
         torch.testing.assert_close(
-            centred.moment,
+            centered.moment,
             torch.zeros(3, dtype=torch.float64),
             atol=1e-14,
             rtol=0,
@@ -323,7 +323,7 @@ class TestNumerics:
     ) -> None:
         """A cell snapped onto the wall must not report zero wall shear.
 
-        The plane sits 0.05 cells past the owner-side centre, so that cell
+        The plane sits 0.05 cells past the owner-side center, so that cell
         is snapped and holds the wall value.  ``U_y = s (x - x_w)`` gives
         the shear ``rho nu s`` on both sides of the sheet.
         """

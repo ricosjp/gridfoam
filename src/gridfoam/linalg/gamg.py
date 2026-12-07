@@ -36,7 +36,7 @@ from gridfoam.linalg.performance import (
     SolverPerformance,
     iteration_limit,
     norm_factor,
-    normalised_residual,
+    normalized_residual,
 )
 from gridfoam.linalg.preconditioner import DicPreconditioner, DiluPreconditioner
 from gridfoam.linalg.smooth import smooth
@@ -212,7 +212,7 @@ class GamgSolver(ILinearSolver):
         norm = config.norm_type
         factor = norm_factor(system, psi, source, product, norm)
         monitor = ResidualMonitor(
-            normalised_residual(residual, factor, norm),
+            normalized_residual(residual, factor, norm),
             config.tolerance,
             config.rel_tol,
             config.min_iter,
@@ -227,7 +227,7 @@ class GamgSolver(ILinearSolver):
             psi = _vcycle(hierarchy, psi, source, residual)
             product = system.amul(psi)
             residual = source - product
-            final = normalised_residual(residual, factor, norm)
+            final = normalized_residual(residual, factor, norm)
             record = monitor.update(final, n_iterations)
             if monitor.stops(record):
                 break

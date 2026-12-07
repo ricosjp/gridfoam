@@ -41,7 +41,7 @@ def _signed() -> Tensor:
 class TestNumerics:
     """Unit vectors, reciprocals and dtype floors on CPU."""
 
-    def test_unit_vector_normalises_and_keeps_zero(self) -> None:
+    def test_unit_vector_normalizes_and_keeps_zero(self) -> None:
         """A zero vector stays zero instead of becoming NaN."""
         result = safe_unit_vector(_vectors())
         expected = torch.tensor(

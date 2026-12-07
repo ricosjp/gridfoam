@@ -1,4 +1,4 @@
-"""Lid-driven cavity centrelines against Ghia, Ghia and Shin (1982).
+"""Lid-driven cavity centerlines against Ghia, Ghia and Shin (1982).
 
 Shared by ``ghia_cavity`` (Re = 100) and ``ghia_re1000``.
 """
@@ -29,7 +29,7 @@ def check_cavity(
     v_samples: Samples,
     tolerance: float,
 ) -> None:
-    """Run SIMPLE and write the two centreline profiles.
+    """Run SIMPLE and write the two centerline profiles.
 
     Parameters
     ----------
@@ -42,16 +42,16 @@ def check_cavity(
     reynolds : int
         Reynolds number shown in the plot title.
     u_samples : tuple
-        ``(y, u)`` on the vertical centreline.
+        ``(y, u)`` on the vertical centerline.
     v_samples : tuple
-        ``(x, v)`` on the horizontal centreline.
+        ``(x, v)`` on the horizontal centerline.
     tolerance : float
-        Largest accepted mean gap of either centreline.
+        Largest accepted mean gap of either centerline.
 
     Raises
     ------
     SystemExit
-        If the run did not converge or a centreline left the samples.
+        If the run did not converge or a centerline left the samples.
     """
     state = _run(case)
     y_coord, u_vel = _line(state.velocity, cells, along=1, component=0)
@@ -76,7 +76,7 @@ def check_cavity(
     if not state.converged:
         raise SystemExit("cavity did not reach the residual control")
     if u_error > tolerance or v_error > tolerance:
-        raise SystemExit("centreline left the Ghia sample")
+        raise SystemExit("centerline left the Ghia sample")
 
 
 def _run(case: Path) -> RunState:
@@ -92,7 +92,7 @@ def _run(case: Path) -> RunState:
 def _line(
     velocity: CellField, cells: int, *, along: int, component: int
 ) -> tuple[Tensor, Tensor]:
-    """Cell values on the centre row, ordered along ``along``."""
+    """Cell values on the center row, ordered along ``along``."""
     centers = velocity.grid.cell_centers
     across = 1 - along
     index = torch.round(centers[:, across] * cells - 0.5).to(torch.long)

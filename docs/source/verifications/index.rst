@@ -6,10 +6,10 @@ case under ``verifications/`` has an exact answer: an analytical or
 manufactured solution, a formal order of accuracy, a conserved total, a
 result that must not depend on a numerical parameter, or a gradient that
 finite differences reproduce. A mismatch therefore points to the code or
-the discretisation, not to a physical model. Whether those equations
+the discretization, not to a physical model. Whether those equations
 describe real flows is the separate question of :doc:`../validations/index`.
 
-How the pages are organised
+How the pages are organized
 ---------------------------
 
 Every page has the same parts:
@@ -201,14 +201,14 @@ property when the mesh changes.
    * - :doc:`consistency/relaxation`
      - The converged SIMPLE solution against the relaxation factors
      - Pressure factor and SIMPLEC: no change; momentum factor: 6–8 %
-       of the discretisation error
+       of the discretization error
    * - :doc:`consistency/remesh_transfer`
      - Field values copied to a new mesh when a refined box moves
      - Constants and bounds kept; total changes at 1st order, without
        accumulating
    * - :doc:`consistency/wall_offset`
      - Wall functions where an immersed wall cuts the first cell
-     - Centreline :math:`u^+`, :math:`T^+` move by less than 2
+     - Centerline :math:`u^+`, :math:`T^+` move by less than 2
 
 .. toctree::
    :hidden:
@@ -220,7 +220,7 @@ property when the mesh changes.
 Gradients
 ---------
 
-Derivatives for sensitivity analysis and optimisation, compared with
+Derivatives for sensitivity analysis and optimization, compared with
 finite differences.
 
 .. list-table::

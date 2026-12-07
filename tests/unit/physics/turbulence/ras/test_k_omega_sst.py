@@ -121,7 +121,7 @@ class TestNumerics:
         f1 = blending_f1(SST, *_uniform(2), _full(2, 0.5), cross)
         assert float(f1[1]) < float(f1[0])
 
-    def test_cell_centre_on_the_wall_keeps_finite_blending_gradients(
+    def test_cell_center_on_the_wall_keeps_finite_blending_gradients(
         self, flow: ShearFlow
     ) -> None:
         nu = flow.nu(NU)

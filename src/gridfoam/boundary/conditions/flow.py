@@ -34,7 +34,7 @@ class InletOutletBC(CoupledBoundaryCondition):
 
     Inflow is detected from the boundary side of ``phi`` (``phi < 0``
     since boundary fluxes are stored outward). Pass the current flux on
-    each evaluation; use an explicit zero-gradient condition to initialise
+    each evaluation; use an explicit zero-gradient condition to initialize
     before a flux exists.
     """
 
@@ -282,7 +282,7 @@ class FixedFluxPressureBC(CoupledBoundaryCondition):
 
     ``U``, ``rAtU`` and ``rho`` are the evaluated patch values.  ``rho``
     defaults to 1. Supply the coupling fields explicitly. A caller that
-    initialises pressure before those fields exist evaluates a zero-gradient
+    initializes pressure before those fields exist evaluates a zero-gradient
     condition for that initial state.
     """
 

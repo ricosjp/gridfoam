@@ -91,7 +91,7 @@ class HeatModule(IPhysicsModule):
         return (TEMPERATURE, INCIDENT_RADIATION)
 
     @override
-    def initialise(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+    def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
         fields, phi = state.fields, state.fluxes[PHI]
         radiation = create_radiation_state(
             setup.grid, self.radiation, fields.get(INCIDENT_RADIATION)

@@ -1,6 +1,6 @@
 """Lid-driven cavity at Re = 1000 against Ghia, Ghia and Shin (1982).
 
-The centreline samples are the Re = 1000 columns of Tables I (u) and
+The centerline samples are the Re = 1000 columns of Tables I (u) and
 II (v) of that paper.  The mesh is 65x65.  Convection is central
 (``Gauss linear``).
 
@@ -17,8 +17,8 @@ from validations.flow._ghia import check_cavity
 
 _HERE = Path(__file__).resolve().parent
 _CASE = _HERE / "case.yaml"
-_PLOT = _HERE / "plots" / "centrelines.png"
-# y, u on the vertical centreline. x, v on the horizontal centreline.
+_PLOT = _HERE / "plots" / "centerlines.png"
+# y, u on the vertical centerline. x, v on the horizontal centerline.
 _U = (
     (0.0000, 0.00000),
     (0.0547, -0.18109),
@@ -60,7 +60,7 @@ _V = (
 
 
 def main() -> None:
-    """Run SIMPLE and write the two centreline profiles."""
+    """Run SIMPLE and write the two centerline profiles."""
     check_cavity(
         _CASE,
         _PLOT,

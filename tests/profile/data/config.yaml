@@ -37,7 +37,7 @@ simulator:
     precision: float64
   # Fv schemes settings corresponding to system/fvSchemes.
   # Kept equal to examples/motorBike_laminar/openfoam/system/fvSchemes so
-  # the benchmark compares the same discretisation.
+  # the benchmark compares the same discretization.
   fvSchemes:
     ddtSchemes:
       default: steadyState

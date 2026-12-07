@@ -63,7 +63,7 @@ class MomentumEquation(IEquation):
         The predictor adds the right-hand side after relaxing this matrix;
         pressure correction uses its A and H without pressure or buoyancy.
         ``MOMENTUM`` selects the operator weights; ``U`` remains the unknown
-        and the name used in discretisation settings.
+        and the name used in discretization settings.
 
         Parameters
         ----------

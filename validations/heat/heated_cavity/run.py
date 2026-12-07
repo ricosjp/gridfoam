@@ -11,7 +11,7 @@ Hot wall at ``x = 0``, cold wall at ``x = 1``, gravity downward.
 The mesh is 32x32; the benchmark values are extrapolated from meshes up
 to 81x81.
 
-Reference on the centre lines, Pr = 0.71:
+Reference on the center lines, Pr = 0.71:
 
 * mean Nusselt number 1.118
 * maximum horizontal velocity 3.649 at y = 0.813
@@ -50,11 +50,11 @@ _V_AT = 0.178
 _PLACE = 0.05
 _HERE = Path(__file__).resolve().parent
 _CASE = _HERE / "case.yaml"
-_PLOT = _HERE / "plots" / "centrelines.png"
+_PLOT = _HERE / "plots" / "centerlines.png"
 
 
 def main() -> None:
-    """Run SIMPLE and compare Nusselt number and centreline peaks."""
+    """Run SIMPLE and compare Nusselt number and centerline peaks."""
     state = _run()
     nusselt = _hot_nusselt(state.fields[TEMPERATURE])
     y_coord, u_vel = _band(state.velocity, along=1, component=0)
@@ -109,7 +109,7 @@ def _hot_nusselt(temperature: CellField) -> float:
 def _band(
     velocity: CellField, *, along: int, component: int
 ) -> tuple[Tensor, Tensor]:
-    """Centre-band velocity, averaged across the two cells nearest 0.5."""
+    """Center-band velocity, averaged across the two cells nearest 0.5."""
     centers = velocity.grid.cell_centers
     across = 1 - along
     half = 0.5 / _N
@@ -135,7 +135,7 @@ def _plot(
     v_vel: Tensor,
     nusselt: float,
 ) -> None:
-    """Centreline velocities and the de Vahl Davis peak values."""
+    """Centerline velocities and the de Vahl Davis peak values."""
     figure, axes = plt.subplots(1, 2, figsize=(9.0, 4.2))
     axes[0].plot(u_vel.numpy(), y_coord.numpy(), color="C0", label="numerical")
     axes[0].plot(
@@ -143,7 +143,7 @@ def _plot(
     )
     axes[0].set_xlabel("u")
     axes[0].set_ylabel("y")
-    axes[0].set_title("Vertical centreline")
+    axes[0].set_title("Vertical centerline")
     axes[0].legend(loc="best")
     axes[1].plot(x_coord.numpy(), v_vel.numpy(), color="C0", label="numerical")
     axes[1].plot(
@@ -151,7 +151,7 @@ def _plot(
     )
     axes[1].set_xlabel("x")
     axes[1].set_ylabel("v")
-    axes[1].set_title(f"Horizontal centreline, Nu = {nusselt:.3f}")
+    axes[1].set_title(f"Horizontal centerline, Nu = {nusselt:.3f}")
     axes[1].legend(loc="best")
     figure.tight_layout()
     save_figure(figure, _PLOT)

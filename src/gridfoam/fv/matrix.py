@@ -36,7 +36,7 @@ class InternalCoeffs:
 
 @dataclass(frozen=True)
 class FvMatrix:
-    """Discretised linear operator ``A psi = b`` on a grid.
+    """Discretized linear operator ``A psi = b`` on a grid.
 
     ``diag``, ``upper`` and ``lower`` are component-independent.
     Boundary diagonals stay in ``internal_coeffs`` as shared ``[Fp]``
@@ -116,7 +116,7 @@ class FvMatrix:
         internal: Float[Tensor, " Fp *s"],
         boundary: Float[Tensor, " Fp *s"],
     ) -> FvMatrix:
-        """Add one boundary side of a linearised boundary condition.
+        """Add one boundary side of a linearized boundary condition.
 
         ``scale * internal`` goes to ``internalCoeffs`` and
         ``scale * boundary`` leaves the source, the OpenFOAM

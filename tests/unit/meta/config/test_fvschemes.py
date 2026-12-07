@@ -66,7 +66,7 @@ class TestErrorHandling:
 
 
 class TestNumerics:
-    """Parsed tables and comma-normalised keys."""
+    """Parsed tables and comma-normalized keys."""
 
     def test_scheme_line_splits_name_and_arguments(self) -> None:
         line = SchemeLine.model_validate("Gauss linear")

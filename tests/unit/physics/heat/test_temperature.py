@@ -432,9 +432,9 @@ class TestNumerics:
         together leaves the relaxed solution unchanged.
         """
         grid = make_grid()
-        centres = grid.cell_centers
+        centers = grid.cell_centers
         data = (
-            T_COLD + 10.0 * centres[:, 1] + 2.0 * torch.sin(6.0 * centres[:, 0])
+            T_COLD + 10.0 * centers[:, 1] + 2.0 * torch.sin(6.0 * centers[:, 0])
         )
         field = correct_boundary(
             CellField(

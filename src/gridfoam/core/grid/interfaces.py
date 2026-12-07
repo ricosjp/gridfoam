@@ -269,7 +269,7 @@ class IGrid(ABC):
     def boundary_delta(
         self, kind: BoundaryKind, side: FaceSide
     ) -> Float[Tensor, " Fb 3"]:
-        """Return cell-centre-to-boundary vectors for a boundary side.
+        """Return cell-center-to-boundary vectors for a boundary side.
 
         Parameters
         ----------
@@ -281,7 +281,7 @@ class IGrid(ABC):
         Returns
         -------
         torch.Tensor
-            Vectors from the cell centres to that side, shape ``[Fb, 3]``.
+            Vectors from the cell centers to that side, shape ``[Fb, 3]``.
         """
         ...
 
@@ -289,7 +289,7 @@ class IGrid(ABC):
     def boundary_distance(
         self, kind: BoundaryKind, side: FaceSide
     ) -> Float[Tensor, " Fb"]:
-        """Return cell-centre distances to the faces of a boundary side.
+        """Return cell-center distances to the faces of a boundary side.
 
         Parameters
         ----------
@@ -301,7 +301,7 @@ class IGrid(ABC):
         Returns
         -------
         torch.Tensor
-            Distances from the cell centres to that side, shape ``[Fb]``.
+            Distances from the cell centers to that side, shape ``[Fb]``.
         """
         ...
 
@@ -311,7 +311,7 @@ class IGrid(ABC):
     ) -> Float[Tensor, " Fb 3"]:
         """Return boundary points for a boundary side.
 
-        Each point is the adjacent cell centre plus ``boundary_delta``.
+        Each point is the adjacent cell center plus ``boundary_delta``.
 
         Parameters
         ----------

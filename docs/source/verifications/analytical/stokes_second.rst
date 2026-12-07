@@ -14,7 +14,7 @@ Benchmark origin
 ----------------
 
 See :doc:`stokes_first`.  The wall velocity :math:`\cos(t)` produces an
-exponentially damped travelling wave, so the comparison covers both
+exponentially damped traveling wave, so the comparison covers both
 the decay and the phase.
 
 Method
@@ -44,7 +44,7 @@ with :math:`\nu = 1` and wall speed :math:`\cos(t)`.  The exact wave is
    \qquad
    k = \sqrt{\tfrac{1}{2}}.
 
-The interior is initialised on that wave so the comparison is not
+The interior is initialized on that wave so the comparison is not
 dominated by a start-up transient. The computational column extends to
 :math:`y=8`, where the same time-dependent exact wave supplies the upper
 boundary value. Profiles are sampled at :math:`t=\pi/2, \pi, 3\pi/2`.
@@ -53,7 +53,7 @@ Results
 -------
 
 .. figure:: /_static/verifications/analytical/stokes_second/profiles.png
-   :alt: Stokes second problem profiles versus the travelling wave
+   :alt: Stokes second problem profiles versus the traveling wave
    :align: center
    :width: 80%
 
@@ -65,7 +65,7 @@ How to read the figure
 
 What good looks like
   Markers track the analytical curves.  Wrong :math:`k` (phase or
-  decay) usually means an incorrect diffusivity or time discretisation.
+  decay) usually means an incorrect diffusivity or time discretization.
 
 References
 ----------

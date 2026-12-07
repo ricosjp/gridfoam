@@ -199,9 +199,9 @@ def wavy_state(
     dt: float | None,
 ) -> TurbulenceState:
     """Non-uniform transported fields with wall functions on ``y-``."""
-    centres = flow.grid.cell_centers
-    shape = 1.0 + 0.3 * torch.sin(2.0 * math.pi * centres[:, 0]) * torch.cos(
-        math.pi * centres[:, 1]
+    centers = flow.grid.cell_centers
+    shape = 1.0 + 0.3 * torch.sin(2.0 * math.pi * centers[:, 0]) * torch.cos(
+        math.pi * centers[:, 1]
     )
     fields = {}
     for name in closure_of(config).info.transported:
