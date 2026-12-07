@@ -11,7 +11,11 @@ import pytest
 from tests.profile import benchmark_openfoam
 from tests.profile.benchmark_openfoam import (
     OpenFoamCase,
+    openfoam_device_name,
+    openfoam_n_procs,
     parse_cells,
+    parse_execution_time,
+    parse_n_subdomains,
     patch_block_mesh,
     patch_end_time,
     read_delta_t,
@@ -88,6 +92,29 @@ def test_parse_cells_takes_last_count_or_none() -> None:
     text = "Mesh stats\n    cells:            20\n...\n    cells:  160\n"
     assert parse_cells(text) == 160
     assert parse_cells("no mesh") is None
+
+
+def test_parse_n_subdomains_reads_rank_count() -> None:
+    text = "numberOfSubdomains 6;\nmethod hierarchical;\n"
+    assert parse_n_subdomains(text) == 6
+    with pytest.raises(ValueError):
+        parse_n_subdomains("method scotch;")
+
+
+def test_example_rank_count_matches_device_name() -> None:
+    """``Allrun`` decomposes the example into six ranks."""
+    assert openfoam_n_procs() == 6
+    assert openfoam_device_name(6) == "OpenFOAM 6 ranks"
+
+
+def test_parse_execution_time_takes_last_step_or_none() -> None:
+    """The last ``ExecutionTime`` of the solver log is its run time."""
+    text = (
+        "Time = 1\nExecutionTime = 0.69 s  ClockTime = 1 s\n"
+        "Time = 2\nExecutionTime = 1.24 s  ClockTime = 1 s\nEnd\n"
+    )
+    assert parse_execution_time(text) == pytest.approx(1.24)
+    assert parse_execution_time("Starting time loop\n") is None
 
 
 def test_available_requires_block_mesh_and_allrun(

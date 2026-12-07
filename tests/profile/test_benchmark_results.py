@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.profile.benchmark_openfoam import openfoam_n_procs
 from tests.profile.benchmark_resolution import DEFAULT_RESOLUTIONS, parse_args
 from tests.profile.benchmark_results import (
     FIELDS,
@@ -21,7 +22,8 @@ from tests.profile.plot_cells_vs_time import plot_cells_vs_time
 
 HEADER = (
     "solver,device,resolution,n_cells,n_steps,mean_s,median_s,stddev_s,"
-    "min_s,max_s,rounds,time_per_step_s,cpu_threads,device_name,"
+    "min_s,max_s,rounds,time_per_step_s,solve_s,solve_per_step_s,"
+    "cpu_threads,device_name,"
     "torch_version,config_id,timing_scope"
 )
 
@@ -44,6 +46,7 @@ def _benchmark_json(path: Path) -> Path:
                     "resolution": [5, 2, 2],
                     "n_cells": 100,
                     "n_steps": 4,
+                    "solve_s": 1.2,
                     "cpu_threads": 1,
                     "device_name": "x86_64",
                     "torch_version": "2.6.0",
@@ -102,6 +105,20 @@ def test_benchmark_row_reads_stats_and_extra_info(tmp_path: Path) -> None:
     assert row["mean_s"] == 2.0
     assert row["rounds"] == 3
     assert row["time_per_step_s"] == pytest.approx(0.5)
+    assert row["solve_s"] == pytest.approx(1.2)
+    assert row["solve_per_step_s"] == pytest.approx(0.3)
+
+
+def test_benchmark_row_without_solve_time_leaves_it_empty(
+    tmp_path: Path,
+) -> None:
+    """Older JSON files without ``solve_s`` still load."""
+    path = _benchmark_json(tmp_path / "bench.json")
+    payload = json.loads(path.read_text())
+    del payload["benchmarks"][0]["extra_info"]["solve_s"]
+    path.write_text(json.dumps(payload))
+    row = benchmark_row(path)
+    assert row["solve_s"] == "" and row["solve_per_step_s"] == ""
 
 
 def test_timing_row_statistics_from_raw_times() -> None:
@@ -120,6 +137,27 @@ def test_timing_row_statistics_from_raw_times() -> None:
     assert row["median_s"] == 2.0
     assert row["min_s"] == 1.0 and row["max_s"] == 3.0
     assert row["time_per_step_s"] == 1.0
+    assert row["solve_s"] == ""
+
+
+def test_timing_row_solve_time_is_the_mean_of_rounds() -> None:
+    row = timing_row(
+        [4.0, 6.0],
+        solver="openfoam",
+        device="cpu",
+        resolution=(1, 1, 1),
+        n_cells=1,
+        n_steps=2,
+        solve_times=[1.0, 3.0],
+    )
+    assert row["solve_s"] == 2.0
+    assert row["solve_per_step_s"] == 1.0
+
+
+def test_sweep_cpu_threads_default_to_openfoam_ranks() -> None:
+    """CPU gridfoam gets as many threads as OpenFOAM has MPI ranks."""
+    assert parse_args([]).cpu_threads == openfoam_n_procs()
+    assert parse_args(["--cpu-threads", "2"]).cpu_threads == 2
 
 
 def test_timing_row_single_sample_has_zero_stddev() -> None:
@@ -158,6 +196,7 @@ def test_plot_cells_vs_time_writes_png(tmp_path: Path) -> None:
             resolution=(n, n, n),
             n_cells=n**3,
             n_steps=1,
+            solve_times=[n / 2],
         )
         for solver, device in (("gridfoam", "cpu"), ("openfoam", "cpu"))
         for n in (1, 2)

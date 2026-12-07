@@ -20,12 +20,28 @@ make benchmark PERF_DEVICES=cpu PERF_ARGS='--steps 2 --cpu-threads 4' \
 Each gridfoam point runs `test_motorBike.py::test_benchmark_motorbike` in
 a fresh pytest-benchmark process; CUDA tests carry the `gpu` marker.
 
+## Fair comparison with OpenFOAM
+
+- `fvSchemes` and `fvSolution` of `data/config.yaml` equal those of
+  `examples/motorBike_laminar/openfoam/system` (tolerances, relTol,
+  SIMPLEC, relaxation, default L1 residual norm). Keep them in sync.
+- OpenFOAM runs on `numberOfSubdomains` MPI ranks of
+  `system/decomposeParDict.6`. Without `--cpu-threads`, `make benchmark`
+  gives gridfoam on CPU the same number of torch threads; the rank or
+  thread count is the `cpu_threads` column.
+- `mean_s` is end-to-end: for OpenFOAM the whole `Allrun` (snappyHexMesh,
+  decomposition, potentialFoam, simpleFoam, reconstruction, VTK), for
+  gridfoam mesh, initialisation and the steps. `solve_s` is the solver
+  alone: the last `ExecutionTime` of `log.simpleFoam` (rank-0 CPU time,
+  including simpleFoam start-up) and the timed SIMPLE loop of gridfoam.
+  Compare solvers with `solve_s` / `solve_per_step_s`.
+
 ## Outputs
 
 - `outputs/benchmark/`: one pytest-benchmark JSON per gridfoam point,
   one JSON per OpenFOAM resolution, `cells_vs_time.csv`,
-  `cells_vs_time.png` (mean time against cell count per solver and
-  device) and `summary.json`.
+  `cells_vs_time.png` (wall time and solver time against cell count per
+  solver, device and thread count) and `summary.json`.
 - `outputs/time/{device}/`: `profile.html` (pyinstrument), `config.json`
   and `summary.json`.
 - `outputs/memory/{device}/`: the memray capture `host-*.bin`, its flame

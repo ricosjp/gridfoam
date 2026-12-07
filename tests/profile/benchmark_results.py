@@ -23,6 +23,8 @@ FIELDS = [
     "max_s",
     "rounds",
     "time_per_step_s",
+    "solve_s",
+    "solve_per_step_s",
     "cpu_threads",
     "device_name",
     "torch_version",
@@ -31,6 +33,13 @@ FIELDS = [
 ]
 
 type Row = dict[str, object]
+
+
+def _solve_columns(solve_s: float | None, n_steps: int) -> Row:
+    """``solve_s`` and its per-step value, empty when unknown."""
+    if solve_s is None:
+        return {"solve_s": "", "solve_per_step_s": ""}
+    return {"solve_s": solve_s, "solve_per_step_s": solve_s / max(n_steps, 1)}
 
 
 def benchmark_row(path: Path) -> Row:
@@ -57,6 +66,7 @@ def benchmark_row(path: Path) -> Row:
     stats = benchmarks[0]["stats"]
     info = benchmarks[0]["extra_info"]
     n_steps = int(info["n_steps"])
+    solve_s = info.get("solve_s")
     return {
         "solver": info.get("backend", "gridfoam"),
         "device": info["device"],
@@ -70,6 +80,7 @@ def benchmark_row(path: Path) -> Row:
         "max_s": stats["max"],
         "rounds": stats["rounds"],
         "time_per_step_s": stats["mean"] / max(n_steps, 1),
+        **_solve_columns(None if solve_s is None else float(solve_s), n_steps),
         "cpu_threads": info.get("cpu_threads", ""),
         "device_name": info.get("device_name", ""),
         "torch_version": info.get("torch_version", ""),
@@ -90,6 +101,7 @@ def timing_row(
     device_name: str = "",
     torch_version: str = "",
     config_id: str = "",
+    solve_times: Sequence[float] = (),
 ) -> Row:
     """Summarise raw wall times as one CSV row.
 
@@ -115,6 +127,9 @@ def timing_row(
         Torch version, empty for OpenFOAM.
     config_id : str, optional
         Identifier of the gridfoam case.
+    solve_times : sequence of float, optional
+        Solver-only time of each round; ``solve_s`` is their mean and
+        stays empty when none are given.
 
     Returns
     -------
@@ -129,6 +144,7 @@ def timing_row(
     if not times:
         raise ValueError("at least one round is required")
     mean = statistics.fmean(times)
+    solve_s = statistics.fmean(solve_times) if solve_times else None
     return {
         "solver": solver,
         "device": device,
@@ -142,6 +158,7 @@ def timing_row(
         "max_s": max(times),
         "rounds": len(times),
         "time_per_step_s": mean / max(n_steps, 1),
+        **_solve_columns(solve_s, n_steps),
         "cpu_threads": cpu_threads,
         "device_name": device_name,
         "torch_version": torch_version,

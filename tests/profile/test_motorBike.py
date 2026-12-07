@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import statistics
+from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol
 
 import pytest
 import torch
@@ -12,7 +15,11 @@ from pyinstrument import Profiler
 from pytest_benchmark.fixture import BenchmarkFixture
 
 from gridfoam.meta.config import GridfoamConfig
-from tests.profile.benchmark_openfoam import OPENFOAM_DEVICE_NAME, OpenFoamCase
+from tests.profile.benchmark_openfoam import (
+    OpenFoamCase,
+    openfoam_device_name,
+    openfoam_n_procs,
+)
 from tests.profile.case import (
     TIMING_SCOPE,
     config_id,
@@ -23,6 +30,24 @@ from tests.profile.case import (
 )
 
 DEVICES = ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)]
+
+
+class _Timed(Protocol):
+    @property
+    def solve_s(self) -> float: ...
+
+
+def _recording[T: _Timed](
+    run: Callable[[], T], solve_times: list[float]
+) -> Callable[[], T]:
+    """Wrap ``run`` so every benchmark round appends its ``solve_s``."""
+
+    def wrapped() -> T:
+        result = run()
+        solve_times.append(result.solve_s)
+        return result
+
+    return wrapped
 
 
 def _options(request: pytest.FixtureRequest, device: str) -> argparse.Namespace:
@@ -55,6 +80,7 @@ def test_benchmark_motorbike(
     config = _config(options, device)
     resolution = config.fluxel.root_resolution
     n_steps = config.simulator.control.n_steps
+    solve_times: list[float] = []
     info: dict[str, object]
     if options.backend == "openfoam":
         if device != "cpu":
@@ -67,19 +93,23 @@ def test_benchmark_motorbike(
             work_dir=tmp_path,
         )
         result = benchmark.pedantic(
-            case.run, rounds=options.rounds, iterations=1, warmup_rounds=0
+            _recording(case.run, solve_times),
+            rounds=options.rounds,
+            iterations=1,
+            warmup_rounds=0,
         )
+        n_procs = openfoam_n_procs()
         info = {
             "n_cells": result.n_cells,
             "device": "cpu",
-            "cpu_threads": 1,
-            "device_name": OPENFOAM_DEVICE_NAME,
+            "cpu_threads": n_procs,
+            "device_name": openfoam_device_name(n_procs),
             "torch_version": "",
         }
     else:
         configure_device(device, options.cpu_threads)
         result = benchmark.pedantic(
-            lambda: run_case(config),
+            _recording(lambda: run_case(config), solve_times),
             rounds=options.rounds,
             iterations=1,
             warmup_rounds=0,
@@ -88,6 +118,7 @@ def test_benchmark_motorbike(
     benchmark.extra_info.update(
         {
             **info,
+            "solve_s": statistics.fmean(solve_times),
             "backend": options.backend,
             "resolution": list(resolution),
             "n_steps": n_steps,

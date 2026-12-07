@@ -13,7 +13,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tests.profile.benchmark_openfoam import OPENFOAM_DEVICE_NAME, OpenFoamCase
+from tests.profile.benchmark_openfoam import (
+    OpenFoamCase,
+    openfoam_device_name,
+    openfoam_n_procs,
+)
 from tests.profile.benchmark_results import (
     Row,
     benchmark_row,
@@ -156,6 +160,7 @@ def run_openfoam(
     control = config.simulator.control
     case = OpenFoamCase(resolution, end_time=control.end_time)
     results = [case.run() for _ in range(args.rounds)]
+    n_procs = openfoam_n_procs()
     row = timing_row(
         [result.elapsed_s for result in results],
         solver="openfoam",
@@ -163,9 +168,10 @@ def run_openfoam(
         resolution=resolution,
         n_cells=results[-1].n_cells,
         n_steps=control.n_steps,
-        cpu_threads=1,
-        device_name=OPENFOAM_DEVICE_NAME,
+        cpu_threads=n_procs,
+        device_name=openfoam_device_name(n_procs),
         config_id=config_id(config),
+        solve_times=[result.solve_s for result in results],
     )
     path = output / f"openfoam-cpu-{resolution_label(resolution)}.json"
     path.write_text(
@@ -173,6 +179,7 @@ def run_openfoam(
             {
                 "row": row,
                 "times_s": [result.elapsed_s for result in results],
+                "solve_times_s": [result.solve_s for result in results],
             },
             indent=2,
         )
@@ -191,7 +198,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     Returns
     -------
     argparse.Namespace
-        Parsed options with default resolutions filled in.
+        Parsed options with default resolutions filled in. Without
+        ``--cpu-threads``, gridfoam uses as many torch threads as the
+        OpenFOAM example has MPI ranks.
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -226,6 +235,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if args.target == "openfoam" and args.without_openfoam:
         parser.error("the openfoam target conflicts with --without-openfoam")
     args.resolution = args.resolution or list(DEFAULT_RESOLUTIONS)
+    if args.cpu_threads is None:
+        # Give gridfoam on CPU as many cores as OpenFOAM has MPI ranks.
+        args.cpu_threads = openfoam_n_procs()
     return args
 
 

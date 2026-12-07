@@ -13,13 +13,16 @@ from pathlib import Path
 from tests.profile.case import REPO_DIR, Resolution
 
 OPENFOAM_CASE_DIR = REPO_DIR / "examples" / "motorBike_laminar" / "openfoam"
-OPENFOAM_DEVICE_NAME = "OpenFOAM 6 ranks"
+# Allrun decomposes with this dictionary.
+DECOMPOSE_PAR_DICT = Path("system") / "decomposeParDict.6"
 STAGED_ITEMS = ("Allrun", "Allclean", "system", "constant", "0.orig")
 GENERATED_CONSTANT = ("polyMesh", "triSurface", "extendedFeatureEdgeMesh")
 BLOCK_MESH_RE = re.compile(r"(hex\s*\(0 1 2 3 4 5 6 7\)\s*)\(\d+ \d+ \d+\)")
 END_TIME_RE = re.compile(r"(?m)^(endTime\s+)[^;]+;")
 DELTA_T_RE = re.compile(r"(?m)^deltaT\s+([^;]+);")
 CELLS_RE = re.compile(r"^\s*cells:\s+(\d+)\s*$", re.MULTILINE)
+N_SUBDOMAINS_RE = re.compile(r"(?m)^\s*numberOfSubdomains\s+(\d+)\s*;")
+EXECUTION_TIME_RE = re.compile(r"(?m)^ExecutionTime\s*=\s*([0-9.eE+-]+)\s*s")
 
 
 @dataclass(frozen=True)
@@ -29,12 +32,17 @@ class OpenFoamResult:
     Attributes
     ----------
     elapsed_s : float
-        Wall time of ``Allrun``.
+        Wall time of ``Allrun``: meshing, decomposition, potentialFoam,
+        the solver, reconstruction and VTK output.
+    solve_s : float
+        Last ``ExecutionTime`` of ``log.simpleFoam``: the solver run
+        alone, including its start-up, as rank-0 CPU time.
     n_cells : int
         Cells of the final mesh.
     """
 
     elapsed_s: float
+    solve_s: float
     n_cells: int
 
 
@@ -115,6 +123,79 @@ def read_delta_t(text: str) -> float:
     if match is None:
         raise ValueError("controlDict has no deltaT")
     return float(match.group(1))
+
+
+def parse_n_subdomains(text: str) -> int:
+    """Read ``numberOfSubdomains`` from a ``decomposeParDict``.
+
+    Parameters
+    ----------
+    text : str
+        Dictionary contents.
+
+    Returns
+    -------
+    int
+        Number of MPI ranks.
+
+    Raises
+    ------
+    ValueError
+        The dictionary has no ``numberOfSubdomains`` entry.
+    """
+    match = N_SUBDOMAINS_RE.search(text)
+    if match is None:
+        raise ValueError("decomposeParDict has no numberOfSubdomains")
+    return int(match.group(1))
+
+
+def openfoam_n_procs(source: Path = OPENFOAM_CASE_DIR) -> int:
+    """MPI ranks that ``Allrun`` uses for the example case.
+
+    Parameters
+    ----------
+    source : Path, optional
+        Example case directory.
+
+    Returns
+    -------
+    int
+        ``numberOfSubdomains`` of :data:`DECOMPOSE_PAR_DICT`.
+    """
+    return parse_n_subdomains((Path(source) / DECOMPOSE_PAR_DICT).read_text())
+
+
+def openfoam_device_name(n_procs: int) -> str:
+    """Device label of an OpenFOAM run on ``n_procs`` ranks.
+
+    Parameters
+    ----------
+    n_procs : int
+        MPI ranks.
+
+    Returns
+    -------
+    str
+        Label such as ``"OpenFOAM 6 ranks"``.
+    """
+    return f"OpenFOAM {n_procs} ranks"
+
+
+def parse_execution_time(text: str) -> float | None:
+    """Read the last ``ExecutionTime`` of a solver log.
+
+    Parameters
+    ----------
+    text : str
+        Contents of ``log.simpleFoam``.
+
+    Returns
+    -------
+    float or None
+        Seconds, or ``None`` when the log has no time step.
+    """
+    matches = EXECUTION_TIME_RE.findall(text)
+    return float(matches[-1]) if matches else None
 
 
 def parse_cells(text: str) -> int | None:
@@ -239,7 +320,7 @@ class OpenFoamCase:
         subprocess.CalledProcessError
             ``Allclean``, ``Allrun`` or ``checkMesh`` failed.
         RuntimeError
-            No cell count was found.
+            No solver time or cell count was found.
         """
         with tempfile.TemporaryDirectory(
             prefix="gridfoam-openfoam-", dir=self.work_dir
@@ -249,7 +330,17 @@ class OpenFoamCase:
             start = time.perf_counter()
             subprocess.run(["./Allrun"], cwd=case_dir, check=True)
             elapsed_s = time.perf_counter() - start
-            return OpenFoamResult(elapsed_s, _count_cells(case_dir))
+            return OpenFoamResult(
+                elapsed_s, _solve_time(case_dir), _count_cells(case_dir)
+            )
+
+
+def _solve_time(case_dir: Path) -> float:
+    log = case_dir / "log.simpleFoam"
+    solve_s = parse_execution_time(log.read_text()) if log.exists() else None
+    if solve_s is None:
+        raise RuntimeError(f"no ExecutionTime found in {log}")
+    return solve_s
 
 
 def _count_cells(case_dir: Path) -> int:
