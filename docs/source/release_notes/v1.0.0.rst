@@ -1,0 +1,57 @@
+.. _release-v1-0-0:
+
+v1.0.0
+======
+
+Summary
+-------
+
+Version ``1.0.0`` adds the k--omega SST turbulence model, stationary
+adjoints, a NACA 0012 experiment, and broader validation coverage. Solvers,
+configuration, and module layout were also cleaned up.
+
+Added
+-----
+
+* Menter k--omega SST (OpenFOAM ``kOmegaSST``) in
+  :mod:`gridfoam.physics.turbulence.ras.k_omega_sst`, configured by
+  :class:`~gridfoam.meta.config.property.KOmegaSSTTurbulence`.
+* NACA 0012 experiment at :math:`\mathrm{Re} = 6 \times 10^6` under
+  ``experiments/naca0012``. The steady ``kOmegaSST`` runs compare with
+  experiment and CFL3D.
+* Steady-case handling through the algorithm ``steady`` property.
+  SIMPLE omits the time derivative, and equation assembly defaults to a
+  steady time level.
+* Stationary adjoints in :mod:`gridfoam.adjoint`. A converged SIMPLE
+  state is differentiated by
+  :class:`~gridfoam.adjoint.fixed_point.FixedPointAdjoint`.
+* Custom-equation and other extension examples under
+  ``examples/extending``. See :doc:`../examples/index`.
+* Code tours under ``.tours/`` (English and Japanese) for running a case,
+  reading configuration, and walking the solver packages.
+* Validation cases under ``validations/`` for laminar flow, turbulence,
+  and heat transfer, with tracked comparisons. See
+  :doc:`../validations/index`.
+
+Changed
+-------
+
+* Package version bumped from ``0.3.0`` to ``1.0.0`` in ``pyproject.toml``.
+* Solvers and algorithms use less work per iteration.
+* Physics and solver modules are easier to follow: docstrings, names, and
+  module structure were revised.
+* :class:`~gridfoam.linalg.performance.SolveRecord` and
+  :class:`~gridfoam.linalg.performance.SolverPerformance` live in
+  :mod:`gridfoam.linalg`.
+* Configuration literals use enums in :mod:`gridfoam.meta.enums`.
+* Spelling in code and documentation follows American English.
+
+Fixed
+-----
+
+* Flow, turbulence, boundary-condition, and physics calculations, including
+  Crank--Nicolson time stepping and the Spalart--Allmaras model.
+* Execution failures in runners, the test suite, benchmarks, and
+  validation cases.
+* Input and output, post-processing, and asset loading.
+* Type checking, lint, import paths, and strict guideline violations.

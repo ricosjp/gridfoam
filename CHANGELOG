@@ -1,0 +1,24 @@
+# Changelog for `1.0.0`
+
+----
+
+### Added
+- Adds support for k-$\omega$ SST turbulence model
+- Adds NACA profile experiment setup
+- Adds steady property handling
+- Adds adjoint capabilities
+- Adds custom equation examples and code tours
+- Adds new validation tests and tracking
+
+### Changed
+- Improves performance, execution speed, and computational efficiency across solvers and algorithms
+- Improves usability, readability, docstrings, and code structure across physics and solver modules
+- Refactors module organization, moving `SolveRecord` and `Performances` to the linear algebra module
+- Changes literal configurations to use enums
+- Updates British English spelling to American English conventions
+
+### Fixed
+- Fixes calculation issues in flow, turbulence, boundary conditions, and physics modules (including Crank-Nicolson and Spalart-Allmaras implementations)
+- Fixes execution errors in runners, test suites, benchmarks, and validation cases
+- Fixes input/output (IO), post-processing, and asset loading issues
+- Fixes type checking, linting, import paths, and strict code guidelines violations
