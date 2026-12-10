@@ -8,6 +8,12 @@ and sum of squares of every field with values recorded before the history
 became immutable, so a change in how any owner stores or advances its
 history cannot change the result.
 
+Every linear solve is converged to round-off (``tolerance 1e-12``,
+``relTol 0``). With the assets' loose ``relTol 0.1`` the result depended
+on the order of floating-point sums, which differs between CPUs and BLAS
+kernels, by up to ``1e-7``; converged solves agree to about ``1e-11``,
+so the comparison can be tight and still hold on any machine.
+
 This is not a unit test: the rule for one history level is unit-tested in
 ``unit/fv/operators/test_ddt.py``, but only a full step shows that every
 owner advances its history once and in the right order.
@@ -29,6 +35,9 @@ from gridfoam.runner.runner import Runner
 _ASSETS = Path(__file__).parents[3] / "assets"
 _DT = 0.01
 _STEPS = 3
+# Far above the ~1e-11 spread of converged solves across summation orders,
+# far below any change in the scheme or the order of the histories.
+_RTOL = 1e-8
 
 
 def _transient(data: dict[str, Any], fields: list[str]) -> dict[str, Any]:
@@ -49,6 +58,9 @@ def _transient(data: dict[str, Any], fields: list[str]) -> dict[str, Any]:
         "equations": {f"{name}Final": 1.0 for name in fields},
         "fields": {"pFinal": 1.0},
     }
+    for solver in sim["fvSolution"]["solvers"].values():
+        solver["tolerance"] = 1e-12
+        solver["relTol"] = 0.0
     return data
 
 
@@ -97,27 +109,28 @@ def _run(data: dict[str, Any]) -> dict[str, tuple[float, float]]:
     }
 
 
-# Recorded before the history became immutable; sum and sum of squares.
+# Recorded before the history became immutable (parent of 403c55d), with
+# the converged solvers above; sum and sum of squares.
 _EXPECTED: dict[str, dict[str, tuple[float, float]]] = {
     "heated": {
-        "U": (-0.022563916314149113, 34.89824991012358),
-        "p": (2264.3253899230126, 372212.0474079787),
-        "T": (18.011348371326996, 10.663789397492518),
-        "s": (18.00021872136791, 9.891744228246658),
+        "U": (-0.0015308825051714159, 35.159941414552506),
+        "p": (2283.482258581354, 375249.3375592851),
+        "T": (17.999996962235763, 10.66218810106517),
+        "s": (17.999996512350222, 9.916596663975103),
     },
     "k_epsilon": {
-        "U": (31.99080524737358, 31.982297317647546),
-        "p": (2.954879952791011, 0.36401063647164406),
-        "k": (2.8328375408056163, 0.2514874413192829),
-        "epsilon": (17.47997910599156, 12.489555848510186),
-        "nut": (0.06340151335467623, 0.00017462159271941827),
+        "U": (31.990812097123026, 31.98231150127313),
+        "p": (2.9535841595404007, 0.36370720523349276),
+        "k": (2.8257792693464685, 0.2501676263417586),
+        "epsilon": (17.461891734025883, 12.462675951362765),
+        "nut": (0.06296896510169402, 0.00017190110218030251),
     },
     "k_omega_sst": {
-        "U": (31.99086402107534, 31.98242830142356),
-        "p": (2.951859803521543, 0.36343390504030804),
-        "k": (2.8707691337651733, 0.25870269295239035),
-        "omega": (2014.4629783142836, 186045.48206424725),
-        "nut": (0.08724540736605023, 0.00037603364313658957),
+        "U": (31.990855518003485, 31.982412420863),
+        "p": (2.9522299961736005, 0.36354956134287675),
+        "k": (2.855733442610948, 0.25579430355895516),
+        "omega": (2015.1375705593464, 186244.8233545554),
+        "nut": (0.08649288034545335, 0.00036882295025421856),
     },
 }
 
@@ -149,7 +162,7 @@ class TestNumerics:
             torch.testing.assert_close(
                 torch.tensor(got[name], dtype=torch.float64),
                 torch.tensor(_EXPECTED[label][name], dtype=torch.float64),
-                rtol=1e-9,
+                rtol=_RTOL,
                 atol=1e-12,
                 msg=f"{label}: {name}",
             )
