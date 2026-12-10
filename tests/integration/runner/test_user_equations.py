@@ -10,6 +10,13 @@ recorded before the runner passed its state as a value, so a change in
 how ``Simulation.step`` passes the state between the flow algorithm,
 turbulence and user equations cannot change these results.
 
+Every linear solve is converged to round-off (``tolerance 1e-12``,
+``relTol 0``). With the asset's loose ``relTol 0.1`` the result depended
+on the order of floating-point sums, which differs between CPUs and BLAS
+kernels, by up to ``2e-3`` in the SIMPLE case; converged solves agree to
+about ``1e-13``, so the comparison can be tight and still hold on any
+machine.
+
 This is not a unit test: ``test_simulation.py`` checks the hooks and one
 step of ``Simulation`` directly, but the stage order is only visible in
 the fields a complete step produces.
@@ -34,11 +41,22 @@ _POISSON = (
 )
 _DT = 0.01
 _STEPS = 3
+# Far above the ~1e-13 spread of converged solves across summation orders,
+# far below any change in the stage order or the state passed between them.
+_RTOL = 1e-8
 _STAGES = {
     "a": "beforeMomentum",
     "b": "afterPressure",
     "c": "afterTurbulence",
 }
+
+
+def _converged(data: dict[str, Any]) -> dict[str, Any]:
+    """Converge every linear solve to round-off."""
+    for solver in data["simulator"]["fvSolution"]["solvers"].values():
+        solver["tolerance"] = 1e-12
+        solver["relTol"] = 0.0
+    return data
 
 
 def _case(tmp_path: Path, *, transient: bool) -> dict[str, Any]:
@@ -106,7 +124,7 @@ def _case(tmp_path: Path, *, transient: bool) -> dict[str, Any]:
             },
             "fields": {"pFinal": 1.0},
         }
-    return data
+    return _converged(data)
 
 
 def _equations_only(tmp_path: Path) -> dict[str, Any]:
@@ -150,7 +168,7 @@ def _equations_only(tmp_path: Path) -> dict[str, Any]:
             "source": 2.0,
         },
     ]
-    return data
+    return _converged(data)
 
 
 def _run(data: dict[str, Any]) -> dict[str, tuple[float, float]]:
@@ -164,29 +182,30 @@ def _run(data: dict[str, Any]) -> dict[str, tuple[float, float]]:
     }
 
 
-# Recorded before the runner passed its state as a value.
+# Recorded before the runner passed its state as a value (parent of
+# 1587159), with the converged solvers above.
 _EXPECTED: dict[str, dict[str, tuple[float, float]]] = {
     "pimple": {
-        "U": (31.991091765495895, 31.982855256377434),
-        "p": (2.9567180510295, 0.36447389699908356),
-        "k": (2.8476144015340283, 0.25411866074093936),
-        "epsilon": (17.015324142474103, 12.314270184104293),
-        "nut": (0.07161254419536939, 0.00023116063748480418),
-        "nuEff": (0.07193254419536939, 0.00023259608836871155),
-        "a": (0.9458942892120639, 0.170634472450067),
-        "b": (0.9458936248351657, 0.17063421324349173),
-        "c": (0.9312651149163492, 0.17167770036528315),
+        "U": (31.991095843648534, 31.982864198654216),
+        "p": (2.956329315721075, 0.3643933931403318),
+        "k": (2.840353583629242, 0.25274157783042256),
+        "epsilon": (17.01333208474311, 12.316062338957956),
+        "nut": (0.07103975095620542, 0.00022692151232324762),
+        "nuEff": (0.07135975095620542, 0.00022834550734237172),
+        "a": (0.9567114190643338, 0.1714323453461144),
+        "b": (0.9567118737393345, 0.17143244128833682),
+        "c": (0.9567867877610576, 0.17181884028079217),
     },
     "simple": {
-        "U": (32.08811315812995, 32.203632229640725),
-        "p": (3.07547724394112, 0.4046771222887073),
-        "k": (1.5174697617710105, 0.07607760826588697),
-        "epsilon": (8.794353283539792, 3.0714326693848166),
-        "nut": (0.03468871199920539, 6.298188720586829e-05),
-        "nuEff": (0.03500871199920539, 6.367886144585239e-05),
-        "a": (29.709957278297395, 27.651780682730532),
-        "b": (29.73088588900557, 27.688205720039957),
-        "c": (29.88624359293737, 27.96393370961179),
+        "U": (32.087889703246915, 32.20464350029653),
+        "p": (3.024974358449018, 0.393338832327326),
+        "k": (1.4770617815733962, 0.07285967740876452),
+        "epsilon": (8.595409436472726, 2.9451355763343194),
+        "nut": (0.03263188387946605, 5.474470719420388e-05),
+        "nuEff": (0.03295188387946605, 5.5400544871793204e-05),
+        "a": (29.726974069300045, 27.683554888549534),
+        "b": (29.718412022665362, 27.668169009259344),
+        "c": (29.886476958148844, 27.965547569351017),
     },
     "equations": {
         "psi": (36.939165070918435, 37.903218785215564),
@@ -216,7 +235,7 @@ class TestNumerics:
             torch.testing.assert_close(
                 torch.tensor(result[name]),
                 torch.tensor((total, squares)),
-                rtol=1e-9,
+                rtol=_RTOL,
                 atol=1e-12,
                 msg=name,
             )
