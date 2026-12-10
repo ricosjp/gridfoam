@@ -514,3 +514,143 @@ class TestParameters:
         central = _central(drag, 0.1, 1e-6)
         assert abs(central) > 1e-6
         assert abs(float(nu.grad) - central) < 1e-5 * abs(central)
+
+
+def _inflow_cells(problem: FlowProblem, speed: float) -> Tensor:
+    """Cell velocity ``speed * (1, 0, 0)`` padded with NaN elsewhere."""
+    values = torch.full(
+        (problem.grid.num_cells, 3), math.nan, dtype=torch.float64
+    )
+    (side,) = problem.grid.patches[Patch.X_MINUS]
+    values[side.adj_cells] = torch.tensor(
+        [speed, 0.0, 0.0], dtype=torch.float64
+    )
+    return values
+
+
+class TestInitialPressure:
+    """Starting pressure as a differentiable input."""
+
+    def test_case_pressure_as_input_changes_nothing(
+        self, problem: FlowProblem
+    ) -> None:
+        start = _perturbed_velocity(problem)
+        reference = problem.solve(start, steps=3)
+        case = torch.zeros(problem.grid.num_cells, dtype=torch.float64)
+        bound = problem.solve(start, initial_pressure=case, steps=3)
+        torch.testing.assert_close(bound.velocity.data, reference.velocity.data)
+        torch.testing.assert_close(bound.pressure.data, reference.pressure.data)
+
+    def test_gradient_matches_finite_differences(
+        self, problem: FlowProblem
+    ) -> None:
+        start = _perturbed_velocity(problem)
+        x = problem.grid.cell_centers
+        shape = torch.sin(3.0 * x[:, 0]) * torch.cos(2.0 * x[:, 1])
+
+        def objective(eps: Tensor) -> Tensor:
+            result = problem.solve(start, initial_pressure=eps * shape, steps=3)
+            return (result.velocity.data[:, 0] ** 2).sum()
+
+        eps = torch.tensor(0.0, dtype=torch.float64, requires_grad=True)
+        objective(eps).backward()
+        assert eps.grad is not None
+        central = _central(objective, 0.0, _FD_STEP)
+        assert abs(central) > 1e-6
+        assert abs(float(eps.grad) - central) < _FD_TOLERANCE * abs(central)
+
+    def test_wrong_shape_is_rejected(self, problem: FlowProblem) -> None:
+        pressure = torch.zeros(problem.grid.num_cells, 1, dtype=torch.float64)
+        with pytest.raises(ValueError, match="initial_pressure must have"):
+            problem.solve(initial_pressure=pressure, steps=1)
+
+    def test_fixed_point_guess_gets_no_gradient(self, tmp_path: Path) -> None:
+        problem = _wall_problem(tmp_path)
+        nu = torch.tensor(0.1, dtype=torch.float64, requires_grad=True)
+        parameters = _parameters(nu, torch.ones((), dtype=torch.float64))
+        guess = torch.ones(
+            problem.grid.num_cells, dtype=torch.float64, requires_grad=True
+        )
+        result = problem.solve_fixed_point(
+            parameters,
+            initial_pressure=guess,
+            forward=_FORWARD,
+            backward=_BACKWARD,
+        )
+        _mean_pressure(result).backward()
+        assert guess.grad is None
+        assert nu.grad is not None
+
+
+class TestDirichletFromCells:
+    """Cell-format boundary values gathered at patch-adjacent cells."""
+
+    def test_fixed_value_patches_lists_bindable_patches(
+        self, tmp_path: Path
+    ) -> None:
+        patches = _wall_problem(tmp_path).fixed_value_patches("U")
+        assert Patch.X_MINUS in patches
+        assert Patch.X_PLUS not in patches
+
+    def test_uniform_cells_match_uniform_patch_value(
+        self, tmp_path: Path
+    ) -> None:
+        problem = _wall_problem(tmp_path)
+        nu = torch.tensor(0.1, dtype=torch.float64)
+        values = _inflow_cells(problem, 1.5)
+        faces = problem.dirichlet_from_cells("U", values, [Patch.X_MINUS])
+        assert faces[Patch.X_MINUS].shape == (
+            problem.grid.patches[Patch.X_MINUS][0].num_faces,
+            3,
+        )
+        gathered = problem.solve(
+            parameters=FlowParameters(nu=nu, dirichlet={VELOCITY: faces}),
+            steps=5,
+        )
+        uniform = problem.solve(
+            parameters=_parameters(nu, torch.tensor(1.5, dtype=torch.float64)),
+            steps=5,
+        )
+        torch.testing.assert_close(
+            gathered.velocity.data, uniform.velocity.data
+        )
+
+    def test_gradient_reaches_only_adjacent_cells(self, tmp_path: Path) -> None:
+        problem = _wall_problem(tmp_path)
+        values = torch.nan_to_num(_inflow_cells(problem, 1.0)).requires_grad_()
+        faces = problem.dirichlet_from_cells("U", values, [Patch.X_MINUS])
+        result = problem.solve(
+            parameters=FlowParameters(dirichlet={VELOCITY: faces}), steps=3
+        )
+        _mean_pressure(result).backward()
+        assert values.grad is not None
+        (side,) = problem.grid.patches[Patch.X_MINUS]
+        adjacent = torch.zeros(problem.grid.num_cells, dtype=torch.bool)
+        adjacent[side.adj_cells] = True
+        assert values.grad[~adjacent].abs().max() == 0.0
+        assert values.grad[adjacent].abs().max() > 0.0
+
+    @pytest.mark.parametrize(
+        ("patches", "message"),
+        [
+            pytest.param([Patch.X_PLUS], "not a fixedValue", id="outlet"),
+            pytest.param(None, "must be finite", id="nan-at-inlet"),
+        ],
+    )
+    def test_invalid_requests_are_rejected(
+        self,
+        tmp_path: Path,
+        patches: list[Patch] | None,
+        message: str,
+    ) -> None:
+        problem = _wall_problem(tmp_path)
+        values = _inflow_cells(problem, 1.0)
+        (side,) = problem.grid.patches[Patch.X_MINUS]
+        values[side.adj_cells[0]] = math.nan
+        with pytest.raises(ValueError, match=message):
+            problem.dirichlet_from_cells("U", values, patches)
+
+    def test_unknown_field_is_rejected(self, problem: FlowProblem) -> None:
+        values = torch.zeros(problem.grid.num_cells, dtype=torch.float64)
+        with pytest.raises(ValueError, match="unknown case field"):
+            problem.dirichlet_from_cells("T", values)

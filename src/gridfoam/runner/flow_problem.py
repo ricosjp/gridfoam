@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
@@ -204,6 +204,7 @@ class FlowProblem:
         self,
         initial_velocity: Tensor | None = None,
         *,
+        initial_pressure: Tensor | None = None,
         parameters: FlowParameters | None = None,
         steps: int | None = None,
         convergence: IterationControl | None = None,
@@ -219,8 +220,10 @@ class FlowProblem:
 
         ``initial_velocity`` has shape (cells, 3), on the grid device.
         Conversion to the grid dtype preserves its gradient. If omitted,
-        use the case's initial U. Pressure starts from the case; boundary
-        correction and initial flux construction remain in the graph.
+        use the case's initial U. ``initial_pressure`` (cells,) likewise
+        replaces the case's initial p; its boundary values are then
+        evaluated from it. Boundary correction and initial flux
+        construction remain in the graph.
         Inputs are not modified. Viscosity and ``fixedValue`` boundary
         values come from the case unless ``parameters`` replace them;
         gradients reach both the initial velocity and the parameters.
@@ -235,6 +238,9 @@ class FlowProblem:
         initial_velocity : Tensor, optional
             Cell velocity ``(cells, 3)`` on the grid device, or the case
             initial ``U`` when omitted.
+        initial_pressure : Tensor, optional
+            Cell pressure ``(cells,)`` on the grid device, or the case
+            initial ``p`` when omitted.
         parameters : FlowParameters, optional
             Viscosity and ``fixedValue`` boundary values replacing the
             case values.
@@ -255,8 +261,8 @@ class FlowProblem:
         ------
         ValueError
             Stopping is not one valid ``steps`` or SIMPLE convergence
-            choice, forces lack forceCoeff, ``initial_velocity`` is
-            not a finite ``(cells, 3)`` tensor on the grid device, or
+            choice, forces lack forceCoeff, an initial field is not a
+            finite tensor of its cell shape on the grid device, or
             ``parameters`` are invalid for this case.
         """
         if (steps is None) == (convergence is None):
@@ -277,7 +283,7 @@ class FlowProblem:
         grad_enabled = torch.is_grad_enabled()
         with torch.inference_mode(False), torch.set_grad_enabled(grad_enabled):
             return self._solve(
-                initial_velocity,
+                (initial_velocity, initial_pressure),
                 parameters or FlowParameters(),
                 steps,
                 convergence,
@@ -289,6 +295,7 @@ class FlowProblem:
         parameters: FlowParameters,
         *,
         initial_velocity: Tensor | None = None,
+        initial_pressure: Tensor | None = None,
         forward: IterationControl | None = None,
         backward: IterationControl | None = None,
         evaluate_forces: bool = False,
@@ -298,8 +305,9 @@ class FlowProblem:
         Forward iterates without recording a graph until ``forward`` is
         met; backward solves the fixed-point adjoint to ``backward`` with
         one replayed update (:class:`~gridfoam.adjoint.FixedPointAdjoint`).
-        Gradients reach ``parameters`` only. ``initial_velocity`` is only
-        the starting guess: it is detached and gets no gradient. Forces
+        Gradients reach ``parameters`` only. ``initial_velocity`` and
+        ``initial_pressure`` are only the starting guess: they are
+        detached and get no gradient. Forces
         use the viscosity rebuilt from ``parameters``, so their direct
         dependence on ``nu`` is kept. The caller's no_grad/inference
         context is respected.
@@ -311,6 +319,9 @@ class FlowProblem:
         initial_velocity : Tensor, optional
             Starting guess ``(cells, 3)`` on the grid device, or the case
             initial ``U`` when omitted.
+        initial_pressure : Tensor, optional
+            Starting guess ``(cells,)`` on the grid device, or the case
+            initial ``p`` when omitted.
         forward : IterationControl, optional
             Stopping rule of the primal iteration.
         backward : IterationControl, optional
@@ -327,7 +338,7 @@ class FlowProblem:
         ------
         ValueError
             The case is not SIMPLE, forces lack forceCoeff, or the
-            initial velocity or parameters are invalid.
+            initial fields or parameters are invalid.
         AdjointConvergenceError
             The primal or adjoint iteration does not converge.
         """
@@ -335,7 +346,11 @@ class FlowProblem:
             raise ValueError("evaluate_forces requires forceCoeff")
         layout = parameters.layout()
         values = layout.pack(parameters)
-        problem = self.as_fixed_point(layout, initial_velocity=initial_velocity)
+        problem = self.as_fixed_point(
+            layout,
+            initial_velocity=initial_velocity,
+            initial_pressure=initial_pressure,
+        )
         method = FixedPointAdjoint(forward=forward, backward=backward)
         grad_enabled = torch.is_grad_enabled()
         with torch.inference_mode(False), torch.set_grad_enabled(grad_enabled):
@@ -366,16 +381,124 @@ class FlowProblem:
             result.diagnostics,
         )
 
+    def fixed_value_patches(self, field: str) -> tuple[PatchName, ...]:
+        """Patches with faces whose ``fixedValue`` values can be replaced.
+
+        Parameters
+        ----------
+        field : str
+            Case field label, such as ``"U"`` or ``"p"``.
+
+        Returns
+        -------
+        tuple of PatchName
+            Patches in name order whose ``field`` condition binds a
+            value, excluding patches without faces.
+
+        Raises
+        ------
+        ValueError
+            ``field`` is not a case field.
+        """
+        cell_field = self._case_field(field)
+        assert cell_field.boundary is not None
+        conditions = cell_field.boundary.patches
+        return tuple(
+            sorted(
+                (
+                    patch
+                    for patch, sides in self.grid.patches.items()
+                    if conditions[patch].binds_value
+                    and any(side.num_faces > 0 for side in sides)
+                ),
+                key=str,
+            )
+        )
+
+    def dirichlet_from_cells(
+        self,
+        field: str,
+        values: Tensor,
+        patches: Sequence[PatchName] | None = None,
+    ) -> dict[PatchName, Tensor]:
+        """Gather per-face ``fixedValue`` values from patch-adjacent cells.
+
+        Each face of a patch takes the value of its adjacent cell, so a
+        cell-format input ``(cells, *component_shape)`` can feed
+        :attr:`FlowParameters.dirichlet`. Only the gathered cells must be
+        finite; other cells, for example NaN padding, are ignored and get
+        zero gradient. A cell next to two patches gives both the same
+        value. The gather keeps the autograd history of ``values``.
+
+        Parameters
+        ----------
+        field : str
+            Case field label, such as ``"U"`` or ``"p"``.
+        values : Tensor
+            Cell values ``(cells, *component_shape)`` on the grid device.
+        patches : sequence of PatchName, optional
+            Patches to gather; defaults to :meth:`fixed_value_patches`.
+
+        Returns
+        -------
+        dict of PatchName to Tensor
+            Per-face values ``(patch_faces, *component_shape)``.
+
+        Raises
+        ------
+        ValueError
+            ``values`` has the wrong shape, device or dtype, a patch is
+            not a ``fixedValue`` patch with faces, its faces lie on more
+            than one boundary side, or a gathered value is not finite.
+        """
+        cell_field = self._case_field(field)
+        allowed = self.fixed_value_patches(field)
+        shape = (self.grid.num_cells, *cell_field.component_shape)
+        if values.shape != shape:
+            raise ValueError(f"{field} cell values must have shape {shape}")
+        if values.device != self.grid.device:
+            raise ValueError(f"{field} cell values must be on the grid device")
+        if not values.is_floating_point():
+            raise ValueError(f"{field} cell values must be floating")
+        result: dict[PatchName, Tensor] = {}
+        for patch in allowed if patches is None else patches:
+            if patch not in allowed:
+                raise ValueError(
+                    f"{field}: {patch!r} is not a fixedValue patch with faces"
+                )
+            sides = [
+                side for side in self.grid.patches[patch] if side.num_faces
+            ]
+            if len(sides) != 1:
+                raise ValueError(
+                    f"{field}: {patch!r} has faces on {len(sides)} boundary "
+                    "sides; cell gathering needs exactly one"
+                )
+            gathered = values[sides[0].adj_cells].to(dtype=self.grid.dtype)
+            if not torch.isfinite(gathered).all():
+                raise ValueError(
+                    f"{field}: cells adjacent to {patch!r} must be finite"
+                )
+            result[patch] = gathered
+        return result
+
+    def _case_field(self, field: str) -> CellField:
+        conditions = self._config.simulator.conditions
+        if field not in conditions:
+            raise ValueError(f"unknown case field {field!r}")
+        with torch.no_grad():
+            return create_fields(self.grid, conditions)[field_name(field)]
+
     def _solve(
         self,
-        initial_velocity: Tensor | None,
+        initial: tuple[Tensor | None, Tensor | None],
         parameters: FlowParameters,
         steps: int | None,
         convergence: IterationControl | None,
         evaluate_forces: bool,
     ) -> FlowResult:
         velocity, pressure, phi, viscosity = self._initialize(
-            initial_velocity, parameters
+            initial, parameters
         )
         algorithm = make_flow_algorithm(
             SolverContext(self.scheme, self.solution),
@@ -444,31 +567,39 @@ class FlowProblem:
         )
 
     def _initialize(
-        self, initial_velocity: Tensor | None, parameters: FlowParameters
+        self,
+        initial: tuple[Tensor | None, Tensor | None],
+        parameters: FlowParameters,
     ) -> tuple[CellField, CellField, FaceField, CellField]:
         sim = self._config.simulator
         self._check_parameters(parameters)
         fields = create_fields(
             self.grid, sim.conditions, dirichlet=parameters.dirichlet
         )
-        if initial_velocity is not None:
-            if initial_velocity.shape != (self.grid.num_cells, 3):
-                raise ValueError("initial_velocity must have shape (cells, 3)")
-            if initial_velocity.device != self.grid.device:
-                raise ValueError("initial_velocity must be on the grid device")
-            if (
-                not initial_velocity.is_floating_point()
-                or not torch.isfinite(initial_velocity).all()
-            ):
-                raise ValueError(
-                    "initial_velocity requires finite floating values"
+        velocity, pressure = initial
+        for name, label, data in (
+            (VELOCITY, "initial_velocity", velocity),
+            (PRESSURE, "initial_pressure", pressure),
+        ):
+            if data is not None:
+                fields[name] = fields[name].with_data(
+                    self._initial_data(label, data, fields[name])
                 )
-            fields[VELOCITY] = fields[VELOCITY].with_data(
-                initial_velocity.to(dtype=self.grid.dtype).clone()
-            )
         fields, phi = initialize_flow(fields, PRESSURE)
         viscosity = self._viscosity(fields[VELOCITY], parameters.nu)
         return fields[VELOCITY], fields[PRESSURE], phi, viscosity
+
+    def _initial_data(
+        self, label: str, data: Tensor, field: CellField
+    ) -> Tensor:
+        shape = (self.grid.num_cells, *field.component_shape)
+        if data.shape != shape:
+            raise ValueError(f"{label} must have shape {shape}")
+        if data.device != self.grid.device:
+            raise ValueError(f"{label} must be on the grid device")
+        if not data.is_floating_point() or not torch.isfinite(data).all():
+            raise ValueError(f"{label} requires finite floating values")
+        return data.to(dtype=self.grid.dtype).clone()
 
     def _viscosity(self, velocity: CellField, nu: Tensor | None) -> CellField:
         viscosity = kinematic_viscosity(
@@ -502,13 +633,15 @@ class FlowProblem:
         layout: FlowParameterLayout | None = None,
         *,
         initial_velocity: Tensor | None = None,
+        initial_pressure: Tensor | None = None,
     ) -> SimpleProblem:
         """Adapt the same preparation for a stationary SIMPLE adjoint.
 
         The adapter's parameter tuple follows ``layout`` (no parameters
         when omitted) and is bound exactly as in :meth:`solve`.
-        ``initial_velocity`` is the starting guess of the primal
-        iteration; a fixed-point adjoint gives it no gradient.
+        ``initial_velocity`` and ``initial_pressure`` are the starting
+        guess of the primal iteration; a fixed-point adjoint gives them
+        no gradient.
         :meth:`solve_fixed_point` wraps this adapter.
 
         Parameters
@@ -517,6 +650,8 @@ class FlowProblem:
             Names of the tensors in the parameter tuple.
         initial_velocity : Tensor, optional
             Starting guess ``(cells, 3)``, or the case initial ``U``.
+        initial_pressure : Tensor, optional
+            Starting guess ``(cells,)``, or the case initial ``p``.
 
         Returns
         -------
@@ -532,11 +667,14 @@ class FlowProblem:
         if simple is None:
             raise ValueError("fixed-point adjoints require SIMPLE")
         names = layout or FlowParameterLayout()
-        guess = None if initial_velocity is None else initial_velocity.detach()
+        guess = tuple(
+            None if value is None else value.detach()
+            for value in (initial_velocity, initial_pressure)
+        )
 
         def setup(parameters: TensorState) -> SimpleInputs:
             velocity, pressure, phi, viscosity = self._initialize(
-                guess, names.unpack(parameters)
+                (guess[0], guess[1]), names.unpack(parameters)
             )
             algorithm = Simple.from_config(
                 SolverContext(self.scheme, self.solution), simple
