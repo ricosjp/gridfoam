@@ -201,3 +201,7 @@ tests/profile/openfoam/*
 tests/profile/benchmark_results/*
 experiments/**/data/*
 plots/
+# Committed so the docs build can stage them without re-running the cases
+# (GRIDFOAM_SKIP_VALIDATION_PLOTS in CI).
+!verifications/**/plots/
+!validations/**/plots/

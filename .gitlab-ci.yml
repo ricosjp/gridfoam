@@ -130,6 +130,10 @@ cpu-test:
 document-test:
   extends: .cpu-job
   stage: test
+  # Stage the committed verification/validation plots instead of re-running
+  # every case: together they take longer than the job timeout.
+  variables:
+    GRIDFOAM_SKIP_VALIDATION_PLOTS: "1"
   script:
     - uv sync --group docs --extra cpu
     - make document
