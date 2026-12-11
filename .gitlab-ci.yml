@@ -175,7 +175,7 @@ pages:
   extends: .cpu-job
   stage: deploy
   variables:
-    GRIDFOAM_FORCE_VALIDATION_PLOTS: "1"
+    GRIDFOAM_SKIP_VALIDATION_PLOTS: "1"
   script:
     - uv sync --group docs --extra cpu
     - make document
