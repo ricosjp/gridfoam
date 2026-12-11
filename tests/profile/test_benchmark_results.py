@@ -160,6 +160,16 @@ def test_sweep_cpu_threads_default_to_openfoam_ranks() -> None:
     assert parse_args(["--cpu-threads", "2"]).cpu_threads == 2
 
 
+def test_sweep_openfoam_serial_defaults_to_one_thread() -> None:
+    """``--openfoam-serial`` gives gridfoam one thread unless overridden."""
+    args = parse_args(["--openfoam-serial"])
+    assert args.openfoam_serial
+    assert args.cpu_threads == 1
+    assert not parse_args([]).openfoam_serial
+    serial = parse_args(["--openfoam-serial", "--cpu-threads", "4"])
+    assert serial.cpu_threads == 4
+
+
 def test_timing_row_single_sample_has_zero_stddev() -> None:
     single = timing_row(
         [1.0],
