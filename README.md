@@ -15,6 +15,14 @@
   </p>
 </div>
 
+<p align="center">
+  <img src="docs/source/_static/readme/motorbike_flow.webp" alt="3D RANS kOmegaSST flow around a motorbike on a 2:1 Fluxel octree mesh with velocity streamlines" width="100%" />
+  <br />
+  <sub>
+    3D steady RANS (<code>kOmegaSST</code>) flow around a motorbike on a 2:1 refined Fluxel octree mesh with velocity streamlines (see <a href="examples/motorBike_rans/"><code>examples/motorBike_rans</code></a>).
+  </sub>
+</p>
+
 ---
 
 ## Why gridfoam?
