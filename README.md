@@ -1,5 +1,8 @@
 <div align="center">
-  <img src="docs/source/_static/logo.webp" alt="gridfoam logo" width="120" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/source/_static/logo_dark.svg" />
+    <img src="docs/source/_static/logo_light.svg" alt="gridfoam logo" width="120" />
+  </picture>
   <h1>gridfoam</h1>
   <p><strong>Differentiable fluid simulation on hierarchical grids.</strong></p>
   <p>

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="gridfoam logo">
+  <!-- 2:1 Hierarchical Grid "g" -->
+  <g id="grid-g">
+    <rect x="10.40" y="14.00" width="17.60" height="17.60" rx="2.11" fill="#3E3A39"/>
+    <rect x="31.00" y="14.00" width="17.60" height="17.60" rx="2.11" fill="#3E3A39"/>
+    <rect x="51.60" y="14.00" width="17.60" height="17.60" rx="2.11" fill="#3E3A39"/>
+    <rect x="10.40" y="34.60" width="17.60" height="17.60" rx="2.11" fill="#3E3A39"/>
+    <rect x="10.40" y="55.20" width="17.60" height="17.60" rx="2.11" fill="#3E3A39"/>
+    <rect x="31.00" y="55.20" width="17.60" height="17.60" rx="2.11" fill="#3E3A39"/>
+    <rect x="10.40" y="96.40" width="17.60" height="17.60" rx="2.11" fill="#3E3A39"/>
+    <rect x="31.00" y="96.40" width="17.60" height="17.60" rx="2.11" fill="#3E3A39"/>
+    <rect x="51.60" y="96.40" width="17.60" height="17.60" rx="2.11" fill="#3E3A39"/>
+    <rect x="51.60" y="34.60" width="7.30" height="7.30" rx="0.88" fill="#3E3A39"/>
+    <rect x="61.90" y="34.60" width="7.30" height="7.30" rx="0.88" fill="#7D7E7E"/>
+    <rect x="51.60" y="44.90" width="7.30" height="7.30" rx="0.88" fill="#3E3A39"/>
+    <rect x="61.90" y="44.90" width="7.30" height="7.30" rx="0.88" fill="#7D7E7E"/>
+    <rect x="51.60" y="55.20" width="7.30" height="7.30" rx="0.88" fill="#3E3A39"/>
+    <rect x="61.90" y="55.20" width="7.30" height="7.30" rx="0.88" fill="#E83817"/>
+    <rect x="51.60" y="65.50" width="7.30" height="7.30" rx="0.88" fill="#3E3A39"/>
+    <rect x="61.90" y="65.50" width="7.30" height="7.30" rx="0.88" fill="#E83817"/>
+    <rect x="51.60" y="75.80" width="7.30" height="7.30" rx="0.88" fill="#3E3A39"/>
+    <rect x="61.90" y="75.80" width="7.30" height="7.30" rx="0.88" fill="#7D7E7E"/>
+    <rect x="51.60" y="86.10" width="7.30" height="7.30" rx="0.88" fill="#3E3A39"/>
+    <rect x="61.90" y="86.10" width="7.30" height="7.30" rx="0.88" fill="#7D7E7E"/>
+  </g>
+  <!-- Geometric Aerodynamic "f" -->
+  <g id="flow-f" fill="#E83817">
+    <path d="M 77.60 114.00 L 77.60 40.00 A 26.00 26.00 0 0 1 103.60 14.00 L 117.60 14.00 L 111.22 30.80 L 103.60 30.80 A 9.20 9.20 0 0 0 94.40 40.00 L 94.40 114.00 Z"/>
+    <polygon points="74.49,56.27 113.10,56.27 106.72,71.73 71.62,71.73"/>
+  </g>
+</svg>

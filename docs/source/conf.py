@@ -70,7 +70,8 @@ autodoc_default_options = {
 html_theme = "pydata_sphinx_theme"
 html_title = "gridfoam"
 
-html_logo = "_static/logo.webp"
+html_logo = "_static/logo_light.svg"
+html_favicon = "_static/favicon.svg"
 html_static_path = ["_static"]
 html_css_files = ["custom.css"]
 
@@ -80,7 +81,8 @@ html_theme_options = {
     "collapse_navigation": True,
     "logo": {
         "text": "gridfoam",
-        "image_light": "_static/logo.webp",
+        "image_light": "_static/logo_light.svg",
+        "image_dark": "_static/logo_dark.svg",
     },
 }
 
