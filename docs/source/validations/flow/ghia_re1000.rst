@@ -34,7 +34,7 @@ Same geometry as the Re = 100 cavity, with :math:`\nu = 0.001` so
 :math:`Re = 1000`.  The mesh is :math:`65\times 65`.  Convection is
 central (``Gauss linear``).  Centerline samples are the Re = 1000 columns
 of Ghia *et al.*  The run must reach its residual control (about 1050
-iterations), and the mean absolute gap must stay below :math:`0.05` for
+iterations), and the mean absolute gap must stay below :math:`0.025` for
 both components; a converged Re = 100 flow scored against this table
 gives about :math:`0.2`.
 

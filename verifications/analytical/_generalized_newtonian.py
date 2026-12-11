@@ -60,7 +60,8 @@ def solve_channel(
     scheme: LaplacianScheme,
     solver: KrylovSolverConfig,
     label: str,
-) -> tuple[Tensor, Tensor]:
+    tolerance: float = 1.0e-8,
+) -> tuple[Tensor, Tensor, int]:
     """Return the fixed point of ``laplacian(nu(u), u) = -G``.
 
     Parameters
@@ -70,7 +71,7 @@ def solve_channel(
     initial : callable
         Starting speed as a function of the cell heights.
     iterations : int
-        Number of lagged-viscosity iterations.
+        Maximum number of lagged-viscosity iterations.
     relax : float
         Under-relaxation of each new speed.
     scheme : LaplacianScheme
@@ -79,20 +80,40 @@ def solve_channel(
         Linear solver of each momentum solve.
     label : str
         Model name used in the convergence error.
+    tolerance : float, optional
+        Stopping threshold on ``max |u_new - u|``.
 
     Returns
     -------
-    tuple of Tensor
-        Cell heights and the streamwise speed, ordered by height.
+    tuple of (Tensor, Tensor, int)
+        Cell heights, streamwise speed ordered by height, and the number
+        of fixed-point iterations taken.
+
+    Raises
+    ------
+    RuntimeError
+        The fixed-point iteration did not meet ``tolerance`` within
+        ``iterations`` steps.
     """
     mesh = box_grid((1, CELLS, 1), (0.1, 1.0, 0.1), empty=EMPTY)
     speed = initial(mesh.cell_centers[:, 1])
-    for _ in range(iterations):
+    change = float("inf")
+    steps = 0
+    while steps < iterations:
+        steps += 1
         viscosity = _viscosity(mesh, speed, model)
         updated = _momentum(mesh, viscosity, scheme, solver, label)
+        change = float((updated - speed).abs().max())
         speed = (1.0 - relax) * speed + relax * updated
+        if change < tolerance:
+            break
+    else:
+        raise RuntimeError(
+            f"{label} did not converge in {iterations} iterations "
+            f"(last change {change:.3e})"
+        )
     order = torch.argsort(mesh.cell_centers[:, 1])
-    return mesh.cell_centers[order, 1], speed[order]
+    return mesh.cell_centers[order, 1], speed[order], steps
 
 
 def diagonal_pcg(tolerance: float, max_iter: int) -> KrylovSolverConfig:

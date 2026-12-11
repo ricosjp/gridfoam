@@ -10,10 +10,16 @@ fluxel:
     coordinate_system: cartesian
     lower: [0.0, 0.0, 0.0]
     upper: [34.0, 9.0, 0.1]
-  # h = H/6: the first center sits near y+ = 100 for the wall functions.
+  # Root h = H/6; level 1 refines the step and wake to h = H/12, putting
+  # the first floor center near median y+ = 30-35 behind the step.
   root_resolution: [204, 54, 1]
-  target_level: 0
+  target_level: 1
   n_leaf_refinement: 0
+  refinement_regions:
+    - name: wake
+      min: [0.0, 0.0, 0.0]
+      max: [18.0, 3.0, 0.1]
+      level: 1
   mesh_path: validations/turbulence/backward_step/step.stl
   ibm_type: axis_projected
   motion: static
@@ -21,7 +27,7 @@ fluxel:
 simulator:
   control:
     deltaT: 1.0
-    endTime: 600
+    endTime: 1000
     writeControl: timeStep
     writeInterval: 100000
     precision: float64
@@ -42,11 +48,11 @@ simulator:
       div(phi,omega): bounded Gauss upwind
       div((nuEff*dev2(T(grad(U))))): Gauss linear
     laplacianSchemes:
-      default: Gauss linear orthogonal
+      default: Gauss linear corrected
     interpolationSchemes:
       default: linear
     snGradSchemes:
-      default: orthogonal
+      default: corrected
     wallDist:
       method: meshWave
 
@@ -63,7 +69,7 @@ simulator:
         tolerance: 1.0e-7
         relTol: 0.1
     SIMPLE:
-      nNonOrthogonalCorrectors: 0
+      nNonOrthogonalCorrectors: 1
       consistent: true
       momentumPredictor: true
       residualControl:

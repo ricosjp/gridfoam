@@ -77,7 +77,7 @@ What good looks like
   The script fails if the RMS order drops below 1.9 for the uniform
   mesh, 0.9 for ``refined, orthogonal`` or 1.8 for ``refined,
   corrected``, or if the order next to the 2:1 faces drops below 0.8 for
-  ``orthogonal`` or 1.3 for ``corrected``.
+  ``orthogonal`` or 1.7 for ``corrected``.
 
 Run::
 

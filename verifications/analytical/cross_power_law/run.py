@@ -34,8 +34,9 @@ _NU0 = 0.01
 _NU_INF = 10.0
 _M = 0.4
 _EXPONENT = 3.0
-_ITERS = 120
+_ITERS = 500
 _RELAX = 0.4
+_TOLERANCE = 1.0e-8
 _HERE = Path(__file__).resolve().parent
 _PLOT = _HERE / "plots" / "profile.png"
 _SCHEME = LaplacianScheme.GAUSS_HARMONIC_ORTHOGONAL
@@ -43,10 +44,10 @@ _SCHEME = LaplacianScheme.GAUSS_HARMONIC_ORTHOGONAL
 
 def main() -> None:
     """Iterate the lagged viscosity and write the profile."""
-    y_coord, velocity = _solve()
+    y_coord, velocity, steps = _solve()
     exact = _exact(y_coord)
     error = float((velocity - exact).abs().max())
-    print(f"max |u - Cross| = {error:.3e}")
+    print(f"steps {steps}, max |u - Cross| = {error:.3e}")
     plot_channel(y_coord, velocity, exact, "Cross-power-law Poiseuille", _PLOT)
     print(_PLOT)
     # Observed 4e-3; constant nu or a sqrt(2) strain-rate error exceeds 0.08.
@@ -95,7 +96,7 @@ def _sample(y_line: Tensor, speed: Tensor, y_coord: Tensor) -> Tensor:
     return speed[left] + weight * (speed[index] - speed[left])
 
 
-def _solve() -> tuple[Tensor, Tensor]:
+def _solve() -> tuple[Tensor, Tensor, int]:
     """Fixed point of ``laplacian(nu(u), u) = -G``."""
     model = CrossPowerLawTransportConfig(
         type=TransportModelType.CROSS_POWER_LAW,
@@ -112,6 +113,7 @@ def _solve() -> tuple[Tensor, Tensor]:
         scheme=_SCHEME,
         solver=diagonal_pcg(1e-12, 400),
         label="Cross",
+        tolerance=_TOLERANCE,
     )
 
 

@@ -1,4 +1,4 @@
-"""Turbulent boundary layer on an immersed flat plate with kOmegaSST.
+"""Turbulent boundary layer on a flat plate with kOmegaSST.
 
 A zero-pressure-gradient plate starts at the inlet ``x = 0`` in a
 uniform stream ``U = 1`` with ``nu = 1e-6``, so ``Re_x`` reaches ``2e6``

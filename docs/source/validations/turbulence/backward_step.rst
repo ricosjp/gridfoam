@@ -8,8 +8,9 @@ Purpose
 -------
 
 Validate separated turbulent flow behind a sudden expansion: the length
-of the recirculation bubble predicted by ``kOmegaSST`` and ``kEpsilon``
-with wall functions, against the classical experiment.
+of the recirculation bubble and the floor skin-friction profile predicted
+by ``kOmegaSST``, ``realizableKE`` and ``kEpsilon`` with wall functions,
+against the classical experiment.
 
 Benchmark origin
 ----------------
@@ -39,9 +40,13 @@ Method
 The step height is :math:`H = 1`, :math:`U_{\mathrm{ref}} = 1` and
 :math:`\nu = 1/36\,000`.  The step is an STL box occupying
 :math:`x \le 4,\ y \le 1`; the channel runs to :math:`x = 34` with the
-roof at :math:`y = 9`.  The grid is uniform with :math:`h = H/6`, so the
-first cell center lies near :math:`y^+ = 100`, in the range of the wall
-functions.  The third direction is ``empty``.
+roof at :math:`y = 9`.  The background grid has :math:`h = H/6`, and a
+level-1 refinement box covers the step and recirculation zone
+(:math:`x \le 18,\ y \le 3`) at :math:`h = H/12`, placing the first
+floor cell center behind the step near median
+:math:`y^+ \approx 30\text{–}35` in the wall-function range with
+``corrected`` non-orthogonal discretization across the 2:1 faces.  The
+third direction is ``empty``.
 
 The inlet at :math:`x = 0` carries 1/7-power boundary layers of thickness
 :math:`1.5H` on the step top and on the roof around a uniform core of
@@ -53,34 +58,52 @@ velocity has no outflow and drives the pressure.
 
 The reattachment point is the last change from negative to positive
 streamwise velocity in the row of cells on the floor behind the step,
-interpolated linearly.  The run fails when SST lies outside
-:math:`\pm 10\,\%` of the experiment, or when :math:`k`–:math:`\varepsilon`
-lies outside :math:`[0.6,\,1.15]` times it.
+interpolated linearly, and the floor skin-friction profile
+:math:`C_f(x)` is compared against the 11 Driver and Seegmiller
+measurement stations in :math:`0 < x/H \le 14` (NASA TMR
+``cf.exp.dat``).  All three runs must reach residual control.  The run
+fails when SST lies outside :math:`\pm 10\,\%` of the measured
+:math:`x_r/H` or exceeds :math:`4.0 \times 10^{-4}` mean absolute error
+in :math:`C_f`, when ``realizableKE`` lies outside :math:`\pm 20\,\%` of
+the measured :math:`x_r/H` or does not lengthen the bubble relative to
+``kEpsilon``, or when :math:`k`–:math:`\varepsilon` lies outside
+:math:`[0.6,\,1.15]` times it.
 
 Results
 -------
 
 .. figure:: /_static/validations/turbulence/backward_step/reattachment.png
-   :alt: Streamwise velocity in the floor cells behind a turbulent backward-facing step for k-omega SST and k-epsilon, with the measured reattachment band
+   :alt: Floor velocity and skin-friction coefficient behind a turbulent backward-facing step for k-omega SST, realizable k-epsilon and k-epsilon, with the measured reattachment band and Driver and Seegmiller Cf data
    :align: center
-   :width: 90%
+   :width: 100%
 
-   Floor velocity behind the step for both closures.  The gray band is
-   the measured reattachment :math:`x_r/H = 6.26 \pm 0.10`; dotted lines
-   mark the computed reattachment points.
+   Left: floor-cell streamwise velocity behind the step.  Right: local
+   floor skin-friction coefficient :math:`C_f \times 10^3` against the
+   Driver and Seegmiller measurements (markers with experimental error
+   bars).  The gray band is the measured reattachment
+   :math:`x_r/H = 6.26 \pm 0.10`; dotted lines mark the computed
+   reattachment points.
 
 How to read the figure
-  The SST curve starts with a small positive corner eddy next to the
-  step; both curves turn negative in the main bubble and cross zero at
-  reattachment.
+  Every closure captures the small positive corner eddy next to the step,
+  turns negative in the main recirculation bubble, crosses zero at
+  reattachment, and recovers toward the downstream :math:`C_f`
+  measurements.
 
 What good looks like
-  SST reattaches at :math:`x_r/H \approx 5.94`, 5 % short of the
-  experiment.  :math:`k`–:math:`\varepsilon` reattaches at
-  :math:`x_r/H \approx 4.69`, about 25 % short, the known
-  under-prediction of the standard model in adverse pressure gradients.
-  Residual control stops both runs within about 190 SIMPLE iterations,
-  about three minutes on a CPU.
+  SST reattaches at :math:`x_r/H \approx 6.08` (3 % short of the
+  experiment), matches the experimental minimum :math:`C_f`
+  (:math:`-1.04 \times 10^{-3}` vs. :math:`-1.02 \pm 0.16 \times 10^{-3}`),
+  and has a mean absolute :math:`C_f` error of :math:`2.66 \times 10^{-4}`.
+  ``realizableKE`` reduces eddy viscosity in the shear layer via its
+  strain-dependent :math:`C_\mu`, lengthening the bubble over standard
+  :math:`k`–:math:`\varepsilon` to :math:`x_r/H \approx 7.33` (+17 %
+  with wall functions and the 1/7-power inlet here; :math:`C_f` MAE
+  :math:`2.57 \times 10^{-4}`).  Standard :math:`k`–:math:`\varepsilon`
+  reattaches early at :math:`x_r/H \approx 5.32` (-15 %, :math:`C_f` MAE
+  :math:`3.46 \times 10^{-4}`), the known under-prediction of the
+  standard model in adverse pressure gradients.  Residual control stops
+  each run in roughly 250–360 SIMPLE iterations.
 
 References
 ----------
@@ -92,7 +115,7 @@ References
 
 * NASA Langley Turbulence Modeling Resource, 2D backward facing step
   (2DBFS):
-  https://turbmodels.larc.nasa.gov/backstep_val.html
+  https://tmbwg.github.io/turbmodels/backstep_val.html
 
 Run::
 
