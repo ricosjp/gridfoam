@@ -12,7 +12,8 @@ fluxel:
   root_resolution: [20, 20, 1]
   target_level: 0
   n_leaf_refinement: 0
-  # topoSet box (0.049 0 0) (0.051 0.05 0.01). STL solid name is baffle.
+  # topoSet box (0.049 0 0) (0.051 0.05 0.01) selects the faces at x = 0.05.
+  # The STL is that zero-thickness open sheet (two triangles), solid name baffle.
   mesh_path: examples/cavity_with_baffle/data/baffle.stl
   ibm_type: axis_projected
   motion: static
