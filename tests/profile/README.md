@@ -9,6 +9,7 @@ in memory; the YAML file is never rewritten.
 ```bash
 make benchmark            # OpenFOAM + gridfoam CPU/CUDA resolution sweep
 make benchmark-openfoam   # OpenFOAM sweep only (fails if OpenFOAM is missing)
+make benchmark BENCHMARK_ARGS=--openfoam-serial   # OpenFOAM serial vs gridfoam 1 thread
 make profile-time         # pyinstrument per device
 make profile-memory       # pytest-memray per device
 
@@ -26,9 +27,11 @@ a fresh pytest-benchmark process; CUDA tests carry the `gpu` marker.
   `examples/motorBike_laminar/openfoam/system` (tolerances, relTol,
   SIMPLEC, relaxation, default L1 residual norm). Keep them in sync.
 - OpenFOAM runs on `numberOfSubdomains` MPI ranks of
-  `system/decomposeParDict.6`. Without `--cpu-threads`, `make benchmark`
-  gives gridfoam on CPU the same number of torch threads; the rank or
-  thread count is the `cpu_threads` column.
+  `system/decomposeParDict.6`, or in one process with `--openfoam-serial`
+  (`Allrun -serial`: no decomposition or reconstruction). Without
+  `--cpu-threads`, `make benchmark` gives gridfoam on CPU the same number
+  of torch threads (one when serial); the rank or thread count is the
+  `cpu_threads` column.
 - `mean_s` is end-to-end: for OpenFOAM the whole `Allrun` (snappyHexMesh,
   decomposition, potentialFoam, simpleFoam, reconstruction, VTK), for
   gridfoam mesh, initialization and the steps. `solve_s` is the solver

@@ -107,6 +107,13 @@ def test_example_rank_count_matches_device_name() -> None:
     assert openfoam_device_name(6) == "OpenFOAM 6 ranks"
 
 
+def test_serial_case_uses_one_process_label() -> None:
+    """A serial run reports one process and its own device label."""
+    assert OpenFoamCase((5, 2, 2)).n_procs == openfoam_n_procs()
+    assert OpenFoamCase((5, 2, 2), serial=True).n_procs == 1
+    assert openfoam_device_name(1) == "OpenFOAM serial"
+
+
 def test_parse_execution_time_takes_last_step_or_none() -> None:
     """The last ``ExecutionTime`` of the solver log is its run time."""
     text = (
@@ -171,3 +178,26 @@ def test_failed_run_leaves_source_unchanged(
     assert seen["polyMesh"] == "False"
     assert _snapshot(case.parent) == before
     assert list(work_dir.iterdir()) == []
+
+
+def test_serial_run_passes_serial_flag_to_allrun(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``serial=True`` runs ``./Allrun -serial`` on the staged copy."""
+    case = _example(tmp_path / "examples")
+    commands: list[list[str]] = []
+
+    def fake_run(
+        command: Sequence[str], *, cwd: Path, check: bool
+    ) -> subprocess.CompletedProcess[str]:
+        commands.append(list(command))
+        if command[0] == "./Allrun":
+            raise subprocess.CalledProcessError(1, command)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(benchmark_openfoam.subprocess, "run", fake_run)
+    staged = OpenFoamCase((5, 2, 2), source=case, serial=True)
+    with pytest.raises(subprocess.CalledProcessError):
+        staged.run()
+
+    assert commands == [["./Allclean"], ["./Allrun", "-serial"]]

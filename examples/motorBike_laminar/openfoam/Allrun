@@ -1,10 +1,18 @@
 #!/bin/sh
 # Start from the repository root:
-#   ./examples/motorBike_laminar/openfoam/Allrun
+#   ./examples/motorBike_laminar/openfoam/Allrun           # 6 MPI ranks
+#   ./examples/motorBike_laminar/openfoam/Allrun -serial   # one process
 CASE=$(CDPATH= cd "$(dirname "$0")" && pwd) || exit
 cd "$CASE" || exit
 . ${WM_PROJECT_DIR:?}/bin/tools/RunFunctions        # Tutorial run functions
 #------------------------------------------------------------------------------
+
+serial=false
+case "$1" in
+    -serial) serial=true ;;
+    "") ;;
+    *) echo "Usage: $0 [-serial]" >&2; exit 1 ;;
+esac
 
 # Alternative decomposeParDict name:
 decompDict="-decomposeParDict system/decomposeParDict.6"
@@ -21,37 +29,52 @@ runApplication surfaceFeatureExtract
 
 runApplication blockMesh
 
-runApplication $decompDict decomposePar
-
-# Using distributedTriSurfaceMesh?
-if foamDictionary -entry geometry -value system/snappyHexMeshDict | \
-   grep -q distributedTriSurfaceMesh
+if [ "$serial" = true ]
 then
-    echo "surfaceRedistributePar does not need to be run anymore"
-    echo " - distributedTriSurfaceMesh will do on-the-fly redistribution"
+    runApplication snappyHexMesh -overwrite
+
+    runApplication topoSet
+
+    #- For non-parallel running: set the initial fields
+    restore0Dir
+
+    runApplication patchSummary
+
+    runApplication potentialFoam -writephi
+
+    runApplication checkMesh -writeFields '(nonOrthoAngle)' -constant
+
+    runApplication $(getApplication)
+else
+    runApplication $decompDict decomposePar
+
+    # Using distributedTriSurfaceMesh?
+    if foamDictionary -entry geometry -value system/snappyHexMeshDict | \
+       grep -q distributedTriSurfaceMesh
+    then
+        echo "surfaceRedistributePar does not need to be run anymore"
+        echo " - distributedTriSurfaceMesh will do on-the-fly redistribution"
+    fi
+
+    runParallel $decompDict snappyHexMesh -overwrite
+
+    runParallel $decompDict topoSet
+
+    #- For parallel running: set the initial fields
+    restore0Dir -processor
+
+    runParallel $decompDict patchSummary
+
+    runParallel $decompDict potentialFoam -writephi
+
+    runParallel $decompDict checkMesh -writeFields '(nonOrthoAngle)' -constant
+
+    runParallel $decompDict $(getApplication)
+
+    runApplication reconstructParMesh -constant
+
+    runApplication reconstructPar -latestTime
 fi
-
-runParallel $decompDict snappyHexMesh -overwrite
-
-runParallel $decompDict topoSet
-
-#- For non-parallel running: - set the initial fields
-# restore0Dir
-
-#- For parallel running: set the initial fields
-restore0Dir -processor
-
-runParallel $decompDict patchSummary
-
-runParallel $decompDict potentialFoam -writephi
-
-runParallel $decompDict checkMesh -writeFields '(nonOrthoAngle)' -constant
-
-runParallel $decompDict $(getApplication)
-
-runApplication reconstructParMesh -constant
-
-runApplication reconstructPar -latestTime
 
 foamToVTK -latestTime
 

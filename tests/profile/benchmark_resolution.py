@@ -158,9 +158,11 @@ def run_openfoam(
         args.case_config, "cpu", resolution, args.steps, args.end_time
     )
     control = config.simulator.control
-    case = OpenFoamCase(resolution, end_time=control.end_time)
+    case = OpenFoamCase(
+        resolution, end_time=control.end_time, serial=args.openfoam_serial
+    )
     results = [case.run() for _ in range(args.rounds)]
-    n_procs = openfoam_n_procs()
+    n_procs = case.n_procs
     row = timing_row(
         [result.elapsed_s for result in results],
         solver="openfoam",
@@ -199,8 +201,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     -------
     argparse.Namespace
         Parsed options with default resolutions filled in. Without
-        ``--cpu-threads``, gridfoam uses as many torch threads as the
-        OpenFOAM example has MPI ranks.
+        ``--cpu-threads``, gridfoam uses as many torch threads as
+        OpenFOAM uses processes: one with ``--openfoam-serial``, else the
+        MPI ranks of the example.
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -226,6 +229,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="same as the 'openfoam' target",
     )
+    parser.add_argument(
+        "--openfoam-serial",
+        action="store_true",
+        help="run OpenFOAM in one process (Allrun -serial)",
+    )
     parser.add_argument("--rounds", type=positive_int, default=1)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     add_case_arguments(parser, multiple_resolutions=True)
@@ -236,8 +244,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("the openfoam target conflicts with --without-openfoam")
     args.resolution = args.resolution or list(DEFAULT_RESOLUTIONS)
     if args.cpu_threads is None:
-        # Give gridfoam on CPU as many cores as OpenFOAM has MPI ranks.
-        args.cpu_threads = openfoam_n_procs()
+        # Give gridfoam on CPU as many cores as OpenFOAM uses processes.
+        args.cpu_threads = 1 if args.openfoam_serial else openfoam_n_procs()
     return args
 
 

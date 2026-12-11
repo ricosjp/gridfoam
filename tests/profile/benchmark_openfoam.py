@@ -171,13 +171,15 @@ def openfoam_device_name(n_procs: int) -> str:
     Parameters
     ----------
     n_procs : int
-        MPI ranks.
+        MPI ranks, or 1 for a serial run.
 
     Returns
     -------
     str
-        Label such as ``"OpenFOAM 6 ranks"``.
+        Label such as ``"OpenFOAM 6 ranks"`` or ``"OpenFOAM serial"``.
     """
+    if n_procs == 1:
+        return "OpenFOAM serial"
     return f"OpenFOAM {n_procs} ranks"
 
 
@@ -232,6 +234,9 @@ class OpenFoamCase:
         Example case directory.
     work_dir : Path, optional
         Parent of the temporary staging directory.
+    serial : bool, optional
+        Run ``Allrun -serial`` in one process instead of on the MPI ranks
+        of :data:`DECOMPOSE_PAR_DICT`.
     """
 
     def __init__(
@@ -241,11 +246,18 @@ class OpenFoamCase:
         end_time: float | None = None,
         source: Path = OPENFOAM_CASE_DIR,
         work_dir: Path | None = None,
+        serial: bool = False,
     ) -> None:
         self.resolution = resolution
         self.end_time = end_time
         self.source = Path(source)
         self.work_dir = work_dir
+        self.serial = serial
+
+    @property
+    def n_procs(self) -> int:
+        """Processes the run uses: 1 when serial, else the MPI ranks."""
+        return 1 if self.serial else openfoam_n_procs(self.source)
 
     @staticmethod
     def available(source: Path = OPENFOAM_CASE_DIR) -> bool:
@@ -327,8 +339,9 @@ class OpenFoamCase:
         ) as tmp:
             case_dir = self.stage(Path(tmp))
             subprocess.run(["./Allclean"], cwd=case_dir, check=True)
+            allrun = ["./Allrun", "-serial"] if self.serial else ["./Allrun"]
             start = time.perf_counter()
-            subprocess.run(["./Allrun"], cwd=case_dir, check=True)
+            subprocess.run(allrun, cwd=case_dir, check=True)
             elapsed_s = time.perf_counter() - start
             return OpenFoamResult(
                 elapsed_s, _solve_time(case_dir), _count_cells(case_dir)
