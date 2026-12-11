@@ -1,0 +1,15 @@
+#!/bin/sh
+# Start from the repository root:
+#   ./examples/conduction/openfoam/Allrun
+CASE=$(CDPATH= cd "$(dirname "$0")" && pwd) || exit
+cd "$CASE" || exit
+. ${WM_PROJECT_DIR:?}/bin/tools/RunFunctions        # Tutorial run functions
+#------------------------------------------------------------------------------
+
+restore0Dir
+
+runApplication blockMesh
+
+runApplication $(getApplication)
+
+foamToVTK -latestTime
