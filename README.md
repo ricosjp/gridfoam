@@ -31,7 +31,7 @@
 ## Why gridfoam?
 
 - **Familiar CFD, modern stack** — Configure meshes, `fvSchemes`, `fvSolution`, and boundary conditions in OpenFOAM-style YAML, and execute on CPU or CUDA with PyTorch tensors.
-- **Hierarchical grids & immersed boundaries** — Build 2:1 locally refined Fluxel octrees directly around STL geometries, supporting static walls, prescribed motion (`update_ib`), and dynamic remeshing (`remesh`).
+- **Hierarchical grids & topology-free immersed boundaries** — Build 2:1 locally refined Fluxel octrees directly around STL geometries. The axis-projected IBM never classifies cells as fluid or solid, so surfaces need no watertightness, consistent winding, or closed topology: every region a surface cuts off is solved, and zero-thickness open sheets act as baffles (see [`examples/cavity_with_baffle`](examples/cavity_with_baffle/)). Supports static walls, prescribed motion (`update_ib`), and dynamic remeshing (`remesh`).
 - **Full incompressible physics** — Steady `SIMPLE` and transient `PISO` / `PIMPLE`; RANS (`kEpsilon`, `realizableKE`, `kOmegaSST`, `SpalartAllmaras`) and LES (`Smagorinsky`, `WALE`, `Sigma`); non-Newtonian viscosity models; Boussinesq buoyancy, heat conduction, and radiation.
 - **End-to-end differentiable** — Backpropagate through implicit linear solves and unrolled flow iterations with `torch.autograd`, or compute memory-efficient steady-state gradients via `FixedPointAdjoint` for sensitivity analysis and optimization.
 - **Verified & validated** — Tracked checks for formal 2nd-order spatial/temporal accuracy, analytical solutions, adjoint-vs-finite-difference agreement, and benchmarks from Ghia cavity to `kOmegaSST` Ahmed body, motorBike, and NACA 0012.
