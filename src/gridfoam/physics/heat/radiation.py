@@ -1,8 +1,10 @@
 """Single-region P1 radiation for Boussinesq heat transfer.
 
-Follows OpenFOAM ``radiationModels::P1``:
+Follows OpenFOAM ``radiationModels::P1``, written with a positive
+diagonal so ``FvMatrix.relaxed`` and SPD preconditioners (such as
+``DIC``) apply directly:
 
-``laplacian(gamma, G) - Sp(a, G) = -4 e sigma T^4 - E``
+``-laplacian(gamma, G) + Sp(a, G) = 4 e sigma T^4 + E``
 
 with ``gamma = 1 / max(3 a + sigmaEff, SMALL)``. The temperature source is
 the OpenFOAM ``ST(rhoCpRef, T)`` linearization of ``T^4``. Coefficients
@@ -135,7 +137,7 @@ def create_radiation_state(
 # ---------------------------------------------------------------------------
 @final
 class RadiationEquation(IEquation):
-    """laplacian(gammaRad,G) - a*G = -4*e*sigma*T^4 - E."""
+    """-laplacian(gammaRad,G) + a*G = 4*e*sigma*T^4 + E."""
 
     def __init__(
         self,
@@ -189,13 +191,13 @@ class RadiationEquation(IEquation):
         g_field, gamma = field, self.gamma
         like, grid = temperature.data, temperature.grid
         t4: Float[Tensor, " C"] = torch.pow(temperature.data, 4)
-        rhs: Float[Tensor, " C"] = -(4.0 * e * sigma) * t4 - emission
+        rhs: Float[Tensor, " C"] = (4.0 * e * sigma) * t4 + emission
         terms = {
-            laplacian_name(INCIDENT_RADIATION, GAMMA_RAD): scheme.fvm.laplacian(
-                gamma, g_field
-            ),
+            laplacian_name(
+                INCIDENT_RADIATION, GAMMA_RAD
+            ): -scheme.fvm.laplacian(gamma, g_field),
             dissipation_name(INCIDENT_RADIATION): FvMatrix.zeros(grid, ()).sp(
-                -a.expand_as(like)
+                a.expand_as(like)
             ),
             source_name(INCIDENT_RADIATION): FvMatrix.zeros(
                 grid, ()

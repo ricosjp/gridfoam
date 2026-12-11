@@ -8,10 +8,12 @@ from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
+from gridfoam.boundary.conditions.basic import DirichletBC, ZeroGradientBC
 from gridfoam.boundary.conditions.heat import (
     ExternalWallHeatFluxTemperatureBC,
     MarshakRadiationBC,
 )
+from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.patch_faces import PatchFaces
@@ -242,6 +244,31 @@ class TestNumerics:
         radiation = 4.0 * STEFAN_BOLTZMANN * 400.0**4
         torch.testing.assert_close(ref_v, torch.full_like(ref_v, radiation))
         assert not bool(ref_g.any())
+
+    def test_marshak_emits_at_the_wall_temperature(self) -> None:
+        """A fixed-temperature wall radiates at ``T_w``, not at the cell."""
+        grid = make_grid()
+        patch = _patch(grid)
+        temperature = correct_boundary(
+            _uniform(grid, 400.0).with_boundary_conditions(
+                {
+                    name: (
+                        DirichletBC(torch.tensor(500.0, dtype=torch.float64))
+                        if name == DomainBoundaryPatch.X_PLUS
+                        else ZeroGradientBC()
+                    )
+                    for name in grid.patches
+                }
+            )
+        )
+        _, ref_v, _ = MarshakRadiationBC().evaluate(
+            _uniform(grid, 0.0),
+            patch,
+            temperature=temperature,
+            gamma_rad=_uniform(grid, 0.02),
+        )
+        radiation = 4.0 * STEFAN_BOLTZMANN * 500.0**4
+        torch.testing.assert_close(ref_v, torch.full_like(ref_v, radiation))
 
     def test_marshak_custom_sigma_scales_reference_value(self) -> None:
         grid = make_grid()

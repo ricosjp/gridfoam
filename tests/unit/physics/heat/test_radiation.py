@@ -242,7 +242,7 @@ class TestNumerics:
     def test_emission_source_and_absorption_diagonal_match_p1(
         self, schemes: FvDiscretization
     ) -> None:
-        # Source = V (-4 e sigma T^4 - E); absorption is Sp(-a).
+        # Positive-diagonal form: -laplacian + Sp(a) = V (4 e sigma T^4 + E).
         grid = make_grid()
         config = _config(a=0.5, e=0.25, E=3.0, sigma=2.0)
         terms = RadiationEquation(
@@ -251,10 +251,47 @@ class TestNumerics:
         volume = grid.cell_volumes
         torch.testing.assert_close(
             terms[source_name(FieldName("G"))].source,
-            volume * (-4.0 * 0.25 * 2.0 * 2.0**4 - 3.0),
+            volume * (4.0 * 0.25 * 2.0 * 2.0**4 + 3.0),
         )
         torch.testing.assert_close(
-            terms[dissipation_name(FieldName("G"))].D(), -0.5 * volume
+            terms[dissipation_name(FieldName("G"))].D(), 0.5 * volume
+        )
+
+    def test_relaxed_p1_with_dic_matches_unrelaxed_solution(
+        self, schemes: FvDiscretization
+    ) -> None:
+        """Equation relaxation and PCG+DIC require a positive diagonal."""
+        from gridfoam.meta.config import FvSolutionConfig
+
+        grid = make_grid()
+        config = _config(a=2.0, e=1.5, E=0.5, sigma=1e-3)
+        temperature = _temperature(grid, 3.0)
+        expected = (4.0 * 1.5 * 1e-3 * 3.0**4 + 0.5) / 2.0
+        relaxed = SolverProvider(
+            FvSolutionConfig.model_validate(
+                {
+                    "solvers": {
+                        "G": {
+                            "solver": "PCG",
+                            "preconditioner": "DIC",
+                            "tolerance": 1e-12,
+                            "relTol": 0.0,
+                        }
+                    },
+                    "relaxationFactors": {"equations": {"G": 1.0}},
+                }
+            )
+        )
+        state, performance = correct_radiation(
+            _state(grid, config, 0.0),
+            temperature,
+            _phi(grid),
+            SolverContext(schemes, relaxed),
+            SolvePass(),
+        )
+        assert performance.converged
+        torch.testing.assert_close(
+            state.G.data, torch.full((grid.num_cells,), expected, dtype=DTYPE)
         )
 
     def test_uniform_incident_radiation_balances_emission_and_absorption(

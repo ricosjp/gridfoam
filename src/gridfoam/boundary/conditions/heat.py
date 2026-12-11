@@ -193,7 +193,8 @@ class ExternalWallHeatFluxTemperatureBC(CoupledBoundaryCondition):
 class MarshakRadiationBC(CoupledBoundaryCondition):
     """Emissivity-aware Marshak condition for incident radiation ``G``.
 
-    ``refValue = 4 sigma T^4`` and
+    ``refValue = 4 sigma T_w^4`` with the wall temperature ``T_w`` (the
+    adjacent cell value when ``T`` has no boundary values yet) and
     ``valueFraction = 1 / (1 + gamma deltaCoeffs / Ep)`` with
     ``Ep = emissivity / (2 (2 - emissivity))``.
     """
@@ -236,7 +237,7 @@ class MarshakRadiationBC(CoupledBoundaryCondition):
         patch : PatchFaces
             Boundary side to evaluate.
         temperature : CellField
-            Scalar temperature.
+            Scalar temperature; its patch values set the wall emission.
         gamma_rad : CellField
             Scalar ``gammaRad``.
         sigma : float or Tensor, optional
@@ -258,17 +259,20 @@ class MarshakRadiationBC(CoupledBoundaryCondition):
             raise ValueError("MarshakRadiation requires temperature T")
         if not gamma_rad.is_scalar:
             raise ValueError("MarshakRadiation requires gammaRad")
-        cell_temperature = temperature.data[patch.adj_cells]
+        # The wall radiates at its own temperature, as OpenFOAM reads the
+        # patch value of T; a fixed-temperature wall differs from the
+        # adjacent cell by O(h), which would make the coupling first order.
+        wall_temperature = _face_temperature(temperature, patch)
         gamma = gamma_rad.data[patch.adj_cells]
         delta = 1.0 / torch.maximum(patch.mag_d, small_like(patch.mag_d))
         emissivity = min(max(float(self.emissivity), 1.0e-15), 1.0)
         ep = emissivity / (2.0 * (2.0 - emissivity))
-        ref_v = 4.0 * sigma * torch.pow(cell_temperature, 4)
+        ref_v = 4.0 * sigma * torch.pow(wall_temperature, 4)
         fraction = 1.0 / (1.0 + gamma * delta / ep)
         return (
             fraction,
             ref_v,
-            torch.zeros_like(cell_temperature),
+            torch.zeros_like(wall_temperature),
         )
 
 
