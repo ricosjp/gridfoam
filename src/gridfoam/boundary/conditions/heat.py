@@ -7,7 +7,9 @@ import torch
 from torch import Tensor
 
 from gridfoam.boundary.conditions.helpers import (
+    axial_gradient,
     patch_fraction,
+    wall_normal_distance,
 )
 from gridfoam.boundary.conditions.interfaces import (
     BoundaryInputs,
@@ -139,20 +141,26 @@ class ExternalWallHeatFluxTemperatureBC(CoupledBoundaryCondition):
                 "externalWallHeatFluxTemperature requires a scalar field"
             )
         kappa = _wall_kappa(patch, nu, pr, alphat=alphat, nut=nut, prt=prt)
-        delta = 1.0 / torch.maximum(patch.mag_d, small_like(patch.mag_d))
+        # Wall-normal distance: on a cut face the heat flux crosses the
+        # wall, not the background face.
+        delta = 1.0 / wall_normal_distance(patch)
         face_t = _face_temperature(field, patch)
         rho_cp = rho_cp_ref
         q_tot = _radiative_flux(patch, qr, self.qr_relaxation) / rho_cp
         if self.mode is ExternalWallHeatFluxMode.POWER:
             assert self.Q is not None
-            area = torch.clamp(patch.mag_Sf.sum(), min=small_like(patch.mag_Sf))
+            # Wall area: cut faces project onto it with |n . e_axis|.
+            projected = axial_gradient(patch, patch.mag_Sf)
+            area = torch.clamp(projected.sum(), min=small_like(projected))
             q_tot = q_tot + (self.Q / rho_cp) / area
         elif self.mode is ExternalWallHeatFluxMode.FLUX:
             assert self.q is not None
             q_tot = q_tot + self.q / rho_cp
         if self.mode is not ExternalWallHeatFluxMode.COEFFICIENT:
-            # Neumann: kappa * snGrad = q_tot  →  ref_g = q_tot / kappa.
-            ref_g = q_tot / torch.maximum(kappa, small_like(kappa))
+            # Neumann: kappa * dT/dn = q_tot, projected on the face axis.
+            ref_g = axial_gradient(
+                patch, q_tot / torch.maximum(kappa, small_like(kappa))
+            )
             return (
                 patch_fraction(field, patch, 0.0),
                 face_t,
@@ -264,7 +272,7 @@ class MarshakRadiationBC(CoupledBoundaryCondition):
         # adjacent cell by O(h), which would make the coupling first order.
         wall_temperature = _face_temperature(temperature, patch)
         gamma = gamma_rad.data[patch.adj_cells]
-        delta = 1.0 / torch.maximum(patch.mag_d, small_like(patch.mag_d))
+        delta = 1.0 / wall_normal_distance(patch)
         emissivity = min(max(float(self.emissivity), 1.0e-15), 1.0)
         ep = emissivity / (2.0 * (2.0 - emissivity))
         ref_v = 4.0 * sigma * torch.pow(wall_temperature, 4)

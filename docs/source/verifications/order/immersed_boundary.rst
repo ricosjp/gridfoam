@@ -9,15 +9,15 @@ Purpose
 
 Measure how the error of the axis-projected immersed boundary falls with
 the cell size, for a plane wall at any position relative to the grid and
-for a curved wall, and check the wall shear stress and heat rate that the
-post-processing integrates over immersed patches.
+for a curved wall with a fixed value or a fixed gradient, and check the
+wall shear stress and heat rate that the post-processing integrates over
+immersed patches.
 
 The axis-projected grid does not classify cells as fluid or solid. Every
 region that an immersed surface cuts off is solved with the wall
 condition on its side, and the force integration adds the tractions of
-both sides of a surface. Both problems here have an exact solution in
-every region, so every region is scored and both sides of the wall are
-checked.
+both sides of a surface. The problems here have an exact solution in
+every scored region, and both sides of the wall are checked.
 
 Method
 ------
@@ -31,7 +31,7 @@ Method
    :math:`\theta` of a cell past a cell face. Right: two immersed circles
    on a uniform grid.
 
-Both problems use ``Gauss linear orthogonal`` on uniform one-cell-thick
+All problems use ``Gauss linear orthogonal`` on uniform one-cell-thick
 meshes. Cells that a surface passes (numerically) through are held at the
 wall value, as the case solvers do.
 
@@ -68,6 +68,18 @@ Curved walls
    changes irregularly from mesh to mesh, so the order is the
    least-squares slope over all meshes.
 
+Curved Neumann wall
+   The same annulus with the outer circle held at the exact outward
+   gradient :math:`\partial T/\partial n = 1/(R_2\ln(R_1/R_2))` instead
+   of :math:`T = 0`. The gradient is normal to the wall, whereas a cut
+   face keeps the axis of its background face; the face takes the axial
+   component :math:`|\mathbf{n}\cdot\mathbf{e}_\text{axis}|\,
+   \partial T/\partial n`, so the flux summed over the cut faces is the
+   wall area times the gradient. The disc and the annulus keep their exact
+   fields, and the heat rate through the inner circle its exact value. The
+   corners, bounded by the box and the Neumann circle, have no closed form
+   and are not scored.
+
 Results
 -------
 
@@ -78,8 +90,9 @@ Results
 
    Left: velocity error over all regions (solid) and channel-side wall
    shear error (dashed), one color per wall offset :math:`\theta`. Center: wall shear errors on each side and their
-   total through one cell of wall offset. Right: temperature error over
-   all regions and heat-rate error for the curved walls.
+   total through one cell of wall offset. Third: temperature error over
+   all regions and heat-rate error for the curved walls. Right: the same
+   for the Neumann outer circle, over the disc and the annulus.
 
 .. list-table:: Observed orders
    :header-rows: 1
@@ -102,6 +115,15 @@ Results
    * - Curved walls, heat rate
      - 1.99
      - :math:`6\times10^{-6}` relative
+   * - Curved Neumann wall, maximum temperature error
+     - 1.33
+     - :math:`1.3\times10^{-4}` on 512 cells
+   * - Curved Neumann wall, L2 temperature error
+     - 1.66
+     - :math:`2.1\times10^{-5}`
+   * - Curved Neumann wall, heat rate
+     - 1.88
+     - :math:`1.3\times10^{-5}` relative
 
 How to read the figure
   The velocity is second order in every region wherever the walls sit.
@@ -114,15 +136,17 @@ How to read the figure
   side, except when a cell center lies on the wall and both sides use a
   one-sided gradient. On the curved walls the error concentrates in cut
   cells at an angle to the grid, so the field converges between first and
-  second order while the integrated heat rate keeps second order.
+  second order while the integrated heat rate keeps second order. The
+  Neumann circle behaves the same; its maximum error converges more
+  slowly than with a fixed value because nothing pins the cut cells.
 
 What good looks like
   The script fails if the velocity order drops below 1.9 for any offset,
   the wall shear order below 0.9, the wall shear error on either side on
   80 cells above 2 %, or any offset of the sweep above 6 % on 20 cells;
-  if the patch total differs from the sum of its sides; or if the
-  curved-wall field order drops below 1.3, the heat-rate order below 1.7,
-  or the heat-rate error on 512 cells above :math:`10^{-4}`.
+  if the patch total differs from the sum of its sides; or if, for either
+  curved study, the field order drops below 1.3, the heat-rate order below
+  1.7, or the heat-rate error on 512 cells above :math:`10^{-4}`.
 
 Notes
 -----
@@ -134,6 +158,18 @@ Found by this case
   its Gauss gradient, which places the wall value on the cut cell face,
   reported half. It now uses the one-sided gradient from the cell's
   coupled neighbours, which the offset sweep checks.
+
+  A fixed gradient on a cut face used to be applied along the face axis
+  as given. On a wall at an angle to the grid the axial gradient is only
+  :math:`|\mathbf{n}\cdot\mathbf{e}_\text{axis}|` of the wall-normal
+  one, so the wall flux was overcounted by
+  :math:`|n_x| + |n_y| + |n_z|`, about 1.3 on a circle, and the
+  temperature error stalled near 0.11 under refinement. ``fixedGradient``
+  and the ``flux`` and ``power`` modes of
+  ``externalWallHeatFluxTemperature`` now project the gradient on the
+  face axis. The Robin conditions (the ``coefficient`` mode and
+  ``MarshakRadiation``) likewise use the wall-normal distance
+  :math:`|\mathbf{d}\cdot\mathbf{n}|` instead of the axial one.
 
 Run::
 
