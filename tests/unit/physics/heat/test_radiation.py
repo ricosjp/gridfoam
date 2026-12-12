@@ -22,6 +22,7 @@ from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
 from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
+from gridfoam.meta.config import FvSolutionConfig
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.config.property import BoussinesqConfig, RadiationConfig
 from gridfoam.meta.enums import DomainBoundaryPatch as Patch
@@ -261,8 +262,6 @@ class TestNumerics:
         self, schemes: FvDiscretization
     ) -> None:
         """Equation relaxation and PCG+DIC require a positive diagonal."""
-        from gridfoam.meta.config import FvSolutionConfig
-
         grid = make_grid()
         config = _config(a=2.0, e=1.5, E=0.5, sigma=1e-3)
         temperature = _temperature(grid, 3.0)
