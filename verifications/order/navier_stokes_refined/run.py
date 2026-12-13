@@ -45,7 +45,7 @@ _HERE = Path(__file__).resolve().parent
 _PLOT = _HERE / "plots" / "convergence.png"
 _BOX = {"min": [-0.125, 0.25, 0.0], "max": [0.625, 1.0, 0.1], "level": 1}
 # Smallest accepted order of the error next to 2:1 faces, by ``corrected``.
-_LOCAL_ORDER = {False: 0.8, True: 1.3}
+_LOCAL_ORDER = {False: 0.8, True: 1.7}
 # Label, refined, corrected, smallest accepted order on the finest pair.
 _SERIES = (
     ("uniform, orthogonal", False, False, 1.9),

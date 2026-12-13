@@ -30,8 +30,9 @@ from gridfoam.meta.enums import LaplacianScheme, TransportModelType
 _K = 0.05
 _TAU0 = 0.2
 _NU0 = 1000.0
-_ITERS = 80
+_ITERS = 1000
 _RELAX = 0.3
+_TOLERANCE = 1.0e-8
 _HERE = Path(__file__).resolve().parent
 _PLOT = _HERE / "plots" / "profile.png"
 _SCHEME = LaplacianScheme.GAUSS_HARMONIC_ORTHOGONAL
@@ -39,10 +40,10 @@ _SCHEME = LaplacianScheme.GAUSS_HARMONIC_ORTHOGONAL
 
 def main() -> None:
     """Iterate the lagged viscosity and write the plug profile."""
-    y_coord, velocity = _solve()
+    y_coord, velocity, steps = _solve()
     exact = _exact(y_coord)
     error = float((velocity - exact).abs().max())
-    print(f"max |u - Bingham| = {error:.3e}")
+    print(f"steps {steps}, max |u - Bingham| = {error:.3e}")
     if error > 5e-2:
         raise SystemExit("Bingham profile left the exact plug")
     plot_channel(y_coord, velocity, exact, "Bingham Poiseuille", _PLOT)
@@ -61,7 +62,7 @@ def _exact(y_coord: Tensor) -> Tensor:
     return torch.where(inside, plug, shear)
 
 
-def _solve() -> tuple[Tensor, Tensor]:
+def _solve() -> tuple[Tensor, Tensor, int]:
     """Fixed point of ``laplacian(nu(u), u) = -G``."""
     model = HerschelBulkleyTransportConfig(
         type=TransportModelType.HERSCHEL_BULKLEY,
@@ -72,12 +73,13 @@ def _solve() -> tuple[Tensor, Tensor]:
     )
     return solve_channel(
         model,
-        initial=lambda y_coord: _exact(y_coord) * 0.5,
+        initial=torch.zeros_like,
         iterations=_ITERS,
         relax=_RELAX,
         scheme=_SCHEME,
         solver=diagonal_pcg(1e-10, 800),
         label="Bingham",
+        tolerance=_TOLERANCE,
     )
 
 

@@ -83,7 +83,8 @@ Choose the condition that represents the physical boundary:
 * ``fixedValue`` prescribes a value on both inflow and outflow.
 * ``zeroGradient`` uses the adjacent cell value at the boundary.
 * ``fixedGradient`` extrapolates from the adjacent cell using a prescribed
-  normal gradient.
+  normal gradient. On an immersed wall the gradient is normal to the wall;
+  each cut face takes its component along the face axis.
 * ``inletOutlet`` prescribes a value on reverse inflow and uses zero gradient
   on outflow.
 

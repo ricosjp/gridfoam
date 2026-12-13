@@ -61,6 +61,7 @@ _V = (
 
 def main() -> None:
     """Run SIMPLE and write the two centerline profiles."""
+    # About 1.8x the converged error (~0.014).
     check_cavity(
         _CASE,
         _PLOT,
@@ -68,7 +69,7 @@ def main() -> None:
         reynolds=1000,
         u_samples=_U,
         v_samples=_V,
-        tolerance=0.05,
+        tolerance=0.025,
     )
 
 

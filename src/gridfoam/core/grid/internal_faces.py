@@ -62,10 +62,14 @@ class InternalFaces:
             torch.zeros_like(rows, dtype=shift.dtype),
         )
         center_N = center_N + shift
-        d_n = torch.abs((center_N - center_O)[rows, axis_s])
-        w_s = torch.abs((center_N - fc_s)[rows, axis_s]) / d_n
         Sf_s = Sf[single_idx]
         mag_Sf_s = torch.linalg.vector_norm(Sf_s, dim=1)
+        # Project onto the physical face normal rather than indexing by the
+        # logical Fluxel axis so cylindrical meshes (where cell centers are
+        # Cartesian and axes 0, 1 are r, theta) get exact normal spacings.
+        normal = Sf_s / mag_Sf_s[:, None]
+        d_n = torch.abs(((center_N - center_O) * normal).sum(dim=1))
+        w_s = torch.abs(((center_N - fc_s) * normal).sum(dim=1)) / d_n
         delta_coeffs_s = 1.0 / d_n
 
         centroid = w_s[:, None] * center_O + (1 - w_s)[:, None] * center_N
@@ -75,9 +79,16 @@ class InternalFaces:
 
         move_O = fc_s[hang_mask] - center_O[hang_mask]
         move_N = fc_s[hang_mask] - center_N[hang_mask]
-        # project onto the face plane
-        move_O = move_O.scatter_(1, axis_s[hang_idx, None], 0.0)
-        move_N = move_N.scatter_(1, axis_s[hang_idx, None], 0.0)
+        # Project onto the face plane orthogonal to the face normal.
+        hang_normal = normal[hang_mask]
+        move_O = (
+            move_O
+            - (move_O * hang_normal).sum(dim=1, keepdim=True) * hang_normal
+        )
+        move_N = (
+            move_N
+            - (move_N * hang_normal).sum(dim=1, keepdim=True) * hang_normal
+        )
 
         hang_cell_mask = torch.zeros(
             centers.shape[0], dtype=torch.bool, device=device

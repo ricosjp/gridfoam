@@ -1,0 +1,61 @@
+name: Deploy documentation to GitHub Pages
+
+# Mirrors the GitLab `pages` job in .gitlab-ci.yml.
+# Pull requests only build the documentation; pushes to develop and manual
+# runs also deploy it.
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+# Allow only one deployment at a time, and let an in-progress deployment
+# finish instead of cancelling it.
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Stage the committed verification/validation plots instead of re-running
+  # every case: together they take too long for CI.
+  GRIDFOAM_SKIP_VALIDATION_PLOTS: "1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked --group docs --extra cpu
+
+      - name: Build documentation
+        run: make document
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/build
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

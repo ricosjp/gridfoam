@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import math
+from dataclasses import replace
+from pathlib import Path
+
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
-from tests.helpers.grids import make_grid
+from tests.helpers.grids import immersed_plane_grid, make_grid
 from torch import Tensor
 
+from gridfoam.boundary.conditions.basic import DirichletBC, ZeroGradientBC
 from gridfoam.boundary.conditions.heat import (
     ExternalWallHeatFluxTemperatureBC,
     MarshakRadiationBC,
 )
+from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.patch_faces import PatchFaces
@@ -243,6 +249,31 @@ class TestNumerics:
         torch.testing.assert_close(ref_v, torch.full_like(ref_v, radiation))
         assert not bool(ref_g.any())
 
+    def test_marshak_emits_at_the_wall_temperature(self) -> None:
+        """A fixed-temperature wall radiates at ``T_w``, not at the cell."""
+        grid = make_grid()
+        patch = _patch(grid)
+        temperature = correct_boundary(
+            _uniform(grid, 400.0).with_boundary_conditions(
+                {
+                    name: (
+                        DirichletBC(torch.tensor(500.0, dtype=torch.float64))
+                        if name == DomainBoundaryPatch.X_PLUS
+                        else ZeroGradientBC()
+                    )
+                    for name in grid.patches
+                }
+            )
+        )
+        _, ref_v, _ = MarshakRadiationBC().evaluate(
+            _uniform(grid, 0.0),
+            patch,
+            temperature=temperature,
+            gamma_rad=_uniform(grid, 0.02),
+        )
+        radiation = 4.0 * STEFAN_BOLTZMANN * 500.0**4
+        torch.testing.assert_close(ref_v, torch.full_like(ref_v, radiation))
+
     def test_marshak_custom_sigma_scales_reference_value(self) -> None:
         grid = make_grid()
         _, ref_v, _ = MarshakRadiationBC().evaluate(
@@ -270,3 +301,65 @@ def _coefficient(grid: AxisProjectedGrid) -> tuple[Tensor, ...]:
 @pytest.mark.gpu
 def test_coefficient_mode_matches_cuda() -> None:
     assert_matches_cuda(_coefficient, make_grid())
+
+
+def _tilted(tmp_path: Path) -> tuple[AxisProjectedGrid, PatchFaces]:
+    """Immersed x-face side whose wall normal is turned 60 degrees.
+
+    The face axis is x, so ``|n . e_x| = 1/2`` and the wall-normal
+    distance is half the axial one.
+    """
+    grid = immersed_plane_grid(tmp_path, 8, 0.3)
+    patch = grid.patches["_default"][0]
+    normal = torch.tensor([0.5, math.sqrt(3.0) / 2.0, 0.0], dtype=grid.dtype)
+    tilted = replace(patch, wall_normal=normal.expand(patch.num_faces, 3))
+    return grid, tilted
+
+
+class TestCutFaces:
+    """A wall-normal flux on a cut face is projected on the face axis."""
+
+    def test_flux_mode_scales_gradient_by_axis_cosine(
+        self, tmp_path: Path
+    ) -> None:
+        grid, patch = _tilted(tmp_path)
+        condition = ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=4.0)
+        _, _, ref_g = condition.evaluate(
+            _uniform(grid, 300.0), patch, nu=_uniform(grid, _NU), pr=_PR
+        )
+        expected = 0.5 * 4.0 / _KAPPA
+        torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
+
+    def test_power_mode_conserves_total_power(self, tmp_path: Path) -> None:
+        grid, patch = _tilted(tmp_path)
+        condition = ExternalWallHeatFluxTemperatureBC(mode=_POWER, Q=0.5)
+        _, _, ref_g = condition.evaluate(
+            _uniform(grid, 300.0), patch, nu=_uniform(grid, _NU), pr=_PR
+        )
+        total = (_KAPPA * ref_g * patch.mag_Sf).sum()
+        torch.testing.assert_close(total, total.new_tensor(0.5))
+
+    def test_coefficient_mode_uses_wall_normal_distance(
+        self, tmp_path: Path
+    ) -> None:
+        grid, patch = _tilted(tmp_path)
+        condition = ExternalWallHeatFluxTemperatureBC(
+            mode=_COEFFICIENT, h=1.0, Ta=280.0
+        )
+        fraction, _, _ = condition.evaluate(
+            _uniform(grid, 300.0), patch, nu=_uniform(grid, _NU), pr=_PR
+        )
+        distance = 0.5 * patch.mag_d
+        expected = 1.0 / (1.0 + _KAPPA / distance)
+        torch.testing.assert_close(fraction, expected)
+
+    def test_marshak_uses_wall_normal_distance(self, tmp_path: Path) -> None:
+        grid, patch = _tilted(tmp_path)
+        fraction, _, _ = MarshakRadiationBC(emissivity=1.0).evaluate(
+            _uniform(grid, 0.0),
+            patch,
+            temperature=_uniform(grid, 300.0),
+            gamma_rad=_uniform(grid, 0.2),
+        )
+        expected = 1.0 / (1.0 + 0.2 / (0.5 * patch.mag_d) / 0.5)
+        torch.testing.assert_close(fraction, expected)

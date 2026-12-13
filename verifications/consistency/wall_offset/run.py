@@ -112,9 +112,10 @@ _KAPPA = 0.41
 _E_COEFF = 9.8
 _CMU = 0.09
 _OFFSETS = 6
-_ITERS = 300
+_ITERS = 1000
 _TOLERANCE = 1.0e-5
 _RELAX = 0.4
+_INITIAL_SPEED = 3.0
 _LOG_GAP = 1.25
 # The linear flux between the first two centers still leaves ~0.9 u+.
 _CENTER_SPREAD = 2.0
@@ -162,6 +163,8 @@ class OffsetResult:
         Largest ``T+`` of the channel.
     steps : int
         Iterations to the steady profile.
+    converged : bool
+        Whether the momentum iteration reached ``_TOLERANCE``.
     """
 
     first: float
@@ -173,6 +176,7 @@ class OffsetResult:
     thermal_gap: float
     thermal_center: float
     steps: int
+    converged: bool
 
 
 def main() -> None:
@@ -183,6 +187,7 @@ def main() -> None:
     )
     series = []
     failed = False
+    unconverged: list[str] = []
     for label, model in closures:
         results = [
             _run(model, (index + 0.5) / _OFFSETS) for index in range(_OFFSETS)
@@ -195,8 +200,10 @@ def main() -> None:
                 f"center u+ {result.center:.3f}, "
                 f"log-layer |T+| {result.thermal_gap:.3f}, "
                 f"center T+ {result.thermal_center:.3f}, "
-                f"steps {result.steps}"
+                f"steps {result.steps}, converged {result.converged}"
             )
+            if not result.converged:
+                unconverged.append(f"{label} (s/h {result.first:.3f})")
         for name, gaps, centers in (
             (
                 "u+",
@@ -219,6 +226,10 @@ def main() -> None:
         series.append((label, results))
     _plot(series)
     print(_PLOT)
+    if unconverged:
+        raise SystemExit(
+            "wall offset did not converge: " + ", ".join(unconverged)
+        )
     if failed:
         raise SystemExit("the wall law depends on where the wall cuts the grid")
 
@@ -236,7 +247,8 @@ def _run(model: TurbulenceConfig, fraction: float) -> OffsetResult:
     centers = mesh.cell_centers[:, 1]
     fluid = (centers > lower) & (centers < upper)
     distance = wall_distance(mesh, _WALLS)
-    speed = _spalding(distance * _UTAU / _NU) * _UTAU
+    # Uniform initial speed, independent of the Spalding reference law.
+    speed = torch.full_like(distance, _INITIAL_SPEED)
     state = _initial(model, mesh, distance)
     phi = FaceField.zeros(mesh, dimVolumetricFlux, name=PHI)
     context = SolverContext(
@@ -245,6 +257,7 @@ def _run(model: TurbulenceConfig, fraction: float) -> OffsetResult:
     transport = make_turbulence(model, context)
     velocity = _vector(mesh, speed)
     steps = 0
+    converged = False
     while steps < _ITERS:
         steps += 1
         state = transport.correct(velocity, phi, state)
@@ -255,6 +268,7 @@ def _run(model: TurbulenceConfig, fraction: float) -> OffsetResult:
         speed = (1.0 - _RELAX) * speed + _RELAX * updated
         velocity = _vector(mesh, speed)
         if change < _TOLERANCE:
+            converged = True
             break
     half = 0.5 * (upper - lower)
     temperature = _temperature(mesh, state, phi)
@@ -274,6 +288,7 @@ def _run(model: TurbulenceConfig, fraction: float) -> OffsetResult:
         thermal_gap=_thermal_gap(y_plus, t_plus),
         thermal_center=float(t_plus.max()),
         steps=steps,
+        converged=converged,
     )
 
 

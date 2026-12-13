@@ -89,9 +89,9 @@ Turbulence
      - :math:`C_f` within 3.7 % for
        :math:`2\times10^5 \le \mathrm{Re}_x \le 2\times10^6`
    * - :doc:`turbulence/backward_step`
-     - Driver & Seegmiller (1985), experiment
-     - Reattachment 5 % short (SST), 25 % short
-       (:math:`k`–:math:`\varepsilon`, a known model error)
+     - Driver & Seegmiller (1985), experiment (:math:`x_r/H`, :math:`C_f`)
+     - :math:`x_r/H` 3 % short (SST, :math:`C_f` MAE :math:`2.7\times10^{-4}`),
+       17 % long (``realizableKE``), 15 % short (:math:`k`–:math:`\varepsilon`)
 
 .. toctree::
    :hidden:

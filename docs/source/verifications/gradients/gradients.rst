@@ -33,7 +33,8 @@ Heat and buoyancy
    (``examples/_differentiable.py``). The objective is the mean vertical
    velocity in :math:`x < 0.25`, next to the hot wall; it depends on the
    hot-wall temperature and on :math:`\mathrm{Pr}` only through the
-   coupled equations.
+   coupled equations. Convection uses ``Gauss linear`` in place of the
+   case's ``Gauss upwind`` (see the notes).
 Transient flow
    A lid-driven cavity at :math:`\mathrm{Re} = 100` on
    :math:`12\times12` cells is advanced 20 PISO steps of
@@ -44,7 +45,8 @@ Transient flow
 
 Each derivative is compared with
 :math:`(J(p+h) - J(p-h))/2h` for :math:`h = 10^{-2}` to :math:`10^{-5}`.
-All linear solves are converged to :math:`10^{-13}`.
+The linear solves are converged to :math:`10^{-14}` (heat) and
+:math:`10^{-12}` (transient).
 
 Results
 -------
@@ -63,24 +65,24 @@ Results
      - Slope
      - Smallest mismatch
    * - :math:`\partial J/\partial T_\mathrm{hot}`
-     - (at the floor from :math:`h = 10^{-2}`)
-     - :math:`4\times10^{-9}`
+     - 2.00
+     - :math:`9\times10^{-11}`
    * - :math:`\partial J/\partial \mathrm{Pr}`
      - 2.00
-     - :math:`7\times10^{-11}`
+     - :math:`1\times10^{-10}`
    * - :math:`\partial J/\partial \varepsilon` (PISO)
      - 2.27
      - :math:`6\times10^{-8}`
 
 How to read the figure
-  Each mismatch falls as :math:`h^2` until it reaches the round-off and
-  solver floor. The objective is almost linear in :math:`T_\mathrm{hot}`,
-  so its difference quotient is accurate from the largest step on.
+  Each mismatch falls as :math:`h^2` until it reaches a floor that does
+  not depend on :math:`h`, about :math:`10^{-10}` for the heat
+  derivatives (see the linear-solver note).
 
 What good looks like
   The script fails if the smallest mismatch exceeds :math:`10^{-6}`, or if
   the mismatch falls more slowly than slope 1.8 between the two largest
-  steps while it is still above :math:`10^{-5}`.
+  steps.
 
 Notes
 -----
@@ -93,6 +95,27 @@ Linear-solver tolerance
   finite differences by 20 % (:math:`T_\mathrm{hot}`) and 44 %
   (:math:`\mathrm{Pr}`). Converge the linear solves tightly when a
   gradient is to be trusted.
+
+  Even tight tolerances leave a floor. Autograd returns the derivative of
+  the exactly solved updates, which does not change with the tolerance
+  (:math:`\partial J/\partial T_\mathrm{hot} = 2.8207324493` from
+  :math:`10^{-9}` to :math:`10^{-14}`), while the central difference sees
+  the truncated solves. Their difference is the same for every :math:`h`
+  and shrinks with the tolerance: the relative mismatch at
+  :math:`h = 10^{-4}` was :math:`5.6\times10^{-7}`, :math:`9.4\times10^{-8}`,
+  :math:`3.9\times10^{-9}` and :math:`9.6\times10^{-11}` at
+  :math:`10^{-9}`, :math:`10^{-11}`, :math:`10^{-13}` and :math:`10^{-14}`.
+
+Upwind convection
+  ``Gauss upwind`` takes the value of the upstream cell, chosen by the
+  sign of each face flux. The executed function then has kinks where a
+  flux changes sign, and a central difference whose interval contains a
+  kink errs in proportion to :math:`h` rather than :math:`h^2`. With the
+  case's upwind schemes, the :math:`T_\mathrm{hot}` mismatch fell from
+  :math:`7.5\times10^{-7}` to only :math:`1.3\times10^{-7}` between the
+  two largest steps (slope 0.75). Autograd is not wrong there: it returns
+  the derivative on one side of the kink. ``Gauss linear`` is smooth and
+  restores slope 2.
 
 Not covered
   Turbulence models have no differentiable path: ``FlowProblem`` and the

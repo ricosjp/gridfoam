@@ -8,8 +8,9 @@ from torch import Tensor
 
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.grid.patch_faces import PatchFaces
+from gridfoam.meta.enums import BoundaryKind
 from gridfoam.utils.broadcast import broadcast_to
-from gridfoam.utils.safe import safe_unit_vector
+from gridfoam.utils.safe import safe_unit_vector, small_like
 
 
 def blend_boundary(
@@ -230,3 +231,54 @@ def validate_boundary_shape(
             + f"component shape {field.component_shape} "
             + f"(or per-face {(patch.num_faces, *field.component_shape)})"
         )
+
+
+def axial_gradient(
+    patch: PatchFaces, gradient: Float[Tensor, " Fp *s"]
+) -> Float[Tensor, " Fp *s"]:
+    """Gradient along the face axis from a wall-normal ``gradient``.
+
+    A cut face keeps its background axis, so its normal gradient is the
+    axial component ``|n . e_axis|`` times the wall-normal one.  The flux
+    ``|Sf| |n . e_axis| gradient`` then sums to the wall area times
+    ``gradient``.  Domain faces are returned unchanged.
+
+    Parameters
+    ----------
+    patch : PatchFaces
+        Boundary side the gradient belongs to.
+    gradient : Tensor
+        Outward wall-normal gradient, shape ``(F_patch, *shape)``.
+
+    Returns
+    -------
+    Tensor
+        Outward gradient along each face axis, same shape.
+    """
+    if patch.kind is not BoundaryKind.IMMERSED:
+        return gradient
+    return gradient * broadcast_to(patch.axis_cosine, gradient)
+
+
+def wall_normal_distance(patch: PatchFaces) -> Float[Tensor, " Fp"]:
+    """Distance from each adjacent cell center to the wall, floored.
+
+    ``|d . n|`` on cut faces and ``|d|`` on domain faces, kept above a
+    small multiple of the dtype resolution.
+
+    Parameters
+    ----------
+    patch : PatchFaces
+        Boundary side.
+
+    Returns
+    -------
+    Tensor
+        Positive distances, shape ``(F_patch,)``.
+    """
+    distance = (
+        patch.wall_law_distance
+        if patch.kind is BoundaryKind.IMMERSED
+        else patch.mag_d
+    )
+    return torch.maximum(distance, small_like(distance))

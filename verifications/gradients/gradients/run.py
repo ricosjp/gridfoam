@@ -10,20 +10,28 @@ paths, where autograd records every executed update:
   force (``examples/_differentiable.py``).  The objective is the mean
   vertical velocity next to the hot wall; it depends on the hot-wall
   temperature and the Prandtl number only through the coupled heat and
-  momentum equations.
+  momentum equations.  Convection uses ``Gauss linear`` instead of the
+  case's ``Gauss upwind``: upwind picks the upstream cell by the sign of
+  each face flux, so the objective has kinks where a flux changes sign,
+  and a central difference across a kink errs in proportion to ``h``
+  rather than ``h^2``.  With upwind, ``d/d T_hot`` fell with slope 0.75
+  between the two largest steps.
 * **Transient flow.**  A lid-driven cavity at ``Re = 100`` on 12 x 12
   cells, 20 PISO steps of ``dt = 0.01`` (``FlowProblem``).  The initial
   velocity is the case's start plus ``eps`` times a smooth field, and the
   objective is the mean ``u`` in the upper half after the last step.
 
 Each derivative is compared with the central difference
-``(J(p + h) - J(p - h)) / 2h`` for ``h = 1e-2 ... 1e-5``.  Autograd gives
-the exact derivative of the executed updates, so the mismatch must fall
-as ``h^2`` (slope 2) to a small floor, unless the objective is so nearly
-linear that the first step already lies within ``1e-5`` of it.  The
-linear solves are converged tightly: autograd differentiates each solve
-as if it were exact, and a loose tolerance makes the executed function
-jump with the number of Krylov iterations.
+``(J(p + h) - J(p - h)) / 2h`` for ``h = 1e-2 ... 1e-5``.  Autograd
+differentiates each linear solve as if it were exact (implicit
+derivative), so it returns the derivative of the exactly solved updates,
+whereas the central difference sees the executed, truncated solves.  The
+mismatch must fall as ``h^2`` (slope 2), provided the objective is smooth
+around the point, until it reaches the difference between those two
+functions.  That floor does not depend on ``h`` and scales with the
+linear-solver tolerance: for ``d/d T_hot`` it was ``5e-7`` at ``1e-9``,
+``4e-9`` at ``1e-13`` and ``1e-10`` at ``1e-14``.  The heated solves are
+therefore converged to ``1e-14``.
 
 Turbulence models have no differentiable path: ``FlowProblem`` and the
 adjoint accept laminar flow only.
@@ -64,7 +72,6 @@ _SIMPLE_ITERATIONS = 40
 _PISO_STEPS = 20
 _FLOOR = 1e-6
 _MIN_SLOPE = 1.8
-_LINEAR = 1e-5
 
 
 def main() -> None:
@@ -116,10 +123,7 @@ def main() -> None:
             )
         slope = math.log10(mismatch[label][0] / mismatch[label][1])
         print(f"{label:<20} slope {slope:.2f}, best {min(mismatch[label]):.1e}")
-        # A nearly linear objective starts at the floor already, where the
-        # slope is noise; then the first mismatch must itself be small.
-        converging = slope >= _MIN_SLOPE or mismatch[label][0] < _LINEAR
-        if not converging or min(mismatch[label]) > _FLOOR:
+        if slope < _MIN_SLOPE or min(mismatch[label]) > _FLOOR:
             failed.append(label)
     _plot(mismatch)
     print(_PLOT)
@@ -134,11 +138,20 @@ def _heated_case() -> Path:
     data["simulator"]["control"]["output"]["output_dir"] = str(
         _HERE / "outputs" / "heated"
     )
+    # Upwind convection switches its upstream cell with the sign of each
+    # face flux, which puts kinks into the objective; central differences
+    # across a kink converge only as ``h``.  Linear interpolation is
+    # smooth, and stable at this Peclet number.
+    divergence = data["simulator"]["fvSchemes"]["divSchemes"]
+    for term in ("div(phi,T)", "div(phi,U)"):
+        divergence[term] = "Gauss linear"
     # Autograd differentiates each linear solve as if it were exact, so
     # the solves must be: a loose tolerance makes the executed function
-    # jump with the number of Krylov iterations.
+    # jump with the number of Krylov iterations, and even a tight one
+    # leaves an h-independent floor proportional to it (``4e-9`` for
+    # ``d/d T_hot`` at ``1e-13``).
     for solver in data["simulator"]["fvSolution"]["solvers"].values():
-        solver.update({"tolerance": 1e-13, "relTol": 0.0, "maxIter": 5000})
+        solver.update({"tolerance": 1e-14, "relTol": 0.0, "maxIter": 5000})
     path = _HERE / "outputs" / "heated_case.yaml"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(data))

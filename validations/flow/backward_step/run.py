@@ -57,6 +57,8 @@ def main() -> None:
     )
     _plot(x_coord, speed, length)
     print(_PLOT)
+    if not state.converged:
+        raise SystemExit("backward step did not reach the residual control")
     if length is None or not _BAND[0] <= length <= _BAND[1]:
         raise SystemExit("reattachment is outside the expected range")
 

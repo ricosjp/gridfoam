@@ -32,8 +32,9 @@ from gridfoam.meta.enums import LaplacianScheme, TransportModelType
 
 _K = 0.2
 _EXPONENT = 0.5
-_ITERS = 40
+_ITERS = 500
 _RELAX = 0.5
+_TOLERANCE = 1.0e-8
 _HERE = Path(__file__).resolve().parent
 _PLOT = _HERE / "plots" / "profile.png"
 _SCHEME = LaplacianScheme.GAUSS_LINEAR_ORTHOGONAL
@@ -41,10 +42,10 @@ _SCHEME = LaplacianScheme.GAUSS_LINEAR_ORTHOGONAL
 
 def main() -> None:
     """Iterate the lagged viscosity and write the profile."""
-    y_coord, velocity = _solve()
+    y_coord, velocity, steps = _solve()
     exact = _exact(y_coord)
     error = float((velocity - exact).abs().max())
-    print(f"max |u - power law| = {error:.3e}")
+    print(f"steps {steps}, max |u - power law| = {error:.3e}")
     if error > 2e-2:
         raise SystemExit("power-law profile left the exact channel")
     plot_channel(
@@ -66,7 +67,7 @@ def _exact(y_coord: Tensor) -> Tensor:
     return scale * (HALF**power - offset**power)
 
 
-def _solve() -> tuple[Tensor, Tensor]:
+def _solve() -> tuple[Tensor, Tensor, int]:
     """Fixed point of ``laplacian(nu(u), u) = -G``."""
     model = PowerLawTransportConfig(
         type=TransportModelType.POWER_LAW,
@@ -77,12 +78,13 @@ def _solve() -> tuple[Tensor, Tensor]:
     )
     return solve_channel(
         model,
-        initial=lambda y_coord: _exact(y_coord) * 0.5,
+        initial=torch.zeros_like,
         iterations=_ITERS,
         relax=_RELAX,
         scheme=_SCHEME,
         solver=diagonal_pcg(1e-12, 400),
         label="power-law",
+        tolerance=_TOLERANCE,
     )
 
 

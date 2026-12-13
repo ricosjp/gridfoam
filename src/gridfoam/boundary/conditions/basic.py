@@ -13,6 +13,7 @@ from jaxtyping import Float
 from torch import Tensor
 
 from gridfoam.boundary.conditions.helpers import (
+    axial_gradient,
     patch_fraction,
     patch_value,
     patch_zero,
@@ -55,7 +56,12 @@ class DirichletBC(LocalBoundaryCondition):
 
 @final
 class NeumannBC(LocalBoundaryCondition):
-    """Fixed outward normal gradient."""
+    """Fixed outward normal gradient.
+
+    ``gradient`` is normal to the wall.  On a cut face it is projected on
+    the face axis (``axial_gradient``), so the extrapolated value is
+    ``psi_O + |d . n| gradient``.
+    """
 
     type: ClassVar[BoundaryConditionType] = BoundaryConditionType.FIXED_GRADIENT
 
@@ -73,7 +79,7 @@ class NeumannBC(LocalBoundaryCondition):
         return (
             patch_fraction(field, patch, 0.0),
             patch_zero(field, patch),
-            patch_value(field, patch, grad),
+            axial_gradient(patch, patch_value(field, patch, grad)),
         )
 
 

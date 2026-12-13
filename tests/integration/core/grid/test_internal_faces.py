@@ -115,3 +115,34 @@ class TestNumerics:
         coarse = _gradient_error(16, scheme)
         fine = _gradient_error(32, scheme)
         assert math.log2(coarse / fine) > 1.9
+
+    def test_cylindrical_internal_faces_use_physical_normal_spacing(
+        self,
+    ) -> None:
+        """Cylindrical r and theta faces keep finite weights and spacings."""
+        manager = fluxel.FluxelManager(
+            fluxel.Cylindrical(
+                (0.0, 0.0, 0.0),
+                0.5,
+                1.0,
+                0.0,
+                2.0 * math.pi,
+                0.0,
+                0.1,
+            ),
+            (8, 16, 1),
+            0,
+            periodic=(False, True, False),
+        )
+        grid = AxisProjectedGrid.create(
+            manager.build_axis_projected_mesh(None, 0, []),
+            dtype=torch.float64,
+            device=torch.device("cpu"),
+        ).with_empty_patches(_EMPTY)
+        internal = grid.internal
+        assert bool(torch.isfinite(internal.delta_coeffs_s).all())
+        assert bool(torch.isfinite(internal.w_s).all())
+        assert bool((internal.delta_coeffs_s > 0).all())
+        torch.testing.assert_close(
+            internal.w_s, torch.full_like(internal.w_s, 0.5)
+        )

@@ -19,6 +19,14 @@ orthogonal`` on uniform one-cell-thick meshes.
   The annulus holds ``T = ln(r/R2) / ln(R1/R2)``, the disc ``T = 1`` and
   the corners ``T = 0``.  The heat rate through the inner circle from the
   annulus side is measured on root meshes of ``16 ... 512`` cells.
+* **Curved Neumann wall.**  The same annulus with the outer circle held
+  at the exact outward gradient ``dT/dr = 1 / (R2 ln(R1/R2))`` instead of
+  ``T = 0``.  The gradient is normal to the wall; a cut face projects it
+  on its axis, ``|n . e_axis| dT/dr``, so the flux summed over the cut
+  faces equals the wall area times the gradient.  The annulus and disc
+  keep their exact fields and the inner heat rate its exact value; the
+  corners, bounded by the box and the Neumann circle, have no closed form
+  and are not scored.
 
 Cut-cell geometry changes irregularly from mesh to mesh, so the curved
 case is judged by the least-squares slope over all meshes.
@@ -45,6 +53,7 @@ from verifications._common import box_grid, save_figure
 from gridfoam.boundary.conditions.basic import (
     DirichletBC,
     EmptyBC,
+    NeumannBC,
     NoSlipBC,
     ZeroGradientBC,
 )
@@ -189,32 +198,41 @@ def main() -> None:
         failed.append(f"wall shear jumps to {worst:.3f} in the offset sweep")
 
     curved = [_curved(cells) for cells in _BOX_CELLS]
-    boxes = np.array([2.0 / cells for cells in _BOX_CELLS])
-    orders = {
-        "max": _slope(boxes, [result.peak for result in curved]),
-        "L2": _slope(boxes, [result.l2 for result in curved]),
-        "heat": _slope(boxes, [abs(result.heat) for result in curved]),
-    }
-    for cells, result in zip(_BOX_CELLS, curved, strict=True):
-        print(
-            f"curved N = {cells:>3}: max |T| {result.peak:.3e}  "
-            f"L2 {result.l2:.3e}  heat rate {result.heat:+.3e}"
-        )
-    print(
-        "curved least-squares order: "
-        + "  ".join(f"{name} {value:.2f}" for name, value in orders.items())
-    )
-    if min(orders["max"], orders["L2"]) < _CURVED_FIELD_ORDER:
-        failed.append("curved field order")
-    if orders["heat"] < _CURVED_HEAT_ORDER:
-        failed.append("curved heat-rate order")
-    if abs(curved[-1].heat) > _CURVED_HEAT_ERROR:
-        failed.append("curved heat-rate error")
+    failed += _check_curved("curved", curved)
+    neumann = [_curved(cells, neumann=True) for cells in _BOX_CELLS]
+    failed += _check_curved("curved Neumann", neumann)
 
     if failed:
         raise SystemExit("immersed boundary check failed: " + "; ".join(failed))
-    _plot(plane, sweep, curved)
+    _plot(plane, sweep, curved, neumann)
     print(_PLOT)
+
+
+def _check_curved(name: str, results: list[CurvedResult]) -> list[str]:
+    """Print one curved study and return its failed checks."""
+    boxes = np.array([2.0 / cells for cells in _BOX_CELLS])
+    orders = {
+        "max": _slope(boxes, [result.peak for result in results]),
+        "L2": _slope(boxes, [result.l2 for result in results]),
+        "heat": _slope(boxes, [abs(result.heat) for result in results]),
+    }
+    for cells, result in zip(_BOX_CELLS, results, strict=True):
+        print(
+            f"{name} N = {cells:>3}: max |T| {result.peak:.3e}  "
+            f"L2 {result.l2:.3e}  heat rate {result.heat:+.3e}"
+        )
+    print(
+        f"{name} least-squares order: "
+        + "  ".join(f"{key} {value:.2f}" for key, value in orders.items())
+    )
+    failed = []
+    if min(orders["max"], orders["L2"]) < _CURVED_FIELD_ORDER:
+        failed.append(f"{name} field order")
+    if orders["heat"] < _CURVED_HEAT_ORDER:
+        failed.append(f"{name} heat-rate order")
+    if abs(results[-1].heat) > _CURVED_HEAT_ERROR:
+        failed.append(f"{name} heat-rate error")
+    return failed
 
 
 # ---------------------------------------------------------------------------
@@ -375,8 +393,12 @@ def _slab(name: str, bottom: float, top: float) -> str:
 # ---------------------------------------------------------------------------
 # Curved walls
 # ---------------------------------------------------------------------------
-def _curved(cells: int) -> CurvedResult:
-    """Annulus between two immersed circles on ``cells`` x ``cells``."""
+def _curved(cells: int, *, neumann: bool = False) -> CurvedResult:
+    """Annulus between two immersed circles on ``cells`` x ``cells``.
+
+    ``neumann`` holds the outer circle at the exact outward gradient
+    instead of ``T = 0`` and scores only the disc and the annulus.
+    """
     stl = _circle("inner", _R1) + _circle("outer", _R2)
     grid = box_grid(
         (cells, cells, 1),
@@ -396,7 +418,11 @@ def _curved(cells: int) -> CurvedResult:
         )
     }
     fixed["inner"] = DirichletBC(one)
-    fixed["outer"] = DirichletBC(zero)
+    fixed["outer"] = (
+        NeumannBC(torch.tensor(1.0 / (_R2 * math.log(_R1 / _R2))))
+        if neumann
+        else DirichletBC(zero)
+    )
     temperature = correct_boundary(
         CellField.zeros(
             grid, dimTemperature, name=TEMPERATURE
@@ -419,6 +445,9 @@ def _curved(cells: int) -> CurvedResult:
     )
     error = values - exact
     volume = grid.cell_volumes
+    if neumann:
+        scored = radius < _R2
+        error, volume = error[scored], volume[scored]
     l2 = float(torch.sqrt((error**2 * volume).sum() / volume.sum()))
     exact_heat = 2.0 * math.pi * _DEPTH / math.log(_R2 / _R1)
     heat = _heat_rate(grid, temperature, annulus)
@@ -522,9 +551,10 @@ def _plot(
     plane: dict[float, list[PlaneResult]],
     sweep: list[PlaneResult],
     curved: list[CurvedResult],
+    neumann: list[CurvedResult],
 ) -> None:
-    """Three panels: plane-wall errors, offset sweep, curved-wall errors."""
-    figure, axes = plt.subplots(1, 3, figsize=(15.0, 4.5))
+    """Plane-wall errors, offset sweep, and the two curved-wall studies."""
+    figure, axes = plt.subplots(1, 4, figsize=(20.0, 4.5))
     sizes = np.array([1.0 / cells for cells in _CHANNEL_CELLS])
     axis = axes[0]
     for theta, results in plane.items():
@@ -581,22 +611,28 @@ def _plot(
     axis.set_title(f"Offset sweep, {_SWEEP_CELLS} cells across")
     axis.legend(fontsize="small")
 
-    axis = axes[2]
     boxes = np.array([2.0 / cells for cells in _BOX_CELLS])
-    for values, label in (
-        ([result.peak for result in curved], "max |T|"),
-        ([result.l2 for result in curved], "L2 |T|"),
-        ([abs(result.heat) for result in curved], "|heat rate| (relative)"),
+    for axis, results, title in (
+        (axes[2], curved, "Curved walls (annulus)"),
+        (axes[3], neumann, "Curved walls, Neumann outer circle"),
     ):
-        axis.loglog(boxes, values, marker="o", label=label)
-    _guides(axis, boxes, 2e-2)
-    axis.set_xlabel("cell size h")
-    axis.set_ylabel("error")
-    axis.set_title("Curved walls (annulus)")
-    axis.legend(fontsize="small", loc="lower right")
+        for values, label in (
+            ([result.peak for result in results], "max |T|"),
+            ([result.l2 for result in results], "L2 |T|"),
+            (
+                [abs(result.heat) for result in results],
+                "|heat rate| (relative)",
+            ),
+        ):
+            axis.loglog(boxes, values, marker="o", label=label)
+        _guides(axis, boxes, 2e-2)
+        axis.set_xlabel("cell size h")
+        axis.set_ylabel("error")
+        axis.set_title(title)
+        axis.legend(fontsize="small", loc="lower right")
     for axis in axes:
         axis.grid(True, which="both", alpha=0.3)
-    for axis in (axes[0], axes[2]):
+    for axis in (axes[0], axes[2], axes[3]):
         axis.xaxis.set_minor_formatter(NullFormatter())
     figure.tight_layout()
     save_figure(figure, _PLOT)

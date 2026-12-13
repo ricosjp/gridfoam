@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
+from dataclasses import replace
+from pathlib import Path
 
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
-from tests.helpers.grids import make_grid
+from tests.helpers.grids import immersed_plane_grid, make_grid
 from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import (
@@ -106,6 +109,22 @@ class TestNumerics:
         face = _face(field, NeumannBC(torch.tensor(gradient)))
         expected = data[patch.adj_cells] + patch.mag_d * gradient
         torch.testing.assert_close(face, expected)
+
+    @pytest.mark.parametrize("shape", [(), (3,)])
+    def test_neumann_on_tilted_cut_face_projects_gradient(
+        self, tmp_path: Path, shape: tuple[int, ...]
+    ) -> None:
+        grid = immersed_plane_grid(tmp_path, 8, 0.3)
+        patch = grid.patches["_default"][0]
+        # Turned 60 degrees from the face axis x: |n . e_x| = 1/2.
+        normal = torch.tensor(
+            [0.5, math.sqrt(3.0) / 2.0, 0.0], dtype=grid.dtype
+        )
+        tilted = replace(patch, wall_normal=normal.expand(patch.num_faces, 3))
+        field = _field(grid, _ramp(grid, shape))
+        gradient = torch.full(shape, 2.0, dtype=grid.dtype)
+        _, _, ref_g = NeumannBC(gradient).evaluate(field, tilted)
+        torch.testing.assert_close(ref_g, torch.full_like(ref_g, 1.0))
 
     @pytest.mark.parametrize("condition", [ZeroGradientBC(), EmptyBC()])
     @pytest.mark.parametrize("shape", [(), (3,), (3, 3)])
