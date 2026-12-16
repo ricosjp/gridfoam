@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import final, override
 
 import torch
-from jaxtyping import Float, Int
+from jaxtyping import Float
 from torch import Tensor
 
 from gridfoam.boundary.conditions.interfaces import (
@@ -26,6 +26,7 @@ from gridfoam.boundary.correct import (
     correct_coupled_boundary,
 )
 from gridfoam.core.fields import CellField, FaceField, require_boundary
+from gridfoam.equation.solve import FixedCells
 from gridfoam.meta.field_names import NUT
 from gridfoam.physics.turbulence._fields import extrapolated
 from gridfoam.physics.turbulence.interfaces import IFieldBoundary
@@ -165,12 +166,9 @@ def wall_generation(
     return torch.where(has_wall, mean, generation)
 
 
-type PinnedCells = tuple[Int[Tensor, " K"], Float[Tensor, " K *s"]]
-
-
 def pin_wall_cells(
     field: CellField, walls: WallCellBoundary
-) -> tuple[CellField, PinnedCells | None]:
+) -> tuple[CellField, FixedCells | None]:
     """Write wall-function cell values and return the cells to constrain.
 
     Parameters
@@ -200,7 +198,7 @@ def pin_wall_cells(
 
 def _wall_fixed_values(
     field: CellField, *, nu: CellField, k: CellField
-) -> PinnedCells | None:
+) -> FixedCells | None:
     """Value of every cell with a wall-cell function face."""
     wall = wall_cell_values(field, nu=nu, k=k)
     if wall is None:

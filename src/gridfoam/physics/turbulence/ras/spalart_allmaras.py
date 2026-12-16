@@ -12,7 +12,9 @@ from torch import Tensor
 
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
+from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.matrix import FvMatrix
+from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.config.property import (
     SpalartAllmarasTurbulence,
 )
@@ -249,16 +251,17 @@ class SpalartAllmarasTransport(ITurbulenceModel):
             phi,
             gamma,
             NuTildaSourceTerms(production, cross, destruction, deferred),
-            floor=0.0,
             boundary=boundary,
         )
-        nu_tilda, record = equation.solve(nu_tilda, solve_pass, time)
+        solved = WeightedEquation(equation, self.context.operators).solve(
+            nu_tilda, self.context.solution, solve_pass, time, floor=0.0
+        )
         return self.updater.rebuild(
             state,
             velocity,
             phi,
-            transported={NU_TILDA: nu_tilda},
-            records=(record,),
+            transported={NU_TILDA: solved.field},
+            records=(SolveRecord(NU_TILDA, solved.performance),),
         )
 
 

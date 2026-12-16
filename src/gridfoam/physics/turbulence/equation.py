@@ -5,7 +5,9 @@ sources supplied by an
 :class:`~gridfoam.physics.turbulence.interfaces.ISourceTerms` strategy.
 k, epsilon and nuTilda are all instances of
 :class:`TurbulenceTransportEquation`; they
-differ only in their diffusivity, sources, floor and wall treatment.
+differ only in their diffusivity, sources and wall treatment. The models
+solve it with :class:`~gridfoam.equation.weighted.WeightedEquation`,
+passing the floor of the field and its pinned wall cells.
 """
 
 from __future__ import annotations
@@ -13,11 +15,9 @@ from __future__ import annotations
 from typing import final, override
 
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
+from gridfoam.equation.context import SolverContext, TimeLevel
 from gridfoam.equation.interfaces import IEquation
-from gridfoam.equation.solve import solve_relaxed, weighted_sum
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import (
     FieldName,
@@ -29,8 +29,6 @@ from gridfoam.meta.term_names import (
     div_name,
     laplacian_name,
 )
-from gridfoam.physics.turbulence._fields import clamp_and_correct
-from gridfoam.physics.turbulence._wall import PinnedCells
 from gridfoam.physics.turbulence.interfaces import (
     IFieldBoundary,
     ISourceTerms,
@@ -79,13 +77,9 @@ class TurbulenceTransportEquation(IEquation):
         Effective diffusivity ``gamma`` with zero-gradient patches.
     sources : ISourceTerms
         Model-specific sources.
-    floor : float
-        Lower bound applied after the solve.
     boundary : IFieldBoundary
         Boundary update of the field, before assembly and after the
-        bound.
-    fixed : PinnedCells, optional
-        Cells imposed after relaxation, such as epsilon wall cells.
+        solve.
     """
 
     def __init__(
@@ -96,18 +90,14 @@ class TurbulenceTransportEquation(IEquation):
         diffusivity: CellField,
         sources: ISourceTerms,
         *,
-        floor: float,
         boundary: IFieldBoundary,
-        fixed: PinnedCells | None = None,
     ) -> None:
         self._name = name
         self.context = context
         self.phi = phi
         self.diffusivity = diffusivity
         self.sources = sources
-        self.floor = floor
         self.boundary = boundary
-        self.fixed = fixed
 
     @property
     @override
@@ -149,57 +139,3 @@ class TurbulenceTransportEquation(IEquation):
             ),
             **self.sources.terms(field),
         }
-
-    def bound(self, field: CellField) -> CellField:
-        """Clamp the solved field at ``floor`` and correct its boundary.
-
-        Parameters
-        ----------
-        field : CellField
-            Field just solved.
-
-        Returns
-        -------
-        CellField
-            Bounded field with its boundary corrected.
-        """
-        return clamp_and_correct(field, self.floor, self.boundary)
-
-    def solve(
-        self,
-        field: CellField,
-        solve_pass: SolvePass,
-        time: TimeLevel,
-    ) -> tuple[CellField, SolveRecord]:
-        """Correct, weight, relax and solve, then bound the solution.
-
-        ``fixed`` cells are imposed after relaxation, including rows with
-        a zero diagonal; the solution is clamped at ``floor`` and its
-        boundary updated by :meth:`bound`.
-
-        Parameters
-        ----------
-        field : CellField
-            Initial field.
-        solve_pass : SolvePass
-            ``Final`` entries and the differentiation of the solve.
-        time : TimeLevel
-            Step width, local time steps and the history of
-            ``field.name``.
-
-        Returns
-        -------
-        field : CellField
-            Bounded solution with updated boundary values.
-        record : SolveRecord
-            Linear-solve report under the field's name.
-        """
-        field = self.correct(field)
-        matrix = weighted_sum(
-            self.name, self.assemble(field, time), self.context.operators
-        )
-        solved, performance = solve_relaxed(
-            matrix, field, self.context.solution, solve_pass, fixed=self.fixed
-        )
-        bounded = self.bound(solved)
-        return bounded, SolveRecord(bounded.name, performance)

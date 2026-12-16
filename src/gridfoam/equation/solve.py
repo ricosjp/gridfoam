@@ -1,7 +1,8 @@
-"""Matrix weighting and linear solves for finite-volume equations.
+"""Matrix weighting, linear solves and bounding for finite-volume equations.
 
 :class:`~gridfoam.equation.weighted.WeightedEquation` uses these on the
-terms an :class:`~gridfoam.equation.interfaces.IEquation` assembles.
+terms an :class:`~gridfoam.equation.interfaces.IEquation` assembles and on
+the solved unknown.
 Input and binding validation belongs to case preparation, not repeated
 matrix addition.
 """
@@ -11,11 +12,14 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 
+import torch
 from jaxtyping import Float, Int
 from torch import Tensor
 
 from gridfoam.core.fields.cell import CellField
+from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.context import SolvePass
+from gridfoam.fv.interpolate.weights import linear_face_values
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.linalg.performance import SolverPerformance
@@ -25,8 +29,12 @@ from gridfoam.meta.term_names import (
     OperatorWeights,
     TermName,
 )
+from gridfoam.utils.safe import small_like
 
 logger = logging.getLogger(__name__)
+
+type FixedCells = tuple[Int[Tensor, " K"], Float[Tensor, " K *s"]]
+"""Cell indices and values imposed on a matrix after relaxation."""
 
 
 def find_relaxation_factor(
@@ -94,7 +102,7 @@ def solve_relaxed(
     solution: ISolverProvider,
     solve_pass: SolvePass,
     *,
-    fixed: tuple[Int[Tensor, " K"], Float[Tensor, " K *s"]] | None = None,
+    fixed: FixedCells | None = None,
 ) -> tuple[CellField, SolverPerformance]:
     """Relax, impose fixed cells and solve by the unknown's field name.
 
@@ -112,7 +120,7 @@ def solve_relaxed(
         Solver and relaxation lookup.
     solve_pass : SolvePass
         ``Final`` entries and the differentiation of the solve.
-    fixed : tuple of Tensor, optional
+    fixed : FixedCells, optional
         Further cell indices and values imposed after the boundary's own
         fixed cells, such as wall-function cells.
 
@@ -148,3 +156,51 @@ def solve_relaxed(
         raise
     performance.log(name)
     return field.with_data(values), performance
+
+
+def bound(field: CellField, floor: float) -> CellField:
+    """Bound the internal values from below, as OpenFOAM ``bound``.
+
+    A nonpositive cell takes the face average of the clamped field around
+    it rather than the floor itself, so one undershoot does not turn into
+    a near-zero value. Boundary values are not refreshed.
+
+    Parameters
+    ----------
+    field : CellField
+        Scalar field bounded from below in the internal cells.
+    floor : float
+        Lower limit, raised to a tiny positive value when positive.
+
+    Returns
+    -------
+    CellField
+        Field with bounded internal values; its boundary evaluation is
+        invalidated.
+    """
+    limit = field.data.new_tensor(floor)
+    if floor > 0.0:
+        limit = torch.maximum(limit, small_like(field.data))
+    clamped = torch.clamp(field.data, min=limit)
+    average = torch.maximum(_face_average(field.grid, clamped), limit)
+    return field.with_data(torch.where(field.data > 0, clamped, average))
+
+
+def _face_average(grid: IGrid, values: Float[Tensor, " C"]) -> Tensor:
+    """Area-weighted mean of linearly interpolated internal-face values.
+
+    A cell without internal faces keeps its own value.
+    """
+    internal = grid.internal
+    owner, neighbour = internal.owner_s, internal.neighbour_s
+    face = linear_face_values(grid, values)
+    area = internal.mag_Sf_s
+    total = torch.zeros_like(values)
+    total = total.index_add(0, owner, area * face)
+    total = total.index_add(0, neighbour, area * face)
+    measure = torch.zeros_like(values)
+    measure = measure.index_add(0, owner, area)
+    measure = measure.index_add(0, neighbour, area)
+    has_faces = measure > 0
+    safe = torch.where(has_faces, measure, torch.ones_like(measure))
+    return torch.where(has_faces, total / safe, values)

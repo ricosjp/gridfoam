@@ -31,9 +31,10 @@ an ``ITurbulenceModel``
    ``EddyViscosityUpdater`` (the ``nut`` refresh, its wall functions and the
    momentum viscosity) and solves each field as a
    ``TurbulenceTransportEquation``, an ``IEquation`` whose model-specific
-   sources are an ``ISourceTerms`` strategy; its ``solve`` uses the case's
-   solvers and the equation's time history. A two-equation RAS closure
-   reuses ``TwoEquationTransport``, which runs the bound, wall, production,
+   sources are an ``ISourceTerms`` strategy. Like every equation it is
+   solved by ``WeightedEquation``, which takes the field's ``floor`` (as
+   OpenFOAM ``bound``) and its pinned wall cells as ``fixed``. A
+   two-equation RAS closure reuses ``TwoEquationTransport``, which runs the bound, wall, production,
    second-field and ``k`` sequence once, and supplies only an
    ``ISecondEquation``: the second field, both diffusivities and both
    source sets.
