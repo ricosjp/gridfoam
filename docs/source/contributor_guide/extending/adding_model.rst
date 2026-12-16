@@ -85,6 +85,11 @@ none:
    received.
 ``coupled_stages``
    ``ICoupledStage`` instances solved before the pressure equation.
+``body_forces``
+   ``IBodyForce`` instances its fields exert on momentum; the forces of all
+   modules add up. ``HeatModule`` returns ``BoussinesqBuoyancy`` together
+   with its ``BoussinesqEnergy`` stage, so the heat settings reach the flow
+   algorithm from that module only.
 
 A new turbulence closure needs no module of its own: ``TurbulenceModule``
 reads everything from its ``info``. A new physical domain adds one file to

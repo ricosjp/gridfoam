@@ -8,11 +8,13 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from typing import final, override
 
-from torch import Tensor
-
-from gridfoam.algorithm.coupling.interfaces import IMomentumPredictor
+from gridfoam.algorithm.coupling.interfaces import (
+    IBodyForce,
+    IMomentumPredictor,
+)
 from gridfoam.algorithm.result import Prediction
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.core.fields import CellField, require_boundary
@@ -22,46 +24,11 @@ from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.performance import SolveRecord
 from gridfoam.linalg.solve import solve
-from gridfoam.meta.config import BoussinesqConfig
-from gridfoam.meta.enums import EquationName
-from gridfoam.meta.field_names import TEMPERATURE, VELOCITY
-from gridfoam.meta.term_names import buoyancy_name
+from gridfoam.meta.field_names import VELOCITY
 from gridfoam.physics.flow.momentum import MomentumEquation
-from gridfoam.physics.heat.buoyancy import buoyancy_source
 from gridfoam.utils.broadcast import broadcast_to
 
 logger = logging.getLogger(__name__)
-
-
-def momentum_buoyancy(
-    temperature: CellField | None,
-    heat: BoussinesqConfig | None,
-    context: SolverContext,
-) -> Tensor | None:
-    """Reconstruct buoyancy and apply its momentum operator weight.
-
-    Parameters
-    ----------
-    temperature : CellField or None
-        Temperature. Omitted buoyancy stays absent.
-    heat : BoussinesqConfig or None
-        Gravity and reference height.
-    context : SolverContext
-        Surface-normal gradient for the density ratio and the momentum
-        operator weights.
-
-    Returns
-    -------
-    Tensor or None
-        Cell buoyancy, or ``None`` when heat is not configured.
-    """
-    if heat is None or temperature is None:
-        return None
-    buoyancy = buoyancy_source(temperature, heat, context.scheme)
-    weight = context.operators.get((EquationName.MOMENTUM, buoyancy_name()))
-    if weight is None:
-        return buoyancy
-    return weight * buoyancy
 
 
 def _assemble_momentum(
@@ -70,14 +37,14 @@ def _assemble_momentum(
     time: StepTime,
     solve_pass: SolvePass,
 ) -> tuple[MomentumEquation, CellField, FvMatrix]:
-    """Assemble and relax momentum without pressure gradient or buoyancy."""
+    """Assemble and relax momentum without pressure gradient or forces."""
     equation = MomentumEquation(context.scheme, state.phi, state.nu_eff)
     # Boundary values must match the matrix coefficients.
     velocity = equation.correct(state.velocity)
     matrix = WeightedEquation(equation, context.operators).matrix(
         velocity, state.time_level(time)
     )
-    # Keep -grad(p) + buoyancy outside A and H, including relaxation.
+    # Keep -grad(p) + body forces outside A and H, including relaxation.
     factor = find_relaxation_factor(
         context.solution.relaxation_factors.equations,
         velocity.name or VELOCITY,
@@ -93,7 +60,7 @@ class MomentumAssembler(IMomentumPredictor):
     """Momentum matrix only, for ``momentumPredictor no``.
 
     The pressure equation reads ``H`` and ``A`` from the relaxed matrix;
-    the velocity is not solved and buoyancy is not formed.
+    the velocity is not solved and no body force is formed.
 
     Parameters
     ----------
@@ -116,44 +83,46 @@ class MomentumAssembler(IMomentumPredictor):
 
 @final
 class MomentumPredictor(IMomentumPredictor):
-    """Momentum predictor solve with optional Boussinesq buoyancy.
+    """Momentum predictor solve with optional body forces.
 
-    The pressure gradient and body force are added only on the solved
+    The pressure gradient and body forces are added only on the solved
     matrix; the returned matrix omits them so pressure sees ``A`` and ``H``.
 
     Parameters
     ----------
     context : SolverContext
         Discretization, solvers and term weights.
-    heat : BoussinesqConfig, optional
-        Buoyancy settings; ``None`` omits the body force.
+    body_forces : sequence of IBodyForce, optional
+        Forces added to the solved matrix, such as buoyancy.
     """
 
     def __init__(
         self,
         context: SolverContext,
         *,
-        heat: BoussinesqConfig | None = None,
+        body_forces: Sequence[IBodyForce] = (),
     ) -> None:
         self.context = context
-        self.heat = heat
+        self.body_forces = tuple(body_forces)
 
     @override
     def predict(
         self, state: CouplingState, time: StepTime, solve_pass: SolvePass
     ) -> Prediction:
         context = self.context
-        buoyancy = momentum_buoyancy(
-            state.fields.get(TEMPERATURE), self.heat, context
-        )
+        forces = [
+            force
+            for body_force in self.body_forces
+            if (force := body_force.momentum_source(state)) is not None
+        ]
         equation, velocity, momentum_matrix = _assemble_momentum(
             state, context, time, solve_pass
         )
         gradient = context.scheme.fvc.grad(state.pressure)
         volume = broadcast_to(velocity.grid.cell_volumes, gradient)
         source = -volume * gradient
-        if buoyancy is not None:
-            source = source + volume * buoyancy
+        for force in forces:
+            source = source + volume * force
         predictor_matrix = momentum_matrix.add_source(source)
         boundary = require_boundary(velocity)
         predictor_matrix = predictor_matrix.with_fixed_values(

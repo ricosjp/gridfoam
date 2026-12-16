@@ -17,11 +17,11 @@ from tests.helpers.fields import exact_patches
 from torch import Tensor
 
 from gridfoam.algorithm import CouplingState, StepTime
+from gridfoam.algorithm.coupling.energy import BoussinesqBuoyancy
 from gridfoam.algorithm.coupling.iteration import make_turbulence_model
 from gridfoam.algorithm.coupling.predictor import (
     MomentumAssembler,
     MomentumPredictor,
-    momentum_buoyancy,
 )
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
@@ -146,14 +146,35 @@ class TestNumerics:
         state = replace(viscous_state, pressure=pressure).with_fields(
             {TEMPERATURE: temperature}
         )
-        prediction = MomentumPredictor(context, heat=HEAT).predict(
-            state, StepTime.steady(), SolvePass()
-        )
+        prediction = MomentumPredictor(
+            context, body_forces=(BoussinesqBuoyancy(context, HEAT),)
+        ).predict(state, StepTime.steady(), SolvePass())
         grid = state.velocity.grid
         volume = grid.cell_volumes.unsqueeze(-1)
         gradient = torch.zeros_like(grid.cell_centers)
         gradient[:, 0] = -PRESSURE_DROP
         expected = volume * (gradient - _exact_buoyancy(grid.cell_centers))
+        residual = prediction.matrix.residual(prediction.velocity.data)
+        torch.testing.assert_close(residual, expected, rtol=0.0, atol=1e-8)
+
+    def test_body_forces_add_up(
+        self, context: SolverContext, viscous_state: CouplingState
+    ) -> None:
+        """Two equal forces act as one of twice the size.
+
+        Without a pressure gradient the solved velocity leaves the residual
+        ``-V sum(f)`` of the returned matrix, so two copies of the exact
+        buoyancy give twice its residual (solve tolerance as above).
+        """
+        temperature = _linear_temperature(viscous_state)
+        state = viscous_state.with_fields({TEMPERATURE: temperature})
+        force = BoussinesqBuoyancy(context, HEAT)
+        prediction = MomentumPredictor(
+            context, body_forces=(force, force)
+        ).predict(state, StepTime.steady(), SolvePass())
+        grid = state.velocity.grid
+        volume = grid.cell_volumes.unsqueeze(-1)
+        expected = -2.0 * volume * _exact_buoyancy(grid.cell_centers)
         residual = prediction.matrix.residual(prediction.velocity.data)
         torch.testing.assert_close(residual, expected, rtol=0.0, atol=1e-8)
 
@@ -234,18 +255,20 @@ class TestNumerics:
             case.scheme, case.solution, MappingProxyType(operators)
         )
         temperature = _linear_temperature(viscous_state)
-        force = momentum_buoyancy(temperature, HEAT, context)
+        force = BoussinesqBuoyancy(context, HEAT).momentum_source(
+            viscous_state.with_fields({TEMPERATURE: temperature})
+        )
         assert force is not None
         scale = 1.0 if weight is None else weight
         expected = scale * _exact_buoyancy(temperature.grid.cell_centers)
         torch.testing.assert_close(force, expected, rtol=0.0, atol=1e-14)
 
-    def test_buoyancy_is_absent_without_heat(
+    def test_buoyancy_is_absent_without_temperature(
         self, context: SolverContext, viscous_state: CouplingState
     ) -> None:
-        temperature = _linear_temperature(viscous_state)
-        assert momentum_buoyancy(temperature, None, context) is None
-        assert momentum_buoyancy(None, HEAT, context) is None
+        buoyancy = BoussinesqBuoyancy(context, HEAT)
+        assert TEMPERATURE not in viscous_state.fields
+        assert buoyancy.momentum_source(viscous_state) is None
 
     def test_laminar_viscosity_sets_nu_eff_to_nu(
         self, state: CouplingState, viscous_state: CouplingState

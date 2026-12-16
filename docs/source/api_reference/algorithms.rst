@@ -44,7 +44,8 @@ Coupled stages
 --------------
 
 Fields solved between the momentum predictor and the pressure equation,
-such as temperature with radiation.
+such as temperature with radiation, and the body forces on momentum,
+such as the buoyancy that temperature exerts.
 
 .. currentmodule:: gridfoam.algorithm.coupling.interfaces
 
@@ -53,6 +54,8 @@ such as temperature with radiation.
    :template: autosummary/class.rst
 
    ICoupledStage
+   IBodyForce
+   BodyForceFlux
 
 .. currentmodule:: gridfoam.algorithm.coupling.energy
 
@@ -61,14 +64,7 @@ such as temperature with radiation.
    :template: autosummary/class.rst
 
    BoussinesqEnergy
-
-.. currentmodule:: gridfoam.algorithm.coupling.iteration
-
-.. autosummary::
-   :toctree: generated
-   :template: autosummary/function.rst
-
-   default_coupled_stages
+   BoussinesqBuoyancy
 
 Construction
 ------------

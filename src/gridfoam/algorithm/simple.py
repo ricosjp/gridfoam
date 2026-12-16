@@ -17,7 +17,10 @@ from gridfoam.algorithm.coupling.corrector import (
     PressureCorrector,
     PressureOptions,
 )
-from gridfoam.algorithm.coupling.interfaces import ICoupledStage
+from gridfoam.algorithm.coupling.interfaces import (
+    IBodyForce,
+    ICoupledStage,
+)
 from gridfoam.algorithm.coupling.iteration import (
     CouplingIteration,
     coupling_iteration,
@@ -31,7 +34,6 @@ from gridfoam.algorithm.result import AlgorithmResult, residuals_met
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.meta.config import (
-    BoussinesqConfig,
     SIMPLEAlgorithm,
     TurbulenceConfig,
 )
@@ -65,8 +67,8 @@ class Simple(IFlowAlgorithm):
         config: SIMPLEAlgorithm,
         *,
         turbulence_model: TurbulenceConfig | None = None,
-        heat: BoussinesqConfig | None = None,
-        coupled: Sequence[ICoupledStage] | None = None,
+        body_forces: Sequence[IBodyForce] = (),
+        coupled: Sequence[ICoupledStage] = (),
     ) -> Simple:
         """Build the default SIMPLE stages from case settings.
 
@@ -81,11 +83,12 @@ class Simple(IFlowAlgorithm):
             Pressure correction, reference pressure and residual control.
         turbulence_model : TurbulenceConfig, optional
             Turbulence model corrected after the pressure solve.
-        heat : BoussinesqConfig, optional
-            Buoyancy settings of momentum and pressure.
+        body_forces : sequence of IBodyForce, optional
+            Forces of the momentum predictor and the pressure corrector,
+            such as buoyancy.
         coupled : sequence of ICoupledStage, optional
-            Stages solved before the pressure equation. Omitted, ``heat``
-            selects the Boussinesq temperature stage.
+            Stages solved before the pressure equation, such as
+            temperature.
 
         Returns
         -------
@@ -93,14 +96,17 @@ class Simple(IFlowAlgorithm):
             Algorithm with the default stages.
         """
         pressure = PressureCorrector(
-            context, config, PressureOptions.for_simple(config), heat=heat
+            context,
+            config,
+            PressureOptions.for_simple(config),
+            body_forces=body_forces,
         )
         iteration = coupling_iteration(
             context,
             pressure,
             momentum_predictor=config.momentum_predictor,
             turbulence=make_turbulence_model(context, turbulence_model),
-            heat=heat,
+            body_forces=body_forces,
             coupled=coupled,
         )
         return cls(iteration, config)

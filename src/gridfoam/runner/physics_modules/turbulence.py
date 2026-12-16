@@ -27,7 +27,10 @@ from gridfoam.runner.state import CaseState
 from gridfoam.utils.dimensions import dimViscosity
 
 if TYPE_CHECKING:
-    from gridfoam.algorithm.coupling.interfaces import ICoupledStage
+    from gridfoam.algorithm.coupling.interfaces import (
+        IBodyForce,
+        ICoupledStage,
+    )
     from gridfoam.meta.config.property import TurbulenceConfig
 
 
@@ -91,4 +94,9 @@ class TurbulenceModule(IPhysicsModule):
         self, context: SolverContext
     ) -> tuple[ICoupledStage, ...]:
         # Turbulence is corrected by the algorithm after pressure.
+        return ()
+
+    @override
+    def body_forces(self, context: SolverContext) -> tuple[IBodyForce, ...]:
+        # Turbulence acts on momentum through nu_eff only.
         return ()

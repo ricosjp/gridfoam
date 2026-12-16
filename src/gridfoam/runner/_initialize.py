@@ -133,7 +133,11 @@ def _assemble(
         context,
         sim.fv_solution,
         turbulence_model=properties.turbulence,
-        heat=properties.boussinesq,
+        body_forces=tuple(
+            force
+            for module in case.modules
+            for force in module.body_forces(context)
+        ),
         coupled=tuple(
             stage
             for module in case.modules

@@ -39,7 +39,7 @@ import torch
 import yaml
 
 from gridfoam.algorithm import CouplingState, StageResult, StepTime
-from gridfoam.algorithm.coupling.interfaces import ICoupledStage
+from gridfoam.algorithm.coupling.interfaces import IBodyForce, ICoupledStage
 from gridfoam.boundary.conditions.interfaces import BoundaryInputs
 from gridfoam.boundary.correct import correct_coupled_boundary
 from gridfoam.core.fields import CellField, FaceField
@@ -206,6 +206,11 @@ class AgeModule(IPhysicsModule):
         self, context: SolverContext
     ) -> tuple[ICoupledStage, ...]:
         return (AgeStage(context, self.diffusivity),)
+
+    @override
+    def body_forces(self, context: SolverContext) -> tuple[IBodyForce, ...]:
+        # The age is passive: it exerts no force on the flow.
+        return ()
 
 
 @dataclass(frozen=True)

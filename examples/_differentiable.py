@@ -14,6 +14,11 @@ from pathlib import Path
 from torch import Tensor
 
 from gridfoam.algorithm import CouplingState, Simple, StepTime
+from gridfoam.algorithm.coupling.energy import (
+    BoussinesqBuoyancy,
+    BoussinesqEnergy,
+)
+from gridfoam.algorithm.coupling.interfaces import IBodyForce, ICoupledStage
 from gridfoam.boundary.conditions.basic import ZeroGradientBC
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
@@ -121,10 +126,14 @@ def solve(
         )
         scale = heat.pr / pr
         weights[key] = weights[key] * scale if key in weights else scale
+    context = SolverContext(scheme, SolverProvider(sim.fv_solution), weights)
+    body_forces: tuple[IBodyForce, ...] = ()
+    coupled: tuple[ICoupledStage, ...] = ()
+    if heat is not None:
+        body_forces = (BoussinesqBuoyancy(context, heat),)
+        coupled = (BoussinesqEnergy(context, heat),)
     algorithm = Simple.from_config(
-        SolverContext(scheme, SolverProvider(sim.fv_solution), weights),
-        simple,
-        heat=heat,
+        context, simple, body_forces=body_forces, coupled=coupled
     )
     for _ in range(iterations):
         viscosity = _viscosity(properties.transport, fields[VELOCITY], grid, nu)

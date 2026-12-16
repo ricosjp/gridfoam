@@ -41,7 +41,7 @@
     },
     {
       "title": "温度と浮力",
-      "description": "エネルギー方程式は `TemperatureEquation` です。密度比、浮力ソース、静水圧フラックスは `physics/heat/buoyancy.py` の関数で、運動量予測と圧力補正が呼びます。YAML で熱を有効にするには `boussinesq` と `T` という場の両方が必要です。伝導の雛形は `beta: 0` で浮力を切っています。",
+      "description": "エネルギー方程式は `TemperatureEquation` です。密度比、浮力ソース、静水圧フラックスは `physics/heat/buoyancy.py` の関数です。熱の部品は `HeatModule` だけが流れアルゴリズムへ渡します。`BoussinesqEnergy` 段と `BoussinesqBuoyancy` 力です。後者は外力 `IBodyForce` の 1 つで、運動量予測と圧力補正がほかの外力と合わせて足します。YAML で熱を有効にするには `boussinesq` と `T` という場の両方が必要です。伝導の雛形は `beta: 0` で浮力を切っています。",
       "file": "src/gridfoam/physics/heat/temperature.py",
       "pattern": "class TemperatureEquation"
     },

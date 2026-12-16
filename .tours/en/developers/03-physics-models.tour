@@ -41,7 +41,7 @@
     },
     {
       "title": "Temperature and buoyancy",
-      "description": "The energy equation is `TemperatureEquation`. Density ratio, the buoyancy source, and the hydrostatic flux are functions in `physics/heat/buoyancy.py`, called by the momentum predictor and the pressure corrector. YAML enables heat with both `boussinesq` and a field named `T`. The conduction starter sets `beta: 0` to disable buoyancy.",
+      "description": "The energy equation is `TemperatureEquation`. Density ratio, the buoyancy source, and the hydrostatic flux are functions in `physics/heat/buoyancy.py`. `HeatModule` hands the flow algorithm both heat parts: the `BoussinesqEnergy` stage and the `BoussinesqBuoyancy` force, one `IBodyForce` that the momentum predictor and the pressure corrector add with any other body forces. YAML enables heat with both `boussinesq` and a field named `T`. The conduction starter sets `beta: 0` to disable buoyancy.",
       "file": "src/gridfoam/physics/heat/temperature.py",
       "pattern": "class TemperatureEquation"
     },

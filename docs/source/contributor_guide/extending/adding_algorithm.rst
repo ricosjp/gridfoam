@@ -32,9 +32,19 @@ Temperature with radiation is one ``ICoupledStage``
 (``algorithm/coupling/energy.py``). A passive scalar, a species or another
 energy model is another: implement ``solve``, which reads the predicted flow
 and returns the state with its fields replaced, and ``archive``, which stores
-the old time levels of those fields. Pass the stage in ``coupled`` to
-``make_flow_algorithm``, or extend ``default_coupled_stages`` when a case
-setting should select it. Neither ``CouplingState`` nor the drivers change.
+the old time levels of those fields.
+
+An external force on momentum is an ``IBodyForce``: its ``momentum_source``
+enters the predictor and its face form ``flux`` the pressure corrector,
+where it balances the pressure gradient face by face. Buoyancy is one
+such force, ``BoussinesqBuoyancy``; a Coriolis or a driving pressure
+gradient force would be another. Forces add up.
+
+Pass stages in ``coupled`` and forces in ``body_forces`` to
+``make_flow_algorithm``. A case setting selects both through the physics
+module that owns the field (see :doc:`adding_model`); the algorithm package
+builds neither on its own.
+Neither ``CouplingState`` nor the drivers change.
 
 Every stage and driver takes one ``SolverContext``: the discretization, the
 linear solvers and the term weights of the case. What changes from step to

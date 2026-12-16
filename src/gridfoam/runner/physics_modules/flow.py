@@ -27,7 +27,10 @@ from gridfoam.utils.dimensions import (
 )
 
 if TYPE_CHECKING:
-    from gridfoam.algorithm.coupling.interfaces import ICoupledStage
+    from gridfoam.algorithm.coupling.interfaces import (
+        IBodyForce,
+        ICoupledStage,
+    )
     from gridfoam.equation.context import SolverContext
 
 
@@ -82,4 +85,9 @@ class FlowModule(IPhysicsModule):
         self, context: SolverContext
     ) -> tuple[ICoupledStage, ...]:
         # Momentum and pressure are the algorithm, not a coupled stage.
+        return ()
+
+    @override
+    def body_forces(self, context: SolverContext) -> tuple[IBodyForce, ...]:
+        # Momentum and pressure carry no body force of their own.
         return ()

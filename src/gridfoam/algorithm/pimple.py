@@ -20,6 +20,7 @@ from gridfoam.algorithm.coupling.corrector import (
     PressureOptions,
 )
 from gridfoam.algorithm.coupling.interfaces import (
+    IBodyForce,
     ICoupledStage,
     ITimeArchive,
     TurbulencePolicy,
@@ -38,7 +39,6 @@ from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.config import (
-    BoussinesqConfig,
     PIMPLEAlgorithm,
     TurbulenceConfig,
 )
@@ -79,8 +79,8 @@ class Pimple(IFlowAlgorithm):
         config: PIMPLEAlgorithm,
         *,
         turbulence_model: TurbulenceConfig | None = None,
-        heat: BoussinesqConfig | None = None,
-        coupled: Sequence[ICoupledStage] | None = None,
+        body_forces: Sequence[IBodyForce] = (),
+        coupled: Sequence[ICoupledStage] = (),
     ) -> Pimple:
         """Build the default PIMPLE stages from case settings.
 
@@ -92,11 +92,12 @@ class Pimple(IFlowAlgorithm):
             Outer and pressure correctors, relaxation and residual control.
         turbulence_model : TurbulenceConfig, optional
             Turbulence model corrected after the pressure solve.
-        heat : BoussinesqConfig, optional
-            Buoyancy settings of momentum and pressure.
+        body_forces : sequence of IBodyForce, optional
+            Forces of the momentum predictor and the pressure corrector,
+            such as buoyancy.
         coupled : sequence of ICoupledStage, optional
-            Stages solved before the pressure equation. Omitted, ``heat``
-            selects the Boussinesq temperature stage.
+            Stages solved before the pressure equation, such as
+            temperature.
 
         Returns
         -------
@@ -104,7 +105,10 @@ class Pimple(IFlowAlgorithm):
             Algorithm with the default stages.
         """
         pressure = PressureCorrector(
-            context, config, PressureOptions.for_pimple(config), heat=heat
+            context,
+            config,
+            PressureOptions.for_pimple(config),
+            body_forces=body_forces,
         )
         iteration = coupling_iteration(
             context,
@@ -116,7 +120,7 @@ class Pimple(IFlowAlgorithm):
                 if config.turb_on_final_iter_only
                 else TurbulencePolicy.EVERY_ITERATION
             ),
-            heat=heat,
+            body_forces=body_forces,
             coupled=coupled,
         )
         archive = OldTimeArchive(

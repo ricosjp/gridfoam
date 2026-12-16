@@ -4,17 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from gridfoam.algorithm.coupling.interfaces import ICoupledStage
+from gridfoam.algorithm.coupling.interfaces import IBodyForce, ICoupledStage
 from gridfoam.algorithm.interfaces import IFlowAlgorithm
 from gridfoam.algorithm.pimple import Pimple
 from gridfoam.algorithm.piso import Piso
 from gridfoam.algorithm.simple import Simple
 from gridfoam.equation.context import SolverContext
-from gridfoam.meta.config import (
-    BoussinesqConfig,
-    FvSolutionConfig,
-    TurbulenceConfig,
-)
+from gridfoam.meta.config import FvSolutionConfig, TurbulenceConfig
 
 
 def make_flow_algorithm(
@@ -22,8 +18,8 @@ def make_flow_algorithm(
     config: FvSolutionConfig,
     *,
     turbulence_model: TurbulenceConfig | None = None,
-    heat: BoussinesqConfig | None = None,
-    coupled: Sequence[ICoupledStage] | None = None,
+    body_forces: Sequence[IBodyForce] = (),
+    coupled: Sequence[ICoupledStage] = (),
 ) -> IFlowAlgorithm:
     """Build the one coupling algorithm selected in ``fvSolution``.
 
@@ -38,11 +34,11 @@ def make_flow_algorithm(
         Exactly one of ``SIMPLE``, ``PISO`` or ``PIMPLE``.
     turbulence_model : TurbulenceConfig, optional
         Model corrected after the pressure solve.
-    heat : BoussinesqConfig, optional
-        Buoyancy settings.
+    body_forces : sequence of IBodyForce, optional
+        Forces of the momentum predictor and the pressure corrector,
+        such as buoyancy.
     coupled : sequence of ICoupledStage, optional
-        Stages solved before the pressure equation; omitted, ``heat``
-        selects the Boussinesq temperature stage.
+        Stages solved before the pressure equation, such as temperature.
 
     Returns
     -------
@@ -59,7 +55,7 @@ def make_flow_algorithm(
             context,
             config.SIMPLE,
             turbulence_model=turbulence_model,
-            heat=heat,
+            body_forces=body_forces,
             coupled=coupled,
         )
     if config.PISO is not None:
@@ -67,7 +63,7 @@ def make_flow_algorithm(
             context,
             config.PISO,
             turbulence_model=turbulence_model,
-            heat=heat,
+            body_forces=body_forces,
             coupled=coupled,
         )
     if config.PIMPLE is not None:
@@ -75,7 +71,7 @@ def make_flow_algorithm(
             context,
             config.PIMPLE,
             turbulence_model=turbulence_model,
-            heat=heat,
+            body_forces=body_forces,
             coupled=coupled,
         )
     raise ValueError("fvSolution requires one of SIMPLE, PISO or PIMPLE")

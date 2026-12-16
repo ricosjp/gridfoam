@@ -21,7 +21,10 @@ from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.runner.state import CaseState
 
 if TYPE_CHECKING:
-    from gridfoam.algorithm.coupling.interfaces import ICoupledStage
+    from gridfoam.algorithm.coupling.interfaces import (
+        IBodyForce,
+        ICoupledStage,
+    )
     from gridfoam.equation.context import SolverContext
     from gridfoam.meta.field_names import FieldName
 
@@ -184,4 +187,22 @@ class IPhysicsModule(ABC):
         -------
         tuple of ICoupledStage
             Stages in solve order.
+        """
+
+    @abstractmethod
+    def body_forces(self, context: SolverContext) -> tuple[IBodyForce, ...]:
+        """Body forces the module's fields exert on momentum.
+
+        The forces of all modules add up.
+
+        Parameters
+        ----------
+        context : SolverContext
+            Discretization, solvers and term weights of the case.
+
+        Returns
+        -------
+        tuple of IBodyForce
+            Forces added in the predictor and the pressure corrector, such
+            as buoyancy; empty when the module exerts none.
         """
