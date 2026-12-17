@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import final, override
 
@@ -60,11 +60,13 @@ def _with_potential(config: GridfoamConfig) -> GridfoamConfig:
     return config.model_copy(update={"simulator": simulator})
 
 
-def _fresh_case(config: GridfoamConfig) -> Simulation:
+def _fresh_case(
+    config: GridfoamConfig, modules: Sequence[IPhysicsModule] = ()
+) -> Simulation:
     """Case whose models have not been assembled yet."""
     mesh = CaseMesh.from_config(config)
     fields = create_fields(mesh.grid, config.simulator.conditions)
-    return Simulation.create(config, mesh, fields)
+    return Simulation.create(config, mesh, fields, modules=modules)
 
 
 def _perturb_velocity(case: Simulation) -> None:
@@ -79,8 +81,52 @@ def _perturb_velocity(case: Simulation) -> None:
     )
 
 
+def _with_radiation_solver(config: GridfoamConfig) -> GridfoamConfig:
+    """Copy of ``config`` with a linear solver for ``G``."""
+    solution = config.simulator.fv_solution
+    solvers = {**solution.solvers, INCIDENT_RADIATION: solution.solvers["T"]}
+    solution = solution.model_copy(update={"solvers": solvers})
+    simulator = config.simulator.model_copy(update={"fv_solution": solution})
+    return config.model_copy(update={"simulator": simulator})
+
+
+@final
+class _Buoyant(IPhysicsModule):
+    """Module that only declares a second Boussinesq body force."""
+
+    def __init__(self, heat: BoussinesqConfig) -> None:
+        self.heat = heat
+
+    @override
+    def fields(self) -> Mapping[FieldName, FieldRequirement]:
+        return {}
+
+    @override
+    def memory_fields(self) -> tuple[FieldName, ...]:
+        return ()
+
+    @override
+    def reported_fields(self) -> tuple[FieldName, ...]:
+        return ()
+
+    @override
+    def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+        return state
+
+    @override
+    def coupled_stages(
+        self, context: SolverContext
+    ) -> tuple[ICoupledStage, ...]:
+        return ()
+
+    @override
+    def body_forces(self, context: SolverContext) -> tuple[IBodyForce, ...]:
+        return (BoussinesqBuoyancy(context, self.heat),)
+
+
 class TestNumerics:
-    """Flux, algorithm and turbulence state are built from the fields."""
+    """Flux, algorithm and turbulence state are built from the fields, and
+    heat reaches the flow algorithm through the physics modules."""
 
     def test_uniform_start_gives_solenoidal_flux_and_models(
         self, tmp_path: Path
@@ -143,44 +189,6 @@ class TestNumerics:
         torch.testing.assert_close(case.fields[VELOCITY].data, start)
         assert VELOCITY_POTENTIAL not in case.fields
 
-
-@final
-class _Buoyant(IPhysicsModule):
-    """Module that only declares a second Boussinesq body force."""
-
-    def __init__(self, heat: BoussinesqConfig) -> None:
-        self.heat = heat
-
-    @override
-    def fields(self) -> Mapping[FieldName, FieldRequirement]:
-        return {}
-
-    @override
-    def memory_fields(self) -> tuple[FieldName, ...]:
-        return ()
-
-    @override
-    def reported_fields(self) -> tuple[FieldName, ...]:
-        return ()
-
-    @override
-    def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
-        return state
-
-    @override
-    def coupled_stages(
-        self, context: SolverContext
-    ) -> tuple[ICoupledStage, ...]:
-        return ()
-
-    @override
-    def body_forces(self, context: SolverContext) -> tuple[IBodyForce, ...]:
-        return (BoussinesqBuoyancy(context, self.heat),)
-
-
-class TestHeatAssembly:
-    """Heat reaches the flow algorithm only through ``HeatModule``."""
-
     @pytest.mark.parametrize(
         ("properties", "radiation"),
         [({}, False), ({"radiation": {"model": "P1"}}, True)],
@@ -212,12 +220,7 @@ class TestHeatAssembly:
         config = load_asset("heat/simple_boussinesq.yaml")
         heat = config.simulator.flow_properties.boussinesq
         assert heat is not None
-        mesh = CaseMesh.from_config(config)
-        fields = create_fields(mesh.grid, config.simulator.conditions)
-        case = Simulation.create(
-            config, mesh, fields, modules=(_Buoyant(heat),)
-        )
-        case = start_models(case)
+        case = start_models(_fresh_case(config, (_Buoyant(heat),)))
         assert isinstance(case.algorithm, Simple)
         iteration = case.algorithm.iteration
         assert isinstance(iteration.predictor, MomentumPredictor)
@@ -226,12 +229,3 @@ class TestHeatAssembly:
         assert len(forces) == 2
         assert all(isinstance(f, BoussinesqBuoyancy) for f in forces)
         assert iteration.pressure.body_forces == forces
-
-
-def _with_radiation_solver(config: GridfoamConfig) -> GridfoamConfig:
-    """Copy of ``config`` with a linear solver for ``G``."""
-    solution = config.simulator.fv_solution
-    solvers = {**solution.solvers, INCIDENT_RADIATION: solution.solvers["T"]}
-    solution = solution.model_copy(update={"solvers": solvers})
-    simulator = config.simulator.model_copy(update={"fv_solution": solution})
-    return config.model_copy(update={"simulator": simulator})
