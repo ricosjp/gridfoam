@@ -20,7 +20,10 @@ ASSETS = Path(__file__).parents[2] / "assets"
 
 
 def load_asset(path: str, **properties: object) -> GridfoamConfig:
-    """Validate a bundled case, optionally with extra physical properties.
+    """Validate a bundled case on the CPU, with extra physical properties.
+
+    The asset's own device, which may be ``cuda``, is replaced by ``cpu``
+    so the case runs where the CPU test suite does.
 
     Parameters
     ----------
@@ -36,6 +39,7 @@ def load_asset(path: str, **properties: object) -> GridfoamConfig:
         The validated case.
     """
     data = yaml.safe_load((ASSETS / path).read_text())
+    data["simulator"]["device"] = "cpu"
     data["simulator"]["properties"].update(properties)
     return GridfoamConfig.model_validate(data)
 

@@ -17,7 +17,11 @@ from gridfoam.algorithm.coupling.corrector import (
     PressureCorrector,
     PressureOptions,
 )
-from gridfoam.algorithm.coupling.interfaces import ICoupledStage, ITimeArchive
+from gridfoam.algorithm.coupling.interfaces import (
+    IBodyForce,
+    ICoupledStage,
+    ITimeArchive,
+)
 from gridfoam.algorithm.coupling.iteration import (
     CouplingIteration,
     coupling_iteration,
@@ -31,7 +35,6 @@ from gridfoam.algorithm.result import AlgorithmResult
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.meta.config import (
-    BoussinesqConfig,
     PISOAlgorithm,
     TurbulenceConfig,
 )
@@ -65,8 +68,8 @@ class Piso(IFlowAlgorithm):
         config: PISOAlgorithm,
         *,
         turbulence_model: TurbulenceConfig | None = None,
-        heat: BoussinesqConfig | None = None,
-        coupled: Sequence[ICoupledStage] | None = None,
+        body_forces: Sequence[IBodyForce] = (),
+        coupled: Sequence[ICoupledStage] = (),
     ) -> Piso:
         """Build the default PISO stages from case settings.
 
@@ -78,11 +81,12 @@ class Piso(IFlowAlgorithm):
             Pressure correctors, momentum predictor and the reference pressure.
         turbulence_model : TurbulenceConfig, optional
             Turbulence model corrected after the pressure solve.
-        heat : BoussinesqConfig, optional
-            Buoyancy settings of momentum and pressure.
+        body_forces : sequence of IBodyForce, optional
+            Forces of the momentum predictor and the pressure corrector,
+            such as buoyancy.
         coupled : sequence of ICoupledStage, optional
-            Stages solved before the pressure equation. Omitted, ``heat``
-            selects the Boussinesq temperature stage.
+            Stages solved before the pressure equation, such as
+            temperature.
 
         Returns
         -------
@@ -90,14 +94,17 @@ class Piso(IFlowAlgorithm):
             Algorithm with the default stages.
         """
         pressure = PressureCorrector(
-            context, config, PressureOptions.for_piso(config), heat=heat
+            context,
+            config,
+            PressureOptions.for_piso(config),
+            body_forces=body_forces,
         )
         iteration = coupling_iteration(
             context,
             pressure,
             momentum_predictor=config.momentum_predictor,
             turbulence=make_turbulence_model(context, turbulence_model),
-            heat=heat,
+            body_forces=body_forces,
             coupled=coupled,
         )
         archive = OldTimeArchive(

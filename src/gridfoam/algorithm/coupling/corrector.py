@@ -9,6 +9,7 @@ the pressure stage of :mod:`gridfoam.algorithm.coupling.interfaces`.
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 from typing import final, override
@@ -17,7 +18,10 @@ import torch
 from jaxtyping import Float
 from torch import Tensor
 
-from gridfoam.algorithm.coupling.interfaces import IPressureCorrector
+from gridfoam.algorithm.coupling.interfaces import (
+    IBodyForce,
+    IPressureCorrector,
+)
 from gridfoam.algorithm.result import FlowStep
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.algorithm.support.hby_a import constrain_hby_a
@@ -38,29 +42,23 @@ from gridfoam.fv.operators.ddt import DdtCorrMemory
 from gridfoam.fv.operators.div import gauss_div
 from gridfoam.fv.operators.flux import flux
 from gridfoam.fv.operators.laplacian import boundary_flux
-from gridfoam.fv.operators.reconstruct import reconstruct
 from gridfoam.linalg.performance import SolveRecord, SolveRecords
 from gridfoam.linalg.solve import solve
 from gridfoam.meta.config import (
-    BoussinesqConfig,
     PIMPLEAlgorithm,
     PISOAlgorithm,
     RelaxationFactorsConfig,
     SIMPLEAlgorithm,
 )
-from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import (
     PHI,
     PHI_HBY_A,
     PRESSURE,
     RATU,
     RAU,
-    TEMPERATURE,
     VELOCITY,
     FieldName,
 )
-from gridfoam.meta.term_names import buoyancy_name
-from gridfoam.physics.heat.buoyancy import hydrostatic_flux, pressure_flux
 from gridfoam.utils.broadcast import broadcast_to
 from gridfoam.utils.dimensions import assert_compatible, dimTime
 
@@ -178,11 +176,12 @@ class _PredictedFlux:
     hby_a : Tensor
         ``HbyA`` per cell, SIMPLEC-adjusted when enabled.
     phi_hby_a : FaceField
-        Its flux with ``ddtCorr``, ``adjustPhi`` and buoyancy applied.
+        Its flux with ``ddtCorr``, ``adjustPhi`` and body forces applied.
     r_at_u : CellField
         Pressure diffusivity, ``rAU`` or SIMPLEC ``rAtU``.
     body_force : Tensor or None
-        Reconstructed buoyancy, added back to the corrected velocity.
+        Sum of the reconstructed body forces, added back to the corrected
+        velocity; ``None`` without forces.
     """
 
     hby_a: Float[Tensor, "C 3"]
@@ -210,8 +209,8 @@ class PressureCorrector(IPressureCorrector):
         Non-orthogonal correctors and the pressure reference.
     options : PressureOptions
         Algorithm-specific pressure settings.
-    heat : BoussinesqConfig, optional
-        Buoyancy settings for the flux correction.
+    body_forces : sequence of IBodyForce, optional
+        Forces whose face form is added to ``phiHbyA``, such as buoyancy.
     """
 
     def __init__(
@@ -220,12 +219,12 @@ class PressureCorrector(IPressureCorrector):
         algorithm: SIMPLEAlgorithm | PISOAlgorithm | PIMPLEAlgorithm,
         options: PressureOptions,
         *,
-        heat: BoussinesqConfig | None = None,
+        body_forces: Sequence[IBodyForce] = (),
     ) -> None:
         self.context = context
         self.algorithm = algorithm
         self.options = options
-        self.heat = heat
+        self.body_forces = tuple(body_forces)
 
     @override
     def correct(
@@ -248,13 +247,12 @@ class PressureCorrector(IPressureCorrector):
             )
             if factor is not None and factor != 1.0:
                 pressure = pressure.store_prev_iter()
-        temperature = state.fields.get(TEMPERATURE)
         level = state.time_level(time)
         records: list[SolveRecord] = []
         # U and phi change on each pass. The momentum matrix stays frozen.
         for corrector in range(options.n_correctors):
             predicted = self._predict_flux(
-                velocity, pressure, phi, matrix, temperature, level
+                state, velocity, pressure, phi, matrix, level
             )
             pressure, phi, solves = self._solve_pressure(
                 velocity,
@@ -273,17 +271,17 @@ class PressureCorrector(IPressureCorrector):
 
     def _predict_flux(
         self,
+        state: CouplingState,
         velocity: CellField,
         pressure: CellField,
         phi: FaceField,
         matrix: FvMatrix,
-        temperature: CellField | None,
         time: TimeLevel,
     ) -> _PredictedFlux:
         """``rAU``, ``HbyA`` and ``phiHbyA`` with every flux correction.
 
         Order follows OpenFOAM: ``constrainHbyA``, ``ddtCorr``,
-        ``adjustPhi``, SIMPLEC, then the buoyancy flux.
+        ``adjustPhi``, SIMPLEC, then the body-force fluxes.
         """
         context, options = self.context, self.options
         r_au = _reciprocal_field(pressure, 1.0 / matrix.A(), RAU)
@@ -320,15 +318,14 @@ class PressureCorrector(IPressureCorrector):
                 floor=options.consistency is Consistency.FLOORED_SIMPLEC,
             )
         body_force = None
-        body = _buoyancy_flux(
-            phi_hby_a,
-            r_at_u,
-            temperature,
-            self.heat,
-            context,
-        )
-        if body is not None:
-            phi_hby_a, body_force = body
+        for force in self.body_forces:
+            body = force.flux(state, r_at_u)
+            if body is None:
+                continue
+            phi_hby_a = phi_hby_a + body.flux
+            body_force = (
+                body.force if body_force is None else body_force + body.force
+            )
         return _PredictedFlux(hby_data, phi_hby_a, r_at_u, body_force)
 
     def _solve_pressure(
@@ -409,7 +406,7 @@ class PressureCorrector(IPressureCorrector):
         phi: FaceField,
         predicted: _PredictedFlux,
     ) -> CellField:
-        """``U = HbyA - rAtU grad(p) + rAtU buoyancy``, patches corrected."""
+        """``U = HbyA - rAtU grad(p) + rAtU f``, patches corrected."""
         r_at_u = predicted.r_at_u.data
         gradient = self.context.scheme.fvc.grad(pressure)
         updated = predicted.hby_a - broadcast_to(r_at_u, gradient) * gradient
@@ -500,26 +497,6 @@ def _add_ddt_corr(
     face = interpolate(r_au)
     weighted = face * corr
     return phi_hby_a + weighted
-
-
-def _buoyancy_flux(
-    phi_hby_a: FaceField,
-    r_at_u: CellField,
-    temperature: CellField | None,
-    heat: BoussinesqConfig | None,
-    context: SolverContext,
-) -> tuple[FaceField, Float[Tensor, "C 3"]] | None:
-    """``phiHbyA += phig`` and the reconstructed buoyancy force."""
-    if heat is None or temperature is None:
-        return None
-    scheme = context.scheme
-    hydrostatic = hydrostatic_flux(temperature, heat, scheme)
-    weight = context.operators.get((EquationName.MOMENTUM, buoyancy_name()))
-    if weight is not None:
-        hydrostatic = hydrostatic.map(lambda block: block * weight)
-    face = scheme.fvc.interpolate(r_at_u)
-    added = pressure_flux(face, hydrostatic)
-    return phi_hby_a + added, reconstruct(hydrostatic)
 
 
 def _reciprocal_field(

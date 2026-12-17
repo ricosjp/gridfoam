@@ -1,25 +1,41 @@
-"""Temperature and radiation solved within a pressure–velocity step.
+"""Boussinesq heat within a pressure–velocity step.
 
-:class:`BoussinesqEnergy` is the heat stage of
-:mod:`gridfoam.algorithm.coupling.interfaces`. It reads and writes its
-fields in ``CouplingState.fields`` (``T``, ``rhok``, ``alphat``, ``G``)
-and ``fluxes`` (``qr``).
+Heat enters the coupling through two objects of
+:mod:`gridfoam.algorithm.coupling.interfaces`, both built by the heat
+physics module:
+
+* :class:`BoussinesqEnergy`, the coupled stage solving temperature and
+  optional radiation. It reads and writes its fields in
+  ``CouplingState.fields`` (``T``, ``rhok``, ``alphat``, ``G``) and
+  ``fluxes`` (``qr``).
+* :class:`BoussinesqBuoyancy`, the body force that temperature exerts in
+  the momentum predictor and the pressure corrector, written in the
+  hydrostatic form ``-ghf snGrad(rhok)`` that OpenFOAM uses for ``phig``.
 """
 
 from __future__ import annotations
 
 from typing import final, override
 
-from gridfoam.algorithm.coupling.interfaces import ICoupledStage
+from jaxtyping import Float
+from torch import Tensor
+
+from gridfoam.algorithm.coupling.interfaces import (
+    BodyForceFlux,
+    IBodyForce,
+    ICoupledStage,
+)
 from gridfoam.algorithm.result import StageResult
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.operators.ddt import old_time_levels
+from gridfoam.fv.operators.reconstruct import reconstruct
 from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.config import BoussinesqConfig
 from gridfoam.meta.config.property import RadiationConfig
+from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import (
     ALPHA_T,
     INCIDENT_RADIATION,
@@ -29,7 +45,13 @@ from gridfoam.meta.field_names import (
     FieldName,
     K,
 )
-from gridfoam.physics.heat.buoyancy import density_ratio
+from gridfoam.meta.term_names import buoyancy_name
+from gridfoam.physics.heat.buoyancy import (
+    buoyancy_source,
+    density_ratio,
+    hydrostatic_flux,
+    pressure_flux,
+)
 from gridfoam.physics.heat.radiation import (
     RadiationState,
     correct_radiation,
@@ -156,3 +178,55 @@ class BoussinesqEnergy(ICoupledStage):
         if qr is None:
             return fresh
         return RadiationState(fresh.config, fresh.G, qr)
+
+
+@final
+class BoussinesqBuoyancy(IBodyForce):
+    """Boussinesq buoyancy ``(1 - beta (T - TRef)) g``, a body force.
+
+    The force acts only when the state holds ``T``. The operator weight
+    ``(momentum, buoyancy)``, when set, scales it in the predictor and the
+    corrector alike.
+
+    Parameters
+    ----------
+    context : SolverContext
+        Discretization and term weights.
+    heat : BoussinesqConfig
+        Gravity, expansion coefficient and reference height.
+    """
+
+    def __init__(self, context: SolverContext, heat: BoussinesqConfig) -> None:
+        self.context = context
+        self.heat = heat
+
+    @override
+    def momentum_source(
+        self, state: CouplingState
+    ) -> Float[Tensor, "C 3"] | None:
+        temperature = state.fields.get(TEMPERATURE)
+        if temperature is None:
+            return None
+        force = buoyancy_source(temperature, self.heat, self.context.scheme)
+        weight = self._weight()
+        return force if weight is None else weight * force
+
+    @override
+    def flux(
+        self, state: CouplingState, r_at_u: CellField
+    ) -> BodyForceFlux | None:
+        temperature = state.fields.get(TEMPERATURE)
+        if temperature is None:
+            return None
+        scheme = self.context.scheme
+        hydrostatic = hydrostatic_flux(temperature, self.heat, scheme)
+        weight = self._weight()
+        if weight is not None:
+            hydrostatic = hydrostatic.map(lambda block: block * weight)
+        phig = pressure_flux(scheme.fvc.interpolate(r_at_u), hydrostatic)
+        return BodyForceFlux(phig, reconstruct(hydrostatic))
+
+    def _weight(self) -> Tensor | None:
+        return self.context.operators.get(
+            (EquationName.MOMENTUM, buoyancy_name())
+        )

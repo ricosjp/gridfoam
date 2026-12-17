@@ -14,7 +14,6 @@ import pytest
 import torch
 from pydantic import TypeAdapter
 from tests.helpers.term_weights import assert_weights_partition, unit_weights
-from torch import Tensor
 
 from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.conditions.wall import (
@@ -24,6 +23,7 @@ from gridfoam.boundary.conditions.wall import (
 )
 from gridfoam.core.fields import CellField
 from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
+from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.solver_provider import SolverProvider
@@ -146,9 +146,6 @@ def _balance_equation(
     schemes: FvDiscretization,
     solution: SolverProvider,
     field: CellField,
-    *,
-    floor: float,
-    fixed: tuple[Tensor, Tensor] | None = None,
 ) -> TurbulenceTransportEquation:
     """``2 k = 3`` with no flux and no diffusion."""
     return TurbulenceTransportEquation(
@@ -157,9 +154,7 @@ def _balance_equation(
         flow.phi(),
         extrapolated(field, torch.zeros_like(field.data), DK_EFF),
         _Balance(),
-        floor=floor,
         boundary=InletOutletBoundary(flow.phi()),
-        fixed=fixed,
     )
 
 
@@ -241,7 +236,6 @@ class TestNumerics:
             flow.phi(),
             gamma,
             sources,
-            floor=0.0,
             boundary=InletOutletBoundary(flow.phi()),
         )
         assembled = equation.assemble(field)
@@ -253,7 +247,7 @@ class TestNumerics:
         [(0.0, 1.5), (2.0, 2.0)],
         ids=["above-floor", "raised-to-floor"],
     )
-    def test_solve_bounds_the_solution_and_corrects_its_boundary(
+    def test_weighted_solve_bounds_the_solution_and_corrects_its_boundary(
         self,
         flow: ShearFlow,
         schemes: FvDiscretization,
@@ -262,19 +256,20 @@ class TestNumerics:
         expected: float,
     ) -> None:
         field = flow.scalar("k", 1.0, dimTurbulentKineticEnergy)
-        equation = _balance_equation(
-            flow, schemes, solution, field, floor=floor
+        equation = _balance_equation(flow, schemes, solution, field)
+        result = WeightedEquation(equation).solve(
+            field, solution, SolvePass(), TimeLevel(), floor=floor
         )
-        solved, record = equation.solve(field, SolvePass(), TimeLevel())
+        solved = result.field
         torch.testing.assert_close(
             solved.data, torch.full_like(solved.data, expected)
         )
-        assert record.name == K
-        assert record.performance.converged
+        assert solved.name == K
+        assert result.performance.converged
         assert solved.boundary is not None
         assert solved.boundary.values is not None
 
-    def test_solve_imposes_the_fixed_cells(
+    def test_weighted_solve_imposes_the_fixed_cells(
         self,
         flow: ShearFlow,
         schemes: FvDiscretization,
@@ -283,10 +278,19 @@ class TestNumerics:
         field = flow.scalar("k", 1.0, dimTurbulentKineticEnergy)
         cells = torch.tensor([0, 7])
         values = torch.tensor([7.0, 9.0], dtype=torch.float64)
-        equation = _balance_equation(
-            flow, schemes, solution, field, floor=0.0, fixed=(cells, values)
+        equation = _balance_equation(flow, schemes, solution, field)
+        solved = (
+            WeightedEquation(equation)
+            .solve(
+                field,
+                solution,
+                SolvePass(),
+                TimeLevel(),
+                fixed=(cells, values),
+                floor=0.0,
+            )
+            .field
         )
-        solved, _ = equation.solve(field, SolvePass(), TimeLevel())
         expected = torch.full_like(solved.data, 1.5).index_put((cells,), values)
         torch.testing.assert_close(solved.data, expected)
 

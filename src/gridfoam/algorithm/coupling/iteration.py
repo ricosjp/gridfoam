@@ -12,8 +12,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from gridfoam.algorithm.coupling.energy import BoussinesqEnergy
 from gridfoam.algorithm.coupling.interfaces import (
+    IBodyForce,
     ICoupledStage,
     IMomentumPredictor,
     IPressureCorrector,
@@ -27,8 +27,7 @@ from gridfoam.algorithm.interfaces import IAfterPressureCorrection
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.linalg.performance import SolveRecords
-from gridfoam.meta.config import BoussinesqConfig, TurbulenceConfig
-from gridfoam.meta.config.property import RadiationConfig
+from gridfoam.meta.config import TurbulenceConfig
 from gridfoam.physics.turbulence.factory import make_turbulence
 from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
 
@@ -192,8 +191,8 @@ def coupling_iteration(
     momentum_predictor: bool,
     turbulence: ITurbulenceModel | None = None,
     turbulence_policy: TurbulencePolicy = TurbulencePolicy.EVERY_ITERATION,
-    heat: BoussinesqConfig | None = None,
-    coupled: Sequence[ICoupledStage] | None = None,
+    body_forces: Sequence[IBodyForce] = (),
+    coupled: Sequence[ICoupledStage] = (),
 ) -> CouplingIteration:
     """Build the default predictor and coupled stages around ``pressure``.
 
@@ -210,22 +209,20 @@ def coupling_iteration(
         Model corrected after pressure.
     turbulence_policy : TurbulencePolicy, optional
         Whether turbulence runs on every or only the final iteration.
-    heat : BoussinesqConfig, optional
-        Buoyancy settings of the momentum predictor.
+    body_forces : sequence of IBodyForce, optional
+        Forces of the momentum predictor; give ``pressure`` the same
+        ones.
     coupled : sequence of ICoupledStage, optional
-        Stages solved before the pressure equation. Omitted, ``heat``
-        selects one :class:`BoussinesqEnergy` without radiation and its
-        absence selects none.
+        Stages solved before the pressure equation, such as
+        :class:`~gridfoam.algorithm.coupling.energy.BoussinesqEnergy`.
 
     Returns
     -------
     CouplingIteration
         Stages in the fixed coupling order.
     """
-    if coupled is None:
-        coupled = default_coupled_stages(context, heat)
     return CouplingIteration(
-        predictor=MomentumPredictor(context, heat=heat)
+        predictor=MomentumPredictor(context, body_forces=body_forces)
         if momentum_predictor
         else MomentumAssembler(context),
         pressure=pressure,
@@ -233,33 +230,6 @@ def coupling_iteration(
         turbulence=turbulence,
         turbulence_policy=turbulence_policy,
     )
-
-
-def default_coupled_stages(
-    context: SolverContext,
-    heat: BoussinesqConfig | None,
-    *,
-    radiation: RadiationConfig | None = None,
-) -> tuple[ICoupledStage, ...]:
-    """Coupled stages selected by the case's physical properties.
-
-    Parameters
-    ----------
-    context : SolverContext
-        Discretization, solvers and term weights.
-    heat : BoussinesqConfig or None
-        Boussinesq settings; ``None`` means isothermal flow.
-    radiation : RadiationConfig, optional
-        P1 radiation solved after temperature.
-
-    Returns
-    -------
-    tuple of ICoupledStage
-        ``BoussinesqEnergy`` for a heated case, else empty.
-    """
-    if heat is None:
-        return ()
-    return (BoussinesqEnergy(context, heat, radiation=radiation),)
 
 
 def make_turbulence_model(

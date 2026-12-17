@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import final, override
 
-import torch
 from jaxtyping import Float
 from phlower_tensor import PhlowerDimensionTensor
 from torch import Tensor
@@ -15,14 +14,12 @@ from gridfoam.boundary.correct import (
     zero_gradient_field,
 )
 from gridfoam.core.fields import CellField, FaceField
-from gridfoam.core.grid.interfaces import IGrid
-from gridfoam.fv.interpolate.weights import linear_face_values
+from gridfoam.equation.solve import bound
 from gridfoam.meta.field_names import (
     FieldName,
 )
 from gridfoam.physics.turbulence.interfaces import IFieldBoundary
 from gridfoam.utils.dimensions import dimViscosity
-from gridfoam.utils.safe import small_like
 
 
 @final
@@ -48,9 +45,7 @@ def clamp_and_correct(
 ) -> CellField:
     """Bound the internal field from below, then correct its boundary.
 
-    As in OpenFOAM ``bound``, a nonpositive cell takes the face average of
-    the clamped field around it rather than the floor itself, so one
-    undershoot does not turn into a near-zero value.
+    See :func:`~gridfoam.equation.solve.bound` for the bounding rule.
 
     Parameters
     ----------
@@ -66,33 +61,7 @@ def clamp_and_correct(
     CellField
         Bounded field with its boundary corrected.
     """
-    limit = field.data.new_tensor(floor)
-    if floor > 0.0:
-        limit = torch.maximum(limit, small_like(field.data))
-    clamped = torch.clamp(field.data, min=limit)
-    average = torch.maximum(_face_average(field.grid, clamped), limit)
-    data = torch.where(field.data > 0, clamped, average)
-    return boundary.correct(field.with_data(data))
-
-
-def _face_average(grid: IGrid, values: Float[Tensor, " C"]) -> Tensor:
-    """Area-weighted mean of linearly interpolated internal-face values.
-
-    A cell without internal faces keeps its own value.
-    """
-    internal = grid.internal
-    owner, neighbour = internal.owner_s, internal.neighbour_s
-    face = linear_face_values(grid, values)
-    area = internal.mag_Sf_s
-    total = torch.zeros_like(values)
-    total = total.index_add(0, owner, area * face)
-    total = total.index_add(0, neighbour, area * face)
-    measure = torch.zeros_like(values)
-    measure = measure.index_add(0, owner, area)
-    measure = measure.index_add(0, neighbour, area)
-    has_faces = measure > 0
-    safe = torch.where(has_faces, measure, torch.ones_like(measure))
-    return torch.where(has_faces, total / safe, values)
+    return boundary.correct(bound(field, floor))
 
 
 def extrapolated(

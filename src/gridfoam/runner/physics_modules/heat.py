@@ -1,11 +1,19 @@
-"""Boussinesq temperature and P1 radiation as a physics module."""
+"""Boussinesq temperature and P1 radiation as a physics module.
+
+:class:`HeatModule` is the one place that turns the case's heat settings
+into flow-algorithm parts: the temperature stage and the buoyancy body
+force.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, final, override
 
-from gridfoam.algorithm.coupling.energy import BoussinesqEnergy
+from gridfoam.algorithm.coupling.energy import (
+    BoussinesqBuoyancy,
+    BoussinesqEnergy,
+)
 from gridfoam.meta.enums import RadiationModelType
 from gridfoam.meta.field_names import (
     ALPHA_T,
@@ -36,7 +44,10 @@ from gridfoam.utils.dimensions import (
 )
 
 if TYPE_CHECKING:
-    from gridfoam.algorithm.coupling.interfaces import ICoupledStage
+    from gridfoam.algorithm.coupling.interfaces import (
+        IBodyForce,
+        ICoupledStage,
+    )
     from gridfoam.core.fields import CellField
     from gridfoam.equation.context import SolverContext
     from gridfoam.meta.config import BoussinesqConfig
@@ -125,3 +136,7 @@ class HeatModule(IPhysicsModule):
         self, context: SolverContext
     ) -> tuple[ICoupledStage, ...]:
         return (BoussinesqEnergy(context, self.heat, radiation=self.radiation),)
+
+    @override
+    def body_forces(self, context: SolverContext) -> tuple[IBodyForce, ...]:
+        return (BoussinesqBuoyancy(context, self.heat),)

@@ -3,7 +3,8 @@
 An :class:`~gridfoam.equation.interfaces.IEquation` only corrects its
 unknown and assembles named term matrices. :class:`WeightedEquation`
 holds one and the term weights, and performs the part every equation
-shares: weight and sum the terms, relax, impose fixed cells and solve.
+shares: weight and sum the terms, relax, impose fixed cells, solve and,
+when asked, bound the solution from below.
 """
 
 from __future__ import annotations
@@ -14,7 +15,12 @@ from gridfoam.core.fields.cell import CellField
 from gridfoam.equation.context import SolvePass, TimeLevel
 from gridfoam.equation.interfaces import IEquation
 from gridfoam.equation.result import EquationResult
-from gridfoam.equation.solve import solve_relaxed, weighted_sum
+from gridfoam.equation.solve import (
+    FixedCells,
+    bound,
+    solve_relaxed,
+    weighted_sum,
+)
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.meta.term_names import OperatorWeights
@@ -70,8 +76,15 @@ class WeightedEquation:
         solution: ISolverProvider,
         solve_pass: SolvePass = _DEFAULT_PASS,
         time: TimeLevel = _STEADY,
+        *,
+        fixed: FixedCells | None = None,
+        floor: float | None = None,
     ) -> EquationResult:
         """Assemble, weight, relax and solve the equation.
+
+        The order is: correct, assemble, weight, relax, impose the
+        boundary's fixed cells and ``fixed``, solve, :func:`bound` at
+        ``floor``, correct.
 
         Parameters
         ----------
@@ -84,6 +97,12 @@ class WeightedEquation:
         time : TimeLevel, optional
             Step width, local time steps and the history of
             ``field.name``. The default is steady.
+        fixed : FixedCells, optional
+            Further cells imposed after relaxation, such as wall-function
+            cells, including rows with a zero diagonal.
+        floor : float, optional
+            Lower bound of the solved internal values, as OpenFOAM
+            ``bound``; ``None`` leaves the solution unbounded.
 
         Returns
         -------
@@ -98,5 +117,8 @@ class WeightedEquation:
             field,
             solution,
             solve_pass,
+            fixed=fixed,
         )
+        if floor is not None:
+            solved = bound(solved, floor)
         return EquationResult(equation.correct(solved), performance, terms)

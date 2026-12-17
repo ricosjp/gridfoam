@@ -16,6 +16,8 @@ from typing import final, override
 
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
+from gridfoam.equation.weighted import WeightedEquation
+from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import DK_EFF, K
 from gridfoam.physics.turbulence._fields import (
@@ -151,30 +153,43 @@ class TwoEquationTransport(ITurbulenceModel):
         )
         k_gamma = extrapolated(k, nu + terms.k_diffusivity, DK_EFF)
         field, fixed = pin_wall_cells(field, walls)
-        field, field_record = TurbulenceTransportEquation(
+        second_equation = TurbulenceTransportEquation(
             second.equation,
             context,
             phi,
             field_gamma,
             terms.second_sources,
-            floor=second.floor,
             boundary=walls,
+        )
+        solved = WeightedEquation(second_equation, context.operators).solve(
+            field,
+            context.solution,
+            solve_pass,
+            time,
             fixed=fixed,
-        ).solve(field, solve_pass, time)
-        k, k_record = TurbulenceTransportEquation(
+            floor=second.floor,
+        )
+        field = solved.field
+        k_equation = TurbulenceTransportEquation(
             EquationName.TURBULENT_KINETIC_ENERGY,
             context,
             phi,
             k_gamma,
             second.k_sources(inputs, field),
-            floor=second.k_floor,
             boundary=k_boundary,
-        ).solve(k, solve_pass, time)
+        )
+        solved_k = WeightedEquation(k_equation, context.operators).solve(
+            k, context.solution, solve_pass, time, floor=second.k_floor
+        )
+        k = solved_k.field
         return self.updater.rebuild(
             state,
             velocity,
             phi,
             transported={K: k, name: field},
             gradient=grad_u,
-            records=(field_record, k_record),
+            records=(
+                SolveRecord(name, solved.performance),
+                SolveRecord(K, solved_k.performance),
+            ),
         )
