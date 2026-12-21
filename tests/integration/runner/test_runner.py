@@ -12,6 +12,8 @@ from typing import Any
 import pytest
 from tests.helpers.cases import build_flow_case
 
+from gridfoam.meta.config import GridfoamConfig
+from gridfoam.meta.field_names import VELOCITY
 from gridfoam.runner.runner import Runner
 
 
@@ -92,7 +94,30 @@ class TestNumerics:
 
 
 class TestErrorHandling:
-    """Output that already exists is protected before any mesh is built."""
+    """Run failures include step context and protect existing output."""
+
+    @pytest.mark.parametrize("via_runner", [False, True])
+    def test_pressure_failure_notes_field_and_step_once(
+        self, tmp_path: Path, via_runner: bool
+    ) -> None:
+        config = build_flow_case(tmp_path, walls="noSlip")
+        data = config.model_dump(by_alias=True)
+        solution = data["simulator"]["fvSolution"]
+        solution["solvers"]["p"].update(maxIter=1, tolerance=1e-14)
+        solution["SIMPLE"]["nNonOrthogonalCorrectors"] = 1
+        runner = Runner.from_config(GridfoamConfig.model_validate(data))
+        case = runner.prepare()
+        case.fields[VELOCITY].data.requires_grad_(True)
+
+        with pytest.raises(RuntimeError, match="did not converge") as info:
+            if via_runner:
+                next(runner.iterate(case))
+            else:
+                case.step(1, 1.0, 1.0, 1.0)
+        assert info.value.__notes__ == [
+            "while solving p, corrector 1",
+            "at step 1, time 1, deltaT 1",
+        ]
 
     def test_rerun_without_overwrite_is_rejected(self, tmp_path: Path) -> None:
         config = build_flow_case(tmp_path, overwrite=False)

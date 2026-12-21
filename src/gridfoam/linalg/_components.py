@@ -17,7 +17,7 @@ from jaxtyping import Float
 from torch import Tensor
 
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.linalg.adjoint import attach_adjoint
+from gridfoam.linalg.adjoint import attach_adjoint, check_adjoint_solve
 from gridfoam.linalg.interfaces import ILinearSolver
 from gridfoam.linalg.ldu import LduSystem, scalar_source
 from gridfoam.linalg.performance import ScalarPerformance, SolverPerformance
@@ -45,8 +45,11 @@ def solve_components(
         Solves one scalar system. An adjoint backward calls the same
         solver on the transposed system.
     grad_mode : SolverGradMode, optional
-        ``adjoint`` attaches one transposed solve. ``unrolled`` records
-        ``solver.solve_system``.
+        ``adjoint`` attaches one transposed solve after verifying that
+        each differentiated forward component converged to its absolute
+        ``tolerance`` with finite values. ``unrolled`` records
+        ``solver.solve_system`` on Krylov solvers; the initial guess and
+        preconditioner factors remain detached in both modes.
 
     Returns
     -------
@@ -54,6 +57,16 @@ def solve_components(
         Solution, the same shape as ``matrix.source``.
     performance : SolverPerformance
         Residuals assembled across components.
+
+    Raises
+    ------
+    ValueError
+        ``psi`` does not match ``matrix.source.shape``.
+    RuntimeError
+        ``grad_mode`` is ``adjoint``, gradients are enabled for a
+        component, and its forward solve failed to converge to absolute
+        ``tolerance``, hit a singular pivot, or produced non-finite
+        values.
     """
     if psi is not None and psi.shape != matrix.source.shape:
         raise ValueError("psi and the matrix source must have the same shape")
@@ -75,6 +88,12 @@ def solve_components(
                         grad_mode,
                     )
                 if torch.is_grad_enabled() and _needs_grad(system, source):
+                    check_adjoint_solve(
+                        performance,
+                        solution,
+                        stage="forward",
+                        component=index,
+                    )
                     solution = attach_adjoint(
                         system, source, solution, matrix, solver
                     )

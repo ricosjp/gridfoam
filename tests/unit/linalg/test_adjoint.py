@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import final, override
+
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
@@ -12,11 +14,13 @@ from torch import Tensor
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.adjoint import attach_adjoint
+from gridfoam.linalg.interfaces import ILinearSolver
 from gridfoam.linalg.krylov import PBiCgStabSolver
 from gridfoam.linalg.ldu import LduSystem
+from gridfoam.linalg.performance import ScalarPerformance, SolverPerformance
 from gridfoam.linalg.preconditioner_factory import PreconditionerFactory
 from gridfoam.meta.config.fvsolution import KrylovSolverConfig
-from gridfoam.meta.enums import PreconditionerType, SolverType
+from gridfoam.meta.enums import PreconditionerType, SolverGradMode, SolverType
 
 
 def _dense(
@@ -119,6 +123,87 @@ class TestErrorHandling:
         system, _, _, _, source = _leaves(matrix)
         result = _forward(matrix, system, source, max_iter=1)
         with pytest.raises(RuntimeError, match="did not converge"):
+            result.sum().backward()
+
+    def test_rel_tol_truncated_transpose_solve_raises(self) -> None:
+        matrix = five_point_matrix(make_grid(), skew=0.3)
+        system, _, _, _, source = _leaves(matrix)
+        tight = _solver(200)
+        with torch.no_grad():
+            solution, _ = tight.solve_system(
+                system.without_grad(),
+                torch.zeros_like(source),
+                source.detach(),
+                matrix,
+            )
+        loose_config = KrylovSolverConfig.model_validate(
+            {
+                "solver": SolverType.PBICG_STAB,
+                "preconditioner": PreconditionerType.NONE,
+                "tolerance": 1e-13,
+                "relTol": 0.5,
+                "maxIter": 200,
+            }
+        )
+        loose = PBiCgStabSolver(
+            loose_config, preconditioner_factory=PreconditionerFactory()
+        )
+        result = attach_adjoint(system, source, solution, matrix, loose)
+        with pytest.raises(RuntimeError, match="stopped early on relTol"):
+            result.sum().backward()
+
+    @pytest.mark.parametrize(
+        ("record", "bad_value", "match"),
+        [
+            (
+                ScalarPerformance(1.0, 0.5, 1, converged=False, singular=True),
+                0.0,
+                "singular",
+            ),
+            (
+                ScalarPerformance(1.0, float("nan"), 1, converged=False),
+                0.0,
+                "non-finite",
+            ),
+            (
+                ScalarPerformance(1.0, 0.0, 1, converged=True),
+                float("inf"),
+                "non-finite",
+            ),
+        ],
+    )
+    def test_invalid_transpose_solve_raises(
+        self, record: ScalarPerformance, bad_value: float, match: str
+    ) -> None:
+        @final
+        class _StubSolver(ILinearSolver):
+            @override
+            def solve(
+                self,
+                matrix: FvMatrix,
+                psi: Tensor | None = None,
+                *,
+                grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
+            ) -> tuple[Tensor, SolverPerformance]:
+                raise AssertionError("not called")
+
+            @override
+            def solve_system(
+                self,
+                system: LduSystem,
+                psi: Tensor,
+                source: Tensor,
+                matrix: FvMatrix,
+                grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
+            ) -> tuple[Tensor, SolverPerformance]:
+                solution = torch.full_like(source, bad_value)
+                return solution, SolverPerformance.from_scalar("Stub", record)
+
+        matrix = five_point_matrix(make_grid())
+        system, _, _, _, source = _leaves(matrix)
+        solution = torch.zeros_like(source)
+        result = attach_adjoint(system, source, solution, matrix, _StubSolver())
+        with pytest.raises(RuntimeError, match=match):
             result.sum().backward()
 
     def test_second_derivatives_raise(self) -> None:

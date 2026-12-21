@@ -51,9 +51,13 @@ def solve(
         Initial guess, same shape as ``matrix.source``.  The guess is
         not differentiated.
     grad_mode : SolverGradMode, optional
-        ``adjoint`` differentiates with one transposed solve.
-        ``unrolled`` records a Krylov iteration.  GAMG, smoothSolver,
-        and PyAMG reject ``unrolled``.
+        ``adjoint`` differentiates with one transposed solve and requires
+        each differentiated component to converge to absolute
+        ``tolerance`` (set ``relTol: 0``) with finite values.
+        ``unrolled`` records a Krylov iteration to differentiate a
+        truncated solve; the initial guess ``psi`` and preconditioner
+        factors stay detached in both modes. GAMG, smoothSolver, and
+        PyAMG reject ``unrolled``.
 
     Returns
     -------

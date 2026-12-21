@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Sequence
 from typing import final, override
 
@@ -19,16 +18,13 @@ from gridfoam.algorithm.result import Prediction
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.core.fields import CellField, require_boundary
 from gridfoam.equation.context import SolvePass, SolverContext
-from gridfoam.equation.solve import find_relaxation_factor
+from gridfoam.equation.solve import find_relaxation_factor, solve_field
 from gridfoam.equation.weighted import WeightedEquation
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.performance import SolveRecord
-from gridfoam.linalg.solve import solve
 from gridfoam.meta.field_names import VELOCITY
 from gridfoam.physics.flow.momentum import MomentumEquation
 from gridfoam.utils.broadcast import broadcast_to
-
-logger = logging.getLogger(__name__)
 
 
 def _assemble_momentum(
@@ -129,14 +125,13 @@ class MomentumPredictor(IMomentumPredictor):
             boundary.fixed_cells, boundary.fixed_values
         )
         name = velocity.name or VELOCITY
-        logger.info("Solving for %s", name)
-        values, performance = solve(
+        values, performance = solve_field(
             predictor_matrix,
             context.solution.solver(name, final=solve_pass.final),
             velocity.data,
+            label=name,
             grad_mode=solve_pass.grad_mode,
         )
-        performance.log(name)
         velocity = equation.correct(velocity.with_data(values))
         return Prediction(
             velocity, momentum_matrix, (SolveRecord(name, performance),)

@@ -11,7 +11,6 @@ with the discrete ``fvm.laplacian`` operator in ``gridfoam.fv``.
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 
 from jaxtyping import Float
@@ -25,19 +24,17 @@ from gridfoam.core.fields import (
     FaceField,
     require_boundary,
 )
+from gridfoam.equation.solve import solve_field
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.operators.div import gauss_div
 from gridfoam.fv.operators.laplacian import boundary_flux
 from gridfoam.linalg.interfaces import ILinearSolver
 from gridfoam.linalg.performance import SolverPerformance
-from gridfoam.linalg.solve import solve
 from gridfoam.meta.config import SolverConfig
 from gridfoam.meta.enums import SolverGradMode
 from gridfoam.utils.broadcast import broadcast_to
 from gridfoam.utils.dimensions import assert_compatible
 from gridfoam.utils.safe import safe_positive_reciprocal
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -196,11 +193,9 @@ def solve_poisson(
         label = current.name or "psi"
         if last:
             label = f"{label}, corrector {correction + 1}"
-        logger.info("Solving for %s", label)
-        solution, performance = solve(
-            solve_matrix, solver, current.data, grad_mode=grad_mode
+        solution, performance = solve_field(
+            solve_matrix, solver, current.data, label=label, grad_mode=grad_mode
         )
-        performance.log(label)
         records.append(performance)
         if updated is not None and correction == last:
             diffused = boundary_flux(current, gamma, solution).with_single(

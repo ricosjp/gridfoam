@@ -134,7 +134,9 @@ class TestNumerics:
         record = SolverPerformance.combine(
             "PCG",
             [
-                ScalarPerformance(1.0, 1e-3, 4, converged=True),
+                ScalarPerformance(
+                    1.0, 1e-3, 4, converged=True, stopped_by_rel_tol=True
+                ),
                 ScalarPerformance(2.0, 1e-4, 7, converged=False),
                 ScalarPerformance(0.5, 1e-2, 2, converged=True, singular=True),
             ],
@@ -145,6 +147,7 @@ class TestNumerics:
         assert record.n_iterations == 7
         assert not record.converged
         assert record.singular
+        assert record.stopped_by_rel_tol
 
     def test_performance_from_scalar_holds_one_component(self) -> None:
         item = ScalarPerformance(1.0, 0.1, 3, converged=True)
@@ -210,7 +213,18 @@ class TestResidualMonitor:
         monitor = ResidualMonitor(2.0, 1e-12, 0.1)
         assert not monitor.update(0.3, 1).converged
         record = monitor.update(0.1, 2)
-        assert record == ScalarPerformance(2.0, 0.1, 2, True)
+        assert record == ScalarPerformance(
+            2.0, 0.1, 2, True, stopped_by_rel_tol=True
+        )
+
+    def test_update_meeting_absolute_tolerance_clears_rel_tol_flag(
+        self,
+    ) -> None:
+        monitor = ResidualMonitor(2.0, 1e-3, 0.1)
+        record = monitor.update(1e-4, 2)
+        assert record == ScalarPerformance(
+            2.0, 1e-4, 2, True, stopped_by_rel_tol=False
+        )
 
     def test_stops_only_after_min_iter(self) -> None:
         monitor = ResidualMonitor(1.0, 0.5, 0.0, min_iter=3)

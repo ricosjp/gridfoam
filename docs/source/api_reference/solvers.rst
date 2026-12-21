@@ -7,9 +7,12 @@ Linear solvers take an ``FvMatrix`` and return a solution tensor with residual
 and iteration records. ``SolverProvider`` selects a solver from ``fvSolution``
 by field name, including a ``Final`` entry when requested.
 
-The default differentiation mode uses an implicit adjoint. Krylov solvers
-also support ``grad_mode="unrolled"``; GAMG, smoothSolver, and PyAMG support
-the adjoint mode only.
+The default differentiation mode uses an implicit adjoint, which requires each
+differentiated forward and transposed solve to converge to its absolute
+``tolerance`` (set ``relTol: 0``) with finite values. Krylov solvers also
+support ``grad_mode="unrolled"`` to differentiate a truncated iteration; the
+initial guess and preconditioner factors stay detached in both modes. GAMG,
+smoothSolver, and PyAMG support the adjoint mode only.
 
 Solve a matrix
 --------------

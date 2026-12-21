@@ -205,6 +205,10 @@ Each component converges when its residual is below ``tolerance`` or below
 absolute criterion. ``maxIter`` limits the solve; reaching the limit without
 meeting a tolerance is reported as non-convergence.
 
+PCG, PBiCG and PBiCGStab continue until ``minIter`` even if a nonzero
+residual already meets a tolerance. A zero residual ends the iteration
+immediately, even at the initial guess, because no search direction remains.
+
 PyAMG measures the true residual after each V-cycle and reports the actual
 cycle count. An initial guess already within tolerance requires no cycles.
 The implicit-adjoint transpose solve uses the configured norm and tolerances
