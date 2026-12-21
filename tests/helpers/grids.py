@@ -96,6 +96,20 @@ def refined_grid() -> AxisProjectedGrid:
     )
 
 
+def write_immersed_plane(path: Path, n: int, theta: float) -> Path:
+    """Write the plane used by the cut channel and return its STL path."""
+    path.mkdir(parents=True, exist_ok=True)
+    interface = 0.5 - 0.5 / n + theta / n
+    mesh_path = path / "plane.stl"
+    pv.Plane(
+        center=(interface, 0.05, 0.05),
+        direction=(1, 0, 0),
+        i_size=1.0,
+        j_size=1.0,
+    ).triangulate().save(mesh_path)
+    return mesh_path
+
+
 def immersed_plane_grid(path: Path, n: int, theta: float) -> AxisProjectedGrid:
     """Uniform channel cut by a plane at a fractional cell distance.
 
@@ -113,18 +127,9 @@ def immersed_plane_grid(path: Path, n: int, theta: float) -> AxisProjectedGrid:
     AxisProjectedGrid
         Grid whose immersed faces come from the saved plane.
     """
-    path.mkdir(parents=True, exist_ok=True)
-    interface = 0.5 - 0.5 / n + theta / n
-    mesh_path = path / "plane.stl"
-    pv.Plane(
-        center=(interface, 0.05, 0.05),
-        direction=(1, 0, 0),
-        i_size=1.0,
-        j_size=1.0,
-    ).triangulate().save(mesh_path)
     return make_grid(
         resolution=(n, 1, 1),
         upper=(1.0, 0.1, 0.1),
         empty=(),
-        mesh_path=mesh_path,
+        mesh_path=write_immersed_plane(path, n, theta),
     )

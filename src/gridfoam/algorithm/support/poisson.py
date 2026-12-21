@@ -3,8 +3,8 @@
 potentialFoam and the pressure equation of SIMPLE / PISO / PIMPLE assemble
 ``fvm::laplacian(gamma, psi) == rhs`` once per iteration, pin a reference
 cell when the field has no fixed value, solve the Poisson problem, and on
-the last non-orthogonal iteration subtract ``fvMatrix::flux`` from the
-internal faces of ``phi``.  Named ``solve_poisson`` so it is not confused
+the last non-orthogonal iteration subtract the diffusive flux from
+``phi``.  Named ``solve_poisson`` so it is not confused
 with the discrete ``fvm.laplacian`` operator in ``gridfoam.fv``.
 ``n_non_orthogonal`` is OpenFOAM ``nNonOrthogonalCorrectors``.
 """
@@ -19,8 +19,14 @@ from torch import Tensor
 
 from gridfoam.boundary.conditions.interfaces import BoundaryInputs
 from gridfoam.boundary.correct import Substitutes, correct_coupled_boundary
-from gridfoam.core.fields import CellField, FaceField, require_boundary
+from gridfoam.core.fields import (
+    BoundaryEvaluation,
+    CellField,
+    FaceField,
+    require_boundary,
+)
 from gridfoam.fv.interfaces import IDiscretization
+from gridfoam.fv.operators.div import gauss_div
 from gridfoam.fv.operators.laplacian import boundary_flux
 from gridfoam.linalg.interfaces import ILinearSolver
 from gridfoam.linalg.performance import SolverPerformance
@@ -29,6 +35,7 @@ from gridfoam.meta.config import SolverConfig
 from gridfoam.meta.enums import SolverGradMode
 from gridfoam.utils.broadcast import broadcast_to
 from gridfoam.utils.dimensions import assert_compatible
+from gridfoam.utils.safe import safe_positive_reciprocal
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +59,57 @@ class PoissonSolution:
     field: CellField
     phi: FaceField | None
     performances: tuple[SolverPerformance, ...]
+
+
+def balance_fixed_flux(
+    phi: FaceField,
+    boundary: BoundaryEvaluation,
+    *,
+    target_divergence: Float[Tensor, " C"] | None = None,
+) -> FaceField:
+    """Recover fluxes on immersed faces whose Dirichlet rows were replaced.
+
+    The closest face fixes the cell value. All snapped faces of that cell
+    share the missing outward flux in proportion to their areas.
+
+    Parameters
+    ----------
+    phi : FaceField
+        Scalar flux reconstructed with the original matrix.
+    boundary : BoundaryEvaluation
+        Boundary data used to constrain the solve.
+    target_divergence : Tensor, optional
+        Zero for a projected flow. For a diffusive flux, the Poisson RHS.
+
+    Returns
+    -------
+    FaceField
+        Flux adjusted only on the snapped faces of constrained cells.
+    """
+    if not boundary.fixed_faces:
+        return phi
+    grid = phi.grid
+    imbalance = gauss_div(grid, phi)
+    if target_divergence is not None:
+        imbalance = imbalance - target_divergence
+    imbalance = grid.cell_volumes * imbalance
+
+    total_area = grid.cell_volumes.new_zeros(grid.num_cells)
+    for patch, selected in boundary.fixed_faces:
+        total_area = total_area.index_add(
+            0, patch.adj_cells[selected], patch.mag_Sf[selected]
+        )
+    for patch, selected in boundary.fixed_faces:
+        cells = patch.adj_cells[selected]
+        weight = patch.mag_Sf[selected] * safe_positive_reciprocal(
+            total_area[cells]
+        )
+        idx = patch.idx[selected]
+        values = phi.boundary_side(patch.kind, patch.side)[idx]
+        phi = phi.scatter_boundary_side(
+            patch.kind, patch.side, idx, values - weight * imbalance[cells]
+        )
+    return phi
 
 
 def solve_poisson(
@@ -92,7 +150,7 @@ def solve_poisson(
     phi : FaceField, optional
         Flux updated on the last iteration by ``phi -= flux(psi)``.
         Internal faces use ``fvMatrix::flux``.  Boundary faces use
-        ``gamma |Sf| snGrad``.
+        ``gamma |Sf| snGrad``, with snapped faces recovered from the RHS.
     boundary_inputs : BoundaryInputs, optional
         Fields and fluxes read by coupled patch conditions when the
         boundary is evaluated, before assembly and after the last solve.
@@ -145,15 +203,16 @@ def solve_poisson(
         performance.log(label)
         records.append(performance)
         if updated is not None and correction == last:
-            diffused = boundary_flux(current, gamma, solution)
+            diffused = boundary_flux(current, gamma, solution).with_single(
+                matrix.flux(solution)
+            )
             assert_compatible(
                 updated.dimension, diffused.dimension, "Poisson flux correction"
             )
-            updated = (
-                (updated - diffused)
-                .with_single(updated.single - matrix.flux(solution))
-                .with_time_history(updated)
+            diffused = balance_fixed_flux(
+                diffused, boundary, target_divergence=rhs
             )
+            updated = (updated - diffused).with_time_history(updated)
         current = current.with_data(solution)
     return PoissonSolution(
         correct_coupled_boundary(

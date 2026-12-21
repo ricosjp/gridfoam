@@ -3,25 +3,32 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 
 import pytest
+import pyvista as pv
 import torch
 from tests.helpers.devices import assert_matches_cuda
-from tests.helpers.grids import make_grid
+from tests.helpers.grids import immersed_plane_grid, make_grid
 from torch import Tensor
 
-from gridfoam.algorithm.support.poisson import solve_poisson
+from gridfoam.algorithm.support.poisson import balance_fixed_flux, solve_poisson
 from gridfoam.boundary.conditions.basic import (
     DirichletBC,
     EmptyBC,
     ZeroGradientBC,
 )
 from gridfoam.boundary.conditions.interfaces import BoundaryCondition
+from gridfoam.boundary.correct import (
+    correct_boundary,
+    evaluate_local_boundaries,
+)
 from gridfoam.core.fields.boundary import require_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.fv.discretization import FvDiscretization
+from gridfoam.fv.operators.div import gauss_div
 from gridfoam.meta.config import FvSchemesConfig
 from gridfoam.meta.config.fvsolution import SolverConfig, parse_solver_config
 from gridfoam.meta.config.patch_name import PatchName
@@ -90,6 +97,86 @@ def _channel(grid: AxisProjectedGrid) -> CellField:
 
 
 class TestNumerics:
+    @pytest.mark.parametrize("theta", [0.03, -0.03])
+    def test_snapped_flux_preserves_source_and_gradient(
+        self, tmp_path: Path, theta: float
+    ) -> None:
+        """A cut near either side transfers the prescribed value to the flux."""
+        grid = immersed_plane_grid(tmp_path, 8, theta)
+        level = torch.tensor(0.7, dtype=grid.dtype, requires_grad=True)
+        zero = DirichletBC(torch.tensor(0.0))
+        field = _unknown(
+            grid,
+            {_P.X_MINUS: zero, _P.X_PLUS: zero, "_default": DirichletBC(level)},
+        )
+        rhs = torch.full_like(grid.cell_volumes, 2.0)
+        phi = FaceField.zeros(grid, dimLength).store_old_time(0.1)
+        solved = solve_poisson(
+            field, _scheme(), _solver(), n_non_orthogonal=1, rhs=rhs, phi=phi
+        )
+        assert all(record.converged for record in solved.performances)
+        torch.testing.assert_close(solved.field.data[3], level)
+        assert solved.phi is not None
+        assert solved.phi.old_time is phi.old_time
+        assert solved.phi.delta_t0 == phi.delta_t0
+        torch.testing.assert_close(
+            gauss_div(grid, solved.phi), -rhs, atol=1e-10, rtol=0
+        )
+        # The derivative solves a homogeneous equation from the end of
+        # the channel to the fixed cell, with unit value at its centre.
+        if theta > 0:
+            outflow = solved.phi.immersed_owner
+            length = 0.4375
+        else:
+            outflow = solved.phi.immersed_neighbour
+            length = 1.0 - 0.4375
+        (gradient,) = torch.autograd.grad(outflow.sum(), level)
+        assert float(gradient) == pytest.approx(-0.01 / length, abs=1e-10)
+
+    @pytest.mark.parametrize("fraction", [1.0, 0.5, 0.0])
+    def test_snapped_faces_share_imbalance_by_area(
+        self, tmp_path: Path, fraction: float
+    ) -> None:
+        """Two cuts of cell 11 have areas in ratio 2:1 on opposite sides."""
+        path = tmp_path / "inclined.stl"
+        pv.Plane(
+            center=(0.44, 0.375, 0.05),
+            direction=(1, -0.5, 0),
+            i_size=3.0,
+            j_size=3.0,
+        ).triangulate().save(path)
+        grid = make_grid(resolution=(8, 4, 1), mesh_path=path)
+        field = _unknown(grid, {"_default": DirichletBC(torch.tensor(0.0))})
+        evaluations = evaluate_local_boundaries(field)
+        kind = BoundaryKind.IMMERSED
+        key = ("_default", kind, FaceSide.NEIGHBOUR)
+        weight, value, gradient = evaluations[key]
+        evaluations[key] = (fraction * weight, value, gradient)
+        boundary = require_boundary(correct_boundary(field, evaluations))
+
+        owner = (grid.boundary_cells(kind, FaceSide.OWNER) == 11).to(grid.dtype)
+        neighbour = (grid.boundary_cells(kind, FaceSide.NEIGHBOUR) == 11).to(
+            grid.dtype
+        )
+        assert owner.sum() == neighbour.sum() == 1
+        phi = FaceField.from_faces(
+            grid,
+            dimLength,
+            immersed_owner=4 * owner,
+            immersed_neighbour=-neighbour,
+        )
+        balanced = balance_fixed_flux(phi, boundary)
+        # Split the excess 3 into 2 and 1 only for two Dirichlet faces.
+        # A mixed or Neumann face keeps its original flux of -1.
+        remaining = 2.0 if fraction == 1.0 else 1.0
+        expected = FaceField.from_faces(
+            grid,
+            dimLength,
+            immersed_owner=remaining * owner,
+            immersed_neighbour=-remaining * neighbour,
+        )
+        torch.testing.assert_close(balanced.pack(), expected.pack())
+
     @pytest.mark.parametrize(
         ("solver", "preconditioner"),
         [("PCG", "DIC"), ("PBiCGStab", "DILU"), ("GAMG", "none")],

@@ -26,6 +26,7 @@ from gridfoam.algorithm.result import FlowStep
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.algorithm.support.hby_a import constrain_hby_a
 from gridfoam.algorithm.support.phi import adjust_phi, reference_cell
+from gridfoam.algorithm.support.poisson import balance_fixed_flux
 from gridfoam.algorithm.support.pressure import constrain_pressure
 from gridfoam.boundary.correct import (
     apply_fixed_cells,
@@ -440,11 +441,10 @@ def _corrected_flux(
     pressure_flux = boundary_pressure_flux.with_single(
         pressure_matrix.flux(pressure_values)
     )
-    return (
-        (phi_hby_a - pressure_flux)
-        .with_name(phi.name or PHI)
-        .with_time_history(phi)
+    corrected = balance_fixed_flux(
+        phi_hby_a - pressure_flux, require_boundary(pressure)
     )
+    return corrected.with_name(phi.name or PHI).with_time_history(phi)
 
 
 def _simplec(

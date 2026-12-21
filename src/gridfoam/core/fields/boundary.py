@@ -13,6 +13,7 @@ from torch import Tensor
 
 from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.interfaces import IGrid
+from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.utils.broadcast import broadcast_to
 from gridfoam.utils.dimensions import PhlowerDimensionTensor, dimLength, dimless
@@ -55,6 +56,9 @@ class BoundaryEvaluation:
         Whether matrix assembly may read the coefficient fields.
         ``False`` for a ``calculated`` result: OpenFOAM refuses those
         coeffs.  Explicit ``snGrad`` still uses the gradient fields.
+    fixed_faces : tuple
+        Immersed patch side and local indices of its snapped Dirichlet faces.
+        Several faces can share a fixed cell, even across opposite sides.
     """
 
     psi: FaceField
@@ -65,6 +69,7 @@ class BoundaryEvaluation:
     fixed_cells: Int[Tensor, " K"]
     fixed_values: Float[Tensor, " K *s"]
     implicit: bool = True
+    fixed_faces: tuple[tuple[PatchFaces, Tensor], ...] = ()
 
     def with_dimension(
         self, dimension: PhlowerDimensionTensor
@@ -96,15 +101,14 @@ class BoundaryEvaluation:
 
     def detach(self) -> BoundaryEvaluation:
         """Detach every stored tensor from the autograd graph."""
-        return BoundaryEvaluation(
-            self.psi.detach(),
-            self.value_internal.detach(),
-            self.value_boundary.detach(),
-            self.gradient_internal.detach(),
-            self.gradient_boundary.detach(),
-            self.fixed_cells,
-            self.fixed_values.detach(),
-            self.implicit,
+        return replace(
+            self,
+            psi=self.psi.detach(),
+            value_internal=self.value_internal.detach(),
+            value_boundary=self.value_boundary.detach(),
+            gradient_internal=self.gradient_internal.detach(),
+            gradient_boundary=self.gradient_boundary.detach(),
+            fixed_values=self.fixed_values.detach(),
         )
 
 

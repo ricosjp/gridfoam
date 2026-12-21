@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 import torch
+from tests.helpers.cases import build_flow_case
+from tests.helpers.grids import write_immersed_plane
 
 from gridfoam.algorithm import CouplingState, StepTime
 from gridfoam.algorithm.coupling.corrector import (
@@ -20,11 +23,17 @@ from gridfoam.algorithm.coupling.iteration import (
 )
 from gridfoam.boundary.conditions.basic import EmptyBC, ZeroGradientBC
 from gridfoam.boundary.correct import correct_boundary
+from gridfoam.core.fields import require_boundary
 from gridfoam.equation.context import SolverContext
 from gridfoam.fv.operators.div import gauss_div
 from gridfoam.fv.operators.flux import flux
-from gridfoam.meta.config import FvSolutionConfig, SIMPLEAlgorithm
+from gridfoam.meta.config import (
+    FvSolutionConfig,
+    GridfoamConfig,
+    SIMPLEAlgorithm,
+)
 from gridfoam.meta.field_names import PHI, PRESSURE, VELOCITY
+from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
 
 _SOLVERS = {"p": {"solver": "PCG", "preconditioner": "DIC", "tolerance": 1e-8}}
@@ -94,6 +103,48 @@ def _closed_pressure(state: CouplingState) -> CouplingState:
 
 class TestNumerics:
     """Continuity on the predicted flux and the options each driver uses."""
+
+    @pytest.mark.parametrize("algorithm", ["SIMPLE", "PISO", "PIMPLE"])
+    @pytest.mark.parametrize("theta", [0.30, 0.05, 0.03, 0.0])
+    def test_immersed_pressure_projection_conserves_every_cell(
+        self, tmp_path: Path, algorithm: str, theta: float
+    ) -> None:
+        """A prescribed cell pressure still permits outflow at the cut."""
+        dt = 1.0 if algorithm == "SIMPLE" else 0.05
+        config = build_flow_case(
+            tmp_path,
+            resolution=(8, 1, 1),
+            upper=(1.0, 0.1, 0.1),
+            mesh_path=write_immersed_plane(tmp_path, 8, theta),
+            algorithm=algorithm,
+            end_time=dt,
+            delta_t=dt,
+        )
+        data = config.model_dump(by_alias=True)
+        simulator = data["simulator"]
+        conditions = simulator["conditions"]
+        conditions["U"]["internal"] = [0.6, 0.0, 0.0]
+        for name in ("U", "p"):
+            conditions[name]["boundary"]["outlet"]["patches"].append("_default")
+        for solver in simulator["fvSolution"]["solvers"].values():
+            solver["tolerance"] = 1e-12
+
+        case = Runner.from_config(GridfoamConfig.model_validate(data)).prepare()
+        state = case.step(1, dt, dt, dt)
+        assert all(record.performance.converged for record in state.records)
+        boundary = require_boundary(state.pressure)
+        assert boundary.fixed_cells.tolist() == ([] if theta == 0.30 else [3])
+        torch.testing.assert_close(
+            state.pressure.data[boundary.fixed_cells], boundary.fixed_values
+        )
+        assert state.phi.name == PHI
+        if algorithm != "SIMPLE":
+            assert state.phi.old_time is not None
+            assert state.phi.delta_t0 == dt
+        # The inlet at unit speed feeds every internal face before the cut.
+        upstream = state.phi.single[state.phi.grid.internal.owner_s < 3]
+        torch.testing.assert_close(upstream, torch.full_like(upstream, 0.01))
+        assert gauss_div(state.phi.grid, state.phi).abs().max() < 1e-8
 
     def test_correction_reduces_divergence(self, case: Simulation) -> None:
         """``div(phi)`` drops from order one to the PCG tolerance.
