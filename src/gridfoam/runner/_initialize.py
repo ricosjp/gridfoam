@@ -129,19 +129,20 @@ def _assemble(
     for module in case.modules:
         state = module.initialize(state, setup)
     context = SolverContext(scheme, solution)
+    contributions = [module.contributions(context) for module in case.modules]
     algorithm = make_flow_algorithm(
         context,
         sim.fv_solution,
         turbulence_model=properties.turbulence,
         body_forces=tuple(
             force
-            for module in case.modules
-            for force in module.body_forces(context)
+            for contribution in contributions
+            for force in contribution.forces
         ),
         coupled=tuple(
             stage
-            for module in case.modules
-            for stage in module.coupled_stages(context)
+            for contribution in contributions
+            for stage in contribution.stages
         ),
     )
     case = replace(

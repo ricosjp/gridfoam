@@ -181,7 +181,7 @@ class Simulation(ICase):
         modules : sequence of IPhysicsModule, optional
             User modules run after the configured ones. Their
             :meth:`~IPhysicsModule.fields` are checked against
-            ``config`` and their ``memory_fields`` get histories.
+            ``config``, and fields marked ``memory`` get histories.
         algorithm_factory : AlgorithmFactory, optional
             Builds the flow algorithm in place of the configured one,
             again after every remesh.
@@ -215,7 +215,10 @@ class Simulation(ICase):
         selected = (*select_modules(config), *modules)
         overrides = dict(boundary_conditions or {})
         history = TimeHistory.fresh(
-            name for module in selected for name in module.memory_fields()
+            name
+            for module in selected
+            for name, requirement in module.fields().items()
+            if requirement.memory
         )
         return cls(
             config,

@@ -70,27 +70,26 @@ is abstract, so a module states each demand explicitly and returns an empty valu
 none:
 
 ``fields``
-   A ``FieldRequirement`` per field it reads or solves: the dimension to
-   check, the component shape when the case must define the field, whether
-   ``fvSolution`` must name a solver, and whether the field has a time
-   derivative (``localEuler`` then needs ``rDeltaT``).
-``memory_fields``
-   Unknowns that keep a Crank–Nicolson history. The time archive advances
+   A ``FieldRequirement`` per field it reads or solves. The requirement
+   carries the dimension to check, the component shape when the case must
+   define the field, and four flags: ``solved`` (``fvSolution`` must name a
+   solver), ``transient`` (a time derivative, so ``localEuler`` needs
+   ``rDeltaT``), ``memory`` (a Crank–Nicolson history) and ``reported``
+   (``solverInfo`` reports the residual by default). Histories and reports
+   follow the insertion order of this mapping. The time archive advances
    each history once per step, after the unknown's old level is stored.
-``reported_fields``
-   Fields whose residuals ``solverInfo`` reports by default.
 ``initialize``
    Field preparation once velocity, pressure, ``phi`` and ``nu`` exist. It
    receives the ``CaseState`` and a ``ModuleSetup`` and returns a new
    ``CaseState``; a module with nothing to prepare returns the state it
    received.
-``coupled_stages``
-   ``ICoupledStage`` instances solved before the pressure equation.
-``body_forces``
-   ``IBodyForce`` instances its fields exert on momentum; the forces of all
-   modules add up. ``HeatModule`` returns ``BoussinesqBuoyancy`` together
-   with its ``BoussinesqEnergy`` stage, so the heat settings reach the flow
-   algorithm from that module only.
+``contributions``
+   One ``ModuleContributions``: ``ICoupledStage`` instances solved before
+   the pressure equation, and ``IBodyForce`` instances its fields exert on
+   momentum. The forces of all modules add up. Return an empty value when
+   the module adds neither. ``HeatModule`` returns ``BoussinesqBuoyancy``
+   together with its ``BoussinesqEnergy`` stage, so the heat settings reach
+   the flow algorithm from that module only.
 
 A new turbulence closure needs no module of its own: ``TurbulenceModule``
 reads everything from its ``info``. A new physical domain adds one file to
@@ -98,8 +97,8 @@ reads everything from its ``info``. A new physical domain adds one file to
 ``selection.py``, which decides from the configuration which modules a case
 uses. A module outside the package is passed as
 ``Runner.prepare(modules=(module,))`` instead: it runs after the selected
-ones, its ``fields`` are checked against the case and its
-``memory_fields`` receive histories. ``examples/extending/physics_module``
+ones, its ``fields`` are checked against the case and fields marked
+``memory`` receive histories. ``examples/extending/physics_module``
 adds a mean-age-of-air equation this way.
 
 Validate the model

@@ -25,6 +25,7 @@ the fields a complete step produces.
 from __future__ import annotations
 
 import copy
+import csv
 from pathlib import Path
 from typing import Any
 
@@ -215,6 +216,31 @@ _EXPECTED: dict[str, dict[str, tuple[float, float]]] = {
 
 
 class TestNumerics:
+    def test_histories_and_solver_info_follow_equation_order(
+        self, tmp_path: Path
+    ) -> None:
+        """Both q and r use psi as diffusivity before its declaration."""
+        data = _equations_only(tmp_path)
+        sim = data["simulator"]
+        psi, q = sim["equations"]
+        sim["equations"] = [q, {**q, "name": "r", "field": "r"}, psi]
+        sim["conditions"]["r"] = copy.deepcopy(sim["conditions"]["q"])
+        solvers = sim["fvSolution"]["solvers"]
+        solvers["r"] = copy.deepcopy(solvers["q"])
+        sim["post_processing"] = {"solverInfo": {}}
+
+        runner = Runner.from_config(GridfoamConfig.model_validate(data))
+        case = runner.prepare()
+        expected = ["q", "r", "psi"]
+        assert list(case.state.history.memories) == expected
+
+        runner.run(case)
+        with (tmp_path / "solver_info.csv").open(encoding="utf-8") as stream:
+            header = next(csv.reader(stream))
+        assert [column for column in header if column.endswith("_solver")] == [
+            f"{name}_solver" for name in expected
+        ]
+
     @pytest.mark.parametrize(
         "label",
         ["pimple", "simple", "equations"],

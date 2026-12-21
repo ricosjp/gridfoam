@@ -33,6 +33,7 @@ from gridfoam.physics.heat.temperature import (
 from gridfoam.runner.physics_modules.interfaces import (
     FieldRequirement,
     IPhysicsModule,
+    ModuleContributions,
     ModuleSetup,
 )
 from gridfoam.runner.state import CaseState
@@ -44,10 +45,6 @@ from gridfoam.utils.dimensions import (
 )
 
 if TYPE_CHECKING:
-    from gridfoam.algorithm.coupling.interfaces import (
-        IBodyForce,
-        ICoupledStage,
-    )
     from gridfoam.core.fields import CellField
     from gridfoam.equation.context import SolverContext
     from gridfoam.meta.config import BoussinesqConfig
@@ -81,25 +78,22 @@ class HeatModule(IPhysicsModule):
     def fields(self) -> Mapping[FieldName, FieldRequirement]:
         return {
             TEMPERATURE: FieldRequirement(
-                dimTemperature, (), solved=True, transient=True
+                dimTemperature,
+                (),
+                solved=True,
+                transient=True,
+                memory=True,
+                reported=True,
             ),
             ALPHA_T: FieldRequirement(dimViscosity),
             # alphatWallFunction reads k, whichever closure provides it.
             K: FieldRequirement(dimTurbulentKineticEnergy),
             INCIDENT_RADIATION: FieldRequirement(
-                dimEnergyFlux, solved=self.radiation is not None
+                dimEnergyFlux,
+                solved=self.radiation is not None,
+                reported=self.radiation is not None,
             ),
         }
-
-    @override
-    def memory_fields(self) -> tuple[FieldName, ...]:
-        return (TEMPERATURE,)
-
-    @override
-    def reported_fields(self) -> tuple[FieldName, ...]:
-        if self.radiation is None:
-            return (TEMPERATURE,)
-        return (TEMPERATURE, INCIDENT_RADIATION)
 
     @override
     def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
@@ -132,11 +126,10 @@ class HeatModule(IPhysicsModule):
         return state.with_fields(updates)
 
     @override
-    def coupled_stages(
-        self, context: SolverContext
-    ) -> tuple[ICoupledStage, ...]:
-        return (BoussinesqEnergy(context, self.heat, radiation=self.radiation),)
-
-    @override
-    def body_forces(self, context: SolverContext) -> tuple[IBodyForce, ...]:
-        return (BoussinesqBuoyancy(context, self.heat),)
+    def contributions(self, context: SolverContext) -> ModuleContributions:
+        return ModuleContributions(
+            stages=(
+                BoussinesqEnergy(context, self.heat, radiation=self.radiation),
+            ),
+            forces=(BoussinesqBuoyancy(context, self.heat),),
+        )

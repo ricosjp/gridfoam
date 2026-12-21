@@ -16,6 +16,7 @@ from gridfoam.meta.field_names import (
 from gridfoam.runner.physics_modules.interfaces import (
     FieldRequirement,
     IPhysicsModule,
+    ModuleContributions,
     ModuleSetup,
 )
 from gridfoam.runner.state import CaseState
@@ -27,10 +28,6 @@ from gridfoam.utils.dimensions import (
 )
 
 if TYPE_CHECKING:
-    from gridfoam.algorithm.coupling.interfaces import (
-        IBodyForce,
-        ICoupledStage,
-    )
     from gridfoam.equation.context import SolverContext
 
 
@@ -55,10 +52,15 @@ class FlowModule(IPhysicsModule):
         other = PRESSURE if self.pressure == P_RGH else P_RGH
         return {
             VELOCITY: FieldRequirement(
-                dimVelocity, (3,), solved=True, transient=True
+                dimVelocity,
+                (3,),
+                solved=True,
+                transient=True,
+                memory=True,
+                reported=True,
             ),
             self.pressure: FieldRequirement(
-                dimKinematicPressure, (), solved=True
+                dimKinematicPressure, (), solved=True, reported=True
             ),
             other: FieldRequirement(dimKinematicPressure),
             VELOCITY_POTENTIAL: FieldRequirement(
@@ -68,26 +70,11 @@ class FlowModule(IPhysicsModule):
         }
 
     @override
-    def memory_fields(self) -> tuple[FieldName, ...]:
-        return (VELOCITY,)
-
-    @override
-    def reported_fields(self) -> tuple[FieldName, ...]:
-        return (VELOCITY, self.pressure)
-
-    @override
     def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
         # The core initializes velocity, pressure and phi itself.
         return state
 
     @override
-    def coupled_stages(
-        self, context: SolverContext
-    ) -> tuple[ICoupledStage, ...]:
-        # Momentum and pressure are the algorithm, not a coupled stage.
-        return ()
-
-    @override
-    def body_forces(self, context: SolverContext) -> tuple[IBodyForce, ...]:
-        # Momentum and pressure carry no body force of their own.
-        return ()
+    def contributions(self, context: SolverContext) -> ModuleContributions:
+        # Momentum and pressure are the algorithm itself.
+        return ModuleContributions()
