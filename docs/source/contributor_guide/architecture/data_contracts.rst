@@ -215,7 +215,9 @@ scaled identity row. Symmetry is preserved. Nonzero diagonal entries are
 retained; zero entries use a unit value with the sign of the diagonal sum
 (positive if zero). Tensor components share the same constrained cells.
 When multiple Dirichlet faces constrain one cell, the closest hit supplies
-the value (ties follow boundary-batch/face order).
+the value (ties follow boundary-batch/face order). The evaluated boundary
+retains all contributing patch sides and their local face indices in
+``BoundaryEvaluation.fixed_faces`` for flux reconstruction.
 
 The original matrix remains available for physical flux reconstruction;
 using the eliminated solve matrix for this would lose internal face fluxes.
@@ -225,6 +227,11 @@ a flux balance: the pressure correction recovers the total near-boundary
 flux from that cell's mass balance, distributing it over its near Dirichlet
 faces in proportion to area. This preserves cell continuity but is not a
 pointwise, second-order approximation of the boundary-normal derivative.
+For a general Poisson solve with an incoming flux, ``solve_poisson`` restores
+the diffusive flux to match the prescribed right-hand side before subtracting
+it. The updated flux then has divergence ``div(phi_in) - rhs`` up to solver
+tolerance, including in constrained cells.
+
 The placeholder zero returned by ``sn_grad`` on snapped Dirichlet faces
 must not be interpreted as an imposed Neumann condition. The original
 paper's second-order result concerns the solution of its Dirichlet Poisson

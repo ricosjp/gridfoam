@@ -215,6 +215,7 @@ def correct_boundary(
     fixed_cells: list[Tensor] = []
     fixed_distances: list[Tensor] = []
     fixed_values: list[Tensor] = []
+    fixed_faces: list[tuple[PatchFaces, Tensor]] = []
 
     for name, patch_sides in field.grid.patches.items():
         condition = conditions[name]
@@ -247,11 +248,14 @@ def correct_boundary(
                 full = (
                     fraction.reshape(patch_side.num_faces, -1).amin(dim=1) == 1
                 )
-                mask = patch_side.near_boundary & full
-                if mask.any():
-                    fixed_cells.append(patch_side.adj_cells[mask])
-                    fixed_distances.append(patch_side.mag_d[mask])
-                    fixed_values.append(ref_value[mask])
+                selected = torch.nonzero(
+                    patch_side.near_boundary & full, as_tuple=True
+                )[0]
+                if selected.numel():
+                    fixed_faces.append((patch_side, selected))
+                    fixed_cells.append(patch_side.adj_cells[selected])
+                    fixed_distances.append(patch_side.mag_d[selected])
+                    fixed_values.append(ref_value[selected])
 
     cells, values = _nearest_fixed_cells(
         field, fixed_cells, fixed_distances, fixed_values
@@ -265,6 +269,7 @@ def correct_boundary(
         cells,
         values,
         implicit,
+        tuple(fixed_faces),
     )
     return replace(field, boundary=BoundaryField(conditions, evaluated))
 

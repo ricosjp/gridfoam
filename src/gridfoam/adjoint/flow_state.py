@@ -6,7 +6,6 @@ from dataclasses import dataclass, replace
 
 from gridfoam.adjoint.state import TensorState
 from gridfoam.core.fields import CellField, FaceField, require_boundary
-from gridfoam.core.fields.boundary import BoundaryEvaluation
 
 _BOUNDARY_BLOCKS = (
     "psi",
@@ -106,15 +105,14 @@ def _unpack_cell(template: CellField, state: TensorState) -> CellField:
         data=state[0],
         boundary=replace(
             template.boundary,
-            values=BoundaryEvaluation(
-                blocks["psi"],
-                blocks["value_internal"],
-                blocks["value_boundary"],
-                blocks["gradient_internal"],
-                blocks["gradient_boundary"],
-                values.fixed_cells,
-                state[-1],
-                values.implicit,
+            values=replace(
+                values,
+                psi=blocks["psi"],
+                value_internal=blocks["value_internal"],
+                value_boundary=blocks["value_boundary"],
+                gradient_internal=blocks["gradient_internal"],
+                gradient_boundary=blocks["gradient_boundary"],
+                fixed_values=state[-1],
             ),
         ),
         old_time=None,
