@@ -252,7 +252,10 @@ def _reported_components(
         ``solverInfo`` names a field the case does not have.
     """
     selected: list[FieldName] = [
-        name for module in case.modules for name in module.reported_fields()
+        name
+        for module in case.modules
+        for name, requirement in module.fields().items()
+        if requirement.reported
     ]
     if config.solver_info is not None and config.solver_info.fields is not None:
         selected = [field_name(name) for name in config.solver_info.fields]

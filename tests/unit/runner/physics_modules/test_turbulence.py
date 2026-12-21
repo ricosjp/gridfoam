@@ -14,5 +14,10 @@ class TestNumerics:
         config = load_asset("ras/simple_k_epsilon.yaml")
         module = TurbulenceModule(config.simulator.flow_properties.turbulence)
         assert module.fields()[K] == FieldRequirement(
-            dimTurbulentKineticEnergy, (), solved=True, transient=True
+            dimTurbulentKineticEnergy,
+            (),
+            solved=True,
+            transient=True,
+            memory=True,
+            reported=True,
         )

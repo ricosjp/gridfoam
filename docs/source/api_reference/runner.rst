@@ -50,6 +50,7 @@ Physics modules
    IPhysicsModule
    ModuleSetup
    FieldRequirement
+   ModuleContributions
 
 .. autosummary::
    :toctree: generated

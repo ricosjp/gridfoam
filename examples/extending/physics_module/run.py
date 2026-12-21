@@ -14,8 +14,8 @@ Where it plugs in
     and calls its ``archive`` once per time step. The runner layer asks
     each module for its stages when it builds the flow algorithm;
     ``Runner.prepare(modules=...)`` adds a user module after the
-    configured ones, checks the fields it declares and allocates the
-    histories of its ``memory_fields``.
+    configured ones, checks the fields it declares and allocates
+    histories for fields marked ``memory``.
 
 What it computes
     ``ddt(age) + div(phi, age) - laplacian(D, age) = 1`` in a laminar
@@ -39,7 +39,7 @@ import torch
 import yaml
 
 from gridfoam.algorithm import CouplingState, StageResult, StepTime
-from gridfoam.algorithm.coupling.interfaces import IBodyForce, ICoupledStage
+from gridfoam.algorithm.coupling.interfaces import ICoupledStage
 from gridfoam.boundary.conditions.interfaces import BoundaryInputs
 from gridfoam.boundary.correct import correct_coupled_boundary
 from gridfoam.core.fields import CellField, FaceField
@@ -68,6 +68,7 @@ from gridfoam.runner import Runner
 from gridfoam.runner.physics_modules import (
     FieldRequirement,
     IPhysicsModule,
+    ModuleContributions,
     ModuleSetup,
 )
 from gridfoam.runner.state import CaseState
@@ -144,7 +145,7 @@ class AgeStage(ICoupledStage):
     @override
     def archive(self, state: CouplingState, time: StepTime) -> CouplingState:
         # The flow archive advances the Crank-Nicolson history of ``age``
-        # afterwards, because AgeModule lists it in ``memory_fields``.
+        # afterwards, because AgeModule marks ``age`` with ``memory``.
         _, dt0 = time.require_transient()
         selection = self.context.scheme.ddt_scheme(AGE)
         age = state.fields[AGE].store_old_time(
@@ -184,15 +185,16 @@ class AgeModule(IPhysicsModule):
 
     @override
     def fields(self) -> Mapping[FieldName, FieldRequirement]:
-        return {AGE: FieldRequirement(dimTime, (), solved=True, transient=True)}
-
-    @override
-    def memory_fields(self) -> tuple[FieldName, ...]:
-        return (AGE,)
-
-    @override
-    def reported_fields(self) -> tuple[FieldName, ...]:
-        return (AGE,)
+        return {
+            AGE: FieldRequirement(
+                dimTime,
+                (),
+                solved=True,
+                transient=True,
+                memory=True,
+                reported=True,
+            )
+        }
 
     @override
     def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
@@ -202,15 +204,11 @@ class AgeModule(IPhysicsModule):
         return state.with_fields({AGE: equation.correct(state.fields[AGE])})
 
     @override
-    def coupled_stages(
-        self, context: SolverContext
-    ) -> tuple[ICoupledStage, ...]:
-        return (AgeStage(context, self.diffusivity),)
-
-    @override
-    def body_forces(self, context: SolverContext) -> tuple[IBodyForce, ...]:
-        # The age is passive: it exerts no force on the flow.
-        return ()
+    def contributions(self, context: SolverContext) -> ModuleContributions:
+        # Age is passive: it adds a stage and no force on the flow.
+        return ModuleContributions(
+            stages=(AgeStage(context, self.diffusivity),)
+        )
 
 
 @dataclass(frozen=True)

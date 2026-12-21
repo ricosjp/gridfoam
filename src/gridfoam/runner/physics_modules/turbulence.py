@@ -21,16 +21,13 @@ from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.runner.physics_modules.interfaces import (
     FieldRequirement,
     IPhysicsModule,
+    ModuleContributions,
     ModuleSetup,
 )
 from gridfoam.runner.state import CaseState
 from gridfoam.utils.dimensions import dimViscosity
 
 if TYPE_CHECKING:
-    from gridfoam.algorithm.coupling.interfaces import (
-        IBodyForce,
-        ICoupledStage,
-    )
     from gridfoam.meta.config.property import TurbulenceConfig
 
 
@@ -55,17 +52,14 @@ class TurbulenceModule(IPhysicsModule):
         if self.transports:
             for name in self.info.transported:
                 required[name] = FieldRequirement(
-                    self.info.dimensions[name], (), solved=True, transient=True
+                    self.info.dimensions[name],
+                    (),
+                    solved=True,
+                    transient=True,
+                    memory=True,
+                    reported=True,
                 )
         return required
-
-    @override
-    def memory_fields(self) -> tuple[FieldName, ...]:
-        return self.info.transported if self.transports else ()
-
-    @override
-    def reported_fields(self) -> tuple[FieldName, ...]:
-        return self.info.transported if self.transports else ()
 
     @override
     def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
@@ -90,13 +84,6 @@ class TurbulenceModule(IPhysicsModule):
         return replace(state, turbulence_state=turbulence).with_models()
 
     @override
-    def coupled_stages(
-        self, context: SolverContext
-    ) -> tuple[ICoupledStage, ...]:
-        # Turbulence is corrected by the algorithm after pressure.
-        return ()
-
-    @override
-    def body_forces(self, context: SolverContext) -> tuple[IBodyForce, ...]:
-        # Turbulence acts on momentum through nu_eff only.
-        return ()
+    def contributions(self, context: SolverContext) -> ModuleContributions:
+        # Turbulence is corrected after pressure and acts through nu_eff.
+        return ModuleContributions()

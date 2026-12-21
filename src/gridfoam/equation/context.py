@@ -86,8 +86,8 @@ class TimeHistory:
     flow step, are left to the runner's ``UserEquations.archive``.
 
     The value lives on the runner's ``CaseState.history`` (created by
-    ``Simulation.create`` from ``IPhysicsModule.memory_fields`` and reset
-    by remesh) and on ``CouplingState.history`` inside a flow step.
+    ``Simulation.create`` from fields marked ``memory`` and reset by
+    remesh) and on ``CouplingState.history`` inside a flow step.
     :meth:`TimeLevel.ddt` reads the ``ddt`` histories; the pressure
     corrector reads ``ddt_corr``.
 

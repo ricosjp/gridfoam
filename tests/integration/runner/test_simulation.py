@@ -15,7 +15,6 @@ import torch
 from tests.helpers.cases import build_flow_case
 
 from gridfoam.algorithm import IFlowAlgorithm
-from gridfoam.algorithm.coupling.interfaces import IBodyForce, ICoupledStage
 from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
@@ -33,6 +32,7 @@ from gridfoam.runner.fields import BoundaryOverrides
 from gridfoam.runner.physics_modules import (
     FieldRequirement,
     IPhysicsModule,
+    ModuleContributions,
     ModuleSetup,
 )
 from gridfoam.runner.runner import Runner
@@ -47,7 +47,7 @@ _POISSON = (
 
 @final
 class _Module(IPhysicsModule):
-    """Module that only declares ``required`` and a history of ``tracer``."""
+    """Module that only declares ``required``."""
 
     def __init__(self, required: Mapping[FieldName, FieldRequirement]) -> None:
         self.required = dict(required)
@@ -58,27 +58,13 @@ class _Module(IPhysicsModule):
         return self.required
 
     @override
-    def memory_fields(self) -> tuple[FieldName, ...]:
-        return (_TRACER,)
-
-    @override
-    def reported_fields(self) -> tuple[FieldName, ...]:
-        return ()
-
-    @override
     def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
         self.initialized = True
         return state
 
     @override
-    def coupled_stages(
-        self, context: SolverContext
-    ) -> tuple[ICoupledStage, ...]:
-        return ()
-
-    @override
-    def body_forces(self, context: SolverContext) -> tuple[IBodyForce, ...]:
-        return ()
+    def contributions(self, context: SolverContext) -> ModuleContributions:
+        return ModuleContributions()
 
 
 class TestNumerics:
@@ -98,7 +84,7 @@ class TestNumerics:
     def test_user_module_runs_last_and_gets_a_history(
         self, tmp_path: Path
     ) -> None:
-        module = _Module({})
+        module = _Module({_TRACER: FieldRequirement(memory=True)})
         case = Runner.from_config(build_flow_case(tmp_path)).prepare(
             modules=(module,)
         )

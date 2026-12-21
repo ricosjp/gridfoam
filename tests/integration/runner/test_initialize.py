@@ -16,7 +16,6 @@ from gridfoam.algorithm.coupling.energy import (
     BoussinesqBuoyancy,
     BoussinesqEnergy,
 )
-from gridfoam.algorithm.coupling.interfaces import IBodyForce, ICoupledStage
 from gridfoam.algorithm.coupling.predictor import MomentumPredictor
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.equation.context import SolverContext
@@ -40,6 +39,7 @@ from gridfoam.runner.mesh import CaseMesh
 from gridfoam.runner.physics_modules.interfaces import (
     FieldRequirement,
     IPhysicsModule,
+    ModuleContributions,
     ModuleSetup,
 )
 from gridfoam.runner.simulation import Simulation
@@ -102,26 +102,14 @@ class _Buoyant(IPhysicsModule):
         return {}
 
     @override
-    def memory_fields(self) -> tuple[FieldName, ...]:
-        return ()
-
-    @override
-    def reported_fields(self) -> tuple[FieldName, ...]:
-        return ()
-
-    @override
     def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
         return state
 
     @override
-    def coupled_stages(
-        self, context: SolverContext
-    ) -> tuple[ICoupledStage, ...]:
-        return ()
-
-    @override
-    def body_forces(self, context: SolverContext) -> tuple[IBodyForce, ...]:
-        return (BoussinesqBuoyancy(context, self.heat),)
+    def contributions(self, context: SolverContext) -> ModuleContributions:
+        return ModuleContributions(
+            forces=(BoussinesqBuoyancy(context, self.heat),)
+        )
 
 
 class TestNumerics:

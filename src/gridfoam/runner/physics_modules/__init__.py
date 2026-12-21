@@ -7,8 +7,8 @@ any model. Each :class:`IPhysicsModule` declares its part, and
 case uses.
 
 ``interfaces``
-    :class:`IPhysicsModule`, :class:`ModuleSetup` and
-    :class:`FieldRequirement`.
+    :class:`IPhysicsModule`, :class:`ModuleSetup`,
+    :class:`FieldRequirement` and :class:`ModuleContributions`.
 ``flow``, ``equations``, ``turbulence``, ``heat``
     One module per physical domain.
 ``selection``
@@ -24,6 +24,7 @@ from gridfoam.runner.physics_modules.heat import HeatModule
 from gridfoam.runner.physics_modules.interfaces import (
     FieldRequirement,
     IPhysicsModule,
+    ModuleContributions,
     ModuleSetup,
 )
 from gridfoam.runner.physics_modules.selection import select_modules
@@ -35,6 +36,7 @@ __all__ = [
     "FlowModule",
     "HeatModule",
     "IPhysicsModule",
+    "ModuleContributions",
     "ModuleSetup",
     "TurbulenceModule",
     "select_modules",

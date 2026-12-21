@@ -45,12 +45,20 @@ class FieldRequirement:
     transient : bool
         The field has a time derivative, so ``localEuler`` needs
         ``rDeltaT``.
+    memory : bool
+        The field keeps a Crank-Nicolson history. Histories are allocated
+        in the insertion order of :meth:`IPhysicsModule.fields`.
+    reported : bool
+        ``solverInfo`` reports this field's residuals by default, in the
+        insertion order of :meth:`IPhysicsModule.fields`.
     """
 
     dimension: PhlowerDimensionTensor | None = None
     shape: tuple[int, ...] | None = None
     solved: bool = False
     transient: bool = False
+    memory: bool = False
+    reported: bool = False
 
     def __or__(self, other: FieldRequirement) -> FieldRequirement:
         """Return the requirement satisfying both ``self`` and ``other``.
@@ -94,6 +102,8 @@ class FieldRequirement:
             self.shape if other.shape is None else other.shape,
             self.solved or other.solved,
             self.transient or other.transient,
+            self.memory or other.memory,
+            self.reported or other.reported,
         )
 
 
@@ -116,12 +126,33 @@ class ModuleSetup:
     solution: ISolverProvider
 
 
+@dataclass(frozen=True)
+class ModuleContributions:
+    """Stages and body forces a module adds to the flow algorithm.
+
+    Attributes
+    ----------
+    stages : tuple of ICoupledStage
+        Solved between the momentum predictor and the pressure equation,
+        in solve order.
+    forces : tuple of IBodyForce
+        Added in the predictor and the pressure corrector. Forces from
+        every module add up.
+    """
+
+    stages: tuple[ICoupledStage, ...] = ()
+    forces: tuple[IBodyForce, ...] = ()
+
+
 class IPhysicsModule(ABC):
     """One physical model of a case and its demands on the runner.
 
     Every method is abstract: a module states each demand, returning an
     empty value when it has none, so a forgotten one fails at
-    instantiation instead of silently doing nothing.
+    instantiation instead of silently doing nothing. Each
+    :class:`FieldRequirement` says whether its field is solved, transient,
+    stored as history or reported. Stages and body forces travel together
+    as one :class:`ModuleContributions`.
     """
 
     @abstractmethod
@@ -131,27 +162,9 @@ class IPhysicsModule(ABC):
         Returns
         -------
         mapping of FieldName to FieldRequirement
-            Checked once when the case is validated.
-        """
-
-    @abstractmethod
-    def memory_fields(self) -> tuple[FieldName, ...]:
-        """Unknowns that keep a Crank-Nicolson history across steps.
-
-        Returns
-        -------
-        tuple of FieldName
-            Histories the case allocates, keyed by these names.
-        """
-
-    @abstractmethod
-    def reported_fields(self) -> tuple[FieldName, ...]:
-        """Fields whose residuals ``solverInfo`` reports by default.
-
-        Returns
-        -------
-        tuple of FieldName
-            Fields in report order.
+            Checked once when the case is validated. ``memory`` and
+            ``reported`` select histories and default residual reports,
+            in insertion order.
         """
 
     @abstractmethod
@@ -173,10 +186,8 @@ class IPhysicsModule(ABC):
         """
 
     @abstractmethod
-    def coupled_stages(
-        self, context: SolverContext
-    ) -> tuple[ICoupledStage, ...]:
-        """Stages solved between the momentum predictor and pressure.
+    def contributions(self, context: SolverContext) -> ModuleContributions:
+        """Stages and body forces added when the flow algorithm is built.
 
         Parameters
         ----------
@@ -185,24 +196,7 @@ class IPhysicsModule(ABC):
 
         Returns
         -------
-        tuple of ICoupledStage
-            Stages in solve order.
-        """
-
-    @abstractmethod
-    def body_forces(self, context: SolverContext) -> tuple[IBodyForce, ...]:
-        """Body forces the module's fields exert on momentum.
-
-        The forces of all modules add up.
-
-        Parameters
-        ----------
-        context : SolverContext
-            Discretization, solvers and term weights of the case.
-
-        Returns
-        -------
-        tuple of IBodyForce
-            Forces added in the predictor and the pressure corrector, such
-            as buoyancy; empty when the module exerts none.
+        ModuleContributions
+            Stages in solve order and body forces that add up across
+            modules. Empty when the module adds neither.
         """

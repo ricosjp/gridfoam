@@ -29,7 +29,8 @@ def _memories(config: GridfoamConfig) -> set[str]:
     return {
         name
         for module in select_modules(config)
-        for name in module.memory_fields()
+        for name, requirement in module.fields().items()
+        if requirement.memory
     }
 
 
@@ -37,7 +38,8 @@ def _reported(config: GridfoamConfig) -> list[str]:
     return [
         name
         for module in select_modules(config)
-        for name in module.reported_fields()
+        for name, requirement in module.fields().items()
+        if requirement.reported
     ]
 
 
