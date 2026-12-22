@@ -2,11 +2,15 @@
 
 Backward solves ``A^T lambda = dL/dpsi`` with the same solver that
 produced the forward solution, then returns the gradients of the
-coefficients and the source.
+coefficients and the source. Both the forward solve and the transposed
+solve must converge to the absolute ``tolerance`` with finite values;
+otherwise implicit differentiation does not match either the exact
+derivative or the truncated recurrence.
 """
 
 from __future__ import annotations
 
+import math
 from typing import Any, cast, override
 
 import torch
@@ -16,7 +20,75 @@ from torch import Tensor
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg.interfaces import ILinearSolver
 from gridfoam.linalg.ldu import LduGraph, LduSystem
+from gridfoam.linalg.performance import SolverPerformance
 from gridfoam.meta.enums import SolverGradMode
+
+
+def check_adjoint_solve(
+    performance: SolverPerformance,
+    solution: Float[Tensor, " C"],
+    *,
+    stage: str,
+    component: tuple[int, ...] = (),
+) -> None:
+    """Reject a scalar solve whose implicit derivative would be invalid.
+
+    Parameters
+    ----------
+    performance : SolverPerformance
+        Single-component residual record of the scalar solve.
+    solution : Tensor
+        Scalar solution produced by the solve, shape ``[C]``.
+    stage : str
+        Direction of the solve, such as ``"forward"`` or ``"adjoint"``.
+    component : tuple of int, optional
+        Component index inside a vector or tensor unknown. ``()`` for a
+        scalar unknown.
+
+    Raises
+    ------
+    RuntimeError
+        The solve produced a non-finite residual or solution, hit a
+        singular pivot, failed to converge, or stopped only on
+        ``relTol`` without meeting ``tolerance``.
+    """
+    record = performance.components[0]
+    label = "" if component == () else f", component {component}"
+    context = f"{stage} linear solve ({performance.solver}{label})"
+    if not math.isfinite(record.final_residual) or not bool(
+        torch.isfinite(solution).all().item()
+    ):
+        raise RuntimeError(
+            f"{context} produced a non-finite residual or solution "
+            f"after {record.n_iterations} iterations "
+            f"(residual {record.final_residual:.6g}); cannot differentiate "
+            f"with implicit adjoint"
+        )
+    if record.singular:
+        raise RuntimeError(
+            f"{context} encountered a singular pivot "
+            f"after {record.n_iterations} iterations "
+            f"(residual {record.final_residual:.6g}); cannot differentiate "
+            f"with implicit adjoint"
+        )
+    if not record.converged:
+        raise RuntimeError(
+            f"{context} did not converge "
+            f"after {record.n_iterations} iterations "
+            f"(residual {record.final_residual:.6g}); implicit adjoint "
+            f"requires a converged solve (tighten maxIter/tolerance or "
+            f"use grad_mode='unrolled' on a Krylov solver to differentiate "
+            f"a truncated iteration)"
+        )
+    if record.stopped_by_rel_tol:
+        raise RuntimeError(
+            f"{context} stopped early on relTol without meeting tolerance "
+            f"after {record.n_iterations} iterations "
+            f"(residual {record.final_residual:.6g}); implicit adjoint "
+            f"requires the linear system to reach absolute tolerance "
+            f"(set relTol: 0 or use grad_mode='unrolled' on a Krylov solver "
+            f"to differentiate a truncated iteration)"
+        )
 
 
 def attach_adjoint(
@@ -121,12 +193,7 @@ def _adjoint_vjp(
             matrix,
             SolverGradMode.ADJOINT,
         )
-        if not performance.converged:
-            raise RuntimeError(
-                f"adjoint linear solve ({performance.solver}) did not "
-                f"converge after {performance.n_iterations} iterations "
-                f"(residual {performance.final_residual:.6g})"
-            )
+        check_adjoint_solve(performance, lam, stage="adjoint")
         grad_diag = -lam * solved
         if upper.numel() == 0:
             grad_upper = torch.zeros_like(upper)

@@ -8,7 +8,8 @@ calls ``preconditionT``.  ``PBiCGStab`` keeps the initial residual as
 converged.  The loop bound follows OpenFOAM's
 ``do/while (++nIterations < maxIter ...)`` test via
 :func:`iteration_limit`, including the extra iteration when ``maxIter``
-is zero.  ``adjoint`` runs sweeps on detached values and differentiates
+is zero. A zero residual ends the recurrence even before ``minIter``.
+``adjoint`` runs sweeps on detached values and differentiates
 with one transposed solve.  ``unrolled`` keeps the recurrence in the
 autograd graph.  Preconditioner factors stay detached in both modes.
 
@@ -19,7 +20,7 @@ classes.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import final, override
 
 import torch
@@ -129,6 +130,10 @@ class _KrylovStart:
         """Return OpenFOAM's normalized norm of ``residual``."""
         return normalized_residual(residual, self.factor, self.config.norm_type)
 
+    def stops(self, record: ScalarPerformance) -> bool:
+        """Stop at zero residual before a zero direction looks singular."""
+        return record.final_residual == 0.0 or self.monitor.stops(record)
+
     def performance(self, record: ScalarPerformance) -> SolverPerformance:
         """Report ``record`` under this solver's name."""
         return SolverPerformance.from_scalar(self.config.solver.value, record)
@@ -234,7 +239,7 @@ class PcgSolver(ILinearSolver):
         psi, residual, factor = start.psi, start.residual, start.factor
         monitor = start.monitor
         record = monitor.start()
-        if monitor.done_at_start:
+        if start.stops(record):
             return psi, start.performance(record)
         rho = psi.new_zeros(())
         direction = torch.zeros_like(psi)
@@ -260,7 +265,7 @@ class PcgSolver(ILinearSolver):
             count = n_iterations + 1
             final = start.normalized(residual)
             record = monitor.update(final, count)
-            if monitor.stops(record):
+            if start.stops(record):
                 break
         return psi, start.performance(record)
 
@@ -366,7 +371,7 @@ class PBiCgSolver(ILinearSolver):
         psi, residual, factor = start.psi, start.residual, start.factor
         monitor = start.monitor
         record = monitor.start()
-        if monitor.done_at_start:
+        if start.stops(record):
             return psi, start.performance(record)
         transpose_residual = source - system.tmul(psi)
         rho = psi.new_zeros(())
@@ -401,7 +406,7 @@ class PBiCgSolver(ILinearSolver):
             count = n_iterations + 1
             final = start.normalized(residual)
             record = monitor.update(final, count)
-            if monitor.stops(record):
+            if start.stops(record):
                 break
         return psi, start.performance(record)
 
@@ -506,7 +511,7 @@ class PBiCgStabSolver(ILinearSolver):
         psi, residual, factor = start.psi, start.residual, start.factor
         monitor = start.monitor
         record = monitor.start()
-        if monitor.done_at_start:
+        if start.stops(record):
             return psi, start.performance(record)
         initial_residual = residual.clone()
         direction = torch.zeros_like(psi)
@@ -538,32 +543,23 @@ class PBiCgStabSolver(ILinearSolver):
                 break
             alpha = rho / denominator
             intermediate = residual - alpha * product
-            final = start.normalized(intermediate)
-            # An exact solution has no remaining search direction, even when
-            # minIter asks for more iterations. Never divide by its zero norm.
-            early = n_iterations + 1 >= config.min_iter or final == 0.0
-            if early and monitor.met(final):
+            count = n_iterations + 1
+            record = monitor.update(start.normalized(intermediate), count)
+            if start.stops(record):
                 psi = psi + alpha * preconditioned
-                record = monitor.update(final, n_iterations + 1)
                 return psi, start.performance(record)
             correction = preconditioner.apply(intermediate)
             search = system.amul(correction)
             search_norm = torch.dot(search, search)
             if is_singular(search_norm.item(), psi.dtype):
                 psi = psi + alpha * preconditioned
-                record = replace(
-                    record,
-                    final_residual=final,
-                    n_iterations=n_iterations + 1,
-                    singular=True,
-                )
+                record = record.as_singular()
                 break
             omega = torch.dot(search, intermediate) / search_norm
             psi = psi + alpha * preconditioned + omega * correction
             residual = intermediate - omega * search
-            count = n_iterations + 1
             final = start.normalized(residual)
             record = monitor.update(final, count)
-            if monitor.stops(record):
+            if start.stops(record):
                 break
         return psi, start.performance(record)

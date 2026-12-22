@@ -55,6 +55,7 @@ from gridfoam.post.forces.evaluator import ForceEvaluator, ForceResult
 from gridfoam.runner._validation import CaseSource, read_config, validate_case
 from gridfoam.runner.fields import create_fields, initialize_flow
 from gridfoam.runner.mesh import CaseMesh
+from gridfoam.runner.time_control import step_context
 
 
 @dataclass(frozen=True, eq=False)
@@ -517,9 +518,11 @@ class FlowProblem:
                 if convergence is not None
                 else ()
             )
-            result = algorithm.step(
-                CouplingState(velocity, pressure, phi, viscosity), step_time
-            )
+            with step_context(iteration):
+                result = algorithm.step(
+                    CouplingState(velocity, pressure, phi, viscosity),
+                    step_time,
+                )
             records = result.records
             failed = [
                 record.name

@@ -21,9 +21,11 @@ from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.context import SolvePass
 from gridfoam.fv.interpolate.weights import linear_face_values
 from gridfoam.fv.matrix import FvMatrix
-from gridfoam.linalg.interfaces import ISolverProvider
+from gridfoam.linalg.interfaces import ILinearSolver, ISolverProvider
 from gridfoam.linalg.performance import SolverPerformance
 from gridfoam.linalg.solve import solve
+from gridfoam.meta.config import SolverConfig
+from gridfoam.meta.enums import SolverGradMode
 from gridfoam.meta.term_names import (
     EquationKey,
     OperatorWeights,
@@ -96,6 +98,46 @@ def weighted_sum(
     return total
 
 
+def solve_field(
+    matrix: FvMatrix,
+    solver: SolverConfig | ILinearSolver,
+    psi: Float[Tensor, " C *s"],
+    *,
+    label: str,
+    grad_mode: SolverGradMode,
+) -> tuple[Float[Tensor, " C *s"], SolverPerformance]:
+    """Solve an assembled system with the same label in logs and errors.
+
+    Parameters
+    ----------
+    matrix : FvMatrix
+        System with any relaxation and constraints already applied.
+    solver : SolverConfig or ILinearSolver
+        Solver selected for this pass.
+    psi : Tensor
+        Current field values used as the initial guess.
+    label : str
+        Field name, optionally including the corrector number.
+    grad_mode : SolverGradMode
+        Differentiation mode for the linear solve.
+
+    Returns
+    -------
+    values : Tensor
+        Solved field values.
+    performance : SolverPerformance
+        Per-component residuals and iteration counts.
+    """
+    logger.info("Solving for %s", label)
+    try:
+        values, performance = solve(matrix, solver, psi, grad_mode=grad_mode)
+    except Exception as exc:
+        exc.add_note(f"while solving {label}")
+        raise
+    performance.log(label)
+    return values, performance
+
+
 def solve_relaxed(
     matrix: FvMatrix,
     field: CellField,
@@ -145,16 +187,13 @@ def solve_relaxed(
     if fixed is not None:
         matrix = matrix.with_fixed_values(*fixed)
     name = field.name or "field"
-    config = solution.solver(name, final=final)
-    logger.info("Solving for %s", name)
-    try:
-        values, performance = solve(
-            matrix, config, field.data, grad_mode=solve_pass.grad_mode
-        )
-    except Exception as exc:
-        exc.add_note(f"while solving {name}")
-        raise
-    performance.log(name)
+    values, performance = solve_field(
+        matrix,
+        solution.solver(name, final=final),
+        field.data,
+        label=name,
+        grad_mode=solve_pass.grad_mode,
+    )
     return field.with_data(values), performance
 
 

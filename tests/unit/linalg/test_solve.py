@@ -52,6 +52,17 @@ def _entry(**entry: object) -> SolverConfig:
     return parse_solver_config({**_CONTROLS, **entry})
 
 
+def _diagonal_two_cell(
+    a: Tensor, *, second: float = 2.0, source: Tensor | None = None
+) -> FvMatrix:
+    """Two-cell diagonal system ``diag(a, second) psi = source``."""
+    grid = make_grid(resolution=(2, 1, 1))
+    diag = torch.stack((a, a.new_tensor(second)))
+    zeros = torch.zeros(grid.num_internal_faces, dtype=a.dtype)
+    rhs = torch.ones(2, dtype=a.dtype) if source is None else source
+    return FvMatrix(grid, diag, zeros, zeros, rhs)
+
+
 _SELECTIONS = [
     ({"solver": "PCG", "preconditioner": "DIC"}, PcgSolver),
     ({"solver": "PCG", "preconditioner": "GAMG"}, PcgSolver),
@@ -198,6 +209,102 @@ class TestNumerics:
                 got.grad, expected.grad, rtol=1e-8, atol=atol
             )
 
+    def test_converged_adjoint_and_truncated_unrolled_on_diagonal_system(
+        self,
+    ) -> None:
+        """``A = diag(a, 2)``, ``b = (1, 1)``: exact vs 1-step unrolled."""
+        a_exact = torch.tensor(1.0, dtype=torch.float64, requires_grad=True)
+        psi_exact, perf_exact = solve(
+            _diagonal_two_cell(a_exact),
+            _entry(solver="PCG", preconditioner="none", maxIter=2),
+            grad_mode=_ADJOINT,
+        )
+        assert perf_exact.converged
+        assert psi_exact[0].item() == pytest.approx(1.0)
+        psi_exact[0].backward()
+        assert a_exact.grad is not None
+        assert a_exact.grad.item() == pytest.approx(-1.0)
+
+        a_unrolled = torch.tensor(1.0, dtype=torch.float64, requires_grad=True)
+        psi_unrolled, perf_unrolled = solve(
+            _diagonal_two_cell(a_unrolled),
+            _entry(solver="PCG", preconditioner="none", maxIter=1),
+            grad_mode=_UNROLLED,
+        )
+        assert not perf_unrolled.converged
+        assert psi_unrolled[0].item() == pytest.approx(2.0 / 3.0)
+        psi_unrolled[0].backward()
+        assert a_unrolled.grad is not None
+        assert a_unrolled.grad.item() == pytest.approx(-2.0 / 9.0)
+
+    def test_unconverged_primal_solve_without_grad_keeps_warning_path(
+        self,
+    ) -> None:
+        a = torch.tensor(1.0, dtype=torch.float64)
+        psi, performance = solve(
+            _diagonal_two_cell(a),
+            _entry(solver="PCG", preconditioner="none", maxIter=1),
+            grad_mode=_ADJOINT,
+        )
+        assert not performance.converged
+        assert psi[0].item() == pytest.approx(2.0 / 3.0)
+
+    @pytest.mark.parametrize("solver", ["PCG", "PBiCG", "PBiCGStab"])
+    def test_min_iter_with_zero_component_and_zero_output_gradient(
+        self, solver: str
+    ) -> None:
+        """One component starts solved, the other has zero upstream gradient."""
+        a = torch.tensor(1.0, dtype=torch.float64)
+        source = a.new_tensor([[1.0, 0.0], [0.0, 0.0]], requires_grad=True)
+        psi, performance = solve(
+            _diagonal_two_cell(a, source=source),
+            _entry(solver=solver, preconditioner="none", minIter=1),
+        )
+        assert performance.converged
+        assert not performance.singular
+        assert performance.components[1].n_iterations == 0
+        torch.testing.assert_close(psi, source)
+        psi[1, 1].backward()
+        torch.testing.assert_close(
+            source.grad, a.new_tensor([[0.0, 0.0], [0.0, 0.5]])
+        )
+
+    @pytest.mark.parametrize("min_iter", [2, 3])
+    def test_min_iter_stops_at_exact_primal_and_adjoint_solutions(
+        self, min_iter: int
+    ) -> None:
+        """PCG needs two forward steps and only one transposed step."""
+        a = torch.tensor(1.0, dtype=torch.float64, requires_grad=True)
+        psi, performance = solve(
+            _diagonal_two_cell(a),
+            _entry(solver="PCG", preconditioner="none", minIter=min_iter),
+        )
+        assert performance.converged
+        assert not performance.singular
+        assert performance.n_iterations == 2
+        psi[0].backward()
+        assert a.grad is not None
+        assert a.grad.item() == pytest.approx(-1.0)
+
+    def test_rel_tol_allowed_when_absolute_tolerance_is_met(self) -> None:
+        a = torch.tensor(1.0, dtype=torch.float64, requires_grad=True)
+        psi, performance = solve(
+            _diagonal_two_cell(a),
+            _entry(
+                solver="PCG",
+                preconditioner="none",
+                tolerance=1e-12,
+                relTol=0.1,
+                maxIter=2,
+            ),
+            grad_mode=_ADJOINT,
+        )
+        assert performance.converged
+        assert not performance.stopped_by_rel_tol
+        psi[0].backward()
+        assert a.grad is not None
+        assert a.grad.item() == pytest.approx(-1.0)
+
 
 class TestErrorHandling:
     def test_guess_shape_mismatch_raises(self) -> None:
@@ -213,6 +320,83 @@ class TestErrorHandling:
                 _matrix(make_grid()),
                 _entry(solver="GAMG", nCellsInCoarsestLevel=4),
                 grad_mode=SolverGradMode.UNROLLED,
+            )
+
+    def test_unconverged_forward_solve_rejects_implicit_adjoint(self) -> None:
+        a = torch.tensor(1.0, dtype=torch.float64, requires_grad=True)
+        pattern = (
+            r"forward linear solve \(PCG\).*did not converge"
+            r".*1 iterations.*residual.*unrolled"
+        )
+        with pytest.raises(RuntimeError, match=pattern):
+            solve(
+                _diagonal_two_cell(a),
+                _entry(solver="PCG", preconditioner="none", maxIter=1),
+                grad_mode=_ADJOINT,
+            )
+
+    def test_vector_solve_reports_unconverged_component(self) -> None:
+        grid = make_grid(resolution=(2, 1, 1))
+        a = torch.tensor(1.0, dtype=torch.float64, requires_grad=True)
+        diag = torch.stack((a, a.new_tensor(1.0)))
+        zeros = torch.zeros(grid.num_internal_faces, dtype=a.dtype)
+        source = torch.ones((2, 2), dtype=a.dtype)
+        matrix = FvMatrix(grid, diag, zeros, zeros, source)
+        # Component 0 sees diag(1, 1) (converges in 1 PCG step);
+        # component 1 gets +1 on cell 1 -> diag(1, 2) (needs 2 steps).
+        coeffs = torch.tensor([[0.0, 1.0]], dtype=a.dtype)
+        matrix = matrix.with_internal_coeffs(torch.tensor([1]), coeffs)
+        with pytest.raises(
+            RuntimeError, match=r"PCG, component \(1,\).*did not converge"
+        ):
+            solve(
+                matrix,
+                _entry(solver="PCG", preconditioner="none", maxIter=1),
+                grad_mode=_ADJOINT,
+            )
+
+    def test_rel_tol_early_stop_rejects_adjoint_but_allows_primal(
+        self,
+    ) -> None:
+        config = _entry(
+            solver="PCG",
+            preconditioner="none",
+            tolerance=1e-12,
+            relTol=0.5,
+            maxIter=10,
+        )
+        primal, perf = solve(
+            _diagonal_two_cell(torch.tensor(1.0, dtype=torch.float64)),
+            config,
+            grad_mode=_ADJOINT,
+        )
+        assert perf.converged
+        assert perf.stopped_by_rel_tol
+        assert primal[0].item() == pytest.approx(2.0 / 3.0)
+
+        a = torch.tensor(1.0, dtype=torch.float64, requires_grad=True)
+        with pytest.raises(
+            RuntimeError, match=r"stopped early on relTol.*relTol: 0"
+        ):
+            solve(_diagonal_two_cell(a), config, grad_mode=_ADJOINT)
+
+    def test_singular_forward_solve_rejects_implicit_adjoint(self) -> None:
+        a = torch.tensor(0.0, dtype=torch.float64, requires_grad=True)
+        with pytest.raises(RuntimeError, match=r"PCG.*singular"):
+            solve(
+                _diagonal_two_cell(a, second=0.0),
+                _entry(solver="PCG", preconditioner="none", maxIter=5),
+                grad_mode=_ADJOINT,
+            )
+
+    def test_non_finite_forward_solve_rejects_implicit_adjoint(self) -> None:
+        a = torch.tensor(1.0, dtype=torch.float64, requires_grad=True)
+        source = torch.tensor([float("nan"), 1.0], dtype=torch.float64)
+        with pytest.raises(RuntimeError, match=r"PCG.*non-finite"):
+            solve(
+                _diagonal_two_cell(a, source=source),
+                _entry(solver="PCG", preconditioner="none", maxIter=5),
+                grad_mode=_ADJOINT,
             )
 
 

@@ -265,6 +265,38 @@ class TestErrorHandling:
         with pytest.raises(FlowConvergenceError, match="did not converge"):
             problem.solve(_perturbed_velocity(problem), convergence=control)
 
+    def test_unconverged_differentiated_solve_notes_field_and_step(
+        self, tmp_path: Path
+    ) -> None:
+        config = build_flow_case(tmp_path)
+        simulator = config.simulator
+        solution = simulator.fv_solution
+        starved = {
+            name: solver.model_copy(
+                update={"tolerance": 1e-14, "rel_tol": 0.0, "max_iter": 1}
+            )
+            for name, solver in solution.solvers.items()
+        }
+        starved |= {f"{name}Final": solver for name, solver in starved.items()}
+        config = config.model_copy(
+            update={
+                "simulator": simulator.model_copy(
+                    update={
+                        "fv_solution": solution.model_copy(
+                            update={"solvers": starved}
+                        )
+                    }
+                )
+            }
+        )
+        problem = prepare_flow_problem(config)
+        velocity = _perturbed_velocity(problem).requires_grad_(True)
+        with pytest.raises(RuntimeError, match="did not converge") as info:
+            problem.solve(velocity, steps=1)
+        notes = "\n".join(getattr(info.value, "__notes__", ()))
+        assert "while solving" in notes
+        assert "at step 1" in notes
+
 
 def _wall_problem(tmp_path: Path) -> FlowProblem:
     """No-slip channel whose steady state depends on nu and inflow."""

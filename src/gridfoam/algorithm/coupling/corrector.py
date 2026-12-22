@@ -8,7 +8,6 @@ the pressure stage of :mod:`gridfoam.algorithm.coupling.interfaces`.
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
@@ -35,7 +34,7 @@ from gridfoam.boundary.correct import (
 )
 from gridfoam.core.fields import CellField, FaceField, require_boundary
 from gridfoam.equation.context import SolvePass, SolverContext, TimeLevel
-from gridfoam.equation.solve import find_relaxation_factor
+from gridfoam.equation.solve import find_relaxation_factor, solve_field
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.fv.interpolate import interpolate
 from gridfoam.fv.matrix import FvMatrix
@@ -44,7 +43,6 @@ from gridfoam.fv.operators.div import gauss_div
 from gridfoam.fv.operators.flux import flux
 from gridfoam.fv.operators.laplacian import boundary_flux
 from gridfoam.linalg.performance import SolveRecord, SolveRecords
-from gridfoam.linalg.solve import solve
 from gridfoam.meta.config import (
     PIMPLEAlgorithm,
     PISOAlgorithm,
@@ -62,8 +60,6 @@ from gridfoam.meta.field_names import (
 )
 from gridfoam.utils.broadcast import broadcast_to
 from gridfoam.utils.dimensions import assert_compatible, dimTime
-
-logger = logging.getLogger(__name__)
 
 
 class Consistency(Enum):
@@ -374,14 +370,13 @@ class PressureCorrector(IPressureCorrector):
                 name, final=final and final_inner and correction == last
             )
             label = f"{name}, corrector {correction + 1}" if last else name
-            logger.info("Solving for %s", label)
-            pressure_values, performance = solve(
+            pressure_values, performance = solve_field(
                 solve_matrix,
                 solver,
                 pressure.data,
+                label=label,
                 grad_mode=solve_pass.grad_mode,
             )
-            performance.log(label)
             records.append(SolveRecord(name, performance))
             if correction == last:
                 phi = _corrected_flux(

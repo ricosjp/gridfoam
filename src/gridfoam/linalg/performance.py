@@ -47,6 +47,7 @@ class ScalarPerformance:
     n_iterations: int = 0
     converged: bool = False
     singular: bool = False
+    stopped_by_rel_tol: bool = False
 
     def as_singular(self) -> ScalarPerformance:
         """Return this record marked as stopped on a singular pivot.
@@ -103,9 +104,7 @@ class ResidualMonitor:
         ScalarPerformance
             Initial and final residual ``initial``, zero iterations.
         """
-        return ScalarPerformance(
-            self.initial, self.initial, converged=self.met(self.initial)
-        )
+        return self._record(self.initial, 0)
 
     @property
     def done_at_start(self) -> bool:
@@ -127,8 +126,17 @@ class ResidualMonitor:
         ScalarPerformance
             Record whose ``converged`` is :meth:`met` of ``final``.
         """
+        return self._record(final, n_iterations)
+
+    def _record(self, final: float, n_iterations: int) -> ScalarPerformance:
+        is_converged = self.met(final)
+        stopped_by_rel_tol = is_converged and not (final < self.tolerance)
         return ScalarPerformance(
-            self.initial, final, n_iterations, converged=self.met(final)
+            self.initial,
+            final,
+            n_iterations,
+            converged=is_converged,
+            stopped_by_rel_tol=stopped_by_rel_tol,
         )
 
     def stops(self, record: ScalarPerformance) -> bool:
@@ -242,6 +250,11 @@ class SolverPerformance:
     def singular(self) -> bool:
         """Whether any component hit a zero pivot."""
         return any(item.singular for item in self.components)
+
+    @property
+    def stopped_by_rel_tol(self) -> bool:
+        """Whether any component stopped only on ``relTol``."""
+        return any(item.stopped_by_rel_tol for item in self.components)
 
     def log(self, name: str) -> None:
         """Log one line per component, then a warning when the solve failed.

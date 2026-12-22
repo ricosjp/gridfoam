@@ -53,6 +53,7 @@ from gridfoam.runner.interfaces import ICase, IMeshBuilder
 from gridfoam.runner.physics_modules.interfaces import IPhysicsModule
 from gridfoam.runner.physics_modules.selection import select_modules
 from gridfoam.runner.state import CaseState, RunState
+from gridfoam.runner.time_control import step_context
 
 
 @final
@@ -380,46 +381,47 @@ class Simulation(ICase):
         RunState
             Fields, fluxes and solve records after this step.
         """
-        equations = self.user_equations
-        state = equations.archive(self.state, dt0)
-        state, records = equations.solve(
-            state, EquationStage.BEFORE_MOMENTUM, dt
-        )
-        if self.algorithm is None:
+        with step_context(index, time, dt):
+            equations = self.user_equations
+            state = equations.archive(self.state, dt0)
+            state, records = equations.solve(
+                state, EquationStage.BEFORE_MOMENTUM, dt
+            )
+            if self.algorithm is None:
+                state, solved = equations.solve(
+                    state, EquationStage.AFTER_PRESSURE, dt
+                )
+            else:
+                state, solved = self._advance_flow(state, equations, dt, dt0)
+            records += solved
             state, solved = equations.solve(
-                state, EquationStage.AFTER_PRESSURE, dt
+                state, EquationStage.AFTER_TURBULENCE, dt
             )
-        else:
-            state, solved = self._advance_flow(state, equations, dt, dt0)
-        records += solved
-        state, solved = equations.solve(
-            state, EquationStage.AFTER_TURBULENCE, dt
-        )
-        records += solved
-        self.state = state
-        converged = False
-        simple = self.config.simulator.fv_solution.SIMPLE
-        if simple is not None:
-            converged = residuals_met(
+            records += solved
+            self.state = state
+            converged = False
+            simple = self.config.simulator.fv_solution.SIMPLE
+            if simple is not None:
+                converged = residuals_met(
+                    records,
+                    simple.residual_control,
+                    initial_residuals=self.initial_residuals,
+                )
+                if self.initial_residuals is None:
+                    self.initial_residuals = {
+                        record.name: record.performance.initial_residual
+                        for record in records
+                    }
+            return RunState(
+                index,
+                time,
+                dt,
+                state.fields,
+                state.fluxes,
                 records,
-                simple.residual_control,
-                initial_residuals=self.initial_residuals,
+                converged,
+                self.pressure_name,
             )
-            if self.initial_residuals is None:
-                self.initial_residuals = {
-                    record.name: record.performance.initial_residual
-                    for record in records
-                }
-        return RunState(
-            index,
-            time,
-            dt,
-            state.fields,
-            state.fluxes,
-            records,
-            converged,
-            self.pressure_name,
-        )
 
     def _advance_flow(
         self,

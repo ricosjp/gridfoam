@@ -3,12 +3,29 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from gridfoam.algorithm.support.courant import courant_number, next_delta_t
 from gridfoam.core.fields import FaceField
 from gridfoam.meta.config.control import ControlConfig
 from gridfoam.meta.enums import WriteControl
+
+
+@contextmanager
+def step_context(
+    index: int, time: float | None = None, dt: float | None = None
+) -> Generator[None, None, None]:
+    """Annotate a failed step with its index and available clock values."""
+    try:
+        yield
+    except Exception as exc:
+        note = f"at step {index}"
+        if time is not None and dt is not None:
+            note += f", time {time:g}, deltaT {dt:g}"
+        exc.add_note(note)
+        raise
 
 
 @dataclass

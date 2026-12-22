@@ -34,7 +34,7 @@ from gridfoam.runner.physics_modules.interfaces import IPhysicsModule
 from gridfoam.runner.postprocess import PostProcessor
 from gridfoam.runner.simulation import AlgorithmFactory, Simulation
 from gridfoam.runner.state import RunState
-from gridfoam.runner.time_control import TimeControl
+from gridfoam.runner.time_control import TimeControl, step_context
 
 logger = logging.getLogger(__name__)
 
@@ -187,16 +187,11 @@ class Runner:
             if before_step is not None:
                 before_step(case, clock.index + 1, clock.time)
             dt, dt0 = clock.advance(case.fluxes.get(PHI))
-            try:
-                state = case.step(clock.index, clock.time, dt, dt0)
+            state = case.step(clock.index, clock.time, dt, dt0)
+            with step_context(clock.index, clock.time, dt):
                 state = observer.record(
                     case, state, final=clock.finished or state.converged
                 )
-            except Exception as exc:
-                exc.add_note(
-                    f"at step {clock.index}, time {clock.time:g}, deltaT {dt:g}"
-                )
-                raise
             if clock.should_write(converged=state.converged):
                 self.writer.write(case, state)
             logger.info(

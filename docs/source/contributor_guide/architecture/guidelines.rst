@@ -276,9 +276,12 @@ boundary that explicitly supports that conversion.
 
 Linear solvers default to an implicit adjoint: the primal iteration runs
 without gradient tracking, and ``linalg.adjoint.attach_adjoint`` supplies the
-backward path. Supported Krylov solvers can instead receive
-``grad_mode="unrolled"`` on the solve call, or ``SolvePass.grad_mode``
-above ``linalg``. This is a Python argument, not a case-file setting.
+backward path once each differentiated component converges to its absolute
+``tolerance`` (set ``relTol: 0``) with finite values. Supported Krylov solvers
+can instead receive ``grad_mode="unrolled"`` on the solve call, or
+``SolvePass.grad_mode`` above ``linalg``, to differentiate a truncated
+iteration; the initial guess and preconditioner factors stay detached in both
+modes. This is a Python argument, not a case-file setting.
 
 When a change affects a differentiable calculation, check the primal result
 and its gradient on a small deterministic problem.
