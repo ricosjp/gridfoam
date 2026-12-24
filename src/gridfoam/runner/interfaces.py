@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 
 import fluxel
 
@@ -13,6 +14,21 @@ from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.base import Float3
 from gridfoam.meta.field_names import FieldName
 from gridfoam.runner.state import RunState
+
+
+@dataclass(frozen=True, kw_only=True)
+class RemeshRequest:
+    """Absolute motion and refinement changes for one candidate grid.
+
+    An omitted setting retains the last accepted value. An empty tuple
+    clears the refinement boxes. Rotation is always a quaternion here.
+    """
+
+    target_level: int | None = None
+    refinement_regions: tuple[tuple[Float3, Float3, int], ...] | None = None
+    translation: Float3 | None = None
+    rotation_quaternion: tuple[float, ...] | None = None
+    warn_outside_refinement: bool = True
 
 
 class IMeshBuilder(ABC):
@@ -36,7 +52,7 @@ class IMeshBuilder(ABC):
     @property
     @abstractmethod
     def is_dynamic(self) -> bool:
-        """Whether :meth:`remesh` may rebuild the grid."""
+        """Whether :meth:`remeshed` may rebuild the grid."""
 
     @property
     @abstractmethod
@@ -44,43 +60,18 @@ class IMeshBuilder(ABC):
         """Immersed surface file, or ``None`` without a body."""
 
     @abstractmethod
-    def remesh(
-        self,
-        target_level: int | None = None,
-        refinement_regions: list[tuple[Float3, Float3, int]] | None = None,
-        translation: Float3 | None = None,
-        rotation_axis: fluxel.Axis | Float3 | None = None,
-        rotation_angle: float | None = None,
-        *,
-        degrees: bool = False,
-        rotation_quaternion: Sequence[float] | None = None,
-        warn_outside_refinement: bool = True,
-    ) -> IGrid:
-        """Rebuild the grid around a moved immersed boundary.
+    def remeshed(self, request: RemeshRequest) -> IMeshBuilder:
+        """Prepare a new snapshot without modifying the published grid.
 
         Parameters
         ----------
-        target_level : int, optional
-            Leaf refinement level, or the stored level when omitted.
-        refinement_regions : list of (Float3, Float3, int), optional
-            Replacement ``(min, max, level)`` boxes.
-        translation : Float3, optional
-            Translation applied to the immersed boundary.
-        rotation_axis : fluxel.Axis or Float3, optional
-            Axis of a rigid rotation, used with ``rotation_angle``.
-        rotation_angle : float, optional
-            Rotation magnitude about ``rotation_axis``.
-        degrees : bool, optional
-            Interpret ``rotation_angle`` in degrees instead of radians.
-        rotation_quaternion : sequence of float, optional
-            Rotation quaternion used instead of the axis-angle pair.
-        warn_outside_refinement : bool, optional
-            Warn when the immersed surface leaves the refinement boxes.
+        request : RemeshRequest
+            Refinement and motion relative to the accepted settings.
 
         Returns
         -------
-        IGrid
-            The rebuilt grid.
+        IMeshBuilder
+            A candidate with its own grid and incremented snapshot ID.
 
         Raises
         ------
@@ -149,7 +140,7 @@ class ICase(ABC):
     ) -> IGrid:
         """Remesh and transfer every field for the next step.
 
-        Parameters are those of :meth:`IMeshBuilder.remesh`.
+        The case normalizes axis-angle inputs before calling the mesh builder.
 
         Returns
         -------

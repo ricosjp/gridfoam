@@ -22,6 +22,7 @@ from gridfoam.runner.interfaces import (
     ICase,
     IMeshBuilder,
     ISnapshotWriter,
+    RemeshRequest,
 )
 from gridfoam.runner.mesh import CaseMesh
 from gridfoam.runner.output import SnapshotWriter
@@ -42,6 +43,7 @@ __all__ = [
     "IMeshBuilder",
     "ISnapshotWriter",
     "PostProcessor",
+    "RemeshRequest",
     "CaseState",
     "RunState",
     "Runner",

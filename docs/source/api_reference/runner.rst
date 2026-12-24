@@ -34,9 +34,21 @@ Case execution
    CaseState
    RunState
    CaseMesh
+   IMeshBuilder
+   RemeshRequest
    TimeControl
    SnapshotWriter
    PostProcessor
+
+Changing a dynamic grid
+-----------------------
+
+Use ``Simulation.remesh`` to change the grid of an active case. The case
+resolves rotations to a quaternion and calls ``IMeshBuilder.remeshed``
+with one ``RemeshRequest``. A mesh implementation returns a candidate
+with independent grid data. The case publishes it after transferring
+the fields and rebuilding the models. A failed rebuild leaves the
+previous case available for another step.
 
 Physics modules
 ---------------
