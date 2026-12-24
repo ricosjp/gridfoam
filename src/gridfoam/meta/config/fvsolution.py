@@ -140,6 +140,7 @@ class GamgSolverConfig(SolverControlsBase, frozen=True):
     """
 
     solver: Literal[SolverType.GAMG] = SolverType.GAMG
+    preconditioner: Literal[PreconditionerType.NONE] = PreconditionerType.NONE
     gamg: GamgControls = Field(default_factory=GamgControls)
 
 
