@@ -74,9 +74,10 @@ def test_wall_distances_retain_gradients(tmp_path: Path) -> None:
     walls = grid.wall_geometry
     dist = walls.owner.dist.clone().requires_grad_()
     new = replace(walls, owner=replace(walls.owner, dist=dist * 0.5))
-    rebuilt = AxisProjectedGrid.from_parts(
-        grid.background, grid.intersections, new
-    )
+    rebuilt = grid.with_wall_geometry(new)
+    assert rebuilt.intersections is grid.intersections
+    assert rebuilt.background is grid.background
+    assert rebuilt.cache is not grid.cache
     name = next(iter(grid.intersections.patch_name_to_id))
     owner = rebuilt.patches[name][0]
     torch.testing.assert_close(owner.mag_d, grid.patches[name][0].mag_d / 2)
@@ -92,7 +93,7 @@ def test_foreign_or_invalid_wall_data(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="different snapshots"):
         AxisProjectedGrid.from_parts(other.background, cuts, walls)
     with pytest.raises(ValueError, match="different snapshots"):
-        AxisProjectedGrid.from_parts(grid.background, cuts, other.wall_geometry)
+        grid.with_wall_geometry(other.wall_geometry)
     for invalid in (-1.0, float("nan"), float("inf")):
         side = replace(
             walls.owner, dist=torch.full_like(walls.owner.dist, invalid)
