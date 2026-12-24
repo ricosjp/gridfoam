@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import final, override
 
+import torch
+
 from gridfoam.algorithm.coupling.interfaces import (
     IBodyForce,
     IMomentumPredictor,
@@ -25,6 +27,22 @@ from gridfoam.linalg.performance import SolveRecord
 from gridfoam.meta.field_names import VELOCITY
 from gridfoam.physics.flow.momentum import MomentumEquation
 from gridfoam.utils.broadcast import broadcast_to
+from gridfoam.utils.dimensions import assert_compatible, dimless, dimTime
+
+
+def _check_resistance(alpha: CellField, velocity: CellField) -> None:
+    if alpha.grid is not velocity.grid or alpha.component_shape:
+        raise ValueError(
+            "momentum_resistance must be scalar on the velocity grid"
+        )
+    data = alpha.data
+    if data.dtype != velocity.data.dtype or data.device != velocity.data.device:
+        raise ValueError(
+            "momentum_resistance must match velocity dtype and device"
+        )
+    assert_compatible(alpha.dimension, dimless / dimTime, "momentum_resistance")
+    if not (torch.isfinite(data) & (data >= 0)).all():
+        raise ValueError("momentum_resistance must be finite and non-negative")
 
 
 def _assemble_momentum(
@@ -34,10 +52,16 @@ def _assemble_momentum(
     solve_pass: SolvePass,
 ) -> tuple[MomentumEquation, CellField, FvMatrix]:
     """Assemble and relax momentum without pressure gradient or forces."""
+    alpha = state.momentum_resistance
+    if alpha is not None:
+        _check_resistance(alpha, state.velocity)
     equation = MomentumEquation(context.scheme, state.phi, state.nu_eff)
     # Boundary values must match the matrix coefficients.
     weighted = WeightedEquation(equation, context.operators)
     velocity, matrix = weighted.assemble(state.velocity, state.time_level(time))
+    if alpha is not None:
+        # Include V * alpha in both the relaxed solve and pressure correction.
+        matrix = matrix.sp(alpha.data)
     # Keep -grad(p) + body forces outside A and H, including relaxation.
     factor = find_relaxation_factor(
         context.solution.relaxation_factors.equations,

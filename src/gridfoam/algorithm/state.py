@@ -46,6 +46,9 @@ class CouplingState:
         replace entries such as ``T``, ``rhok``, ``alphat`` and ``G``.
     fluxes : mapping of FieldName to FaceField
         Other named face fields, read-only, such as the wall flux ``qr``.
+    momentum_resistance : CellField or None
+        Non-negative inverse time for the implicit Brinkman term. The
+        coefficient has no transport equation or time history.
     history : TimeHistory
         Crank-Nicolson histories. The time archive advances them once
         per step; solves only read them.
@@ -63,6 +66,7 @@ class CouplingState:
         default_factory=lambda: MappingProxyType({})
     )
     history: TimeHistory = field(default_factory=TimeHistory)
+    momentum_resistance: CellField | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "fields", MappingProxyType(dict(self.fields)))
