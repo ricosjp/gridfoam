@@ -9,18 +9,20 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, final, override
+from unittest.mock import Mock
 
 import pytest
 import torch
 from tests.helpers.cases import build_flow_case
 
 from gridfoam.algorithm import IFlowAlgorithm
+from gridfoam.algorithm.coupling.interfaces import IBodyForce
 from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import load_config
-from gridfoam.meta.enums import DomainBoundaryPatch
+from gridfoam.meta.enums import DomainBoundaryPatch, MeshMotion
 from gridfoam.meta.field_names import (
     PHI,
     PRESSURE,
@@ -52,6 +54,8 @@ class _Module(IPhysicsModule):
     def __init__(self, required: Mapping[FieldName, FieldRequirement]) -> None:
         self.required = dict(required)
         self.initialized = False
+        self.setups: list[ModuleSetup] = []
+        self.additions = ModuleContributions()
 
     @override
     def fields(self) -> Mapping[FieldName, FieldRequirement]:
@@ -60,11 +64,12 @@ class _Module(IPhysicsModule):
     @override
     def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
         self.initialized = True
+        self.setups.append(setup)
         return state
 
     @override
     def contributions(self, context: SolverContext) -> ModuleContributions:
-        return ModuleContributions()
+        return self.additions
 
 
 class TestNumerics:
@@ -91,6 +96,18 @@ class TestNumerics:
         assert case.modules[-1] is module
         assert module.initialized
         assert _TRACER in case.state.history.memories
+
+    def test_equations_only_initializes_modules_on_each_grid(self) -> None:
+        config = load_config(_POISSON)
+        mesh = config.fluxel.model_copy(update={"motion": MeshMotion.DYNAMIC})
+        module = _Module({})
+        runner = Runner.from_config(config.model_copy(update={"fluxel": mesh}))
+        case = runner.prepare(modules=(module,))
+        original = case.mesh.grid
+        assert [s.grid for s in module.setups] == [original]
+        rebuilt = case.remesh()
+        assert [s.grid for s in module.setups] == [original, rebuilt]
+        assert case.algorithm is None
 
     def test_boundary_override_is_attached_at_startup(
         self, tmp_path: Path
@@ -177,6 +194,14 @@ class TestErrorHandling:
             Runner.from_config(build_flow_case(tmp_path)).prepare(
                 modules=(module,)
             )
+
+    def test_equations_only_rejects_flow_contributions(self) -> None:
+        module = _Module({})
+        module.additions = ModuleContributions(forces=(Mock(spec=IBodyForce),))
+        runner = Runner.from_config(load_config(_POISSON))
+        with pytest.raises(ValueError, match="requires a flow algorithm"):
+            runner.prepare(modules=(module,))
+        assert not module.initialized
 
     def test_algorithm_factory_for_equations_only_case_is_rejected(
         self,
