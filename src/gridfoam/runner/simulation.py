@@ -14,7 +14,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from dataclasses import fields as dataclass_fields
 from typing import final, override
 
 import fluxel
@@ -38,6 +37,7 @@ from gridfoam.meta.config.base import Float3
 from gridfoam.meta.config.property import ArrheniusTransportConfig
 from gridfoam.meta.enums import ApplicationType, EquationStage
 from gridfoam.meta.field_names import (
+    NU,
     PRESSURE,
     R_DELTA_T,
     VELOCITY,
@@ -46,10 +46,15 @@ from gridfoam.meta.field_names import (
 )
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
 from gridfoam.runner._equations import UserEquations
-from gridfoam.runner._remesh import check_remesh_inputs, transfer_simulation
+from gridfoam.runner._initialize import rebuild_models
+from gridfoam.runner._remesh import (
+    check_remesh_inputs,
+    resolve_rotation,
+    transfer_state,
+)
 from gridfoam.runner._validation import validate_modules
 from gridfoam.runner.fields import BoundaryOverrides, override_boundaries
-from gridfoam.runner.interfaces import ICase, IMeshBuilder
+from gridfoam.runner.interfaces import ICase, IMeshBuilder, RemeshRequest
 from gridfoam.runner.physics_modules.interfaces import IPhysicsModule
 from gridfoam.runner.physics_modules.selection import select_modules
 from gridfoam.runner.state import CaseState, RunState
@@ -289,22 +294,47 @@ class Simulation(ICase):
             The mesh is not dynamic, or rotation supplies only an axis
             or only an angle.
         """
-        check_remesh_inputs(self)
-        candidate = self.mesh.remeshed(
+        check_remesh_inputs(self.fields)
+        request = RemeshRequest(
             target_level=target_level,
-            refinement_regions=refinement_regions,
+            refinement_regions=(
+                None
+                if refinement_regions is None
+                else tuple(refinement_regions)
+            ),
             translation=translation,
-            rotation_axis=rotation_axis,
-            rotation_angle=rotation_angle,
-            degrees=degrees,
-            rotation_quaternion=rotation_quaternion,
+            rotation_quaternion=resolve_rotation(
+                rotation_axis,
+                rotation_angle,
+                rotation_quaternion,
+                degrees=degrees,
+            ),
             warn_outside_refinement=warn_outside_refinement,
         )
-        # The run holds this object, so take over every rebuilt attribute.
-        rebuilt = transfer_simulation(self, candidate)
-        for attribute in dataclass_fields(self):
-            setattr(self, attribute.name, getattr(rebuilt, attribute.name))
-        return candidate.grid
+        candidate = self.mesh.remeshed(request)
+        transferred = transfer_state(
+            self.state,
+            candidate.grid,
+            self.config.simulator.conditions,
+            self.boundary_conditions,
+        )
+        rebuilt = rebuild_models(
+            replace(
+                self,
+                mesh=candidate,
+                state=transferred,
+                algorithm=None,
+                initial_residuals=None,
+            ),
+            previous_nu=transferred.fields.get(NU),
+        )
+        # Publish only grid-bound state, after every fallible operation.
+        self.mesh = rebuilt.mesh
+        self.state = rebuilt.state
+        self.algorithm = rebuilt.algorithm
+        self.pressure_name = rebuilt.pressure_name
+        self.initial_residuals = rebuilt.initial_residuals
+        return self.mesh.grid
 
     @property
     @override

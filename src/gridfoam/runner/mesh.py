@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
 from copy import copy
 from typing import final, override
 
@@ -25,7 +24,7 @@ from gridfoam.meta.enums import (
     MeshMotion,
     SnGradScheme,
 )
-from gridfoam.runner.interfaces import IMeshBuilder
+from gridfoam.runner.interfaces import IMeshBuilder, RemeshRequest
 
 logger = logging.getLogger(__name__)
 
@@ -124,84 +123,40 @@ class CaseMesh(IMeshBuilder):
         return self._mesh_path
 
     @override
-    def remeshed(
-        self,
-        target_level: int | None = None,
-        refinement_regions: list[tuple[Float3, Float3, int]] | None = None,
-        translation: Float3 | None = None,
-        rotation_axis: fluxel.Axis | Float3 | None = None,
-        rotation_angle: float | None = None,
-        *,
-        degrees: bool = False,
-        rotation_quaternion: Sequence[float] | None = None,
-        warn_outside_refinement: bool = True,
-    ) -> CaseMesh:
+    def remeshed(self, request: RemeshRequest) -> CaseMesh:
         """Build a candidate snapshot while preserving the published grid.
 
         Parameters
         ----------
-        target_level : int, optional
-            Leaf refinement level, or the stored level when omitted.
-        refinement_regions : list of (Float3, Float3, int), optional
-            Replacement ``(min, max, level)`` boxes, or the stored regions
-            when omitted.
-        translation : Float3, optional
-            Translation applied to the immersed boundary.
-        rotation_axis : fluxel.Axis or Float3, optional
-            Axis of a rigid rotation, used with ``rotation_angle`` unless
-            a quaternion is given.
-        rotation_angle : float, optional
-            Rotation magnitude about ``rotation_axis``.
-        degrees : bool, optional
-            Interpret ``rotation_angle`` in degrees instead of radians.
-        rotation_quaternion : sequence of float, optional
-            Rotation quaternion used instead of the axis-angle pair.
-        warn_outside_refinement : bool, optional
-            Warn when the immersed surface leaves the refinement boxes.
+        request : RemeshRequest
+            Absolute pose and refinement changes.
 
         Returns
         -------
         CaseMesh
             Candidate mesh for field transfer and model initialization.
-
-        Raises
-        ------
-        ValueError
-            The mesh is not dynamic, or rotation supplies only an axis
-            or only an angle.
         """
         session = self._session
         if self._motion is not MeshMotion.DYNAMIC or session is None:
             raise ValueError("remesh requires fluxel.motion: dynamic")
-        if rotation_quaternion is None and (
-            rotation_axis is None or rotation_angle is None
-        ):
-            if rotation_axis is not None or rotation_angle is not None:
-                raise ValueError("rotation requires both an axis and an angle")
-            quaternion = self._rotation
-        elif rotation_quaternion is not None:
-            quaternion = list(rotation_quaternion)
-        else:
-            assert rotation_axis is not None and rotation_angle is not None
-            quaternion = fluxel.quaternion_from_axis_angle(
-                rotation_axis, rotation_angle, degrees=degrees
-            )
         # Fluxel returns independent snapshots. Always replay the complete
         # absolute pose and refinement settings from the accepted snapshot.
         # A rejected candidate may have advanced the private Rust session.
         candidate = copy(self)
-        if target_level is not None:
-            candidate._target_level = target_level
-        if refinement_regions is not None:
-            candidate._regions = list(refinement_regions)
+        if request.target_level is not None:
+            candidate._target_level = request.target_level
+        if request.refinement_regions is not None:
+            candidate._regions = list(request.refinement_regions)
+        if request.translation is not None:
+            candidate._translation = request.translation
+        if request.rotation_quaternion is not None:
+            candidate._rotation = list(request.rotation_quaternion)
         snapshot = session.remesh(
             target_level=candidate._target_level,
             refinement_regions=candidate._regions,
-            translation=self._translation
-            if translation is None
-            else translation,
-            rotation_quaternion=quaternion,
-            warn_outside_refinement=warn_outside_refinement,
+            translation=candidate._translation,
+            rotation_quaternion=candidate._rotation,
+            warn_outside_refinement=request.warn_outside_refinement,
         )
         candidate._translation = session.translation
         candidate._rotation = session.rotation_quaternion

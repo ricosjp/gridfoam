@@ -15,6 +15,7 @@ from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.meta.field_names import PHI, VELOCITY
+from gridfoam.runner import RemeshRequest
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
 
@@ -37,6 +38,27 @@ def dynamic_case(dynamic_config: GridfoamConfig) -> Simulation:
 
 class TestNumerics:
     """A dynamic remesh rebuilds the grid and carries the flow across."""
+
+    def test_mesh_request_builds_an_unpublished_candidate(
+        self, dynamic_case: Simulation
+    ) -> None:
+        original = dynamic_case.mesh
+        state = dynamic_case.state
+        request = RemeshRequest(
+            target_level=1,
+            refinement_regions=(((0.0, 0.0, 0.0), (0.5, 0.5, 1.0), 1),),
+            translation=SHIFT,
+        )
+        candidate = original.remeshed(request)
+        assert candidate.grid_id == original.grid_id + 1
+        assert candidate.grid.num_cells > original.grid.num_cells
+        assert dynamic_case.mesh is original
+        assert dynamic_case.state is state
+
+        # An omitted setting reuses the last accepted grid, not the candidate.
+        restored = dynamic_case.remesh()
+        assert restored.num_cells == original.grid.num_cells
+        assert dynamic_case.mesh.grid_id == 1
 
     def test_translation_moves_every_field_to_the_new_grid(
         self, dynamic_case: Simulation
