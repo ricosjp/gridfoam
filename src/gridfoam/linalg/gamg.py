@@ -418,9 +418,9 @@ def _solve_coarsest(
             else PreconditionerType.DILU
         ),
         tolerance=controls.tolerance,
-        rel_tol=controls.rel_tol,
-        norm_type=controls.norm_type,
-        max_iter=_COARSEST_MAX_ITER,
+        relTol=controls.rel_tol,
+        normType=controls.norm_type,
+        maxIter=_COARSEST_MAX_ITER,
     )
     if controls.symmetric:
         solution, _performance = PcgSolver(
