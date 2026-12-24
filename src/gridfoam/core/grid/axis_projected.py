@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
+from types import MappingProxyType
 from typing import Any, assert_never, final
 
 import numpy as np
@@ -157,31 +158,156 @@ class ImmersedFaces:
         )
 
 
+@dataclass(frozen=True, eq=False)
+class AxisSide:
+    """Discrete data in the order of the cut background faces."""
+
+    patch_id: Int[Tensor, " Fi"]
+    anchor_id: Int[Tensor, " Fi"]
+    is_near: Bool[Tensor, " Fi"]
+
+
+@dataclass(frozen=True, eq=False)
+class AxisIntersections:
+    """Cut topology tied to a particular background and face order."""
+
+    background: FluxelGeometry
+    is_immersed: Bool[Tensor, " F"]
+    owner: AxisSide
+    neighbour: AxisSide
+    patch_name_to_id: Mapping[str, int]
+    transformation: Transformation = IDENTITY_TRANSFORMATION
+    collapse_map: CollapseMap | None = None
+
+
+@dataclass(frozen=True, eq=False)
+class AxisWallSide:
+    """Continuous wall inputs for one side of a cut."""
+
+    dist: Float[Tensor, " Fi"]
+    wall_normal: Float[Tensor, " Fi 3"]
+
+
+@dataclass(frozen=True, eq=False)
+class AxisWallGeometry:
+    """Wall tensors valid only for the associated intersection snapshot."""
+
+    intersections: AxisIntersections
+    owner: AxisWallSide
+    neighbour: AxisWallSide
+
+    def _faces(self, side: FaceSide) -> ImmersedFaces:
+        cuts = self.intersections
+        discrete = cuts.owner if side is FaceSide.OWNER else cuts.neighbour
+        wall = self.owner if side is FaceSide.OWNER else self.neighbour
+        return ImmersedFaces(
+            side,
+            discrete.patch_id,
+            discrete.anchor_id,
+            wall.dist,
+            discrete.is_near,
+            wall.wall_normal,
+        )
+
+
+def _split_faces(
+    background: FluxelGeometry,
+    mask: Bool[Tensor, " F"],
+    owner: ImmersedFaces,
+    neighbour: ImmersedFaces,
+    names: Mapping[str, int],
+    transformation: Transformation,
+    collapse_map: CollapseMap | None,
+) -> AxisWallGeometry:
+    """Split a Fluxel snapshot without detaching continuous quantities."""
+    cuts = AxisIntersections(
+        background,
+        mask,
+        AxisSide(owner.patch_id, owner.anchor_id, owner.is_near),
+        AxisSide(neighbour.patch_id, neighbour.anchor_id, neighbour.is_near),
+        MappingProxyType(dict(names)),
+        transformation,
+        collapse_map,
+    )
+    return AxisWallGeometry(
+        cuts,
+        AxisWallSide(owner.dist, owner.wall_normal),
+        AxisWallSide(neighbour.dist, neighbour.wall_normal),
+    )
+
+
+def _validate_parts(
+    background: FluxelGeometry,
+    cuts: AxisIntersections,
+    walls: AxisWallGeometry,
+) -> None:
+    """Reject mixed snapshots and malformed input before indexing faces."""
+    if cuts.background is not background or walls.intersections is not cuts:
+        raise ValueError("axis-projected inputs belong to different snapshots")
+    mask = cuts.is_immersed
+    if (
+        mask.shape != background.owner.shape
+        or mask.dtype != torch.bool
+        or mask.device != background.device
+    ):
+        raise ValueError("invalid background intersection mask")
+    count = int(mask.sum())
+    ids = torch.tensor(
+        list(cuts.patch_name_to_id.values()),
+        dtype=torch.long,
+        device=background.device,
+    )
+    for side in (FaceSide.OWNER, FaceSide.NEIGHBOUR):
+        faces = walls._faces(side)
+        for data, dtype, shape in (
+            (faces.patch_id, torch.long, (count,)),
+            (faces.anchor_id, torch.long, (count,)),
+            (faces.is_near, torch.bool, (count,)),
+            (faces.dist, background.dtype, (count,)),
+            (faces.wall_normal, background.dtype, (count, 3)),
+        ):
+            if (
+                data.shape != shape
+                or data.dtype != dtype
+                or data.device != background.device
+            ):
+                raise ValueError(f"invalid {side} face shape, dtype or device")
+        if count == 0:
+            continue
+        valid = (
+            torch.isin(faces.patch_id, ids)
+            & torch.isfinite(faces.dist)
+            & (faces.dist >= 0)
+            & torch.isfinite(faces.wall_normal).all(dim=1)
+            & (faces.wall_normal != 0).any(dim=1)
+        )
+        if not valid.all():
+            raise ValueError(f"invalid {side} patch ID, distance or normal")
+
+
 @final
 class AxisProjectedGrid(IGrid):
     """Axis-projected grid with immersed owner and neighbour boundary sides."""
 
     def __init__(
         self,
-        geometry: FluxelGeometry,
+        walls: AxisWallGeometry,
         internal: InternalFaces,
         patches: dict[PatchName, tuple[PatchFaces, ...]],
-        is_immersed: Bool[Tensor, " F"],
-        owner_side_face: ImmersedFaces,
-        neighbour_side_face: ImmersedFaces,
-        transformation: Transformation,
-        collapse_map: CollapseMap | None = None,
     ):
-        self._geometry = geometry
-        self._collapse_map = collapse_map
+        self.wall_geometry = walls
+        self.intersections = walls.intersections
+        self._geometry = self.intersections.background
+        self._domain_bnd_Sf = self._geometry.active_domain_areas()
+        self._collapse_map = self.intersections.collapse_map
         self._internal = internal
         self._patches = patches
-        self._is_immersed = is_immersed
-        self._owner_side_face = owner_side_face
-        self._neighbour_side_face = neighbour_side_face
-        self._transformation = transformation
+        self._is_immersed = self.intersections.is_immersed
+        self._owner_side_face = walls._faces(FaceSide.OWNER)
+        self._neighbour_side_face = walls._faces(FaceSide.NEIGHBOUR)
+        self._transformation = self.intersections.transformation
         self._cache = GridDerivedCache()
-        self._num_immersed_faces = int(is_immersed.sum().item())
+        self._num_immersed_faces = walls.owner.dist.numel()
 
     @classmethod
     def create(
@@ -240,54 +366,59 @@ class AxisProjectedGrid(IGrid):
         geometry = FluxelGeometry.from_fluxel(
             fluxel_mesh, dtype=dtype, device=device
         )
-        return cls._assemble(
+        walls = _split_faces(
             geometry,
-            is_immersed=is_immersed,
-            owner_side_face=owner_side_face,
-            neighbour_side_face=neighbour_side_face,
-            transformation=transformation,
-            collapse_map=None,
+            is_immersed,
+            owner_side_face,
+            neighbour_side_face,
+            fluxel_mesh.patch_name_to_id,
+            transformation,
+            None,
         )
+        return cls.from_parts(geometry, walls.intersections, walls)
 
     @classmethod
-    def _assemble(
+    def from_parts(
         cls,
-        geometry: FluxelGeometry,
-        *,
-        is_immersed: Bool[Tensor, " F"],
-        owner_side_face: ImmersedFaces,
-        neighbour_side_face: ImmersedFaces,
-        transformation: Transformation,
-        collapse_map: CollapseMap | None,
+        background: FluxelGeometry,
+        intersections: AxisIntersections,
+        wall_geometry: AxisWallGeometry,
     ) -> AxisProjectedGrid:
-        """Derive internal faces and patches from raw geometry."""
-        internal = InternalFaces.from_geometry(
-            geometry, is_immersed=is_immersed
-        )
+        """Build a fresh evaluation grid with fixed cut topology.
 
-        # Domain patches
-        patches = geometry.domain_patches()
+        Parameters
+        ----------
+        background : FluxelGeometry
+            Original cell and face order, including the cut faces.
+        intersections : AxisIntersections
+            Discrete selections on this background.
+        wall_geometry : AxisWallGeometry
+            Distances and normals in the selected order on both sides.
 
-        # Axis-projected immersed patches
+        Returns
+        -------
+        AxisProjectedGrid
+            Grid with fresh patch geometry and empty derived caches.
+        """
+        _validate_parts(background, intersections, wall_geometry)
+        mask = intersections.is_immersed
+        internal = InternalFaces.from_geometry(background, is_immersed=mask)
+        patches = background.domain_patches()
         patches.update(
             _axis_projected_patches(
-                geometry,
-                is_immersed=is_immersed,
-                owner_side_face=owner_side_face,
-                neighbour_side_face=neighbour_side_face,
+                background,
+                patch_name_to_id=intersections.patch_name_to_id,
+                is_immersed=mask,
+                owner_side_face=wall_geometry._faces(FaceSide.OWNER),
+                neighbour_side_face=wall_geometry._faces(FaceSide.NEIGHBOUR),
             )
         )
+        return cls(wall_geometry, internal, patches)
 
-        return cls(
-            geometry=geometry,
-            internal=internal,
-            patches=patches,
-            is_immersed=is_immersed,
-            owner_side_face=owner_side_face,
-            neighbour_side_face=neighbour_side_face,
-            transformation=transformation,
-            collapse_map=collapse_map,
-        )
+    @property
+    def background(self) -> FluxelGeometry:
+        """Geometry of all cells and faces before applying the cut mask."""
+        return self._geometry
 
     @property
     def dtype(self) -> torch.dtype:
@@ -328,43 +459,15 @@ class AxisProjectedGrid(IGrid):
         if not empty_patch_set:
             return self
         grid = self.collapse_empty_axes(empty_patch_set)
-        boundary_mask = torch.zeros(
-            grid._geometry.num_domain_bnd_faces,
-            dtype=torch.bool,
-            device=grid.device,
-        )
-        for patch in empty_patch_set:
-            boundary_mask |= (
-                grid._geometry.domain_bnd_dir_id == patch.direction_id
-            )
-
-        # fill empty patches with zero area
         geometry = replace(
-            grid._geometry,
-            domain_bnd_Sf=grid._geometry.domain_bnd_Sf.masked_fill(
-                boundary_mask[:, None], 0
-            ),
+            grid.background,
+            empty_patches=grid.background.empty_patches.union(empty_patch_set),
         )
         patches = dict(grid._patches)
-        for name in empty_patch_set:
-            patches[name] = tuple(
-                replace(
-                    patch_side,
-                    Sf=torch.zeros_like(patch_side.Sf),
-                    mag_Sf=torch.zeros_like(patch_side.mag_Sf),
-                )
-                for patch_side in grid.patches[name]
-            )
-        return AxisProjectedGrid(
-            geometry=geometry,
-            internal=grid._internal,
-            patches=patches,
-            is_immersed=grid._is_immersed,
-            owner_side_face=grid._owner_side_face,
-            neighbour_side_face=grid._neighbour_side_face,
-            transformation=grid._transformation,
-            collapse_map=grid._collapse_map,
-        )
+        patches.update(geometry.domain_patches())
+        cuts = replace(grid.intersections, background=geometry)
+        walls = replace(grid.wall_geometry, intersections=cuts)
+        return AxisProjectedGrid(walls, grid._internal, patches)
 
     def collapse_empty_axes(
         self, empty_patches: Iterable[DomainBoundaryPatch]
@@ -414,15 +517,17 @@ class AxisProjectedGrid(IGrid):
             if self._collapse_map is None
             else self._collapse_map.then(step)
         )
-        return AxisProjectedGrid._assemble(
+        walls = _split_faces(
             result.geometry,
-            is_immersed=result.is_immersed,
-            owner_side_face=self._owner_side_face.select(step.immersed_faces),
-            neighbour_side_face=self._neighbour_side_face.select(
-                step.immersed_faces
-            ),
-            transformation=self._transformation,
-            collapse_map=mapping,
+            result.is_immersed,
+            self._owner_side_face.select(step.immersed_faces),
+            self._neighbour_side_face.select(step.immersed_faces),
+            self.intersections.patch_name_to_id,
+            self._transformation,
+            mapping,
+        )
+        return AxisProjectedGrid.from_parts(
+            result.geometry, walls.intersections, walls
         )
 
     @property
@@ -477,21 +582,19 @@ class AxisProjectedGrid(IGrid):
             )
             for name, patch_sides in self._patches.items()
         }
-        return AxisProjectedGrid(
-            geometry=self._geometry.to(device, non_blocking=non_blocking),
-            internal=self._internal.to(device, non_blocking=non_blocking),
-            patches=patches,
-            is_immersed=self._is_immersed.to(device, non_blocking=non_blocking),
-            owner_side_face=self._owner_side_face.to(
-                device, non_blocking=non_blocking
-            ),
-            neighbour_side_face=self._neighbour_side_face.to(
-                device, non_blocking=non_blocking
-            ),
-            transformation=self._transformation,
-            collapse_map=None
+        walls = _split_faces(
+            self._geometry.to(device, non_blocking=non_blocking),
+            self._is_immersed.to(device, non_blocking=non_blocking),
+            self._owner_side_face.to(device, non_blocking=non_blocking),
+            self._neighbour_side_face.to(device, non_blocking=non_blocking),
+            self.intersections.patch_name_to_id,
+            self._transformation,
+            None
             if self._collapse_map is None
             else self._collapse_map.to(device, non_blocking=non_blocking),
+        )
+        return AxisProjectedGrid(
+            walls, self._internal.to(device, non_blocking=non_blocking), patches
         )
 
     @property
@@ -561,7 +664,7 @@ class AxisProjectedGrid(IGrid):
         """
         match kind:
             case BoundaryKind.DOMAIN:
-                return self._geometry.domain_bnd_Sf
+                return self._domain_bnd_Sf
             case BoundaryKind.IMMERSED:
                 immersed_sf = self.Sf[self._is_immersed]
                 match side:
@@ -708,6 +811,7 @@ _AXIS_PATCHES = (
 def _axis_projected_patches(
     geometry: FluxelGeometry,
     *,
+    patch_name_to_id: Mapping[str, int],
     is_immersed: Bool[Tensor, " F"],
     owner_side_face: ImmersedFaces,
     neighbour_side_face: ImmersedFaces,
@@ -733,7 +837,7 @@ def _axis_projected_patches(
     )
 
     patches: dict[PatchName, tuple[PatchFaces, ...]] = {}
-    for name, patch_id in geometry.patch_name_to_id.items():
+    for name, patch_id in patch_name_to_id.items():
         patch_sides: list[PatchFaces] = []
 
         # owner patch side

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import assert_never
 
 import numpy as np
@@ -41,8 +40,6 @@ class FluxelGeometry:
         Owner cell indices for domain-boundary faces, shape ``[Fd]``.
     domain_bnd_dir_id : torch.Tensor
         Direction ID of the domain-boundary faces, shape ``[Fd]``.
-    patch_name_to_id : Mapping[str, int]
-        Mapping from patch name to ID.
     cell_centers : torch.Tensor
         Cell centers, shape ``[C, 3]``.
     cell_volumes : torch.Tensor
@@ -57,6 +54,8 @@ class FluxelGeometry:
         Domain-boundary face centers, shape ``[Fd, 3]``.
     domain_bnd_Sf : torch.Tensor
         Domain-boundary owner to neighbour area vector, shape ``[Fd, 3]``.
+    empty_patches : frozenset of DomainBoundaryPatch
+        Domain faces with zero active area but unchanged geometric normals.
     domain_extent : torch.Tensor
         Box size along each world axis, shape ``[3]``.  A face across a
         periodic seam joins cells a domain length apart; this is the
@@ -71,7 +70,6 @@ class FluxelGeometry:
     axis: Int[Tensor, " F"]
     domain_bnd_owner: Int[Tensor, " Fd"]
     domain_bnd_dir_id: Int[Tensor, " Fd"]
-    patch_name_to_id: Mapping[str, int]
     cell_centers: Float[Tensor, " C 3"]
     cell_volumes: Float[Tensor, " C"]
     cell_levels: Int[Tensor, " C"]
@@ -80,6 +78,7 @@ class FluxelGeometry:
     domain_bnd_face_centers: Float[Tensor, " Fd 3"]
     domain_bnd_Sf: Float[Tensor, " Fd 3"]
     domain_extent: Float[Tensor, " 3"]
+    empty_patches: frozenset[DomainBoundaryPatch] = frozenset()
 
     @classmethod
     def from_fluxel(
@@ -151,7 +150,6 @@ class FluxelGeometry:
             domain_bnd_dir_id=to_index(
                 fluxel_mesh.domain_bnd_faces_dir, device=device
             ),
-            patch_name_to_id=dict(fluxel_mesh.patch_name_to_id),
             cell_centers=to_float(
                 fluxel_mesh.cell_centers, dtype=dtype, device=device
             ),
@@ -182,6 +180,15 @@ class FluxelGeometry:
     def num_domain_bnd_faces(self) -> int:
         return self.domain_bnd_owner.shape[0]
 
+    def active_domain_areas(self) -> Float[Tensor, " Fd 3"]:
+        """Return boundary areas used by the solver, masking empty patches."""
+        if not self.empty_patches:
+            return self.domain_bnd_Sf
+        mask = torch.zeros_like(self.domain_bnd_dir_id, dtype=torch.bool)
+        for patch in self.empty_patches:
+            mask |= self.domain_bnd_dir_id == patch.direction_id
+        return self.domain_bnd_Sf.masked_fill(mask[:, None], 0)
+
     def domain_patches(self) -> dict[PatchName, tuple[PatchFaces, ...]]:
         """One patch side per domain-boundary patch."""
         patches: dict[PatchName, tuple[PatchFaces, ...]] = {}
@@ -192,15 +199,16 @@ class FluxelGeometry:
             adj_cells = self.domain_bnd_owner[mask]
             d_vec = self.domain_bnd_face_centers[mask] - centers[adj_cells]
             Sf = self.domain_bnd_Sf[mask]
-            patches[patch] = (
-                PatchFaces.from_domain_patch(
-                    name=patch,
-                    mask=mask,
-                    adj_cells=adj_cells,
-                    d_vec=d_vec,
-                    Sf=Sf,
-                ),
+            block = PatchFaces.from_domain_patch(
+                name=patch, mask=mask, adj_cells=adj_cells, d_vec=d_vec, Sf=Sf
             )
+            if patch in self.empty_patches:
+                block = replace(
+                    block,
+                    Sf=torch.zeros_like(Sf),
+                    mag_Sf=torch.zeros_like(block.mag_Sf),
+                )
+            patches[patch] = (block,)
         return patches
 
     def to(
@@ -220,7 +228,6 @@ class FluxelGeometry:
             domain_bnd_dir_id=self.domain_bnd_dir_id.to(
                 device, non_blocking=non_blocking
             ),
-            patch_name_to_id=self.patch_name_to_id,
             cell_centers=cell_centers,
             cell_volumes=self.cell_volumes.to(
                 device, non_blocking=non_blocking
@@ -236,6 +243,7 @@ class FluxelGeometry:
             domain_bnd_Sf=self.domain_bnd_Sf.to(
                 device, non_blocking=non_blocking
             ),
+            empty_patches=self.empty_patches,
             domain_extent=self.domain_extent.to(
                 device, non_blocking=non_blocking
             ),
