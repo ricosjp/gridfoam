@@ -13,7 +13,7 @@ stage and stores the result once::
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from dataclasses import fields as dataclass_fields
 from typing import final, override
 
@@ -41,6 +41,7 @@ from gridfoam.meta.field_names import (
     field_name,
 )
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
+from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.runner._advance import CaseAdvance, FlowAdvance
 from gridfoam.runner._equations import UserEquations
 from gridfoam.runner._remesh import transfer_simulation
@@ -316,6 +317,13 @@ class Simulation(ICase):
             previous=previous,
         )
 
+    def _update_transport(
+        self, fields: Mapping[FieldName, CellField], model: TurbulenceState
+    ) -> TurbulenceState:
+        """Refresh transport after scalar updates and invalidate stale nuEff."""
+        nu = self.molecular_viscosity(fields, model.nu)
+        return replace(model, nu=nu, nu_eff=None)
+
     @override
     def step(self, index: int, time: float, dt: float, dt0: float) -> RunState:
         """Pass the case state through every stage, then store it once.
@@ -356,7 +364,7 @@ class Simulation(ICase):
         flow = None
         if self.algorithm is not None:
             flow = FlowAdvance(
-                self.algorithm, self.pressure_name, self.molecular_viscosity
+                self.algorithm, self.pressure_name, self._update_transport
             )
         return CaseAdvance(self.user_equations, flow)
 

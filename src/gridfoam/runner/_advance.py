@@ -14,10 +14,13 @@ from gridfoam.core.fields import CellField
 from gridfoam.linalg.performance import SolveRecords
 from gridfoam.meta.enums import EquationStage
 from gridfoam.meta.field_names import PRESSURE, R_DELTA_T, FieldName
+from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.runner._equations import AfterPressureEquations, UserEquations
 from gridfoam.runner.state import CaseState
 
-type Viscosity = Callable[[Mapping[FieldName, CellField], CellField], CellField]
+type UpdateTransport = Callable[
+    [Mapping[FieldName, CellField], TurbulenceState], TurbulenceState
+]
 
 
 @dataclass(frozen=True)
@@ -68,7 +71,7 @@ class FlowAdvance:
 
     algorithm: IFlowAlgorithm
     pressure_name: FieldName = PRESSURE
-    viscosity: Viscosity | None = None
+    update_transport: UpdateTransport | None = None
 
     def advance(
         self,
@@ -81,9 +84,8 @@ class FlowAdvance:
         model = state.turbulence_state
         if model is None:
             raise ValueError("flow step requires a viscosity state")
-        if self.viscosity is not None:
-            nu = self.viscosity(state.fields, model.nu)
-            model = replace(model, nu=nu, nu_eff=None)
+        if self.update_transport is not None:
+            model = self.update_transport(state.fields, model)
         result = self.algorithm.step(
             state.coupling(self.pressure_name, model),
             replace(
