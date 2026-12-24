@@ -28,6 +28,18 @@
       "pattern": "def step"
     },
     {
+      "title": "Equation order",
+      "description": "CaseAdvance archives scalar fields and schedules the equations. An equations-only case runs its after-pressure stage here.",
+      "file": "src/gridfoam/runner/_advance.py",
+      "pattern": "class CaseAdvance"
+    },
+    {
+      "title": "The shared flow step",
+      "description": "Simulation.step and FlowProblem.solve both reach FlowAdvance. Follow algorithm.step to the selected SIMPLE, PISO or PIMPLE driver.",
+      "file": "src/gridfoam/runner/_advance.py",
+      "pattern": "class FlowAdvance"
+    },
+    {
       "title": "Shape of a cell field",
       "description": "`CellField.data` has shape `(number of cells, *component_shape)`. A scalar is `(C,)`, velocity is `(C, 3)`, and a rank-two tensor is `(C, 3, 3)`. The leading axis is always the entity: a cell or a face.\n\n`with_data` returns a new field. The boundary-condition objects remain, but their evaluated values are dropped and must be refreshed before an operator uses them. Time history uses `store_old_time`. The previous iteration used for relaxation is `prev_iter`.",
       "file": "src/gridfoam/core/fields/cell.py",

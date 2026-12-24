@@ -59,9 +59,9 @@
     },
     {
       "title": "The runner observes the stop",
-      "description": "The shared `advance` function archives user scalars. Each flow driver owns its old time levels. Here `Simulation.step` checks SIMPLE residuals and sets the `converged` flag used by `Runner.iterate`. Add stopping checks for new drivers here.",
+      "description": "CaseAdvance schedules user equations. FlowAdvance calls the same driver as FlowProblem. Simulation checks SIMPLE residuals here and Runner.iterate reads the convergence flag.",
       "file": "src/gridfoam/runner/simulation.py",
-      "pattern": "state, records = advance\\("
+      "pattern": "def _check_convergence\\("
     }
   ],
   "nextTour": "08 EN: Implement derivatives and adjoints"

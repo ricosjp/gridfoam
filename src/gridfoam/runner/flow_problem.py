@@ -54,7 +54,7 @@ from gridfoam.meta.field_names import (
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.post.forces.evaluator import ForceEvaluator, ForceResult
-from gridfoam.runner._advance import advance
+from gridfoam.runner._advance import FlowAdvance
 from gridfoam.runner._validation import CaseSource, read_config, validate_case
 from gridfoam.runner.fields import create_fields, initialize_flow
 from gridfoam.runner.mesh import CaseMesh
@@ -509,6 +509,7 @@ class FlowProblem:
             SolverContext(self.scheme, self.solution),
             self._config.simulator.fv_solution,
         )
+        flow = FlowAdvance(algorithm)
         limit = steps if convergence is None else convergence.max_iterations
         assert limit is not None
         sim = self._config.simulator
@@ -528,7 +529,8 @@ class FlowProblem:
                 else ()
             )
             with step_context(iteration):
-                state, records = advance(state, algorithm, step_time)
+                result = flow.advance(state, step_time)
+            state, records = result.state, result.records
             failed = [
                 record.name
                 for record in records

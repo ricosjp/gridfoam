@@ -28,6 +28,18 @@
       "pattern": "def step"
     },
     {
+      "title": "方程式の実行順序",
+      "description": "CaseAdvance が履歴を保存し、運動量式の前後にユーザー方程式を配置します。流れを解かない場合は、圧力補正後の方程式もここで実行します。",
+      "file": "src/gridfoam/runner/_advance.py",
+      "pattern": "class CaseAdvance"
+    },
+    {
+      "title": "共通の流れ計算",
+      "description": "Simulation.step と FlowProblem.solve は FlowAdvance で合流します。algorithm.step の実装は SIMPLE、PISO、PIMPLE の選択で決まります。",
+      "file": "src/gridfoam/runner/_advance.py",
+      "pattern": "class FlowAdvance"
+    },
+    {
       "title": "セル場の形",
       "description": "`CellField.data` の形状は `(セル数, *成分形状)` です。スカラーは `(C,)`、速度は `(C, 3)`、2 階テンソルは `(C, 3, 3)` です。先頭軸は常に実体、つまりセルか面です。\n\n`with_data` は新しい場を返します。境界条件オブジェクトは残りますが、評価済みの値は落ちるので、演算子が使う前に再評価します。時間履歴は `store_old_time`、緩和に使う前反復は `prev_iter` です。",
       "file": "src/gridfoam/core/fields/cell.py",

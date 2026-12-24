@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import replace
-from typing import final
+from dataclasses import dataclass, replace
+from typing import final, override
 
+from gridfoam.algorithm.interfaces import IAfterPressureCorrection
+from gridfoam.algorithm.result import StageResult
+from gridfoam.algorithm.state import CouplingState
 from gridfoam.equation.context import SolvePass, TimeLevel
 from gridfoam.equation.scalar import ScalarTransportEquation
 from gridfoam.equation.weighted import WeightedEquation
@@ -169,3 +172,39 @@ class UserEquations:
             else diffusivity.value
         )
         return ScalarTransportEquation(self.scheme, spec, flux, gamma)
+
+
+@final
+@dataclass(frozen=True)
+class AfterPressureEquations(IAfterPressureCorrection):
+    """User equations configured to run after a pressure correction.
+
+    Parameters
+    ----------
+    equations : UserEquations
+        The case's scalar equations.
+    base : CaseState
+        State before the flow algorithm, supplying the fields the
+        coupling state does not carry.
+    pressure_name : FieldName
+        Solved pressure, ``p`` or ``p_rgh``.
+    dt : float
+        Width of this step.
+    """
+
+    equations: UserEquations
+    base: CaseState
+    pressure_name: FieldName
+    dt: float
+
+    @override
+    def apply(self, state: CouplingState, solve_pass: SolvePass) -> StageResult:
+        """Solve the equations on the corrected flow and return them."""
+        view = self.base.with_coupling(state, self.pressure_name)
+        stage = EquationStage.AFTER_PRESSURE
+        solved, records = self.equations.solve(view, stage, self.dt, solve_pass)
+        unknowns = self.equations.unknowns(stage)
+        return StageResult(
+            state.with_fields({name: solved.fields[name] for name in unknowns}),
+            records,
+        )

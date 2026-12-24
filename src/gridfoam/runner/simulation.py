@@ -28,6 +28,7 @@ from gridfoam.equation.context import TimeHistory
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.linalg.interfaces import ISolverProvider
+from gridfoam.linalg.performance import SolveRecords
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.base import Float3
@@ -40,7 +41,7 @@ from gridfoam.meta.field_names import (
     field_name,
 )
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
-from gridfoam.runner._advance import advance
+from gridfoam.runner._advance import CaseAdvance, FlowAdvance
 from gridfoam.runner._equations import UserEquations
 from gridfoam.runner._remesh import transfer_simulation
 from gridfoam.runner._validation import validate_modules
@@ -336,38 +337,44 @@ class Simulation(ICase):
             Fields, fluxes and solve records after this step.
         """
         with step_context(index, time, dt):
-            state, records = advance(
-                self.state,
-                self.algorithm,
-                StepTime(dt, dt0),
-                equations=self.user_equations,
-                pressure_name=self.pressure_name,
-                viscosity=self.molecular_viscosity,
-            )
-            self.state = state
-            converged = False
-            simple = self.config.simulator.fv_solution.SIMPLE
-            if simple is not None:
-                converged = residuals_met(
-                    records,
-                    simple.residual_control,
-                    initial_residuals=self.initial_residuals,
-                )
-                if self.initial_residuals is None:
-                    self.initial_residuals = {
-                        record.name: record.performance.initial_residual
-                        for record in records
-                    }
+            result = self._stepper().advance(self.state, StepTime(dt, dt0))
+            converged = self._check_convergence(result.records)
+            self.state = result.state
             return RunState(
                 index,
                 time,
                 dt,
-                state.fields,
-                state.fluxes,
-                records,
+                result.state.fields,
+                result.state.fluxes,
+                result.records,
                 converged,
                 self.pressure_name,
             )
+
+    def _stepper(self) -> CaseAdvance:
+        """Bind the algorithm and equations of the current mesh snapshot."""
+        flow = None
+        if self.algorithm is not None:
+            flow = FlowAdvance(
+                self.algorithm, self.pressure_name, self.molecular_viscosity
+            )
+        return CaseAdvance(self.user_equations, flow)
+
+    def _check_convergence(self, records: SolveRecords) -> bool:
+        simple = self.config.simulator.fv_solution.SIMPLE
+        if simple is None:
+            return False
+        converged = residuals_met(
+            records,
+            simple.residual_control,
+            initial_residuals=self.initial_residuals,
+        )
+        if self.initial_residuals is None:
+            self.initial_residuals = {
+                record.name: record.performance.initial_residual
+                for record in records
+            }
+        return converged
 
 
 type AlgorithmFactory = Callable[[Simulation], IFlowAlgorithm]
