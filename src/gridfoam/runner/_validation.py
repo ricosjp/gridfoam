@@ -8,6 +8,7 @@ from pathlib import Path
 import torch
 
 from gridfoam.fv.interfaces import IDiscretization
+from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.case import load_config
 from gridfoam.meta.enums import DdtScheme
@@ -78,6 +79,8 @@ def validate_modules(
     config: GridfoamConfig,
     scheme: IDiscretization,
     modules: Iterable[IPhysicsModule],
+    *,
+    solution: ISolverProvider | None = None,
 ) -> None:
     """Check the fields and solvers that ``modules`` declare.
 
@@ -89,13 +92,17 @@ def validate_modules(
         Discretization used to detect ``localEuler`` time schemes.
     modules : iterable of IPhysicsModule
         Modules whose :meth:`~IPhysicsModule.fields` are checked.
+    solution : ISolverProvider, optional
+        Look up solvers in the supplied provider when it replaces the
+        configured solver table.
 
     Raises
     ------
     ValueError
         A field shape, dimension or solver requirement is not met.
     """
-    solution = config.simulator.fv_solution
+    configured = config.simulator.fv_solution
+    solvers = configured if solution is None else solution
     conditions = config.simulator.conditions
     transient_fields: set[FieldName] = set()
     for module in modules:
@@ -105,11 +112,10 @@ def validate_modules(
             if requirement.dimension is not None and name in conditions:
                 _require_dimension(config, name, requirement.dimension)
             if requirement.solved:
-                # Raises when fvSolution has no solver entry for ``name``.
-                solution.solver(name)
+                solvers.solver(name)
             if requirement.transient:
                 transient_fields.add(name)
-    if not solution.steady:
+    if not configured.steady:
         for name in transient_fields:
             if scheme.ddt_scheme(name).scheme is DdtScheme.LOCAL_EULER:
                 _require_shape(config, R_DELTA_T, ())

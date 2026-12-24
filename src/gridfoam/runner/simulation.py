@@ -210,10 +210,10 @@ class Simulation(ICase):
             raise ValueError("an equations-only case has no flow algorithm")
         if scheme is None:
             scheme = FvDiscretization(sim.fv_schemes)
+        selected = (*select_modules(config), *modules)
+        validate_modules(config, scheme, selected, solution=solution)
         if solution is None:
             solution = SolverProvider(sim.fv_solution)
-        validate_modules(config, scheme, modules)
-        selected = (*select_modules(config), *modules)
         overrides = dict(boundary_conditions or {})
         history = TimeHistory.fresh(
             name

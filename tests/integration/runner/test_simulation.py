@@ -187,3 +187,19 @@ class TestErrorHandling:
         runner = Runner.from_config(load_config(_POISSON))
         with pytest.raises(ValueError, match="no flow algorithm"):
             runner.prepare(algorithm_factory=factory)
+
+    def test_local_euler_override_needs_local_time_steps(
+        self, tmp_path: Path
+    ) -> None:
+        runner = Runner.from_config(build_flow_case(tmp_path, algorithm="PISO"))
+        local = build_flow_case(tmp_path, algorithm="PISO", ddt="localEuler")
+        with pytest.raises(ValueError, match="conditions must include rDeltaT"):
+            runner.prepare(scheme=FvDiscretization(local.simulator.fv_schemes))
+
+    def test_missing_solver_in_override_is_detected_before_step(
+        self, tmp_path: Path
+    ) -> None:
+        config = build_flow_case(tmp_path)
+        empty = config.simulator.fv_solution.model_copy(update={"solvers": {}})
+        with pytest.raises(KeyError, match="solver configuration for 'U'"):
+            Runner.from_config(config).prepare(solution=SolverProvider(empty))
