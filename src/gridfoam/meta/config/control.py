@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pathlib
+from collections.abc import Mapping
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -13,7 +14,7 @@ from gridfoam.meta.enums import PrecisionType, WriteControl
 # ---------------------------------------------------------------------------
 # ControlDict configuration
 # ---------------------------------------------------------------------------
-class OutputConfig(BaseModel, frozen=True):
+class OutputConfig(BaseModel, frozen=True, extra="forbid"):
     """Output paths and switches for VTK and optional debug face data."""
 
     output_dir: pathlib.Path
@@ -21,6 +22,13 @@ class OutputConfig(BaseModel, frozen=True):
     overwrite_file: bool = True
     debug_face: bool = False
     export_field_names: list[str] = Field(default=["U", "p"])
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_overwrite_key(cls, value: object) -> object:
+        if isinstance(value, Mapping) and "overwriteFile" in value:
+            raise ValueError("use overwrite_file in place of overwriteFile")
+        return value
 
 
 class ControlConfig(OpenFoamModel, frozen=True):

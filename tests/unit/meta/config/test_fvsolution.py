@@ -281,3 +281,20 @@ class TestNumerics:
             {"solvers": {"p": {"solver": "PCG", "tolerance": 1.0e-3}}}
         )
         assert plain.solver("p", final=True).tolerance == pytest.approx(1.0e-3)
+
+
+@pytest.mark.parametrize(
+    ("settings", "hint"),
+    [
+        ({"PIMPLE": {"nOuterCorrector": 3}}, "nOuterCorrectors"),
+        ({"PISO": {"nCorrector": 2}}, "nCorrector"),
+        ({"SIMPLE": {"momentumPredictr": False}}, "momentumPredictr"),
+        ({"solvers": {"p": {"solver": "PCG", "relToll": 0.1}}}, "relToll"),
+        ({"relaxationFactors": {"equation": {"U": 0.2}}}, "equation"),
+    ],
+)
+def test_unknown_numerical_options(
+    settings: dict[str, object], hint: str
+) -> None:
+    with pytest.raises(ValueError, match=hint):
+        FvSolutionConfig.model_validate({"solvers": {}, **settings})

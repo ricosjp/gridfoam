@@ -46,6 +46,12 @@ Some bundled files include a top-level ``version`` entry. The current loader
 does not validate this entry or use it to select a schema; accepted settings
 are defined by the installed configuration models.
 
+Unknown keys in the coupling algorithm, solver settings, relaxation
+factors and output settings are rejected during validation. Use
+``PIMPLE.nOuterCorrectors`` for outer iterations and
+``control.output.overwrite_file`` for output replacement. Top-level
+helper variables for YAML anchors are still accepted.
+
 Set the run duration and output
 -------------------------------
 

@@ -24,6 +24,18 @@ class TestErrorHandling:
     """Invalid times, write schedules and Courant control."""
 
     @pytest.mark.parametrize(
+        ("key", "hint"),
+        [
+            ("overwriteFile", "overwrite_file"),
+            ("debug_faces", "extra_forbidden"),
+        ],
+    )
+    def test_unknown_output_option(self, key: str, hint: str) -> None:
+        output = {"output_dir": "out", "base_name": "test", key: False}
+        with pytest.raises(ValueError, match=hint):
+            ControlConfig.model_validate(_control(output=output))
+
+    @pytest.mark.parametrize(
         ("overrides", "match"),
         [
             ({"deltaT": 0.0}, "greater than 0"),

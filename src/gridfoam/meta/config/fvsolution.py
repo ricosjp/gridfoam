@@ -32,7 +32,7 @@ from gridfoam.meta.enums import (
 # ---------------------------------------------------------------------------
 # Solver configuration in FvSolution
 # ---------------------------------------------------------------------------
-class GamgControls(OpenFoamModel, frozen=True):
+class GamgControls(OpenFoamModel, frozen=True, extra="forbid"):
     """V-cycle controls for a GAMG solver or a GAMG preconditioner.
 
     ``smoother`` is ``weightedJacobi``.  ``omega`` scales that sweep
@@ -75,7 +75,7 @@ _GAMG_FLAT_KEYS: frozenset[str] = frozenset(
 )
 
 
-class SolverControlsBase(OpenFoamModel, frozen=True):
+class SolverControlsBase(OpenFoamModel, frozen=True, extra="forbid"):
     """Convergence controls shared by every ``fvSolution`` solver entry."""
 
     tolerance: FiniteFloat = 1e-6
@@ -141,6 +141,7 @@ class GamgSolverConfig(SolverControlsBase, frozen=True):
     """
 
     solver: Literal[SolverType.GAMG] = SolverType.GAMG
+    preconditioner: Literal[PreconditionerType.NONE] = PreconditionerType.NONE
     gamg: GamgControls = Field(default_factory=GamgControls)
 
 
@@ -257,7 +258,7 @@ def parse_solver_config(value: object) -> SolverConfig:
 # ---------------------------------------------------------------------------
 # PotentialFlow configuration in FvSolution
 # ---------------------------------------------------------------------------
-class PotentialFlowConfig(OpenFoamModel, frozen=True):
+class PotentialFlowConfig(OpenFoamModel, frozen=True, extra="forbid"):
     """Initial potential-flow solve that seeds ``U`` and ``phi``.
 
     ``PhiRefCell`` and ``PhiRefValue`` pin ``Phi`` when it has no
@@ -277,14 +278,14 @@ class PotentialFlowConfig(OpenFoamModel, frozen=True):
 # ---------------------------------------------------------------------------
 # Pressure-velocity coupling configuration in FvSolution
 # ---------------------------------------------------------------------------
-class RelaxationFactorsConfig(BaseModel, frozen=True):
+class RelaxationFactorsConfig(BaseModel, frozen=True, extra="forbid"):
     """Under-relaxation factors for fields and equation matrices."""
 
     fields: dict[str, FiniteFloat] = Field(default_factory=dict)
     equations: dict[str, FiniteFloat] = Field(default_factory=dict)
 
 
-class ResidualControlEntry(OpenFoamModel, frozen=True):
+class ResidualControlEntry(OpenFoamModel, frozen=True, extra="forbid"):
     """Absolute / relative residual stop for one field.
 
     A bare number is the absolute tolerance.
@@ -309,7 +310,7 @@ type ResidualControlMap = dict[
 ]
 
 
-class SIMPLEAlgorithm(OpenFoamModel, frozen=True):
+class SIMPLEAlgorithm(OpenFoamModel, frozen=True, extra="forbid"):
     """Steady pressure–velocity coupling (one outer iteration per step)."""
 
     # Iterations carry no time derivative; see FvSolutionConfig.steady.
@@ -327,7 +328,7 @@ class SIMPLEAlgorithm(OpenFoamModel, frozen=True):
     p_ref_value: FiniteFloat | None = Field(default=None, alias="pRefValue")
 
 
-class PISOAlgorithm(OpenFoamModel, frozen=True):
+class PISOAlgorithm(OpenFoamModel, frozen=True, extra="forbid"):
     """Transient pressure–velocity coupling with inner pressure correctors."""
 
     steady: ClassVar[bool] = False
@@ -341,7 +342,7 @@ class PISOAlgorithm(OpenFoamModel, frozen=True):
     p_ref_value: FiniteFloat | None = Field(default=None, alias="pRefValue")
 
 
-class PIMPLEAlgorithm(OpenFoamModel, frozen=True):
+class PIMPLEAlgorithm(OpenFoamModel, frozen=True, extra="forbid"):
     """Hybrid PISO–SIMPLE coupling with outer and inner correctors.
 
     ``transonic`` is accepted as ``false`` for OpenFOAM YAML; ``true``
@@ -367,6 +368,13 @@ class PIMPLEAlgorithm(OpenFoamModel, frozen=True):
     transonic: bool = False
     p_ref_cell: int | None = Field(default=None, ge=0, alias="pRefCell")
     p_ref_value: FiniteFloat | None = Field(default=None, alias="pRefValue")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_outer_correctors(cls, value: object) -> object:
+        if isinstance(value, Mapping) and "nOuterCorrector" in value:
+            raise ValueError("use nOuterCorrectors in place of nOuterCorrector")
+        return value
 
     @field_validator("transonic")
     @classmethod
