@@ -36,10 +36,8 @@ def _assemble_momentum(
     """Assemble and relax momentum without pressure gradient or forces."""
     equation = MomentumEquation(context.scheme, state.phi, state.nu_eff)
     # Boundary values must match the matrix coefficients.
-    velocity = equation.correct(state.velocity)
-    matrix = WeightedEquation(equation, context.operators).matrix(
-        velocity, state.time_level(time)
-    )
+    weighted = WeightedEquation(equation, context.operators)
+    velocity, matrix = weighted.assemble(state.velocity, state.time_level(time))
     # Keep -grad(p) + body forces outside A and H, including relaxation.
     factor = find_relaxation_factor(
         context.solution.relaxation_factors.equations,

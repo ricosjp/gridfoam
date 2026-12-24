@@ -30,6 +30,7 @@ from gridfoam.meta.config import BoussinesqConfig
 from gridfoam.meta.enums import EquationName
 from gridfoam.meta.field_names import TEMPERATURE, VELOCITY
 from gridfoam.meta.term_names import EquationKey, TermName, buoyancy_name
+from gridfoam.physics.flow.momentum import MomentumEquation
 from gridfoam.runner.simulation import Simulation
 from gridfoam.utils.dimensions import dimTemperature
 
@@ -109,6 +110,33 @@ def viscous_state(
 
 class TestNumerics:
     """Predictor solve, relaxation, matrix-only mode and body forces."""
+
+    @pytest.mark.parametrize("predict", [False, True])
+    def test_one_boundary_evaluation_before_assembly(
+        self,
+        context: SolverContext,
+        viscous_state: CouplingState,
+        monkeypatch: pytest.MonkeyPatch,
+        predict: bool,
+    ) -> None:
+        correct = MomentumEquation.correct
+        seen: list[CellField] = []
+
+        def counting(equation: MomentumEquation, field: CellField) -> CellField:
+            corrected = correct(equation, field)
+            seen.append(corrected)
+            return corrected
+
+        monkeypatch.setattr(MomentumEquation, "correct", counting)
+        stage = (
+            MomentumPredictor(context)
+            if predict
+            else MomentumAssembler(context)
+        )
+        result = stage.predict(viscous_state, StepTime.steady(), SolvePass())
+        # Only the predictor also corrects the solved velocity.
+        assert len(seen) == (2 if predict else 1)
+        assert result.velocity is seen[-1]
 
     def test_uniform_slip_flow_is_a_fixed_point_of_the_predictor(
         self, context: SolverContext, viscous_state: CouplingState

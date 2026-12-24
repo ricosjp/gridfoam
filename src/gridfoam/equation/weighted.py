@@ -65,10 +65,29 @@ class WeightedEquation:
         FvMatrix
             Weighted sum of the term matrices.
         """
+        return self.assemble(field, time)[1]
+
+    def assemble(
+        self, field: CellField, time: TimeLevel = _STEADY
+    ) -> tuple[CellField, FvMatrix]:
+        """Return the corrected unknown and the operator assembled from it.
+
+        Parameters
+        ----------
+        field : CellField
+            Unknown before boundary evaluation.
+        time : TimeLevel, optional
+            Time step and histories for transient terms.
+
+        Returns
+        -------
+        CellField, FvMatrix
+            Consistent boundary values and weighted, unrelaxed matrix.
+        """
         equation = self.equation
-        field = equation.correct(field)
-        terms = equation.assemble(field, time)
-        return weighted_sum(equation.name, terms, self.operators)
+        corrected = equation.correct(field)
+        terms = equation.assemble(corrected, time)
+        return corrected, weighted_sum(equation.name, terms, self.operators)
 
     def solve(
         self,
