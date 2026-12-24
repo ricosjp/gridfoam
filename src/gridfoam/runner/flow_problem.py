@@ -21,7 +21,7 @@ from gridfoam.adjoint.simple import SimpleInputs, SimpleProblem
 from gridfoam.adjoint.state import TensorState
 from gridfoam.algorithm.factory import make_flow_algorithm
 from gridfoam.algorithm.simple import Simple
-from gridfoam.algorithm.state import CouplingState, StepTime
+from gridfoam.algorithm.state import StepTime
 from gridfoam.boundary.conditions.basic import ZeroGradientBC
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
@@ -45,16 +45,20 @@ from gridfoam.meta.enums import (
     RadiationModelType,
 )
 from gridfoam.meta.field_names import (
+    PHI,
     PRESSURE,
     VELOCITY,
     FieldName,
     field_name,
 )
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
+from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.post.forces.evaluator import ForceEvaluator, ForceResult
+from gridfoam.runner._advance import advance
 from gridfoam.runner._validation import CaseSource, read_config, validate_case
 from gridfoam.runner.fields import create_fields, initialize_flow
 from gridfoam.runner.mesh import CaseMesh
+from gridfoam.runner.state import CaseState
 from gridfoam.runner.time_control import step_context
 
 
@@ -510,6 +514,11 @@ class FlowProblem:
         sim = self._config.simulator
         dt = None if sim.fv_solution.steady else sim.control.delta_t
         step_time = StepTime.steady() if dt is None else StepTime.transient(dt)
+        state = CaseState(
+            {VELOCITY: velocity, PRESSURE: pressure},
+            {PHI: phi},
+            TurbulenceState(viscosity),
+        )
         report = None
         records: SolveRecords = ()
         for iteration in range(1, limit + 1):
@@ -519,11 +528,7 @@ class FlowProblem:
                 else ()
             )
             with step_context(iteration):
-                result = algorithm.step(
-                    CouplingState(velocity, pressure, phi, viscosity),
-                    step_time,
-                )
-            records = result.records
+                state, records = advance(state, algorithm, step_time)
             failed = [
                 record.name
                 for record in records
@@ -535,9 +540,9 @@ class FlowProblem:
                     f"{failed}"
                 )
             velocity, pressure, phi = (
-                result.state.velocity,
-                result.state.pressure,
-                result.state.phi,
+                state.fields[VELOCITY],
+                state.fields[PRESSURE],
+                state.fluxes[PHI],
             )
             # Packing is used only for diagnostics, never to restore a
             # transient field: restoration would discard its old_time.

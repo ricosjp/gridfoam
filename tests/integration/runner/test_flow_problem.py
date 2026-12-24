@@ -24,7 +24,7 @@ from gridfoam.adjoint import IterationControl
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.post_process import PostProcessingConfig
 from gridfoam.meta.enums import DomainBoundaryPatch as Patch
-from gridfoam.meta.field_names import VELOCITY
+from gridfoam.meta.field_names import PRESSURE, VELOCITY
 from gridfoam.post.regions import BoxRegion, region_mean
 from gridfoam.runner.flow_problem import (
     FlowConvergenceError,
@@ -33,6 +33,7 @@ from gridfoam.runner.flow_problem import (
     FlowResult,
     prepare_flow_problem,
 )
+from gridfoam.runner.runner import Runner
 
 
 @pytest.fixture
@@ -104,6 +105,36 @@ def _gradient_mismatch(config: GridfoamConfig, steps: int) -> float:
 
 class TestNumerics:
     """Supported laminar problems return a finite final state."""
+
+    @pytest.mark.parametrize("algorithm", ["SIMPLE", "PISO", "PIMPLE"])
+    @pytest.mark.parametrize("steps", [1, 3])
+    def test_fixed_steps_match_normal_execution(
+        self, tmp_path: Path, algorithm: str, steps: int
+    ) -> None:
+        config = _tight(build_flow_case(tmp_path, algorithm=algorithm))
+        case = Runner.from_config(config).prepare()
+        flow = prepare_flow_problem(config)
+        start = _perturbed_velocity(flow)
+        velocity = case.fields[VELOCITY].with_data(start.clone())
+        case.state = case.state.with_fields(
+            {VELOCITY: velocity}
+        ).with_initial_flow(PRESSURE)
+        dt = config.simulator.control.delta_t
+        expected = case.step(1, dt, dt, dt)
+        for index in range(2, steps + 1):
+            expected = case.step(index, index * dt, dt, dt)
+
+        result = flow.solve(start, steps=steps)
+        for got, wanted in (
+            (result.velocity, expected.velocity),
+            (result.pressure, expected.pressure),
+        ):
+            torch.testing.assert_close(got.data, wanted.data)
+        torch.testing.assert_close(result.phi.single, expected.phi.single)
+        torch.testing.assert_close(result.phi.domain, expected.phi.domain)
+        assert [r.name for r in result.records] == [
+            r.name for r in expected.records
+        ]
 
     def test_simple_solve_is_finite_and_steady(
         self, problem: FlowProblem
