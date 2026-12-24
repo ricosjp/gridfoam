@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from copy import copy
 from typing import final, override
 
 import fluxel
@@ -67,6 +68,8 @@ class CaseMesh(IMeshBuilder):
             periodic=fluxel_config.periodic,
         )
         self._session: fluxel.ApibmSession | None = None
+        self._translation: Float3 = (0.0, 0.0, 0.0)
+        self._rotation = [1.0, 0.0, 0.0, 0.0]
         self._grid_id = 0
         self._fluxel_mesh, self._grid = self._build()
 
@@ -111,7 +114,7 @@ class CaseMesh(IMeshBuilder):
     @property
     @override
     def is_dynamic(self) -> bool:
-        """Whether ``fluxel.motion: dynamic`` allows :meth:`remesh`."""
+        """Whether ``fluxel.motion: dynamic`` allows :meth:`remeshed`."""
         return self._session is not None
 
     @property
@@ -121,7 +124,7 @@ class CaseMesh(IMeshBuilder):
         return self._mesh_path
 
     @override
-    def remesh(
+    def remeshed(
         self,
         target_level: int | None = None,
         refinement_regions: list[tuple[Float3, Float3, int]] | None = None,
@@ -132,8 +135,8 @@ class CaseMesh(IMeshBuilder):
         degrees: bool = False,
         rotation_quaternion: Sequence[float] | None = None,
         warn_outside_refinement: bool = True,
-    ) -> IGrid:
-        """Rebuild a dynamic immersed boundary and return the new grid.
+    ) -> CaseMesh:
+        """Build a candidate snapshot while preserving the published grid.
 
         Parameters
         ----------
@@ -158,8 +161,8 @@ class CaseMesh(IMeshBuilder):
 
         Returns
         -------
-        IGrid
-            Grid rebuilt from the dynamic immersed boundary.
+        CaseMesh
+            Candidate mesh for field transfer and model initialization.
 
         Raises
         ------
@@ -175,7 +178,7 @@ class CaseMesh(IMeshBuilder):
         ):
             if rotation_axis is not None or rotation_angle is not None:
                 raise ValueError("rotation requires both an axis and an angle")
-            quaternion = None
+            quaternion = self._rotation
         elif rotation_quaternion is not None:
             quaternion = list(rotation_quaternion)
         else:
@@ -183,20 +186,28 @@ class CaseMesh(IMeshBuilder):
             quaternion = fluxel.quaternion_from_axis_angle(
                 rotation_axis, rotation_angle, degrees=degrees
             )
+        # Fluxel returns independent snapshots. Always replay the complete
+        # absolute pose and refinement settings from the accepted snapshot.
+        # A rejected candidate may have advanced the private Rust session.
+        candidate = copy(self)
         if target_level is not None:
-            self._target_level = target_level
+            candidate._target_level = target_level
         if refinement_regions is not None:
-            self._regions = refinement_regions
+            candidate._regions = list(refinement_regions)
         snapshot = session.remesh(
-            target_level=self._target_level,
-            refinement_regions=self._regions,
-            translation=translation,
+            target_level=candidate._target_level,
+            refinement_regions=candidate._regions,
+            translation=self._translation
+            if translation is None
+            else translation,
             rotation_quaternion=quaternion,
             warn_outside_refinement=warn_outside_refinement,
         )
-        self._grid_id += 1
-        self._fluxel_mesh, self._grid = self._publish(snapshot)
-        return self._grid
+        candidate._translation = session.translation
+        candidate._rotation = session.rotation_quaternion
+        candidate._fluxel_mesh, candidate._grid = candidate._publish(snapshot)
+        candidate._grid_id += 1
+        return candidate
 
     def _build(self) -> tuple[fluxel.CfdAxisProjectedMesh, IGrid]:
         if self._motion is MeshMotion.DYNAMIC:

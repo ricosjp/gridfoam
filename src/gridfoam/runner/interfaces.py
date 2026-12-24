@@ -36,7 +36,7 @@ class IMeshBuilder(ABC):
     @property
     @abstractmethod
     def is_dynamic(self) -> bool:
-        """Whether :meth:`remesh` may rebuild the grid."""
+        """Whether :meth:`remeshed` may rebuild the grid."""
 
     @property
     @abstractmethod
@@ -44,7 +44,7 @@ class IMeshBuilder(ABC):
         """Immersed surface file, or ``None`` without a body."""
 
     @abstractmethod
-    def remesh(
+    def remeshed(
         self,
         target_level: int | None = None,
         refinement_regions: list[tuple[Float3, Float3, int]] | None = None,
@@ -55,8 +55,8 @@ class IMeshBuilder(ABC):
         degrees: bool = False,
         rotation_quaternion: Sequence[float] | None = None,
         warn_outside_refinement: bool = True,
-    ) -> IGrid:
-        """Rebuild the grid around a moved immersed boundary.
+    ) -> IMeshBuilder:
+        """Prepare a new snapshot without modifying the published grid.
 
         Parameters
         ----------
@@ -79,8 +79,8 @@ class IMeshBuilder(ABC):
 
         Returns
         -------
-        IGrid
-            The rebuilt grid.
+        IMeshBuilder
+            A candidate with its own grid and incremented snapshot ID.
 
         Raises
         ------
@@ -149,7 +149,7 @@ class ICase(ABC):
     ) -> IGrid:
         """Remesh and transfer every field for the next step.
 
-        Parameters are those of :meth:`IMeshBuilder.remesh`.
+        Parameters are those of :meth:`IMeshBuilder.remeshed`.
 
         Returns
         -------

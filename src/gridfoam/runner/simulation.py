@@ -46,7 +46,7 @@ from gridfoam.meta.field_names import (
 )
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
 from gridfoam.runner._equations import UserEquations
-from gridfoam.runner._remesh import transfer_simulation
+from gridfoam.runner._remesh import check_remesh_inputs, transfer_simulation
 from gridfoam.runner._validation import validate_modules
 from gridfoam.runner.fields import BoundaryOverrides, override_boundaries
 from gridfoam.runner.interfaces import ICase, IMeshBuilder
@@ -289,7 +289,8 @@ class Simulation(ICase):
             The mesh is not dynamic, or rotation supplies only an axis
             or only an angle.
         """
-        grid = self.mesh.remesh(
+        check_remesh_inputs(self)
+        candidate = self.mesh.remeshed(
             target_level=target_level,
             refinement_regions=refinement_regions,
             translation=translation,
@@ -300,10 +301,10 @@ class Simulation(ICase):
             warn_outside_refinement=warn_outside_refinement,
         )
         # The run holds this object, so take over every rebuilt attribute.
-        rebuilt = transfer_simulation(self)
+        rebuilt = transfer_simulation(self, candidate)
         for attribute in dataclass_fields(self):
             setattr(self, attribute.name, getattr(rebuilt, attribute.name))
-        return grid
+        return candidate.grid
 
     @property
     @override
