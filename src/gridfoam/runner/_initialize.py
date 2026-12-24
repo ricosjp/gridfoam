@@ -22,6 +22,7 @@ from gridfoam.meta.field_names import (
 )
 from gridfoam.runner.fields import initial_pressure, initialize_flow
 from gridfoam.runner.physics_modules.interfaces import ModuleSetup
+from gridfoam.runner.state import CaseState
 
 if TYPE_CHECKING:
     from gridfoam.runner.simulation import Simulation
@@ -101,7 +102,24 @@ def _corrected(case: Simulation) -> Simulation:
     corrected = {
         name: correct_boundary(value) for name, value in state.fields.items()
     }
-    return replace(case, state=state.with_fields(corrected))
+    context = SolverContext(case.scheme, case.solution)
+    for module in case.modules:
+        contributions = module.contributions(context)
+        if contributions.stages or contributions.forces:
+            raise ValueError(
+                f"{type(module).__name__} requires a flow algorithm for its "
+                "coupled stages or body forces in an equations-only case"
+            )
+    state = _initialize_modules(case, state.with_fields(corrected))
+    return replace(case, state=state)
+
+
+def _initialize_modules(case: Simulation, state: CaseState) -> CaseState:
+    """Initialize every accepted module once on the current grid."""
+    setup = ModuleSetup(case.mesh.grid, case.scheme, case.solution)
+    for module in case.modules:
+        state = module.initialize(state, setup)
+    return state
 
 
 def _pressure_name(case: Simulation) -> FieldName:
@@ -125,9 +143,7 @@ def _assemble(
     scheme, solution = case.scheme, case.solution
     fields[NU] = case.molecular_viscosity(fields, previous_nu)
     state = case.state.with_fields(fields).with_fluxes({PHI: phi})
-    setup = ModuleSetup(case.mesh.grid, scheme, solution)
-    for module in case.modules:
-        state = module.initialize(state, setup)
+    state = _initialize_modules(case, state)
     context = SolverContext(scheme, solution)
     contributions = [module.contributions(context) for module in case.modules]
     algorithm = make_flow_algorithm(
