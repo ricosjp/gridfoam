@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import copy
 import csv
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -33,8 +34,14 @@ import pytest
 import torch
 import yaml
 
+from gridfoam.equation.context import SolvePass
+from gridfoam.linalg.performance import SolveRecords
 from gridfoam.meta.config import GridfoamConfig
+from gridfoam.meta.enums import EquationStage
+from gridfoam.meta.field_names import NUT, FieldName, K
+from gridfoam.runner._equations import UserEquations
 from gridfoam.runner.runner import Runner
+from gridfoam.runner.state import CaseState
 
 _ASSETS = Path(__file__).parents[3] / "assets"
 _POISSON = (
@@ -216,6 +223,81 @@ _EXPECTED: dict[str, dict[str, tuple[float, float]]] = {
 
 
 class TestNumerics:
+    @pytest.mark.parametrize("outer", [1, 2])
+    @pytest.mark.parametrize("final_only", [False, True])
+    def test_pressure_stage_reads_current_turbulence(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        outer: int,
+        final_only: bool,
+    ) -> None:
+        data = _case(tmp_path, transient=True)
+        data["simulator"]["fvSolution"]["PIMPLE"].update(
+            nOuterCorrectors=outer, turbOnFinalIterOnly=final_only
+        )
+        case = Runner.from_config(GridfoamConfig.model_validate(data)).prepare()
+        solve = case.user_equations.solve
+        views: dict[EquationStage, CaseState] = {}
+
+        def observe(
+            _equations: UserEquations,
+            state: CaseState,
+            stage: EquationStage,
+            dt: float,
+            solve_pass: SolvePass | None = None,
+        ) -> tuple[CaseState, SolveRecords]:
+            model = state.turbulence_state
+            assert model is not None and model.nut is not None
+            assert stage not in views
+            views[stage] = state
+            for name, field in ((NUT, model.nut), (K, model.transported[K])):
+                torch.testing.assert_close(state.fields[name].data, field.data)
+            if stage is EquationStage.AFTER_PRESSURE:
+                model.nut.data.requires_grad_()
+            return solve(state, stage, dt, solve_pass or SolvePass())
+
+        monkeypatch.setattr(UserEquations, "solve", observe)
+        result = case.step(1, _DT, _DT, _DT)
+        assert list(views) == list(EquationStage)
+        before = views[EquationStage.BEFORE_MOMENTUM]
+        pressure = views[EquationStage.AFTER_PRESSURE]
+        for name in (K, NUT):
+            changed = not torch.equal(
+                pressure.fields[name].data, before.fields[name].data
+            )
+            assert changed == (outer == 2 and not final_only)
+            assert (
+                result.fields[name]
+                is views[EquationStage.AFTER_TURBULENCE].fields[name]
+            )
+
+        # Replay the final pressure hook at fixed flux and boundary values.
+        b = FieldName("b")
+        model = pressure.turbulence_state
+        assert model is not None and model.nut is not None
+        nut = model.nut
+
+        def scalar(offset: float) -> torch.Tensor:
+            perturbed = replace(nut, data=nut.data.detach() + offset)
+            solved, _ = solve(
+                pressure.with_fields({NUT: perturbed}),
+                EquationStage.AFTER_PRESSURE,
+                _DT,
+                SolvePass(final=True),
+            )
+            return solved.fields[b].data
+
+        value = result.fields[b].data
+        torch.testing.assert_close(value, scalar(0.0))
+        (gradient,) = torch.autograd.grad(value.sum(), nut.data)
+        h = 1e-6
+        difference = (scalar(h) - scalar(-h)).sum() / (2 * h)
+        assert difference.abs() > 1e-8
+        torch.testing.assert_close(
+            gradient.sum(), difference, rtol=1e-5, atol=1e-8
+        )
+
     def test_histories_and_solver_info_follow_equation_order(
         self, tmp_path: Path
     ) -> None:
