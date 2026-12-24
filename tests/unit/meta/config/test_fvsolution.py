@@ -75,6 +75,41 @@ class TestErrorHandling:
                 }
             )
 
+    @pytest.mark.parametrize(
+        "value", [float("nan"), float("inf"), -float("inf")]
+    )
+    @pytest.mark.parametrize("key", ["tolerance", "relTol"])
+    def test_non_finite_solver_and_residual_controls(
+        self, value: float, key: str
+    ) -> None:
+        with pytest.raises(ValueError, match="finite number"):
+            parse_solver_config({"solver": "PCG", key: value})
+        with pytest.raises(ValueError, match="finite number"):
+            FvSolutionConfig.model_validate(
+                {
+                    "solvers": {},
+                    "SIMPLE": {
+                        "residualControl": {"p": {"tolerance": 0.1, key: value}}
+                    },
+                }
+            )
+
+    @pytest.mark.parametrize(
+        "settings",
+        [
+            {"relaxationFactors": {"fields": {"p": float("inf")}}},
+            {"relaxationFactors": {"equations": {"U": float("nan")}}},
+            {"SIMPLE": {"residualControl": {"p": float("inf")}}},
+            {"PIMPLE": {"pRefValue": float("-inf")}},
+            {"potentialFlow": {"PhiRefValue": float("nan")}},
+        ],
+    )
+    def test_non_finite_factors_and_references(
+        self, settings: dict[str, object]
+    ) -> None:
+        with pytest.raises(ValueError, match="finite number"):
+            FvSolutionConfig.model_validate({"solvers": {}, **settings})
+
     def test_rejects_boolean_residual(self) -> None:
         with pytest.raises(ValueError):
             FvSolutionConfig.model_validate(
