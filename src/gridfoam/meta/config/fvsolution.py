@@ -11,6 +11,7 @@ from pydantic import (
     BeforeValidator,
     Discriminator,
     Field,
+    FiniteFloat,
     Tag,
     TypeAdapter,
     field_validator,
@@ -77,8 +78,8 @@ _GAMG_FLAT_KEYS: frozenset[str] = frozenset(
 class SolverControlsBase(OpenFoamModel, frozen=True):
     """Convergence controls shared by every ``fvSolution`` solver entry."""
 
-    tolerance: float = 1e-6
-    rel_tol: float = Field(default=0.0, alias="relTol")
+    tolerance: FiniteFloat = 1e-6
+    rel_tol: FiniteFloat = Field(default=0.0, alias="relTol")
     norm_type: NormType = Field(default=NormType.L_1, alias="normType")
     min_iter: int = Field(default=0, ge=0, alias="minIter")
     max_iter: int = Field(default=1000, ge=0, alias="maxIter")
@@ -268,9 +269,9 @@ class PotentialFlowConfig(OpenFoamModel, frozen=True):
         default=0, ge=0, alias="nNonOrthogonalCorrectors"
     )
     phi_ref_cell: int | None = Field(default=None, ge=0, alias="PhiRefCell")
-    phi_ref_value: float | None = Field(default=None, alias="PhiRefValue")
+    phi_ref_value: FiniteFloat | None = Field(default=None, alias="PhiRefValue")
     p_ref_cell: int | None = Field(default=None, ge=0, alias="pRefCell")
-    p_ref_value: float | None = Field(default=None, alias="pRefValue")
+    p_ref_value: FiniteFloat | None = Field(default=None, alias="pRefValue")
 
 
 # ---------------------------------------------------------------------------
@@ -279,8 +280,8 @@ class PotentialFlowConfig(OpenFoamModel, frozen=True):
 class RelaxationFactorsConfig(BaseModel, frozen=True):
     """Under-relaxation factors for fields and equation matrices."""
 
-    fields: dict[str, float] = Field(default_factory=dict)
-    equations: dict[str, float] = Field(default_factory=dict)
+    fields: dict[str, FiniteFloat] = Field(default_factory=dict)
+    equations: dict[str, FiniteFloat] = Field(default_factory=dict)
 
 
 class ResidualControlEntry(OpenFoamModel, frozen=True):
@@ -292,8 +293,8 @@ class ResidualControlEntry(OpenFoamModel, frozen=True):
     the relative criterion.
     """
 
-    tolerance: float
-    rel_tol: float = Field(default=0.0, alias="relTol")
+    tolerance: FiniteFloat
+    rel_tol: FiniteFloat = Field(default=0.0, alias="relTol")
 
 
 def _residual_control_value(value: object) -> object:
@@ -323,7 +324,7 @@ class SIMPLEAlgorithm(OpenFoamModel, frozen=True):
     consistent: bool = False
     momentum_predictor: bool = Field(default=True, alias="momentumPredictor")
     p_ref_cell: int | None = Field(default=None, ge=0, alias="pRefCell")
-    p_ref_value: float | None = Field(default=None, alias="pRefValue")
+    p_ref_value: FiniteFloat | None = Field(default=None, alias="pRefValue")
 
 
 class PISOAlgorithm(OpenFoamModel, frozen=True):
@@ -337,7 +338,7 @@ class PISOAlgorithm(OpenFoamModel, frozen=True):
     n_correctors: int = Field(default=1, ge=1, alias="nCorrectors")
     momentum_predictor: bool = Field(default=True, alias="momentumPredictor")
     p_ref_cell: int | None = Field(default=None, ge=0, alias="pRefCell")
-    p_ref_value: float | None = Field(default=None, alias="pRefValue")
+    p_ref_value: FiniteFloat | None = Field(default=None, alias="pRefValue")
 
 
 class PIMPLEAlgorithm(OpenFoamModel, frozen=True):
@@ -365,7 +366,7 @@ class PIMPLEAlgorithm(OpenFoamModel, frozen=True):
     )
     transonic: bool = False
     p_ref_cell: int | None = Field(default=None, ge=0, alias="pRefCell")
-    p_ref_value: float | None = Field(default=None, alias="pRefValue")
+    p_ref_value: FiniteFloat | None = Field(default=None, alias="pRefValue")
 
     @field_validator("transonic")
     @classmethod
