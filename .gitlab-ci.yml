@@ -91,14 +91,11 @@ system-check:
 # test stage
 # -----------------------------------------------------------------------------
 
-# Reviewers can run a single case without delaying other merge requests.
 numerical-check:
   extends: .cpu-job
   stage: test
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      when: manual
-      allow_failure: true
   parallel:
     matrix:
       - NUMERICAL_CASE:
