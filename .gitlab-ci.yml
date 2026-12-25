@@ -101,6 +101,8 @@ lint:
     - no-gpu
 
 cpu-test:
+  variables:
+    COVERAGE_CORE: sysmon
   extends: .cpu-job
   stage: test
   script:
