@@ -334,6 +334,10 @@ class CaseResult:
     ----------
     setup_s : float
         Mesh, fields and model initialization.
+    mesh_s : float
+        Mesh construction within setup time.
+    linear_iterations : int
+        Iterations summed across all scalar component solves.
     solve_s : float
         Fixed SIMPLE iterations.
     write_s : float
@@ -353,6 +357,8 @@ class CaseResult:
     """
 
     setup_s: float
+    mesh_s: float
+    linear_iterations: int
     solve_s: float
     write_s: float
     n_cells: int
@@ -425,20 +431,31 @@ def run_case(config: GridfoamConfig) -> CaseResult:
     from gridfoam.runner.mesh import CaseMesh  # noqa: PLC0415
     from gridfoam.runner.simulation import Simulation  # noqa: PLC0415
 
+    mesh_start = time.perf_counter()
     mesh = CaseMesh.from_config(config)
+    synchronize(device)
+    mesh_s = time.perf_counter() - mesh_start
     fields = create_fields(mesh.grid, config.simulator.conditions)
     case = start_models(Simulation.create(config, mesh, fields))
     synchronize(device)
     setup_s = time.perf_counter() - start
 
     start = time.perf_counter()
+    linear_iterations = 0
     for index in range(1, n_steps + 1):
-        case.step(index, index * delta_t, delta_t, delta_t)
+        records = case.step(index, index * delta_t, delta_t, delta_t).records
+        linear_iterations += sum(
+            component.n_iterations
+            for record in records
+            for component in record.performance.components
+        )
     synchronize(device)
     solve_s = time.perf_counter() - start
 
     return CaseResult(
         setup_s=setup_s,
+        mesh_s=mesh_s,
+        linear_iterations=linear_iterations,
         solve_s=solve_s,
         write_s=0.0,
         n_cells=mesh.grid.num_cells,

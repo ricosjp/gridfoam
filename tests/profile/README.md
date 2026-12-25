@@ -60,3 +60,19 @@ are copied to a temporary directory beside a `data` symlink, and the copy's
 `blockMeshDict` resolution and `controlDict` endTime are patched. The
 example directory is never modified. Without OpenFOAM, `make benchmark`
 prints a message and continues with gridfoam; `--without-openfoam` skips it.
+
+## Solver baseline
+
+Run each device in a fresh process on Linux or macOS. Keep the resolution,
+precision, solver settings, steps and thread count fixed across revisions.
+
+```bash
+python -m tests.profile.baseline --steps 2 --output cpu.json
+python -m tests.profile.baseline --steps 2 --device cuda --output cuda.json
+```
+
+The default is one CPU thread, one discarded warm-up, then five samples.
+Mesh time is part of setup time. The solve median covers only the SIMPLE
+loop. Compare the sum of scalar linear iterations in each sample too.
+Peak RSS includes the entire process and warm-up. CUDA peak allocation is
+reset after warm-up. An unavailable CUDA device reports zero samples.
