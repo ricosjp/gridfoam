@@ -59,9 +59,9 @@
     },
     {
       "title": "停止はランナーが見る",
-      "description": "ランナーはステップの先頭でユーザスカラーを保存し、流れの旧時刻はドライバに任せます。SIMPLE の `converged` はここでの残差判定で立ち、`Runner.iterate` がそのフラグを見て停止します。新しいドライバの停止条件は、この判定にも反映します。",
+      "description": "CaseAdvance がユーザー方程式の順序を管理し、FlowAdvance が FlowProblem と共通の流れ計算を呼びます。ここで Simulation が SIMPLE の残差を判定し、Runner.iterate が収束フラグを読み取ります。",
       "file": "src/gridfoam/runner/simulation.py",
-      "pattern": "state = equations.archive\\(self.state, dt0\\)"
+      "pattern": "def _check_convergence\\("
     }
   ],
   "nextTour": "08 JA: 微分と随伴を実装する"

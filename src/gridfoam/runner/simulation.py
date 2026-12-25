@@ -18,15 +18,12 @@ from typing import final, override
 
 import fluxel
 
-from gridfoam.algorithm.interfaces import (
-    IAfterPressureCorrection,
-    IFlowAlgorithm,
-)
-from gridfoam.algorithm.result import StageResult, residuals_met
-from gridfoam.algorithm.state import CouplingState, StepTime
+from gridfoam.algorithm.interfaces import IFlowAlgorithm
+from gridfoam.algorithm.result import residuals_met
+from gridfoam.algorithm.state import StepTime
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
-from gridfoam.equation.context import SolvePass, TimeHistory
+from gridfoam.equation.context import TimeHistory
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.linalg.interfaces import ISolverProvider
@@ -35,16 +32,17 @@ from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.base import Float3
 from gridfoam.meta.config.property import ArrheniusTransportConfig
-from gridfoam.meta.enums import ApplicationType, EquationStage
+from gridfoam.meta.enums import ApplicationType
 from gridfoam.meta.field_names import (
     NU,
     PRESSURE,
-    R_DELTA_T,
     VELOCITY,
     FieldName,
     field_name,
 )
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
+from gridfoam.physics.turbulence.state import TurbulenceState
+from gridfoam.runner._advance import CaseAdvance, FlowAdvance
 from gridfoam.runner._equations import UserEquations
 from gridfoam.runner._initialize import rebuild_models
 from gridfoam.runner._remesh import (
@@ -59,48 +57,6 @@ from gridfoam.runner.physics_modules.interfaces import IPhysicsModule
 from gridfoam.runner.physics_modules.selection import select_modules
 from gridfoam.runner.state import CaseState, RunState
 from gridfoam.runner.time_control import step_context
-
-
-@final
-class _AfterPressureEquations(IAfterPressureCorrection):
-    """User equations configured to run after a pressure correction.
-
-    Parameters
-    ----------
-    equations : UserEquations
-        The case's scalar equations.
-    base : CaseState
-        State before the flow algorithm, supplying the fields the
-        coupling state does not carry.
-    pressure_name : FieldName
-        Solved pressure, ``p`` or ``p_rgh``.
-    dt : float
-        Width of this step.
-    """
-
-    def __init__(
-        self,
-        equations: UserEquations,
-        base: CaseState,
-        pressure_name: FieldName,
-        dt: float,
-    ) -> None:
-        self.equations = equations
-        self.base = base
-        self.pressure_name = pressure_name
-        self.dt = dt
-
-    @override
-    def apply(self, state: CouplingState, solve_pass: SolvePass) -> StageResult:
-        """Solve the equations on the corrected flow and return them."""
-        view = self.base.with_coupling(state, self.pressure_name)
-        stage = EquationStage.AFTER_PRESSURE
-        solved, records = self.equations.solve(view, stage, self.dt, solve_pass)
-        unknowns = self.equations.unknowns(stage)
-        return StageResult(
-            state.with_fields({name: solved.fields[name] for name in unknowns}),
-            records,
-        )
 
 
 @final
@@ -392,6 +348,13 @@ class Simulation(ICase):
             previous=previous,
         )
 
+    def _update_transport(
+        self, fields: Mapping[FieldName, CellField], model: TurbulenceState
+    ) -> TurbulenceState:
+        """Refresh transport after scalar updates and invalidate stale nuEff."""
+        nu = self.molecular_viscosity(fields, model.nu)
+        return replace(model, nu=nu, nu_eff=None)
+
     @override
     def step(self, index: int, time: float, dt: float, dt0: float) -> RunState:
         """Pass the case state through every stage, then store it once.
@@ -413,65 +376,44 @@ class Simulation(ICase):
             Fields, fluxes and solve records after this step.
         """
         with step_context(index, time, dt):
-            equations = self.user_equations
-            state = equations.archive(self.state, dt0)
-            state, records = equations.solve(
-                state, EquationStage.BEFORE_MOMENTUM, dt
-            )
-            if self.algorithm is None:
-                state, solved = equations.solve(
-                    state, EquationStage.AFTER_PRESSURE, dt
-                )
-            else:
-                state, solved = self._advance_flow(state, equations, dt, dt0)
-            records += solved
-            state, solved = equations.solve(
-                state, EquationStage.AFTER_TURBULENCE, dt
-            )
-            records += solved
-            self.state = state
-            converged = False
-            simple = self.config.simulator.fv_solution.SIMPLE
-            if simple is not None:
-                converged = residuals_met(
-                    records,
-                    simple.residual_control,
-                    initial_residuals=self.initial_residuals,
-                )
-                if self.initial_residuals is None:
-                    self.initial_residuals = {
-                        record.name: record.performance.initial_residual
-                        for record in records
-                    }
+            result = self._stepper().advance(self.state, StepTime(dt, dt0))
+            converged = self._check_convergence(result.records)
+            self.state = result.state
             return RunState(
                 index,
                 time,
                 dt,
-                state.fields,
-                state.fluxes,
-                records,
+                result.state.fields,
+                result.state.fluxes,
+                result.records,
                 converged,
                 self.pressure_name,
             )
 
-    def _advance_flow(
-        self,
-        state: CaseState,
-        equations: UserEquations,
-        dt: float,
-        dt0: float,
-    ) -> tuple[CaseState, SolveRecords]:
-        """Run the flow algorithm on ``state`` and return its result."""
-        assert self.algorithm is not None and state.turbulence_state is not None
-        nu = self.molecular_viscosity(state.fields, state.turbulence_state.nu)
-        turbulence = replace(state.turbulence_state, nu=nu, nu_eff=None)
-        name = self.pressure_name
-        result = self.algorithm.step(
-            state.coupling(name, turbulence),
-            StepTime(dt, dt0, state.fields.get(R_DELTA_T)),
-            after_pressure=_AfterPressureEquations(equations, state, name, dt),
+    def _stepper(self) -> CaseAdvance:
+        """Bind the algorithm and equations of the current mesh snapshot."""
+        flow = None
+        if self.algorithm is not None:
+            flow = FlowAdvance(
+                self.algorithm, self.pressure_name, self._update_transport
+            )
+        return CaseAdvance(self.user_equations, flow)
+
+    def _check_convergence(self, records: SolveRecords) -> bool:
+        simple = self.config.simulator.fv_solution.SIMPLE
+        if simple is None:
+            return False
+        converged = residuals_met(
+            records,
+            simple.residual_control,
+            initial_residuals=self.initial_residuals,
         )
-        return state.with_coupling(result.state, name), (result.records)
+        if self.initial_residuals is None:
+            self.initial_residuals = {
+                record.name: record.performance.initial_residual
+                for record in records
+            }
+        return converged
 
 
 type AlgorithmFactory = Callable[[Simulation], IFlowAlgorithm]

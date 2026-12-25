@@ -138,6 +138,18 @@ ignore_imports = [
     "gridfoam.core.fields.* -> gridfoam.boundary.conditions.interfaces",
 ]
 
+[[tool.importlinter.contracts]]
+name = "Runner entry points share the numerical step"
+type = "layers"
+containers = ["gridfoam.runner"]
+layers = [
+    "runner",
+    "simulation | flow_problem",
+    "_advance",
+    "_equations",
+    "state",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # tests/ is imported as a package (``tests.profile.case``), so the repo root
