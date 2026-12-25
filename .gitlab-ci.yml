@@ -92,6 +92,27 @@ system-check:
 # test stage
 # -----------------------------------------------------------------------------
 
+numerical-check:
+  extends: .cpu-job
+  stage: test
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  parallel:
+    matrix:
+      - NUMERICAL_CASE:
+          - verifications.analytical.poisson.run
+          - verifications.consistency.remesh_transfer.run
+          - validations.heat.heated_cavity.run
+          - verifications.gradients.adjoint_gradient.run
+  variables:
+    OMP_NUM_THREADS: "1"
+    MKL_NUM_THREADS: "1"
+    MPLBACKEND: Agg
+  script:
+    - uv run --no-dev --extra cpu python -m "$NUMERICAL_CASE"
+  tags:
+    - no-gpu
+
 lint:
   extends: .cpu-job
   stage: test
