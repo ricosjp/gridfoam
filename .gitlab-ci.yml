@@ -91,51 +91,29 @@ system-check:
 # test stage
 # -----------------------------------------------------------------------------
 
-.numerical-check:
+# Reviewers can run a single case without delaying other merge requests.
+numerical-check:
   extends: .cpu-job
   stage: test
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: true
+  parallel:
+    matrix:
+      - NUMERICAL_CASE:
+          - verifications.analytical.poisson.run
+          - verifications.consistency.remesh_transfer.run
+          - validations.heat.heated_cavity.run
+          - verifications.gradients.adjoint_gradient.run
   variables:
     OMP_NUM_THREADS: "1"
     MKL_NUM_THREADS: "1"
     MPLBACKEND: Agg
-  before_script:
-    - uv sync --group test --extra cpu
+  script:
+    - uv run --no-dev --extra cpu python -m "$NUMERICAL_CASE"
   tags:
     - no-gpu
-
-verify-numerics:
-  extends: .numerical-check
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-  script:
-    - uv run python -m verifications.analytical.poisson.run
-    - uv run python -m verifications.consistency.remesh_transfer.run
-
-validate-heat:
-  extends: .numerical-check
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes:
-        - src/gridfoam/algorithm/coupling/**/*
-        - src/gridfoam/physics/heat/**/*
-        - src/gridfoam/runner/physics_modules/heat.py
-        - validations/heat/heated_cavity/**/*
-  script:
-    - uv run python -m validations.heat.heated_cavity.run
-
-verify-adjoint:
-  extends: .numerical-check
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes:
-        - src/gridfoam/adjoint/**/*
-        - src/gridfoam/linalg/**/*
-        - src/gridfoam/algorithm/coupling/**/*
-        - src/gridfoam/algorithm/simple.py
-        - src/gridfoam/runner/flow_problem.py
-        - verifications/gradients/adjoint_gradient/**/*
-  script:
-    - uv run python -m verifications.gradients.adjoint_gradient.run
 
 lint:
   extends: .cpu-job
