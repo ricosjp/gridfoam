@@ -148,7 +148,7 @@ class CaseState:
     ) -> CaseState:
         """Copy with the flow, named fields and histories of ``coupling``.
 
-        Model fields are not exposed; see :meth:`with_models`.
+        Read model fields from the current correction, even inside PIMPLE.
 
         Parameters
         ----------
@@ -171,7 +171,7 @@ class CaseState:
         fluxes = {**self.fluxes, **coupling.fluxes, PHI: coupling.phi}
         return CaseState(
             fields, fluxes, coupling.turbulence_state, coupling.history
-        )
+        ).with_models()
 
     def with_models(self) -> CaseState:
         """Copy exposing the model fields for user equations and output.

@@ -471,9 +471,7 @@ class Simulation(ICase):
             StepTime(dt, dt0, state.fields.get(R_DELTA_T)),
             after_pressure=_AfterPressureEquations(equations, state, name, dt),
         )
-        return state.with_coupling(result.state, name).with_models(), (
-            result.records
-        )
+        return state.with_coupling(result.state, name), (result.records)
 
 
 type AlgorithmFactory = Callable[[Simulation], IFlowAlgorithm]
