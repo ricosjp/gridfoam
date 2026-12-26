@@ -24,9 +24,16 @@ from gridfoam.algorithm.coupling.interfaces import (
 from gridfoam.algorithm.result import FlowStep
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.algorithm.support.hby_a import constrain_hby_a
-from gridfoam.algorithm.support.phi import adjust_phi, reference_cell
-from gridfoam.algorithm.support.poisson import balance_fixed_flux
+from gridfoam.algorithm.support.phi import adjust_phi
+from gridfoam.algorithm.support.poisson import (
+    PoissonConstraints,
+    balance_fixed_flux,
+)
 from gridfoam.algorithm.support.pressure import constrain_pressure
+from gridfoam.algorithm.support.regions import (
+    PressureReference,
+    PressureRegions,
+)
 from gridfoam.boundary.correct import (
     apply_fixed_cells,
     correct_inlet_outlet,
@@ -248,8 +255,12 @@ class PressureCorrector(IPressureCorrector):
         records: list[SolveRecord] = []
         # U and phi change on each pass. The momentum matrix stays frozen.
         for corrector in range(options.n_correctors):
+            regions = PressureRegions.from_field(
+                pressure,
+                absolute_flux_tolerance=self.algorithm.absolute_flux_tolerance,
+            )
             predicted = self._predict_flux(
-                state, velocity, pressure, phi, matrix, level
+                state, velocity, pressure, phi, matrix, level, regions
             )
             pressure, phi, solves = self._solve_pressure(
                 velocity,
@@ -258,6 +269,9 @@ class PressureCorrector(IPressureCorrector):
                 matrix,
                 predicted,
                 solve_pass,
+                reference=regions.reference(
+                    self.algorithm.p_ref_cell, self.algorithm.p_ref_value, "p"
+                ),
                 final_inner=corrector + 1 == options.n_correctors,
             )
             velocity = self._correct_velocity(
@@ -274,6 +288,7 @@ class PressureCorrector(IPressureCorrector):
         phi: FaceField,
         matrix: FvMatrix,
         time: TimeLevel,
+        regions: PressureRegions,
     ) -> _PredictedFlux:
         """``rAU``, ``HbyA`` and ``phiHbyA`` with every flux correction.
 
@@ -301,7 +316,7 @@ class PressureCorrector(IPressureCorrector):
                 memory=time.history.ddt_corr,
             )
         if context.solution.adjust_phi:
-            phi_hby_a, _closed = adjust_phi(phi_hby_a, velocity, pressure)
+            phi_hby_a, _closed = adjust_phi(phi_hby_a, velocity, regions)
         # SIMPLEC replaces rAU with rAtU and adjusts phiHbyA and HbyA.
         hby_data, r_at_u = hby_a.data, r_au
         if options.consistency is not Consistency.NONE:
@@ -334,6 +349,7 @@ class PressureCorrector(IPressureCorrector):
         predicted: _PredictedFlux,
         solve_pass: SolvePass,
         *,
+        reference: PressureReference | None,
         final_inner: bool,
     ) -> tuple[CellField, FaceField, SolveRecords]:
         """Solve ``laplacian(rAtU, p) = div(phiHbyA)`` and correct ``phi``.
@@ -347,12 +363,7 @@ class PressureCorrector(IPressureCorrector):
         name = pressure.name or PRESSURE
         # Right-hand side of the pressure Poisson, fixed across the loop.
         predicted_divergence = gauss_div(pressure.grid, phi_hby_a)
-        reference = reference_cell(
-            pressure,
-            self.algorithm.p_ref_cell,
-            self.algorithm.p_ref_value,
-            "p",
-        )
+        constraints = PoissonConstraints(reference, phi_hby_a)
         records: list[SolveRecord] = []
         last = self.algorithm.n_non_orthogonal_correctors
         for correction in range(last + 1):
@@ -361,11 +372,7 @@ class PressureCorrector(IPressureCorrector):
                 r_at_u, pressure
             ).add_source(pressure.grid.cell_volumes * predicted_divergence)
             boundary = require_boundary(pressure)
-            solve_matrix = pressure_matrix.with_fixed_values(
-                boundary.fixed_cells, boundary.fixed_values
-            )
-            if reference is not None:
-                solve_matrix = solve_matrix.with_reference(*reference)
+            solve_matrix = constraints.apply(pressure_matrix, boundary)
             solver = context.solution.solver(
                 name, final=final and final_inner and correction == last
             )

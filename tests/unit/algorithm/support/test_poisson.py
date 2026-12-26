@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 import pyvista as pv
@@ -12,7 +13,13 @@ from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import immersed_plane_grid, make_grid
 from torch import Tensor
 
-from gridfoam.algorithm.support.poisson import balance_fixed_flux, solve_poisson
+from gridfoam.algorithm.support import poisson
+from gridfoam.algorithm.support.poisson import (
+    PoissonConstraints,
+    balance_fixed_flux,
+    solve_poisson,
+)
+from gridfoam.algorithm.support.regions import PressureRegions
 from gridfoam.boundary.conditions.basic import (
     DirichletBC,
     EmptyBC,
@@ -28,6 +35,7 @@ from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.fv.discretization import FvDiscretization
+from gridfoam.fv.matrix import FvMatrix
 from gridfoam.fv.operators.div import gauss_div
 from gridfoam.meta.config import FvSchemesConfig
 from gridfoam.meta.config.fvsolution import SolverConfig, parse_solver_config
@@ -97,6 +105,30 @@ def _channel(grid: AxisProjectedGrid) -> CellField:
 
 
 class TestNumerics:
+    @pytest.mark.parametrize("n", [1, 4])
+    def test_singleton_flux_reduction_is_scoped_to_one_solve(
+        self, n: int
+    ) -> None:
+        grid = make_grid((n, 1, 1))
+        field = _unknown(grid)
+        reference = PressureRegions.from_field(field).reference(0, 0.0, "p")
+        flux = FaceField.zeros(grid, dimLength)
+        with patch.object(
+            poisson,
+            "_isolated_source_tolerance",
+            wraps=poisson._isolated_source_tolerance,
+        ) as reduction:
+            for count in (1, 2):
+                solve_poisson(
+                    field,
+                    _scheme(),
+                    _solver(),
+                    n_non_orthogonal=2,
+                    reference=reference,
+                    source_flux=flux,
+                )
+                assert reduction.call_count == (count if n == 1 else 0)
+
     @pytest.mark.parametrize("theta", [0.03, -0.03])
     def test_snapped_flux_preserves_source_and_gradient(
         self, tmp_path: Path, theta: float
@@ -271,12 +303,17 @@ class TestNumerics:
         self, value: float
     ) -> None:
         grid = make_grid()
+        field = _unknown(grid)
+        reference = PressureRegions.from_field(field).reference(5, value, "p")
+        assert reference is not None
+        assert reference.cells.tolist() == [5]
+        assert reference.values.tolist() == [value]
         result = solve_poisson(
-            _unknown(grid),
+            field,
             _scheme(),
             _solver(),
             n_non_orthogonal=0,
-            reference=(5, value),
+            reference=reference,
         )
         torch.testing.assert_close(
             result.field.data,
@@ -321,6 +358,21 @@ class TestNumerics:
 
 
 class TestErrorHandling:
+    @pytest.mark.parametrize("invalid", ["grid", "scalar"])
+    def test_reject_invalid_source_flux_even_without_a_reference(
+        self, invalid: str
+    ) -> None:
+        grid = make_grid()
+        field = correct_boundary(_channel(grid))
+        other = make_grid() if invalid == "grid" else grid
+        flux = FaceField.zeros(
+            other, dimLength, () if invalid == "grid" else (3,)
+        )
+        with pytest.raises(ValueError, match=invalid):
+            PoissonConstraints(None, flux).apply(
+                FvMatrix.zeros(grid, ()), require_boundary(field)
+            )
+
     def test_negative_non_orthogonal_correctors_are_rejected(self) -> None:
         grid = make_grid()
         with pytest.raises(ValueError, match="nNonOrthogonalCorrectors"):

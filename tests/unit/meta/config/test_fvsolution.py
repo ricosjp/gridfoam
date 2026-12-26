@@ -10,7 +10,10 @@ from gridfoam.meta.config.fvsolution import (
     KrylovGamgConfig,
     KrylovSolverConfig,
     PIMPLEAlgorithm,
+    PISOAlgorithm,
+    PotentialFlowConfig,
     PyamgSolverConfig,
+    SIMPLEAlgorithm,
     SmoothSolverConfig,
     parse_solver_config,
 )
@@ -23,6 +26,25 @@ from gridfoam.meta.enums import (
 
 class TestErrorHandling:
     """Unsupported solvers and more than one coupling algorithm."""
+
+    @pytest.mark.parametrize(
+        "controls",
+        [SIMPLEAlgorithm, PISOAlgorithm, PIMPLEAlgorithm, PotentialFlowConfig],
+    )
+    @pytest.mark.parametrize("bad", [float("nan"), float("inf"), -float("inf")])
+    def test_nonfinite_reference_values(
+        self, controls: type, bad: float
+    ) -> None:
+        with pytest.raises(ValueError, match="finite"):
+            controls(pRefValue=bad)
+        if controls is PotentialFlowConfig:
+            with pytest.raises(ValueError, match="finite"):
+                controls(PhiRefValue=bad)
+
+    @pytest.mark.parametrize("bad", [-1.0, float("nan"), float("inf")])
+    def test_invalid_absolute_flux_tolerance(self, bad: float) -> None:
+        with pytest.raises(ValueError, match="absoluteFluxTolerance"):
+            SIMPLEAlgorithm.model_validate({"absoluteFluxTolerance": bad})
 
     @pytest.mark.parametrize(
         ("entry", "match"),

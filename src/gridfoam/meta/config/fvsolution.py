@@ -258,7 +258,25 @@ def parse_solver_config(value: object) -> SolverConfig:
 # ---------------------------------------------------------------------------
 # PotentialFlow configuration in FvSolution
 # ---------------------------------------------------------------------------
-class PotentialFlowConfig(OpenFoamModel, frozen=True, extra="forbid"):
+DEFAULT_ABSOLUTE_FLUX_TOLERANCE = 1.0e-18
+
+
+class _PressureControls(OpenFoamModel, extra="forbid"):
+    """Reference level and absolute volumetric imbalance per fluid region."""
+
+    n_non_orthogonal_correctors: int = Field(
+        default=0, ge=0, alias="nNonOrthogonalCorrectors"
+    )
+    p_ref_cell: int | None = Field(default=None, ge=0, alias="pRefCell")
+    p_ref_value: FiniteFloat | None = Field(default=None, alias="pRefValue")
+    absolute_flux_tolerance: FiniteFloat = Field(
+        default=DEFAULT_ABSOLUTE_FLUX_TOLERANCE,
+        ge=0,
+        alias="absoluteFluxTolerance",
+    )
+
+
+class PotentialFlowConfig(_PressureControls):
     """Initial potential-flow solve that seeds ``U`` and ``phi``.
 
     ``PhiRefCell`` and ``PhiRefValue`` pin ``Phi`` when it has no
@@ -266,13 +284,8 @@ class PotentialFlowConfig(OpenFoamModel, frozen=True, extra="forbid"):
     same for the optional Euler pressure.
     """
 
-    n_non_orthogonal_correctors: int = Field(
-        default=0, ge=0, alias="nNonOrthogonalCorrectors"
-    )
     phi_ref_cell: int | None = Field(default=None, ge=0, alias="PhiRefCell")
     phi_ref_value: FiniteFloat | None = Field(default=None, alias="PhiRefValue")
-    p_ref_cell: int | None = Field(default=None, ge=0, alias="pRefCell")
-    p_ref_value: FiniteFloat | None = Field(default=None, alias="pRefValue")
 
 
 # ---------------------------------------------------------------------------
@@ -310,39 +323,29 @@ type ResidualControlMap = dict[
 ]
 
 
-class SIMPLEAlgorithm(OpenFoamModel, frozen=True, extra="forbid"):
+class SIMPLEAlgorithm(_PressureControls):
     """Steady pressure–velocity coupling (one outer iteration per step)."""
 
     # Iterations carry no time derivative; see FvSolutionConfig.steady.
     steady: ClassVar[bool] = True
 
-    n_non_orthogonal_correctors: int = Field(
-        default=0, ge=0, alias="nNonOrthogonalCorrectors"
-    )
     residual_control: ResidualControlMap = Field(
         default_factory=dict, alias="residualControl"
     )
     consistent: bool = False
     momentum_predictor: bool = Field(default=True, alias="momentumPredictor")
-    p_ref_cell: int | None = Field(default=None, ge=0, alias="pRefCell")
-    p_ref_value: FiniteFloat | None = Field(default=None, alias="pRefValue")
 
 
-class PISOAlgorithm(OpenFoamModel, frozen=True, extra="forbid"):
+class PISOAlgorithm(_PressureControls):
     """Transient pressure–velocity coupling with inner pressure correctors."""
 
     steady: ClassVar[bool] = False
 
-    n_non_orthogonal_correctors: int = Field(
-        default=0, ge=0, alias="nNonOrthogonalCorrectors"
-    )
     n_correctors: int = Field(default=1, ge=1, alias="nCorrectors")
     momentum_predictor: bool = Field(default=True, alias="momentumPredictor")
-    p_ref_cell: int | None = Field(default=None, ge=0, alias="pRefCell")
-    p_ref_value: FiniteFloat | None = Field(default=None, alias="pRefValue")
 
 
-class PIMPLEAlgorithm(OpenFoamModel, frozen=True, extra="forbid"):
+class PIMPLEAlgorithm(_PressureControls):
     """Hybrid PISO–SIMPLE coupling with outer and inner correctors.
 
     ``transonic`` is accepted as ``false`` for OpenFOAM YAML; ``true``
@@ -351,9 +354,6 @@ class PIMPLEAlgorithm(OpenFoamModel, frozen=True, extra="forbid"):
 
     steady: ClassVar[bool] = False
 
-    n_non_orthogonal_correctors: int = Field(
-        default=0, ge=0, alias="nNonOrthogonalCorrectors"
-    )
     n_correctors: int = Field(default=1, ge=1, alias="nCorrectors")
     n_outer_correctors: int = Field(default=1, ge=1, alias="nOuterCorrectors")
     residual_control: ResidualControlMap = Field(
@@ -366,8 +366,6 @@ class PIMPLEAlgorithm(OpenFoamModel, frozen=True, extra="forbid"):
         default=True, alias="turbOnFinalIterOnly"
     )
     transonic: bool = False
-    p_ref_cell: int | None = Field(default=None, ge=0, alias="pRefCell")
-    p_ref_value: FiniteFloat | None = Field(default=None, alias="pRefValue")
 
     @model_validator(mode="before")
     @classmethod

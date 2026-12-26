@@ -13,23 +13,23 @@ helpers are small reusable operations::
 
 from gridfoam.algorithm.support.courant import courant_number, next_delta_t
 from gridfoam.algorithm.support.hby_a import constrain_hby_a
-from gridfoam.algorithm.support.phi import (
-    adjust_phi,
-    needs_reference,
-    reference_cell,
-)
+from gridfoam.algorithm.support.phi import adjust_phi
 from gridfoam.algorithm.support.poisson import solve_poisson
 from gridfoam.algorithm.support.pressure import constrain_pressure
+from gridfoam.algorithm.support.regions import (
+    PressureReference,
+    PressureRegions,
+)
 from gridfoam.algorithm.support.wall_distance import wall_distance
 
 __all__ = [
+    "PressureReference",
+    "PressureRegions",
     "adjust_phi",
     "constrain_hby_a",
     "constrain_pressure",
     "courant_number",
-    "needs_reference",
     "next_delta_t",
-    "reference_cell",
     "solve_poisson",
     "wall_distance",
 ]
