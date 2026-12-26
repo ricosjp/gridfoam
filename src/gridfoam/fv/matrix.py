@@ -564,34 +564,68 @@ class FvMatrix:
             internal_coeffs=_clear_fixed(self.internal_coeffs, fixed),
         )
 
-    def with_reference(self, cell: int, value: float) -> FvMatrix:
-        """Pin one cell to fix the level of a singular system.
-
-        Doubles the chosen diagonal entry and adds the matching source
-        contribution (OpenFOAM ``setReference``).
+    def with_reference(
+        self,
+        cell: int | Int[Tensor, " R"],
+        value: float | Float[Tensor, " R"],
+        *,
+        source_tolerance: float | Float[Tensor, " R"] = 0.0,
+    ) -> FvMatrix:
+        """Pin the pressure level in each unanchored component.
 
         Parameters
         ----------
-        cell : int
-            Cell index to pin.
-        value : float
-            Value imposed at that cell.
+        cell : int or torch.Tensor
+            One reference cell or distinct indices, one per component.
+        value : float or torch.Tensor
+            Common reference value or one value per selected cell.
+        source_tolerance : float or torch.Tensor, optional
+            Largest source magnitude treated as rounding noise on a cell
+            without any coupling. It applies to no other cell.
 
         Returns
         -------
         FvMatrix
-            Operator with that diagonal doubled and the matching source
-            added.
+            Solve-only matrix with matching diagonal and source increments.
+            A singleton Neumann region has zero diagonal, so its equation
+            is replaced by the reference after checking its source.
+
+        Raises
+        ------
+        ValueError
+            A reference value is non-finite, or an uncoupled cell has a
+            non-finite source or tolerance or exceeds ``source_tolerance``.
         """
-        idx = torch.tensor([cell], device=self.diag.device)
+        idx = torch.as_tensor(cell, device=self.diag.device).reshape(-1)
+        levels = torch.as_tensor(
+            value, dtype=self.diag.dtype, device=self.diag.device
+        ).expand_as(idx)
         d = self.diag[idx]
-        diag = self.diag.index_add(0, idx, d)
-        add = (
-            torch.zeros_like(self.source[:1])
-            + broadcast_to(d, self.source) * value
-        )
+        limits = torch.as_tensor(
+            source_tolerance, dtype=self.diag.dtype, device=self.diag.device
+        ).expand_as(idx)
+        isolated = d == 0
+        source = self.source[idx]
+        rows = broadcast_to(isolated, source)
+        limits = broadcast_to(limits, source)
+        invalid = ~torch.isfinite(source) | ~torch.isfinite(limits)
+        excess = source.detach().abs() > limits
+        bad_levels = ~torch.isfinite(levels)
+        if torch.any(bad_levels) | torch.any(rows & (invalid | excess)):
+            if bad_levels.any():
+                raise ValueError("non-finite reference value")
+            if torch.any(rows & invalid):
+                raise ValueError(
+                    "non-finite source or tolerance on an isolated cell"
+                )
+            raise ValueError("nonzero source on an isolated reference cell")
+        # The reference replaces the 0 = source row, including its noise.
+        kept = torch.where(rows, torch.zeros_like(source), source)
+        weight = torch.where(isolated, torch.ones_like(d), d)
+        diag = self.diag.index_add(0, idx, weight)
+        add = broadcast_to(weight * levels, source).expand_as(source)
         return replace(
-            self, diag=diag, source=self.source.index_add(0, idx, add)
+            self, diag=diag, source=self.source.index_copy(0, idx, kept + add)
         )
 
     def _boundary_diag_action(
