@@ -388,6 +388,7 @@ class Simulation(ICase):
                 result.records,
                 converged,
                 self.pressure_name,
+                grid_id=self.mesh.grid_id,
             )
 
     def _stepper(self) -> CaseAdvance:

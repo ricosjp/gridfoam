@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
 from gridfoam.core.fields import FaceField
@@ -83,7 +83,7 @@ def aggregate_performances(
 
 
 class DiagnosticsCollector:
-    """Stream continuity_error.csv and solver_info.csv at their own intervals.
+    """Stream continuity and solver reports at their own intervals.
 
     ``field_components`` fixes column names before the first step. An absent
     solve leaves empty cells, e.g. U when momentumPredictor is disabled.
@@ -100,7 +100,7 @@ class DiagnosticsCollector:
         self.cumulative = 0.0
         self.last_continuity: ContinuityError | None = None
         self._last_step = 0
-        self._columns: list[tuple[FieldName, int]] = []
+        self._columns: dict[tuple[FieldName, int], str] = {}
         header = ["time"]
         if config.solver_info is not None:
             configured = config.solver_info.fields
@@ -114,7 +114,7 @@ class DiagnosticsCollector:
                     raise ValueError(f"solverInfo: unknown field {name!r}")
                 labels = component_field_names(name, field_components[name])
                 for index, label in enumerate(labels):
-                    self._columns.append((name, index))
+                    self._columns[name, index] = label
                     header.extend(
                         f"{label}_{suffix}"
                         for suffix in (
@@ -143,6 +143,26 @@ class DiagnosticsCollector:
                 overwrite=output.overwrite_file,
             )
         )
+        self._regional = None
+        if (
+            config.solver_info is not None
+            and config.solver_info.region_residuals
+        ):
+            self._regional = CsvSeries(
+                output.output_dir / "region_residuals.csv",
+                [
+                    "step",
+                    "time",
+                    "grid_id",
+                    "solve_id",
+                    "field",
+                    "region_id",
+                    "initial",
+                    "final",
+                    "converged",
+                ],
+                overwrite=output.overwrite_file,
+            )
 
     def record_step(
         self,
@@ -152,6 +172,7 @@ class DiagnosticsCollector:
         delta_t: float,
         phi: FaceField | None,
         records: Sequence[SolveRecord],
+        grid_id: int = 0,
         final: bool = False,
     ) -> None:
         """Accumulate every step using actual simulation time and delta_t.
@@ -169,6 +190,8 @@ class DiagnosticsCollector:
             configured.
         records : sequence of SolveRecord
             Linear solves recorded for this step.
+        grid_id : int, optional
+            Identifier of the mesh on which these solves ran.
         final : bool, optional
             Write this step even when it is off the CSV interval.
 
@@ -222,3 +245,33 @@ class DiagnosticsCollector:
                     )
             assert self._solvers is not None
             self._solvers.append(row)
+            if self._regional is not None:
+                self._regional.extend(
+                    self._region_rows(step, time, grid_id, records)
+                )
+
+    def _region_rows(
+        self,
+        step: int,
+        time: float,
+        grid_id: int,
+        records: Sequence[SolveRecord],
+    ) -> Iterator[tuple[object, ...]]:
+        """Preserve solve indices across field filtering and correctors."""
+        for solve_id, record in enumerate(records):
+            for index, component in enumerate(record.performance.components):
+                label = self._columns.get((record.name, index))
+                if label is None:
+                    continue
+                for region in component.regions:
+                    yield (
+                        step,
+                        time,
+                        grid_id,
+                        solve_id,
+                        label,
+                        region.region_id,
+                        region.initial_residual,
+                        region.final_residual,
+                        int(region.converged),
+                    )

@@ -280,6 +280,34 @@ initial and final maxima in the usual solver report can come from
 different regions. Coupled-flow residual control still uses the field
 summary.
 
+To inspect individual pressure solves, add the following settings to
+the case. Use ``p_rgh`` for a case that solves reduced pressure.
+
+.. code-block:: yaml
+
+   simulator:
+     post_processing:
+       solverInfo:
+         fields: [p]
+         writeInterval: 1
+         regionResiduals: true
+
+This adds ``region_residuals.csv`` beside ``solver_info.csv``. The option
+defaults to false. Both reports respect the same field selection, write
+interval and final step. The regional report keeps each solve separately.
+
+* ``step`` and ``time`` identify the completed step.
+* ``solve_id`` indexes the original ``RunState.records`` from zero, before
+  filtering by ``field``. Repeated pressure corrections have different IDs.
+* ``region_id`` is the zero-based connected component within ``grid_id``.
+  A connected grid has just region 0. A remesh starts a new set of labels,
+  even if the number of regions stays the same.
+* ``initial``, ``final`` and ``converged`` report that region's normalized
+  residuals and tolerance check. All regions share the solver iterations.
+
+Only solves that report regions produce rows. The programmatic equivalent
+for scalar pressure is ``state.records[solve_id].performance.components[0].regions``.
+
 Example and further reading
 ---------------------------
 

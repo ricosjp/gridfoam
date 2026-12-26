@@ -94,10 +94,11 @@ class ContinuityErrorConfig(OpenFoamModel, frozen=True):
 # SolverInfo configuration
 # ---------------------------------------------------------------------------
 class SolverInfoConfig(OpenFoamModel, frozen=True):
-    """How often linear-solver residuals are written."""
+    """Select solver reports and optional per-region Poisson residuals."""
 
     fields: list[str] | None = None
     write_interval: int = Field(default=1, ge=1, alias="writeInterval")
+    region_residuals: bool = Field(default=False, alias="regionResiduals")
 
 
 # ---------------------------------------------------------------------------

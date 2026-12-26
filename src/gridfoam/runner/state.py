@@ -224,6 +224,8 @@ class RunState:
         Whether a steady run met its residual control.
     pressure_name : FieldName
         Name of the solved pressure, ``p`` or ``p_rgh``.
+    grid_id : int
+        Mesh snapshot that scopes the region IDs in this step's records.
     forces : ForceResult or None
         Forces evaluated on this step.
     continuity : ContinuityError or None
@@ -240,6 +242,7 @@ class RunState:
     records: SolveRecords
     converged: bool
     pressure_name: FieldName = PRESSURE
+    grid_id: int = field(default=0, kw_only=True)
     forces: ForceResult | None = None
     continuity: ContinuityError | None = None
     regions: Mapping[str, Tensor] = field(
