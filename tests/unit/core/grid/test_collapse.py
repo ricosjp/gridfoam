@@ -119,7 +119,7 @@ class TestNumerics:
         # 48 coarse cells and 16 x 4 fine cells, one layer thick.
         assert original.num_cells == 48 + 16 * 8
         assert grid.num_cells == 48 + 16 * 4
-        assert not bool((grid._geometry.axis == 2).any())
+        assert not bool((grid.background.axis == 2).any())
         torch.testing.assert_close(
             grid.cell_volumes.sum(), original.cell_volumes.sum()
         )
@@ -148,12 +148,12 @@ class TestNumerics:
         original = _refined(empty=())
         grid = original.collapse_empty_axes(_Z)
         for axis in (0, 1):
-            before = original.Sf[original._geometry.axis == axis, axis].sum()
-            after = grid.Sf[grid._geometry.axis == axis, axis].sum()
+            before = original.Sf[original.background.axis == axis, axis].sum()
+            after = grid.Sf[grid.background.axis == axis, axis].sum()
             torch.testing.assert_close(after, before)
         torch.testing.assert_close(
-            grid._geometry.domain_bnd_Sf.abs().sum(dim=0),
-            original._geometry.domain_bnd_Sf.abs().sum(dim=0),
+            grid.background.domain_bnd_Sf.abs().sum(dim=0),
+            original.background.domain_bnd_Sf.abs().sum(dim=0),
         )
 
     def test_hanging_faces_have_no_spanwise_offset(self) -> None:
@@ -197,7 +197,7 @@ class TestNumerics:
             target_level=1,
             mesh_path=path,
         )
-        assert bool((original._geometry.axis == 2).any())
+        assert bool((original.background.axis == 2).any())
         grid = original.collapse_empty_axes(_Z)
         assert 0 < int(grid.is_immersed.sum()) < int(original.is_immersed.sum())
         side = grid.owner_side_face

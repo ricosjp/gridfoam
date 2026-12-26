@@ -55,6 +55,22 @@ Axis-projected grid
 
    AxisProjectedGrid
 
+For an existing grid, follow ``grid.intersections`` to the fixed face
+selection and ``grid.wall_geometry`` to the wall distances and normals.
+Use ``grid.with_wall_geometry(walls)`` to evaluate new wall tensors for
+that selection. A different intersection order requires a new grid.
+
+.. currentmodule:: gridfoam.core.grid.axis_geometry
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   AxisIntersections
+   AxisSide
+   AxisWallGeometry
+   AxisWallSide
+
 Field names
 -----------
 

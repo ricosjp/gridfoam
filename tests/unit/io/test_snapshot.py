@@ -329,7 +329,7 @@ class TestNumerics:
         self, tmp_path: Path
     ) -> None:
         grid, arrays = _collapsed_mesh_arrays(tmp_path)
-        geometry = grid._geometry
+        geometry = grid.background
         np.testing.assert_array_equal(
             arrays["internal_faces_owner"], grid.owner
         )
