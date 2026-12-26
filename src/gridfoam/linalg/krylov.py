@@ -27,8 +27,10 @@ import torch
 from jaxtyping import Float
 from torch import Tensor
 
+from gridfoam.core.grid.components import CellComponents
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg._components import solve_components
+from gridfoam.linalg._residual import ResidualCheck
 from gridfoam.linalg.interfaces import (
     ILinearSolver,
     IPreconditioner,
@@ -36,13 +38,10 @@ from gridfoam.linalg.interfaces import (
 )
 from gridfoam.linalg.ldu import LduSystem
 from gridfoam.linalg.performance import (
-    ResidualMonitor,
     ScalarPerformance,
     SolverPerformance,
     is_singular,
     iteration_limit,
-    norm_factor,
-    normalized_residual,
 )
 from gridfoam.meta.config.fvsolution import KrylovConfig
 from gridfoam.meta.enums import SolverGradMode
@@ -71,19 +70,13 @@ class _KrylovStart:
         Solver name, norm type and stopping tolerances.
     psi : Tensor
         Copy of the initial guess that the recurrence updates.
-    residual : Tensor
-        ``source - A psi``.
-    factor : float
-        Normalization factor of the residual norm.
-    monitor : ResidualMonitor
-        Stopping test seeded with the initial residual.
+    check : ResidualCheck
+        Residual normalization and stopping test.
     """
 
     config: KrylovConfig
     psi: Float[Tensor, " C"]
-    residual: Float[Tensor, " C"]
-    factor: float
-    monitor: ResidualMonitor
+    check: ResidualCheck
 
     @classmethod
     def of(
@@ -93,6 +86,7 @@ class _KrylovStart:
         psi: Float[Tensor, " C"],
         source: Float[Tensor, " C"],
         grad_mode: SolverGradMode,
+        regions: CellComponents | None,
     ) -> _KrylovStart:
         """Evaluate the initial residual of ``system`` at ``psi``.
 
@@ -108,6 +102,8 @@ class _KrylovStart:
             Scalar right-hand side.
         grad_mode : SolverGradMode
             Whether the copy stays on the autograd graph.
+        regions : CellComponents or None
+            Connected regions to check separately.
 
         Returns
         -------
@@ -115,24 +111,12 @@ class _KrylovStart:
             The start of one Krylov solve.
         """
         psi = _initial_unknown(psi, grad_mode)
-        ax = system.amul(psi)
-        residual = source - ax
-        factor = norm_factor(system, psi, source, ax, config.norm_type)
-        monitor = ResidualMonitor(
-            normalized_residual(residual, factor, config.norm_type),
-            config.tolerance,
-            config.rel_tol,
-            config.min_iter,
-        )
-        return cls(config, psi, residual, factor, monitor)
-
-    def normalized(self, residual: Float[Tensor, " C"]) -> float:
-        """Return OpenFOAM's normalized norm of ``residual``."""
-        return normalized_residual(residual, self.factor, self.config.norm_type)
+        check = ResidualCheck.prepare(config, system, psi, source, regions)
+        return cls(config, psi, check)
 
     def stops(self, record: ScalarPerformance) -> bool:
         """Stop at zero residual before a zero direction looks singular."""
-        return record.final_residual == 0.0 or self.monitor.stops(record)
+        return record.final_residual == 0.0 or self.check.stops(record)
 
     def performance(self, record: ScalarPerformance) -> SolverPerformance:
         """Report ``record`` under this solver's name."""
@@ -199,6 +183,7 @@ class PcgSolver(ILinearSolver):
             psi,
             source,
             self.preconditioner_factory.make(system, matrix, self.config),
+            regions=matrix.residual_regions,
             grad_mode=grad_mode,
         )
 
@@ -209,6 +194,7 @@ class PcgSolver(ILinearSolver):
         source: Float[Tensor, " C"],
         preconditioner: IPreconditioner,
         *,
+        regions: CellComponents | None = None,
         grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
     ) -> tuple[Float[Tensor, " C"], SolverPerformance]:
         """Match OpenFOAM ``PCG::scalarSolve``.
@@ -223,6 +209,8 @@ class PcgSolver(ILinearSolver):
             Scalar right-hand side, shape ``[C]``.
         preconditioner : IPreconditioner
             Applied to the residual on each iteration.
+        regions : CellComponents, optional
+            Connected regions to check separately.
         grad_mode : SolverGradMode, optional
             Clones a detached unknown for ``adjoint``, and keeps a clone
             on the autograd graph for ``unrolled``.
@@ -235,10 +223,13 @@ class PcgSolver(ILinearSolver):
             Residual record of this PCG solve.
         """
         config = self.config
-        start = _KrylovStart.of(config, system, psi, source, grad_mode)
-        psi, residual, factor = start.psi, start.residual, start.factor
-        monitor = start.monitor
-        record = monitor.start()
+        start = _KrylovStart.of(config, system, psi, source, grad_mode, regions)
+        psi, residual, factor = (
+            start.psi,
+            start.check.residual,
+            start.check.system_factor,
+        )
+        record = start.check.start()
         if start.stops(record):
             return psi, start.performance(record)
         rho = psi.new_zeros(())
@@ -263,8 +254,7 @@ class PcgSolver(ILinearSolver):
             psi = psi + alpha * direction
             residual = residual - alpha * product
             count = n_iterations + 1
-            final = start.normalized(residual)
-            record = monitor.update(final, count)
+            record = start.check.update(residual, count)
             if start.stops(record):
                 break
         return psi, start.performance(record)
@@ -330,6 +320,7 @@ class PBiCgSolver(ILinearSolver):
             psi,
             source,
             self.preconditioner_factory.make(system, matrix, self.config),
+            regions=matrix.residual_regions,
             grad_mode=grad_mode,
         )
 
@@ -340,6 +331,7 @@ class PBiCgSolver(ILinearSolver):
         source: Float[Tensor, " C"],
         preconditioner: IPreconditioner,
         *,
+        regions: CellComponents | None = None,
         grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
     ) -> tuple[Float[Tensor, " C"], SolverPerformance]:
         """Match OpenFOAM ``PBiCG::scalarSolve``.
@@ -354,6 +346,8 @@ class PBiCgSolver(ILinearSolver):
             Scalar right-hand side, shape ``[C]``.
         preconditioner : IPreconditioner
             Applied to the residual and, transposed, to the transpose
+        regions : CellComponents, optional
+            Connected regions to check separately.
             residual.
         grad_mode : SolverGradMode, optional
             Clones a detached unknown for ``adjoint``, and keeps a clone
@@ -367,10 +361,13 @@ class PBiCgSolver(ILinearSolver):
             Residual record of this PBiCG solve.
         """
         config = self.config
-        start = _KrylovStart.of(config, system, psi, source, grad_mode)
-        psi, residual, factor = start.psi, start.residual, start.factor
-        monitor = start.monitor
-        record = monitor.start()
+        start = _KrylovStart.of(config, system, psi, source, grad_mode, regions)
+        psi, residual, factor = (
+            start.psi,
+            start.check.residual,
+            start.check.system_factor,
+        )
+        record = start.check.start()
         if start.stops(record):
             return psi, start.performance(record)
         transpose_residual = source - system.tmul(psi)
@@ -404,8 +401,7 @@ class PBiCgSolver(ILinearSolver):
             residual = residual - alpha * product
             transpose_residual = transpose_residual - alpha * transpose_product
             count = n_iterations + 1
-            final = start.normalized(residual)
-            record = monitor.update(final, count)
+            record = start.check.update(residual, count)
             if start.stops(record):
                 break
         return psi, start.performance(record)
@@ -471,6 +467,7 @@ class PBiCgStabSolver(ILinearSolver):
             psi,
             source,
             self.preconditioner_factory.make(system, matrix, self.config),
+            regions=matrix.residual_regions,
             grad_mode=grad_mode,
         )
 
@@ -481,6 +478,7 @@ class PBiCgStabSolver(ILinearSolver):
         source: Float[Tensor, " C"],
         preconditioner: IPreconditioner,
         *,
+        regions: CellComponents | None = None,
         grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
     ) -> tuple[Float[Tensor, " C"], SolverPerformance]:
         """Match OpenFOAM ``PBiCGStab::scalarSolve``.
@@ -495,6 +493,8 @@ class PBiCgStabSolver(ILinearSolver):
             Scalar right-hand side, shape ``[C]``.
         preconditioner : IPreconditioner
             Applied to the search direction and the intermediate residual.
+        regions : CellComponents, optional
+            Connected regions to check separately.
         grad_mode : SolverGradMode, optional
             Clones a detached unknown for ``adjoint``, and keeps a clone
             on the autograd graph for ``unrolled``.
@@ -507,10 +507,13 @@ class PBiCgStabSolver(ILinearSolver):
             Residual record of this PBiCGStab solve.
         """
         config = self.config
-        start = _KrylovStart.of(config, system, psi, source, grad_mode)
-        psi, residual, factor = start.psi, start.residual, start.factor
-        monitor = start.monitor
-        record = monitor.start()
+        start = _KrylovStart.of(config, system, psi, source, grad_mode, regions)
+        psi, residual, factor = (
+            start.psi,
+            start.check.residual,
+            start.check.system_factor,
+        )
+        record = start.check.start()
         if start.stops(record):
             return psi, start.performance(record)
         initial_residual = residual.clone()
@@ -544,7 +547,7 @@ class PBiCgStabSolver(ILinearSolver):
             alpha = rho / denominator
             intermediate = residual - alpha * product
             count = n_iterations + 1
-            record = monitor.update(start.normalized(intermediate), count)
+            record = start.check.update(intermediate, count)
             if start.stops(record):
                 psi = psi + alpha * preconditioned
                 return psi, start.performance(record)
@@ -558,8 +561,7 @@ class PBiCgStabSolver(ILinearSolver):
             omega = torch.dot(search, intermediate) / search_norm
             psi = psi + alpha * preconditioned + omega * correction
             residual = intermediate - omega * search
-            final = start.normalized(residual)
-            record = monitor.update(final, count)
+            record = start.check.update(residual, count)
             if start.stops(record):
                 break
         return psi, start.performance(record)

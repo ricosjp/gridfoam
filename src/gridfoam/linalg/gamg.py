@@ -24,6 +24,7 @@ from gridfoam.linalg._agglomeration import (
     build_levels,
 )
 from gridfoam.linalg._components import solve_components
+from gridfoam.linalg._residual import ResidualCheck
 from gridfoam.linalg.interfaces import (
     ILinearSolver,
     IPreconditioner,
@@ -32,11 +33,8 @@ from gridfoam.linalg.interfaces import (
 from gridfoam.linalg.krylov import PBiCgStabSolver, PcgSolver
 from gridfoam.linalg.ldu import LduSystem
 from gridfoam.linalg.performance import (
-    ResidualMonitor,
     SolverPerformance,
     iteration_limit,
-    norm_factor,
-    normalized_residual,
 )
 from gridfoam.linalg.preconditioner import DicPreconditioner, DiluPreconditioner
 from gridfoam.linalg.smooth import smooth
@@ -207,29 +205,22 @@ class GamgSolver(ILinearSolver):
         config = self.config
         hierarchy = _build_hierarchy(system, matrix, config)
         psi = psi.detach().clone()
-        product = system.amul(psi)
-        residual = source - product
-        norm = config.norm_type
-        factor = norm_factor(system, psi, source, product, norm)
-        monitor = ResidualMonitor(
-            normalized_residual(residual, factor, norm),
-            config.tolerance,
-            config.rel_tol,
-            config.min_iter,
+        check = ResidualCheck.prepare(
+            config, system, psi, source, matrix.residual_regions
         )
-        record = monitor.start()
+        record = check.start()
         name = config.solver.value
-        if monitor.done_at_start:
+        if check.stops(record):
             return psi, SolverPerformance.from_scalar(name, record)
+        residual = check.residual
         for n_iterations in range(
             1, iteration_limit(config.max_iter, config.min_iter) + 1
         ):
             psi = _vcycle(hierarchy, psi, source, residual)
             product = system.amul(psi)
             residual = source - product
-            final = normalized_residual(residual, factor, norm)
-            record = monitor.update(final, n_iterations)
-            if monitor.stops(record):
+            record = check.update(residual, n_iterations)
+            if check.stops(record):
                 break
         return psi, SolverPerformance.from_scalar(name, record)
 

@@ -16,14 +16,12 @@ from torch import Tensor
 
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg._components import solve_components
+from gridfoam.linalg._residual import ResidualCheck
 from gridfoam.linalg.interfaces import ILinearSolver
 from gridfoam.linalg.ldu import LduSystem
 from gridfoam.linalg.performance import (
-    ResidualMonitor,
     SolverPerformance,
     iteration_limit,
-    norm_factor,
-    normalized_residual,
 )
 from gridfoam.meta.config.fvsolution import SmoothSolverConfig
 from gridfoam.meta.enums import SmootherType, SolverGradMode
@@ -130,19 +128,12 @@ class SmoothSolver(ILinearSolver):
         config = self.config
         n_sweeps = config.n_sweeps
         psi = psi.detach().clone()
-        product = system.amul(psi)
-        residual = source - product
-        norm = config.norm_type
-        factor = norm_factor(system, psi, source, product, norm)
-        monitor = ResidualMonitor(
-            normalized_residual(residual, factor, norm),
-            config.tolerance,
-            config.rel_tol,
-            config.min_iter,
+        check = ResidualCheck.prepare(
+            config, system, psi, source, matrix.residual_regions
         )
-        record = monitor.start()
+        record = check.start()
         name = config.solver.value
-        if monitor.done_at_start:
+        if check.stops(record):
             return psi, SolverPerformance.from_scalar(name, record)
         limit = iteration_limit(config.max_iter, config.min_iter)
         n_outer = (limit + n_sweeps - 1) // n_sweeps
@@ -156,10 +147,9 @@ class SmoothSolver(ILinearSolver):
                 config.smoother,
                 omega=config.omega,
             )
-            final = normalized_residual(source - system.amul(psi), factor, norm)
             n_iterations += n_sweeps
-            record = monitor.update(final, n_iterations)
-            if monitor.stops(record):
+            record = check.update(source - system.amul(psi), n_iterations)
+            if check.stops(record):
                 break
         return psi, SolverPerformance.from_scalar(name, record)
 

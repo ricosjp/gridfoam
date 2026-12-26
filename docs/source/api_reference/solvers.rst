@@ -54,6 +54,12 @@ Interfaces
 Residual records
 ----------------
 
+For a pressure solve in a completed step, read
+``state.records[solve_id].performance.components[0].regions``.
+Each entry describes a connected fluid region on the current grid.
+The tuple is empty when the solver did not report regions.
+Reading it transfers any device-side region vectors to the host.
+
 .. currentmodule:: gridfoam.linalg.performance
 
 .. autosummary::
@@ -61,6 +67,7 @@ Residual records
    :template: autosummary/class.rst
 
    ScalarPerformance
+   RegionalResidual
    SolverPerformance
 
 Krylov methods

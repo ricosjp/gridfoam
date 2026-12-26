@@ -270,6 +270,16 @@ For SIMPLE, convergence ends the run. For PIMPLE, it ends the outer-corrector
 loop for the current time step, with one final outer iteration after early
 convergence. The simulation continues to the next time step.
 
+Residuals by connected region
+-----------------------------
+
+For pressure and potential Poisson solves on a disconnected grid, the
+built-in solvers normalize the residual within each region. Each region
+must meet its absolute tolerance or its own relative tolerance. The
+initial and final maxima in the usual solver report can come from
+different regions. Coupled-flow residual control still uses the field
+summary.
+
 Example and further reading
 ---------------------------
 

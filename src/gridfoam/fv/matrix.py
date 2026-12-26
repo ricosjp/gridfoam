@@ -8,6 +8,7 @@ import torch
 from jaxtyping import Bool, Float, Int
 from torch import Tensor
 
+from gridfoam.core.grid.components import CellComponents
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.utils.broadcast import broadcast_to
 
@@ -46,6 +47,9 @@ class FvMatrix:
     dimension metadata. For a transport equation, coefficients have units
     ``volume/time`` and the source has units ``[psi]*volume/time``.
     Matrix addition itself does not validate physical dimensions.
+
+    Set ``residual_regions`` on the Poisson solve matrix to report each
+    connected region and check convergence separately on disconnected grids.
     """
 
     grid: IGrid
@@ -55,6 +59,7 @@ class FvMatrix:
     source: Float[Tensor, " C *s"]
     face_flux_correction: Float[Tensor, " Fs *s"] | None = None
     internal_coeffs: tuple[InternalCoeffs, ...] = ()
+    residual_regions: CellComponents | None = None
 
     # ------------------------------------------------------------------
     @classmethod

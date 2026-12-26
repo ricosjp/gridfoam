@@ -11,7 +11,7 @@ with the discrete ``fvm.laplacian`` operator in ``gridfoam.fv``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 
 import torch
@@ -149,7 +149,7 @@ class PoissonConstraints:
                 self.reference.values,
                 source_tolerance=self._source_tolerance,
             )
-        return constrained
+        return replace(constrained, residual_regions=matrix.grid.components)
 
 
 def _isolated_source_tolerance(
