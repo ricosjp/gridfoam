@@ -445,17 +445,7 @@ class LduSystem:
         Tensor
             Matrix-vector product ``A psi``, with shape ``[C]``.
         """
-        result = self.diag * psi
-        if self.n_faces == 0:
-            return result
-        if not self._scatter(psi):
-            return torch.addmv(result, self._off_diagonal, psi)
-        result = result.index_add(
-            0, self.upper_addr, self.lower * psi[self.lower_addr]
-        )
-        return result.index_add(
-            0, self.lower_addr, self.upper * psi[self.upper_addr]
-        )
+        return self._multiply(psi, transpose=False)
 
     def tmul(self, psi: Float[Tensor, " C"]) -> Float[Tensor, " C"]:
         """Return ``A^T psi`` without coupled boundary sides.
@@ -470,16 +460,30 @@ class LduSystem:
         Tensor
             Product of ``A`` transpose with ``psi``, shape ``[C]``.
         """
+        return self._multiply(psi, transpose=True)
+
+    def _multiply(
+        self, psi: Float[Tensor, " C"], *, transpose: bool
+    ) -> Float[Tensor, " C"]:
+        """Transposition swaps only the off-diagonal coefficients."""
         result = self.diag * psi
         if self.n_faces == 0:
             return result
         if not self._scatter(psi):
-            return torch.addmv(result, self._off_diagonal_transpose, psi)
+            off_diag = (
+                self._off_diagonal_transpose
+                if transpose
+                else self._off_diagonal
+            )
+            return torch.addmv(result, off_diag, psi)
+        lower, upper = (
+            (self.upper, self.lower) if transpose else (self.lower, self.upper)
+        )
         result = result.index_add(
-            0, self.upper_addr, self.upper * psi[self.lower_addr]
+            0, self.upper_addr, lower * psi[self.lower_addr]
         )
         return result.index_add(
-            0, self.lower_addr, self.lower * psi[self.upper_addr]
+            0, self.lower_addr, upper * psi[self.upper_addr]
         )
 
     def sum_a(self) -> Float[Tensor, " C"]:

@@ -156,6 +156,21 @@ class TestNumerics:
         assert source.grad is not None
         torch.testing.assert_close(source.grad, expected, rtol=1e-8, atol=1e-8)
 
+    def test_pbicgstab_keeps_partial_update_on_singular_correction(
+        self,
+    ) -> None:
+        # A maps [1, 0] to [1, 1]. The remaining [0, -1] is in ker(A).
+        diag = torch.tensor([1.0, 0.0], dtype=torch.float64)
+        system = LduSystem.from_couplings(
+            diag, torch.tensor([0]), torch.tensor([1]), diag[1:], diag[:1]
+        )
+        source = diag.clone()
+        psi, record = _solver(SolverType.PBICG_STAB).solve_preconditioned(
+            system, torch.zeros_like(diag), source, NoPreconditioner()
+        )
+        assert record.singular
+        torch.testing.assert_close(psi, source)
+
     def test_adjoint_mode_does_not_track_guess_gradient(self) -> None:
         matrix = five_point_matrix(make_grid())
         system = LduSystem.from_matrix(matrix)

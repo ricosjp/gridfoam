@@ -13,13 +13,14 @@ is zero. A zero residual ends the recurrence even before ``minIter``.
 with one transposed solve.  ``unrolled`` keeps the recurrence in the
 autograd graph.  Preconditioner factors stay detached in both modes.
 
-The preconditioner factory is passed into the constructor.  Importing it
-here would cycle through GAMG, which solves its coarsest level with these
-classes.
+Field solves build their preconditioner through the supplied factory.
+GAMG already has a scalar system and a preconditioner on its coarsest
+level, so it enters the same recurrence directly.
 """
 
 from __future__ import annotations
 
+from abc import abstractmethod
 from dataclasses import dataclass
 from typing import final, override
 
@@ -126,9 +127,22 @@ class _KrylovStart:
         )
         return cls(config, psi, residual, factor, monitor)
 
-    def normalized(self, residual: Float[Tensor, " C"]) -> float:
-        """Return OpenFOAM's normalized norm of ``residual``."""
-        return normalized_residual(residual, self.factor, self.config.norm_type)
+    def iterations(self) -> range:
+        """Iteration indices, including the mandatory first sweep."""
+        return range(
+            iteration_limit(self.config.max_iter, self.config.min_iter)
+        )
+
+    def update(self, residual: Tensor, count: int) -> ScalarPerformance:
+        """Record the normalized residual after a full or intermediate step."""
+        norm = normalized_residual(residual, self.factor, self.config.norm_type)
+        return self.monitor.update(norm, count)
+
+    def singular(self, denominator: Tensor) -> bool:
+        """Test the normalized pivot before computing the step length."""
+        return is_singular(
+            (denominator.abs() / self.factor).item(), self.psi.dtype
+        )
 
     def stops(self, record: ScalarPerformance) -> bool:
         """Stop at zero residual before a zero direction looks singular."""
@@ -139,9 +153,8 @@ class _KrylovStart:
         return SolverPerformance.from_scalar(self.config.solver.value, record)
 
 
-@final
-class PcgSolver(ILinearSolver):
-    """Preconditioned conjugate-gradient solver for symmetric systems."""
+class _KrylovSolver(ILinearSolver):
+    """Shared field, component and preconditioned entry points."""
 
     def __init__(
         self,
@@ -171,29 +184,6 @@ class PcgSolver(ILinearSolver):
         matrix: FvMatrix,
         grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
     ) -> tuple[Tensor, SolverPerformance]:
-        """Build this system's preconditioner and run one PCG solve.
-
-        Parameters
-        ----------
-        system : LduSystem
-            Scalar matrix passed to PCG and to the factory.
-        psi : Tensor
-            Initial guess for this component, shape ``[C]``.
-        source : Tensor
-            Scalar right-hand side, shape ``[C]``.
-        matrix : FvMatrix
-            Field matrix passed to the preconditioner factory.
-        grad_mode : SolverGradMode, optional
-            Clones a detached unknown for ``adjoint``, and keeps a clone
-            on the autograd graph for ``unrolled``.
-
-        Returns
-        -------
-        values : Tensor
-            Scalar solution, shape ``[C]``.
-        performance : SolverPerformance
-            Residual record of this PCG solve.
-        """
         return self.solve_preconditioned(
             system,
             psi,
@@ -211,41 +201,66 @@ class PcgSolver(ILinearSolver):
         *,
         grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
     ) -> tuple[Float[Tensor, " C"], SolverPerformance]:
-        """Match OpenFOAM ``PCG::scalarSolve``.
+        """Run this solver with an already constructed preconditioner."""
+        return self.solve_scalar(
+            self.config,
+            system,
+            psi,
+            source,
+            preconditioner,
+            grad_mode=grad_mode,
+        )
 
-        Parameters
-        ----------
-        system : LduSystem
-            Scalar operator whose products use ``amul``.
-        psi : Tensor
-            Initial guess, shape ``[C]``.
-        source : Tensor
-            Scalar right-hand side, shape ``[C]``.
-        preconditioner : IPreconditioner
-            Applied to the residual on each iteration.
-        grad_mode : SolverGradMode, optional
-            Clones a detached unknown for ``adjoint``, and keeps a clone
-            on the autograd graph for ``unrolled``.
-
-        Returns
-        -------
-        values : Tensor
-            Scalar solution, shape ``[C]``.
-        performance : SolverPerformance
-            Residual record of this PCG solve.
-        """
-        config = self.config
+    @classmethod
+    def solve_scalar(
+        cls,
+        config: KrylovConfig,
+        system: LduSystem,
+        psi: Float[Tensor, " C"],
+        source: Float[Tensor, " C"],
+        preconditioner: IPreconditioner,
+        *,
+        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
+    ) -> tuple[Tensor, SolverPerformance]:
+        """Solve one scalar system given its preconditioner directly."""
         start = _KrylovStart.of(config, system, psi, source, grad_mode)
-        psi, residual, factor = start.psi, start.residual, start.factor
-        monitor = start.monitor
-        record = monitor.start()
-        if start.stops(record):
-            return psi, start.performance(record)
+        record = start.monitor.start()
+        psi = start.psi
+        if not start.stops(record):
+            psi, record = cls._iterate(
+                system, source, preconditioner, start, record
+            )
+        return psi, start.performance(record)
+
+    @staticmethod
+    @abstractmethod
+    def _iterate(
+        system: LduSystem,
+        source: Tensor,
+        preconditioner: IPreconditioner,
+        start: _KrylovStart,
+        record: ScalarPerformance,
+    ) -> tuple[Tensor, ScalarPerformance]:
+        """Advance one nonconverged scalar system."""
+
+
+@final
+class PcgSolver(_KrylovSolver):
+    """Preconditioned conjugate-gradient solver for symmetric systems."""
+
+    @staticmethod
+    @override
+    def _iterate(
+        system: LduSystem,
+        source: Tensor,
+        preconditioner: IPreconditioner,
+        start: _KrylovStart,
+        record: ScalarPerformance,
+    ) -> tuple[Tensor, ScalarPerformance]:
+        psi, residual = start.psi, start.residual
         rho = psi.new_zeros(())
         direction = torch.zeros_like(psi)
-        for n_iterations in range(
-            iteration_limit(config.max_iter, config.min_iter)
-        ):
+        for n_iterations in start.iterations():
             rho_old = rho
             step = preconditioner.apply(residual)
             rho = torch.dot(step, residual)
@@ -256,130 +271,37 @@ class PcgSolver(ILinearSolver):
                 direction = step + beta * direction
             product = system.amul(direction)
             denominator = torch.dot(product, direction)
-            if is_singular((denominator.abs() / factor).item(), psi.dtype):
+            if start.singular(denominator):
                 record = record.as_singular()
                 break
             alpha = rho / denominator
             psi = psi + alpha * direction
             residual = residual - alpha * product
-            count = n_iterations + 1
-            final = start.normalized(residual)
-            record = monitor.update(final, count)
+            record = start.update(residual, n_iterations + 1)
             if start.stops(record):
                 break
-        return psi, start.performance(record)
+        return psi, record
 
 
 @final
-class PBiCgSolver(ILinearSolver):
+class PBiCgSolver(_KrylovSolver):
     """Preconditioned bi-conjugate-gradient solver for asymmetric systems."""
 
-    def __init__(
-        self,
-        config: KrylovConfig,
-        *,
-        preconditioner_factory: IPreconditionerFactory,
-    ) -> None:
-        self.config = config
-        self.preconditioner_factory = preconditioner_factory
-
+    @staticmethod
     @override
-    def solve(
-        self,
-        matrix: FvMatrix,
-        psi: Tensor | None = None,
-        *,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> tuple[Tensor, SolverPerformance]:
-        return solve_components(matrix, psi, self, grad_mode=grad_mode)
-
-    @override
-    def solve_system(
-        self,
+    def _iterate(
         system: LduSystem,
-        psi: Tensor,
         source: Tensor,
-        matrix: FvMatrix,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> tuple[Tensor, SolverPerformance]:
-        """Build this system's preconditioner and run one PBiCG solve.
-
-        Parameters
-        ----------
-        system : LduSystem
-            Scalar matrix passed to PBiCG and to the factory.
-        psi : Tensor
-            Initial guess for this component, shape ``[C]``.
-        source : Tensor
-            Scalar right-hand side, shape ``[C]``.
-        matrix : FvMatrix
-            Field matrix passed to the preconditioner factory.
-        grad_mode : SolverGradMode, optional
-            Clones a detached unknown for ``adjoint``, and keeps a clone
-            on the autograd graph for ``unrolled``.
-
-        Returns
-        -------
-        values : Tensor
-            Scalar solution, shape ``[C]``.
-        performance : SolverPerformance
-            Residual record of this PBiCG solve.
-        """
-        return self.solve_preconditioned(
-            system,
-            psi,
-            source,
-            self.preconditioner_factory.make(system, matrix, self.config),
-            grad_mode=grad_mode,
-        )
-
-    def solve_preconditioned(
-        self,
-        system: LduSystem,
-        psi: Float[Tensor, " C"],
-        source: Float[Tensor, " C"],
         preconditioner: IPreconditioner,
-        *,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> tuple[Float[Tensor, " C"], SolverPerformance]:
-        """Match OpenFOAM ``PBiCG::scalarSolve``.
-
-        Parameters
-        ----------
-        system : LduSystem
-            Scalar operator whose products use ``amul`` and ``tmul``.
-        psi : Tensor
-            Initial guess, shape ``[C]``.
-        source : Tensor
-            Scalar right-hand side, shape ``[C]``.
-        preconditioner : IPreconditioner
-            Applied to the residual and, transposed, to the transpose
-            residual.
-        grad_mode : SolverGradMode, optional
-            Clones a detached unknown for ``adjoint``, and keeps a clone
-            on the autograd graph for ``unrolled``.
-
-        Returns
-        -------
-        values : Tensor
-            Scalar solution, shape ``[C]``.
-        performance : SolverPerformance
-            Residual record of this PBiCG solve.
-        """
-        config = self.config
-        start = _KrylovStart.of(config, system, psi, source, grad_mode)
-        psi, residual, factor = start.psi, start.residual, start.factor
-        monitor = start.monitor
-        record = monitor.start()
-        if start.stops(record):
-            return psi, start.performance(record)
+        start: _KrylovStart,
+        record: ScalarPerformance,
+    ) -> tuple[Tensor, ScalarPerformance]:
+        psi, residual = start.psi, start.residual
         transpose_residual = source - system.tmul(psi)
         rho = psi.new_zeros(())
         direction = torch.zeros_like(psi)
         transpose_direction = torch.zeros_like(psi)
-        for n_iterations in range(
-            iteration_limit(config.max_iter, config.min_iter)
-        ):
+        for n_iterations in start.iterations():
             rho_old = rho
             step = preconditioner.apply(residual)
             transpose_step = preconditioner.apply_transpose(transpose_residual)
@@ -396,132 +318,40 @@ class PBiCgSolver(ILinearSolver):
             product = system.amul(direction)
             transpose_product = system.tmul(transpose_direction)
             denominator = torch.dot(product, transpose_direction)
-            if is_singular((denominator.abs() / factor).item(), psi.dtype):
+            if start.singular(denominator):
                 record = record.as_singular()
                 break
             alpha = rho / denominator
             psi = psi + alpha * direction
             residual = residual - alpha * product
             transpose_residual = transpose_residual - alpha * transpose_product
-            count = n_iterations + 1
-            final = start.normalized(residual)
-            record = monitor.update(final, count)
+            record = start.update(residual, n_iterations + 1)
             if start.stops(record):
                 break
-        return psi, start.performance(record)
+        return psi, record
 
 
 @final
-class PBiCgStabSolver(ILinearSolver):
+class PBiCgStabSolver(_KrylovSolver):
     """Stabilized bi-conjugate-gradient solver for asymmetric systems."""
 
-    def __init__(
-        self,
-        config: KrylovConfig,
-        *,
-        preconditioner_factory: IPreconditionerFactory,
-    ) -> None:
-        self.config = config
-        self.preconditioner_factory = preconditioner_factory
-
+    @staticmethod
     @override
-    def solve(
-        self,
-        matrix: FvMatrix,
-        psi: Tensor | None = None,
-        *,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> tuple[Tensor, SolverPerformance]:
-        return solve_components(matrix, psi, self, grad_mode=grad_mode)
-
-    @override
-    def solve_system(
-        self,
+    def _iterate(
         system: LduSystem,
-        psi: Tensor,
         source: Tensor,
-        matrix: FvMatrix,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> tuple[Tensor, SolverPerformance]:
-        """Build this system's preconditioner and run one PBiCGStab solve.
-
-        Parameters
-        ----------
-        system : LduSystem
-            Scalar matrix passed to PBiCGStab and to the factory.
-        psi : Tensor
-            Initial guess for this component, shape ``[C]``.
-        source : Tensor
-            Scalar right-hand side, shape ``[C]``.
-        matrix : FvMatrix
-            Field matrix passed to the preconditioner factory.
-        grad_mode : SolverGradMode, optional
-            Clones a detached unknown for ``adjoint``, and keeps a clone
-            on the autograd graph for ``unrolled``.
-
-        Returns
-        -------
-        values : Tensor
-            Scalar solution, shape ``[C]``.
-        performance : SolverPerformance
-            Residual record of this PBiCGStab solve.
-        """
-        return self.solve_preconditioned(
-            system,
-            psi,
-            source,
-            self.preconditioner_factory.make(system, matrix, self.config),
-            grad_mode=grad_mode,
-        )
-
-    def solve_preconditioned(
-        self,
-        system: LduSystem,
-        psi: Float[Tensor, " C"],
-        source: Float[Tensor, " C"],
         preconditioner: IPreconditioner,
-        *,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> tuple[Float[Tensor, " C"], SolverPerformance]:
-        """Match OpenFOAM ``PBiCGStab::scalarSolve``.
-
-        Parameters
-        ----------
-        system : LduSystem
-            Scalar operator whose products use ``amul``.
-        psi : Tensor
-            Initial guess, shape ``[C]``.
-        source : Tensor
-            Scalar right-hand side, shape ``[C]``.
-        preconditioner : IPreconditioner
-            Applied to the search direction and the intermediate residual.
-        grad_mode : SolverGradMode, optional
-            Clones a detached unknown for ``adjoint``, and keeps a clone
-            on the autograd graph for ``unrolled``.
-
-        Returns
-        -------
-        values : Tensor
-            Scalar solution, shape ``[C]``.
-        performance : SolverPerformance
-            Residual record of this PBiCGStab solve.
-        """
-        config = self.config
-        start = _KrylovStart.of(config, system, psi, source, grad_mode)
-        psi, residual, factor = start.psi, start.residual, start.factor
-        monitor = start.monitor
-        record = monitor.start()
-        if start.stops(record):
-            return psi, start.performance(record)
+        start: _KrylovStart,
+        record: ScalarPerformance,
+    ) -> tuple[Tensor, ScalarPerformance]:
+        psi, residual = start.psi, start.residual
         initial_residual = residual.clone()
         direction = torch.zeros_like(psi)
         product = torch.zeros_like(psi)
         rho = psi.new_zeros(())
         alpha = psi.new_zeros(())
         omega = psi.new_zeros(())
-        for n_iterations in range(
-            iteration_limit(config.max_iter, config.min_iter)
-        ):
+        for n_iterations in start.iterations():
             rho_old = rho
             rho = torch.dot(initial_residual, residual)
             if is_singular(rho.abs().item(), psi.dtype):
@@ -538,28 +368,27 @@ class PBiCgStabSolver(ILinearSolver):
             preconditioned = preconditioner.apply(direction)
             product = system.amul(preconditioned)
             denominator = torch.dot(initial_residual, product)
-            if is_singular((denominator.abs() / factor).item(), psi.dtype):
+            if start.singular(denominator):
                 record = record.as_singular()
                 break
             alpha = rho / denominator
+            # The first update stands even if the stabilization is singular.
+            psi = psi + alpha * preconditioned
             intermediate = residual - alpha * product
             count = n_iterations + 1
-            record = monitor.update(start.normalized(intermediate), count)
+            record = start.update(intermediate, count)
             if start.stops(record):
-                psi = psi + alpha * preconditioned
-                return psi, start.performance(record)
+                break
             correction = preconditioner.apply(intermediate)
             search = system.amul(correction)
             search_norm = torch.dot(search, search)
             if is_singular(search_norm.item(), psi.dtype):
-                psi = psi + alpha * preconditioned
                 record = record.as_singular()
                 break
             omega = torch.dot(search, intermediate) / search_norm
-            psi = psi + alpha * preconditioned + omega * correction
+            psi = psi + omega * correction
             residual = intermediate - omega * search
-            final = start.normalized(residual)
-            record = monitor.update(final, count)
+            record = start.update(residual, count)
             if start.stops(record):
                 break
-        return psi, start.performance(record)
+        return psi, record

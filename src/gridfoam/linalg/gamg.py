@@ -27,7 +27,6 @@ from gridfoam.linalg._components import solve_components
 from gridfoam.linalg.interfaces import (
     ILinearSolver,
     IPreconditioner,
-    IPreconditionerFactory,
 )
 from gridfoam.linalg.krylov import PBiCgStabSolver, PcgSolver
 from gridfoam.linalg.ldu import LduSystem
@@ -43,7 +42,6 @@ from gridfoam.linalg.smooth import smooth
 from gridfoam.meta.config.fvsolution import (
     GamgCapableSolver,
     GamgSolverConfig,
-    KrylovConfig,
     KrylovSolverConfig,
 )
 from gridfoam.meta.enums import (
@@ -362,54 +360,10 @@ def _vcycle(
     )
 
 
-@final
-class _CoarsestPreconditionerFactory(IPreconditionerFactory):
-    """DIC or DILU for the Krylov solve on the coarsest GAMG level."""
-
-    @override
-    def make(
-        self, system: LduSystem, matrix: FvMatrix, config: KrylovConfig
-    ) -> IPreconditioner:
-        """Build the preconditioner stored for ``solve_system``.
-
-        Parameters
-        ----------
-        system : LduSystem
-            Scalar matrix passed to DIC or DILU.
-        matrix : FvMatrix
-            Field matrix that owns ``system``.
-        config : KrylovConfig
-            Selects DIC or DILU through ``config.preconditioner``.
-
-        Returns
-        -------
-        IPreconditioner
-            Builds :class:`DicPreconditioner` for DIC and
-            :class:`DiluPreconditioner` for DILU.
-
-        Raises
-        ------
-        ValueError
-            Raised when ``config.preconditioner`` is neither DIC nor
-            DILU.
-        """
-        match config.preconditioner:
-            case PreconditionerType.DIC:
-                return DicPreconditioner(system)
-            case PreconditionerType.DILU:
-                return DiluPreconditioner(system)
-            case _:
-                raise ValueError(
-                    "the coarsest GAMG level uses DIC or DILU, "
-                    f"not {config.preconditioner}"
-                )
-
-
 def _solve_coarsest(
     system: LduSystem, source: Float[Tensor, " C"], controls: _VCycleControls
 ) -> Float[Tensor, " C"]:
     guess = torch.zeros_like(source)
-    factory = _CoarsestPreconditionerFactory()
     config = KrylovSolverConfig(
         solver=SolverType.PCG if controls.symmetric else SolverType.PBICG_STAB,
         preconditioner=(
@@ -423,14 +377,12 @@ def _solve_coarsest(
         maxIter=_COARSEST_MAX_ITER,
     )
     if controls.symmetric:
-        solution, _performance = PcgSolver(
-            config, preconditioner_factory=factory
-        ).solve_preconditioned(system, guess, source, DicPreconditioner(system))
+        solution, _ = PcgSolver.solve_scalar(
+            config, system, guess, source, DicPreconditioner(system)
+        )
     else:
-        solution, _performance = PBiCgStabSolver(
-            config, preconditioner_factory=factory
-        ).solve_preconditioned(
-            system, guess, source, DiluPreconditioner(system)
+        solution, _ = PBiCgStabSolver.solve_scalar(
+            config, system, guess, source, DiluPreconditioner(system)
         )
     return solution
 
