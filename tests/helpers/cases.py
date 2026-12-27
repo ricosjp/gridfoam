@@ -100,6 +100,23 @@ def run_perturbed(config: GridfoamConfig) -> list[RunState]:
     return list(runner.iterate(case))
 
 
+def channel_force_coeff(*, write_interval: int = 1) -> dict[str, object]:
+    """Force coefficients for the two y walls of the unit channel."""
+    return {
+        "patches": ["domain:yMinus", "domain:yPlus"],
+        "local_coord": {
+            "drag_dir": [1.0, 0.0, 0.0],
+            "lift_dir": [0.0, 1.0, 0.0],
+            "center_of_rotation": [0.5, 0.5, 0.05],
+        },
+        "rho": 1.0,
+        "magUInf": 1.0,
+        "Aref": 1.0,
+        "lRef": 1.0,
+        "writeInterval": write_interval,
+    }
+
+
 def build_flow_case(
     directory: Path,
     *,

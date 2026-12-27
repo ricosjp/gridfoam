@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 import torch
-from tests.helpers.cases import build_flow_case, load_asset
+from tests.helpers.cases import build_flow_case, channel_force_coeff, load_asset
 from torch import Tensor
 
 from gridfoam.adjoint import IterationControl
@@ -563,20 +563,7 @@ class TestParameters:
             build_flow_case(tmp_path, resolution=(8, 8, 1), walls="noSlip")
         )
         post = PostProcessingConfig.model_validate(
-            {
-                "forceCoeff": {
-                    "patches": ["domain:yMinus", "domain:yPlus"],
-                    "local_coord": {
-                        "drag_dir": [1.0, 0.0, 0.0],
-                        "lift_dir": [0.0, 1.0, 0.0],
-                        "center_of_rotation": [0.5, 0.5, 0.05],
-                    },
-                    "rho": 1.0,
-                    "magUInf": 1.0,
-                    "Aref": 1.0,
-                    "lRef": 1.0,
-                }
-            }
+            {"forceCoeff": channel_force_coeff()}
         )
         simulator = config.simulator.model_copy(
             update={"post_processing": post}

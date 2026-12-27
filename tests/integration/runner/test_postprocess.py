@@ -6,7 +6,7 @@ import csv
 from pathlib import Path
 
 import pytest
-from tests.helpers.cases import build_flow_case
+from tests.helpers.cases import build_flow_case, channel_force_coeff
 
 from gridfoam.meta.config import GridfoamConfig, PostProcessingConfig
 from gridfoam.runner.runner import Runner
@@ -100,6 +100,21 @@ class TestNumerics:
         state = Runner.from_config(config).run()
         assert state.continuity is not None
         assert abs(state.continuity.local) < 1e-8
+
+    def test_force_report_includes_scheduled_and_final_steps(
+        self, tmp_path: Path
+    ) -> None:
+        config = _with_reports(
+            build_flow_case(tmp_path, end_time=3, walls="noSlip"),
+            {"forceCoeff": channel_force_coeff(write_interval=2)},
+        )
+        state = Runner.from_config(config).run()
+        rows = _read(tmp_path / "out" / "coefficients.csv")
+        assert [float(row["time"]) for row in rows] == [2.0, 3.0]
+        assert state.forces is not None
+        drag = float(state.forces.coefficients.Cd)
+        assert drag > 0
+        assert float(rows[-1]["Cd"]) == pytest.approx(drag)
 
 
 class TestErrorHandling:
