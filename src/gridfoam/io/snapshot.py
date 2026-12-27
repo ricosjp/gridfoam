@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import TYPE_CHECKING
+from typing import IO, TYPE_CHECKING
 
 import numpy as np
 from fluxel import CfdAxisProjectedMesh, ICfdMesh
@@ -183,9 +184,8 @@ def start_snapshot_series(output: OutputConfig) -> Path:
     """
     path = snapshot_series_path(output)
     header = {"format_version": _FORMAT_VERSION, "base_name": output.base_name}
-    _write_bytes(
-        path, (json.dumps(header) + "\n").encode(), output.overwrite_file
-    )
+    with _atomic_output(path, overwrite=output.overwrite_file) as stream:
+        stream.write((json.dumps(header) + "\n").encode())
     return path
 
 
@@ -385,38 +385,23 @@ def _array(values: Tensor) -> np.ndarray:
 def _write_npz(
     path: Path, arrays: Mapping[str, np.ndarray], *, overwrite: bool
 ) -> None:
+    with _atomic_output(path, overwrite=overwrite) as stream:
+        np.savez(stream, allow_pickle=False, **arrays)
+
+
+@contextmanager
+def _atomic_output(
+    path: Path, *, overwrite: bool
+) -> Generator[IO[bytes], None, None]:
+    """Replace an archive or manifest only after its stream closes cleanly."""
     if path.exists() and not overwrite:
         raise FileExistsError(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(
-        dir=path.parent, suffix=".tmp", delete=False
-    ) as stream:
-        temporary = Path(stream.name)
-        try:
-            np.savez(stream, allow_pickle=False, **arrays)
-        except BaseException:
-            temporary.unlink(missing_ok=True)
-            raise
+    stream = NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete=False)
+    temporary = Path(stream.name)
     try:
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
-def _write_bytes(path: Path, data: bytes, overwrite: bool) -> None:
-    if path.exists() and not overwrite:
-        raise FileExistsError(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(
-        dir=path.parent, suffix=".tmp", delete=False
-    ) as stream:
-        temporary = Path(stream.name)
-        try:
-            stream.write(data)
-        except BaseException:
-            temporary.unlink(missing_ok=True)
-            raise
-    try:
+        with stream:
+            yield stream.file
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)

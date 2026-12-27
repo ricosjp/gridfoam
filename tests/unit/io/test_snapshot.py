@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from pathlib import Path
+from typing import BinaryIO
 
 import fluxel
 import numpy as np
@@ -150,6 +151,25 @@ class TestErrorHandling:
             write_field_snapshot(
                 output, {field_name("psi"): cell}, 0, 1.0, grid_id=0
             )
+
+    def test_failed_write_preserves_mesh_and_removes_partial_archive(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        mesh = _fluxel_mesh()
+        output = _output(tmp_path)
+        path = write_fluxel_mesh_snapshot(output, mesh, 0)
+        original = path.read_bytes()
+        files = set(path.parent.iterdir())
+
+        def interrupted(stream: BinaryIO, **arrays: object) -> None:
+            stream.write(b"incomplete")
+            raise OSError("write interrupted")
+
+        monkeypatch.setattr(np, "savez", interrupted)
+        with pytest.raises(OSError, match="write interrupted"):
+            write_fluxel_mesh_snapshot(output, mesh, 0)
+        assert path.read_bytes() == original
+        assert set(path.parent.iterdir()) == files
 
     def test_refuses_to_replace_a_mesh_archive(self, tmp_path: Path) -> None:
         mesh = _fluxel_mesh()
