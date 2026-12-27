@@ -199,26 +199,31 @@ class DiagnosticsCollector:
         if solvers is not None and (
             final or step % solvers.write_interval == 0
         ):
-            grouped = aggregate_performances(records)
-            row: list[object] = [time]
-            for name, index in self._columns:
-                record = grouped.get(name)
-                if record is None:
-                    row.extend([""] * 5)
-                else:
-                    if index >= record.n_components:
-                        raise ValueError(
-                            f"solverInfo: component count changed for {name}"
-                        )
-                    component = record.components[index]
-                    row.extend(
-                        [
-                            record.solver,
-                            component.initial_residual,
-                            component.final_residual,
-                            component.n_iterations,
-                            int(record.converged),
-                        ]
-                    )
             assert self._solvers is not None
-            self._solvers.append(row)
+            self._solvers.append(self._solver_row(time, records))
+
+    def _solver_row(
+        self, time: float, records: Sequence[SolveRecord]
+    ) -> list[object]:
+        grouped = aggregate_performances(records)
+        row: list[object] = [time]
+        for name, index in self._columns:
+            record = grouped.get(name)
+            if record is None:
+                row.extend([""] * 5)
+            else:
+                if index >= record.n_components:
+                    raise ValueError(
+                        f"solverInfo: component count changed for {name}"
+                    )
+                component = record.components[index]
+                row.extend(
+                    [
+                        record.solver,
+                        component.initial_residual,
+                        component.final_residual,
+                        component.n_iterations,
+                        int(record.converged),
+                    ]
+                )
+        return row

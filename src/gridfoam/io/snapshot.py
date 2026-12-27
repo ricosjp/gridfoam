@@ -242,18 +242,16 @@ def write_field_snapshot(
     cell_metadata = []
     face_metadata = []
     grid = None
-    for number, (name, cell) in enumerate(fields.items()):
-        if grid is not None and cell.grid is not grid:
+    for field in (*fields.values(), *faces.values()):
+        if grid is not None and field.grid is not grid:
             raise ValueError("all snapshot fields must belong to the same grid")
-        grid = cell.grid
+        grid = field.grid
+    for number, (name, cell) in enumerate(fields.items()):
         arrays[f"cell.{number}"] = _array(cell.data)
         cell_metadata.append(
             {"name": name, "dimension": cell.dimension.to_dict()}
         )
     for number, (name, face) in enumerate(faces.items()):
-        if grid is not None and face.grid is not grid:
-            raise ValueError("all snapshot fields must belong to the same grid")
-        grid = face.grid
         for side in FACE_SIDES:
             arrays[f"face.{number}.{side}"] = _array(getattr(face, side))
         face_metadata.append(
