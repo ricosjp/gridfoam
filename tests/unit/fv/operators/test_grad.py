@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import cast
 
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
-from tests.helpers.fields import interior_mask, linear_scalar_field
-from tests.helpers.grids import make_grid
+from tests.helpers.fields import (
+    interior_mask,
+    linear_scalar_field,
+    uniform_patches,
+)
+from tests.helpers.grids import immersed_plane_grid, make_grid
 from torch import Tensor
 
+from gridfoam.boundary.conditions.basic import ZeroGradientBC
+from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.fv.operators.grad import grad, make_gradient
 from gridfoam.meta.enums import GradScheme
@@ -92,6 +99,24 @@ class TestNumerics:
     ) -> None:
         gradient = _gradient(cartesian_grid, scheme, coeff, base, slope=0.0)
         torch.testing.assert_close(gradient, torch.zeros_like(gradient))
+
+    def test_least_squares_weights_a_wall_at_half_cell_distance(
+        self, tmp_path: Path
+    ) -> None:
+        # One immersed face passes through a cell center. Its zero-length
+        # displacement must contribute nothing to the least-squares system.
+        grid = immersed_plane_grid(tmp_path, n=8, theta=0.0)
+        field = linear_scalar_field(grid).with_boundary_conditions(
+            uniform_patches(grid, ZeroGradientBC())
+        )
+        gradient = grad(correct_boundary(field), GradScheme.LEAST_SQUARES)
+        assert bool(torch.isfinite(gradient).all())
+
+        # At the inlet the wall slope is zero (weight 1), and the adjacent
+        # cell gives slope 1 (weight 1/2). The weighted slope is 1/3.
+        inlet = grid.cell_centers[:, 0].argmin()
+        expected = gradient.new_tensor([1.0 / 3.0, 0.0, 0.0])
+        torch.testing.assert_close(gradient[inlet], expected)
 
     def test_gauss_linear_is_exact_on_uniform_mesh(self) -> None:
         """Gauss linear is not exact at hanging faces, so no refined grid."""

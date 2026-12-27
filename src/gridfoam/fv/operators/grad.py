@@ -293,8 +293,7 @@ def _lsq_outer(
     d: Float[Tensor, " Fs 3"], weight: Float[Tensor, " Fs"]
 ) -> Float[Tensor, " Fs 3 3"]:
     """``weight/|d|^2 * d d^T`` for one least-squares face contribution."""
-    d2 = torch.sum(d * d, dim=1)
-    scale = weight / torch.where(d2 > 0, d2, torch.ones_like(d2))
+    scale = _lsq_scale(d, weight)
     return scale[:, None, None] * d[:, :, None] * d[:, None, :]
 
 
