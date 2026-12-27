@@ -32,7 +32,7 @@ from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.linalg.interfaces import ISolverProvider
 from gridfoam.linalg.performance import SolveRecords
 from gridfoam.linalg.solver_provider import SolverProvider
-from gridfoam.meta.config import GridfoamConfig
+from gridfoam.meta.config import GridfoamConfig, SimulatorConfig
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.config.property import (
     NewtonianTransportConfig,
@@ -42,7 +42,6 @@ from gridfoam.meta.enums import (
     ApplicationType,
     DdtScheme,
     MeshMotion,
-    RadiationModelType,
 )
 from gridfoam.meta.field_names import (
     PHI,
@@ -751,10 +750,8 @@ def _validate_flow_case(
         raise NotImplementedError("flow problems require laminar Stokes flow")
     if not isinstance(properties.transport, NewtonianTransportConfig):
         raise NotImplementedError("flow problems require Newtonian transport")
-    if properties.boussinesq is not None or (
-        properties.radiation is not None
-        and properties.radiation.model is not RadiationModelType.NONE
-    ):
+    # The case schema requires Boussinesq transport for active radiation.
+    if properties.boussinesq is not None:
         raise NotImplementedError("flow problems do not support heat/radiation")
     if sim.equations or sim.conditions.keys() - {VELOCITY, PRESSURE}:
         raise NotImplementedError("flow problems support only U and p")
@@ -763,18 +760,21 @@ def _validate_flow_case(
             "flow problems do not support potential-flow initialization"
         )
     if not sim.fv_solution.steady:
-        if scheme.ddt_scheme(VELOCITY).scheme is not DdtScheme.EULER:
-            raise NotImplementedError(
-                "transient flow problems require Euler ddt"
-            )
-        if sim.control.adjust_time_step:
-            raise NotImplementedError(
-                "transient flow problems require a fixed deltaT"
-            )
-        if (
-            sim.fv_solution.PIMPLE is not None
-            and sim.fv_solution.PIMPLE.residual_control
-        ):
-            raise NotImplementedError(
-                "transient flow problems require fixed PIMPLE correctors"
-            )
+        _validate_transient_flow(sim, scheme)
+
+
+def _validate_transient_flow(
+    sim: SimulatorConfig, scheme: IDiscretization
+) -> None:
+    """A transient solve has a fixed time step and corrector count."""
+    if scheme.ddt_scheme(VELOCITY).scheme is not DdtScheme.EULER:
+        raise NotImplementedError("transient flow problems require Euler ddt")
+    if sim.control.adjust_time_step:
+        raise NotImplementedError(
+            "transient flow problems require a fixed deltaT"
+        )
+    pimple = sim.fv_solution.PIMPLE
+    if pimple is not None and pimple.residual_control:
+        raise NotImplementedError(
+            "transient flow problems require fixed PIMPLE correctors"
+        )

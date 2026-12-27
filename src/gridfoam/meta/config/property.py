@@ -536,6 +536,13 @@ class RadiationConfig(OpenFoamModel, frozen=True):
     scatter: float = Field(default=0.0, alias="sigmaEff", ge=0)
 
 
+def active_radiation(config: RadiationConfig | None) -> RadiationConfig | None:
+    """Treat omitted radiation and an explicit ``none`` model alike."""
+    if config is None or config.model is RadiationModelType.NONE:
+        return None
+    return config
+
+
 class PropertiesConfig(BaseModel, frozen=True):
     """Transport, turbulence, buoyancy and radiation of one case."""
 

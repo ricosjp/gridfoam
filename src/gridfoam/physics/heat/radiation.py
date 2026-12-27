@@ -38,6 +38,7 @@ from gridfoam.linalg.performance import SolverPerformance
 from gridfoam.meta.config.property import (
     BoussinesqConfig,
     RadiationConfig,
+    active_radiation,
 )
 from gridfoam.meta.enums import (
     EquationName,
@@ -111,7 +112,8 @@ def create_radiation_state(
     ValueError
         The model is neither ``none`` nor ``P1``.
     """
-    if config is None or config.model is RadiationModelType.NONE:
+    config = active_radiation(config)
+    if config is None:
         return None
     if config.model is not RadiationModelType.P1:
         raise ValueError(f"unsupported radiation model {config.model}")
@@ -280,7 +282,7 @@ def temperature_radiation_matrix(
         The incident-radiation field is not named ``G``.
     """
     zeros = FvMatrix.zeros(temperature.grid, ())
-    if state is None or state.config.model is RadiationModelType.NONE:
+    if state is None or active_radiation(state.config) is None:
         return zeros
     if state.G.name != INCIDENT_RADIATION:
         raise ValueError("radiation requires the field name G")

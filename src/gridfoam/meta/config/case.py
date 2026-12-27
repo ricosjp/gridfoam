@@ -15,13 +15,12 @@ from gridfoam.meta.config.fvschemes import FvSchemesConfig
 from gridfoam.meta.config.fvsolution import FvSolutionConfig
 from gridfoam.meta.config.mesh import FluxelConfig
 from gridfoam.meta.config.post_process import PostProcessingConfig
-from gridfoam.meta.config.property import PropertiesConfig
+from gridfoam.meta.config.property import PropertiesConfig, active_radiation
 from gridfoam.meta.config.user_defined_eq import EquationConfig
 from gridfoam.meta.enums import (
     ApplicationType,
     DeviceType,
     EquationName,
-    RadiationModelType,
 )
 from gridfoam.meta.field_names import FLOW_UNKNOWNS, TEMPERATURE
 
@@ -72,39 +71,22 @@ class SimulatorConfig(OpenFoamModel, frozen=True):
         if self.properties is None:
             raise ValueError("incompressibleFlow requires properties")
         solution = self.fv_solution
-        n_algorithms = sum(
-            option is not None
-            for option in (solution.SIMPLE, solution.PISO, solution.PIMPLE)
-        )
-        if n_algorithms != 1:
+        if solution.algorithm is None:
             raise ValueError(
                 "incompressibleFlow requires exactly one of "
                 "SIMPLE, PISO or PIMPLE"
             )
-        if solution.steady and (
-            self.control.delta_t != 1.0
-            or not self.control.end_time.is_integer()
-        ):
-            raise ValueError(
-                "a steady algorithm (SIMPLE) requires deltaT=1.0 and "
-                "integer endTime"
-            )
-        if solution.steady and self.control.adjust_time_step:
-            raise ValueError(
-                "SIMPLE uses iteration counts and cannot adjust deltaT"
-            )
-        if solution.steady and not self.control.write_interval.is_integer():
-            raise ValueError(
-                "SIMPLE writeInterval must be an integer iteration count"
-            )
+        if solution.steady:
+            self._validate_steady_schedule()
         if self.properties.boussinesq is not None:
             if TEMPERATURE not in self.conditions:
                 raise ValueError("boussinesq requires a scalar cell field T")
-        elif (
-            self.properties.radiation is not None
-            and self.properties.radiation.model is not RadiationModelType.NONE
-        ):
+        elif active_radiation(self.properties.radiation) is not None:
             raise ValueError("radiation requires boussinesq heat transport")
+        self._validate_flow_equations()
+
+    def _validate_flow_equations(self) -> None:
+        """User equations must leave the flow stages and unknowns intact."""
         reserved_names = {name.value for name in EquationName}
         for equation in self.equations:
             if equation.name in reserved_names:
@@ -117,14 +99,28 @@ class SimulatorConfig(OpenFoamModel, frozen=True):
                     + equation.field
                 )
 
+    def _validate_steady_schedule(self) -> None:
+        """SIMPLE measures time and write intervals in whole iterations."""
+        control = self.control
+        if control.delta_t != 1.0 or not control.end_time.is_integer():
+            raise ValueError(
+                "a steady algorithm (SIMPLE) requires deltaT=1.0 and "
+                "integer endTime"
+            )
+        if control.adjust_time_step:
+            raise ValueError(
+                "SIMPLE uses iteration counts and cannot adjust deltaT"
+            )
+        if not control.write_interval.is_integer():
+            raise ValueError(
+                "SIMPLE writeInterval must be an integer iteration count"
+            )
+
     def _validate_equations(self) -> None:
         solution = self.fv_solution
         if not self.equations:
             raise ValueError("the equations application needs an equation")
-        if any(
-            algorithm is not None
-            for algorithm in (solution.SIMPLE, solution.PISO, solution.PIMPLE)
-        ):
+        if solution.algorithm is not None:
             raise ValueError(
                 "the equations application has no pressure-velocity algorithm"
             )

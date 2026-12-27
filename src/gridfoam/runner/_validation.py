@@ -2,24 +2,26 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 import torch
 
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.linalg.interfaces import ISolverProvider
-from gridfoam.meta.config import GridfoamConfig
+from gridfoam.meta.config import ConditionConfig, GridfoamConfig
 from gridfoam.meta.config.case import load_config
 from gridfoam.meta.enums import DdtScheme
 from gridfoam.meta.field_names import (
     R_DELTA_T,
     FieldName,
 )
-from gridfoam.runner.physics_modules.interfaces import IPhysicsModule
+from gridfoam.runner.physics_modules.interfaces import (
+    FieldRequirement,
+    IPhysicsModule,
+)
 from gridfoam.runner.physics_modules.selection import select_modules
 from gridfoam.utils.dimensions import (
-    PhlowerDimensionTensor,
     assert_compatible,
     dimless,
     dimTime,
@@ -107,10 +109,7 @@ def validate_modules(
     transient_fields: set[FieldName] = set()
     for module in modules:
         for name, requirement in module.fields().items():
-            if requirement.shape is not None:
-                _require_shape(config, name, requirement.shape)
-            if requirement.dimension is not None and name in conditions:
-                _require_dimension(config, name, requirement.dimension)
+            _require_field(conditions, name, requirement)
             if requirement.solved:
                 solvers.solver(name)
             if requirement.transient:
@@ -118,25 +117,31 @@ def validate_modules(
     if not configured.steady:
         for name in transient_fields:
             if scheme.ddt_scheme(name).scheme is DdtScheme.LOCAL_EULER:
-                _require_shape(config, R_DELTA_T, ())
-                _require_dimension(config, R_DELTA_T, dimless / dimTime)
+                _require_field(
+                    conditions,
+                    R_DELTA_T,
+                    FieldRequirement(dimless / dimTime, ()),
+                )
 
 
-def _require_dimension(
-    config: GridfoamConfig, name: str, dimension: PhlowerDimensionTensor
+def _require_field(
+    conditions: Mapping[str, ConditionConfig],
+    name: FieldName,
+    requirement: FieldRequirement,
 ) -> None:
-    assert_compatible(
-        config.simulator.conditions[name].dimension, dimension, name
-    )
-
-
-def _require_shape(
-    config: GridfoamConfig, name: str, shape: tuple[int, ...]
-) -> None:
-    condition = config.simulator.conditions.get(name)
+    """A shape requires the field. A dimension also checks optional fields."""
+    condition = conditions.get(name)
+    shape = requirement.shape
     if condition is None:
-        raise ValueError(f"conditions must include {name}")
-    if tuple(torch.as_tensor(condition.internal).shape) != shape:
+        if shape is not None:
+            raise ValueError(f"conditions must include {name}")
+        return
+    if (
+        shape is not None
+        and tuple(torch.as_tensor(condition.internal).shape) != shape
+    ):
         raise ValueError(
             f"{name}: internal value must have component shape {shape}"
         )
+    if requirement.dimension is not None:
+        assert_compatible(condition.dimension, requirement.dimension, name)

@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 import torch
-from tests.helpers.cases import build_flow_case
+from tests.helpers.cases import build_flow_case, load_asset
 from torch import Tensor
 
 from gridfoam.adjoint import IterationControl
@@ -207,6 +207,31 @@ class TestNumerics:
 
 class TestErrorHandling:
     """Cases and calls outside the supported laminar, fixed-grid problem."""
+
+    @pytest.mark.parametrize(
+        ("asset", "message"),
+        [
+            ("heat/simple_boussinesq.yaml", "heat/radiation"),
+            ("ras/simple_k_epsilon.yaml", "laminar Stokes"),
+        ],
+    )
+    def test_unsupported_physics_is_rejected_before_field_checks(
+        self, asset: str, message: str
+    ) -> None:
+        with pytest.raises(NotImplementedError, match=message):
+            prepare_flow_problem(load_asset(asset))
+
+    def test_transient_problem_rejects_adaptive_steps(
+        self, tmp_path: Path
+    ) -> None:
+        case = build_flow_case(tmp_path, algorithm="PISO")
+        sim = case.simulator
+        control = sim.control.model_copy(
+            update={"adjust_time_step": True, "max_co": 0.5}
+        )
+        sim = sim.model_copy(update={"control": control})
+        with pytest.raises(NotImplementedError, match="fixed deltaT"):
+            prepare_flow_problem(case.model_copy(update={"simulator": sim}))
 
     @pytest.mark.parametrize(
         ("options", "message"),

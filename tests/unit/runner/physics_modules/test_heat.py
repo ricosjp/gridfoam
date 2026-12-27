@@ -12,8 +12,12 @@ from gridfoam.runner.physics_modules import HeatModule
 class TestNumerics:
     @pytest.mark.parametrize(
         ("properties", "solved"),
-        [({}, False), ({"radiation": {"model": "P1"}}, True)],
-        ids=["radiation-off", "radiation-on"],
+        [
+            ({}, False),
+            ({"radiation": {"model": "none"}}, False),
+            ({"radiation": {"model": "P1"}}, True),
+        ],
+        ids=["omitted", "radiation-off", "radiation-on"],
     )
     def test_radiation_needs_a_solver_only_when_enabled(
         self, properties: dict[str, object], solved: bool

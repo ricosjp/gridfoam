@@ -14,7 +14,7 @@ from gridfoam.algorithm.coupling.energy import (
     BoussinesqBuoyancy,
     BoussinesqEnergy,
 )
-from gridfoam.meta.enums import RadiationModelType
+from gridfoam.meta.config.property import active_radiation
 from gridfoam.meta.field_names import (
     ALPHA_T,
     INCIDENT_RADIATION,
@@ -67,12 +67,7 @@ class HeatModule(IPhysicsModule):
         self, heat: BoussinesqConfig, radiation: RadiationConfig | None
     ) -> None:
         self.heat = heat
-        self.radiation = (
-            radiation
-            if radiation is not None
-            and radiation.model is not RadiationModelType.NONE
-            else None
-        )
+        self.radiation = active_radiation(radiation)
 
     @override
     def fields(self) -> Mapping[FieldName, FieldRequirement]:
