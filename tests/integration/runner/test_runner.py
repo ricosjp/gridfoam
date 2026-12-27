@@ -13,12 +13,22 @@ import pytest
 from tests.helpers.cases import build_flow_case
 
 from gridfoam.meta.config import GridfoamConfig
-from gridfoam.meta.field_names import VELOCITY
+from gridfoam.meta.field_names import PRESSURE, VELOCITY
 from gridfoam.runner.runner import Runner
 
 
 class TestNumerics:
     """The final state follows the algorithm's stop rule."""
+
+    @pytest.mark.parametrize("algorithm", ["SIMPLE", "PISO", "PIMPLE"])
+    def test_disabling_momentum_predictor_keeps_pressure_solves(
+        self, tmp_path: Path, algorithm: str
+    ) -> None:
+        config = build_flow_case(tmp_path, algorithm=algorithm)
+        data = config.model_dump(by_alias=True)
+        data["simulator"]["fvSolution"][algorithm]["momentumPredictor"] = False
+        state = Runner.from_config(GridfoamConfig.model_validate(data)).run()
+        assert {record.name for record in state.records} == {PRESSURE}
 
     @pytest.mark.parametrize(
         ("options", "last_index", "last_time", "last_delta_t"),

@@ -15,10 +15,7 @@ from collections.abc import Sequence
 from typing import final, override
 
 from gridfoam.algorithm.coupling.archive import OldTimeArchive
-from gridfoam.algorithm.coupling.corrector import (
-    PressureCorrector,
-    PressureOptions,
-)
+from gridfoam.algorithm.coupling.corrector import PressureOptions
 from gridfoam.algorithm.coupling.interfaces import (
     IBodyForce,
     ICoupledStage,
@@ -27,8 +24,7 @@ from gridfoam.algorithm.coupling.interfaces import (
 )
 from gridfoam.algorithm.coupling.iteration import (
     CouplingIteration,
-    coupling_iteration,
-    make_turbulence_model,
+    configured_iteration,
 )
 from gridfoam.algorithm.interfaces import (
     IAfterPressureCorrection,
@@ -104,17 +100,12 @@ class Pimple(IFlowAlgorithm):
         Pimple
             Algorithm with the default stages.
         """
-        pressure = PressureCorrector(
+        options = PressureOptions.for_pimple(config)
+        iteration = configured_iteration(
             context,
             config,
-            PressureOptions.for_pimple(config),
-            body_forces=body_forces,
-        )
-        iteration = coupling_iteration(
-            context,
-            pressure,
-            momentum_predictor=config.momentum_predictor,
-            turbulence=make_turbulence_model(context, turbulence_model),
+            options,
+            turbulence_model=turbulence_model,
             turbulence_policy=(
                 TurbulencePolicy.FINAL_ONLY
                 if config.turb_on_final_iter_only
@@ -126,7 +117,7 @@ class Pimple(IFlowAlgorithm):
         archive = OldTimeArchive(
             context.scheme,
             iteration.coupled,
-            ddt_corr=pressure.options.ddt_corr,
+            ddt_corr=options.ddt_corr,
         )
         return cls(archive, iteration, config)
 

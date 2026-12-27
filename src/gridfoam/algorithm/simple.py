@@ -13,18 +13,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import final, override
 
-from gridfoam.algorithm.coupling.corrector import (
-    PressureCorrector,
-    PressureOptions,
-)
+from gridfoam.algorithm.coupling.corrector import PressureOptions
 from gridfoam.algorithm.coupling.interfaces import (
     IBodyForce,
     ICoupledStage,
 )
 from gridfoam.algorithm.coupling.iteration import (
     CouplingIteration,
-    coupling_iteration,
-    make_turbulence_model,
+    configured_iteration,
 )
 from gridfoam.algorithm.interfaces import (
     IAfterPressureCorrection,
@@ -95,17 +91,12 @@ class Simple(IFlowAlgorithm):
         Simple
             Algorithm with the default stages.
         """
-        pressure = PressureCorrector(
+        options = PressureOptions.for_simple(config)
+        iteration = configured_iteration(
             context,
             config,
-            PressureOptions.for_simple(config),
-            body_forces=body_forces,
-        )
-        iteration = coupling_iteration(
-            context,
-            pressure,
-            momentum_predictor=config.momentum_predictor,
-            turbulence=make_turbulence_model(context, turbulence_model),
+            options,
+            turbulence_model=turbulence_model,
             body_forces=body_forces,
             coupled=coupled,
         )

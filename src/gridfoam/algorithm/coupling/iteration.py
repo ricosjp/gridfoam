@@ -12,6 +12,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
+from gridfoam.algorithm.coupling.corrector import (
+    PressureCorrector,
+    PressureOptions,
+)
 from gridfoam.algorithm.coupling.interfaces import (
     IBodyForce,
     ICoupledStage,
@@ -27,7 +31,12 @@ from gridfoam.algorithm.interfaces import IAfterPressureCorrection
 from gridfoam.algorithm.state import CouplingState, StepTime
 from gridfoam.equation.context import SolvePass, SolverContext
 from gridfoam.linalg.performance import SolveRecords
-from gridfoam.meta.config import TurbulenceConfig
+from gridfoam.meta.config import (
+    PIMPLEAlgorithm,
+    PISOAlgorithm,
+    SIMPLEAlgorithm,
+    TurbulenceConfig,
+)
 from gridfoam.physics.turbulence.factory import make_turbulence
 from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
 
@@ -182,6 +191,31 @@ class CouplingIteration:
             records.extend(turbulence_state.records)
             state = replace(state, turbulence_state=turbulence_state)
         return IterationResult(state, tuple(records))
+
+
+def configured_iteration(
+    context: SolverContext,
+    config: SIMPLEAlgorithm | PISOAlgorithm | PIMPLEAlgorithm,
+    options: PressureOptions,
+    *,
+    turbulence_model: TurbulenceConfig | None,
+    body_forces: Sequence[IBodyForce],
+    coupled: Sequence[ICoupledStage],
+    turbulence_policy: TurbulencePolicy = TurbulencePolicy.EVERY_ITERATION,
+) -> CouplingIteration:
+    """Build both momentum and pressure stages with the same body forces."""
+    pressure = PressureCorrector(
+        context, config, options, body_forces=body_forces
+    )
+    return coupling_iteration(
+        context,
+        pressure,
+        momentum_predictor=config.momentum_predictor,
+        turbulence=make_turbulence_model(context, turbulence_model),
+        turbulence_policy=turbulence_policy,
+        body_forces=body_forces,
+        coupled=coupled,
+    )
 
 
 def coupling_iteration(
