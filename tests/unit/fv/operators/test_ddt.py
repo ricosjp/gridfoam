@@ -50,6 +50,7 @@ from gridfoam.utils.dimensions import (
     DimensionMismatchError,
     dimArea,
     dimless,
+    dimTime,
     dimVelocity,
 )
 
@@ -220,8 +221,13 @@ class TestErrorHandling:
         phi = FaceField.zeros(
             grid, dimVelocity * dimArea, name=field_name("phi")
         )
+        velocity = uniform_velocity(grid, (1.0, 0.0, 0.0))
         with pytest.raises(ValueError, match="store_old_time"):
-            ddt_corr(uniform_velocity(grid, (1.0, 0.0, 0.0)), phi, 0.1)
+            ddt_corr(velocity, phi, 0.1)
+        with pytest.raises(ValueError, match="store_old_time"):
+            ddt_corr(velocity.store_old_time(0.1), phi, 0.1)
+        with pytest.raises(ValueError, match="store_old_time"):
+            ddt_corr(velocity, phi.store_old_time(0.1), 0.1)
 
     def test_ddt_corr_of_tensor_field_raises(self) -> None:
         grid = make_grid()
@@ -357,6 +363,7 @@ class TestNumerics:
         phi = phi.with_single(2 * base.single).store_old_time(0.1, levels=2)
         velocity = velocity.store_old_time(0.1).store_old_time(0.1, levels=2)
         result = ddt_corr(velocity, phi, 0.1, DdtScheme.BACKWARD)
+        assert result.dimension == phi.dimension / dimTime
         # Coupling is 1/2. The two mismatches are base and base/2.
         expected = 0.5 * (2 - 0.5 * 0.5) * base.single / 0.1
         torch.testing.assert_close(result.single, expected)

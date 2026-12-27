@@ -199,9 +199,7 @@ class DdtCorrMemory:
             already advanced for them.
         """
         _off_center_scale(oc_coeff)
-        velocity0, phi0 = velocity.old_time, phi.old_time
-        if velocity0 is None or phi0 is None:
-            raise ValueError("ddtCorr requires store_old_time on U and phi")
+        velocity0, phi0 = _stored_flow(velocity, phi)
         if self.old is not None and (
             self.old[0] is velocity0 or self.old[1] is phi0
         ):
@@ -213,8 +211,7 @@ class DdtCorrMemory:
         older = velocity0.old_time
         older_phi = phi0.old_time
         older_u = None if older is None else older.data
-        older_flux = None if older_phi is None else older_phi.single
-        out_of_step = (older_u is None) != (older_flux is None)
+        out_of_step = (older is None) != (older_phi is None)
         if out_of_step or (older_u is not None and dt0 != phi_dt0):
             raise ValueError(
                 "CrankNicolson ddtCorr needs synchronized U/phi history"
@@ -315,33 +312,16 @@ class TimeDerivative(IDdtOperator):
             return FaceField.zeros(
                 velocity.grid, dimension=phi.dimension / dimTime
             )
-        velocity0, phi0 = velocity.old_time, phi.old_time
-        if velocity0 is None or phi0 is None:
-            raise ValueError("ddtCorr requires store_old_time on U and phi")
+        velocity0, phi0 = _stored_flow(velocity, phi)
         mismatch = _phi_minus_flux(velocity0, phi0)
         coupling = _open_coupling(phi0, mismatch, velocity0)
         match scheme:
-            case DdtScheme.EULER:
+            case DdtScheme.EULER | DdtScheme.BACKWARD:
+                if scheme is DdtScheme.BACKWARD:
+                    mismatch = _backward_mismatch(
+                        velocity, phi, dt, mismatch, velocity0, phi0
+                    )
                 history = mismatch.scale(1.0 / dt).with_dimension(
-                    phi.dimension / dimTime
-                )
-            case DdtScheme.BACKWARD:
-                _, b, c = _backward_coefficients(velocity, dt)
-                history = mismatch.scale(b)
-                if c != 0.0:
-                    velocity00, phi00 = velocity0.old_time, phi0.old_time
-                    if (
-                        velocity00 is None
-                        or phi00 is None
-                        or velocity.delta_t0 != phi.delta_t0
-                    ):
-                        raise ValueError(
-                            "backward ddtCorr needs synchronized U/phi history"
-                        )
-                    history = history - _phi_minus_flux(
-                        velocity00, phi00
-                    ).scale(c)
-                history = history.scale(1.0 / dt).with_dimension(
                     phi.dimension / dimTime
                 )
             case DdtScheme.LOCAL_EULER:
@@ -570,6 +550,33 @@ def _boundary_velocity(field: CellField) -> FaceField:
         raise ValueError("ddtCorr requires a corrected velocity boundary")
     psi = boundary.values.psi
     return psi.with_single(torch.zeros_like(psi.single))
+
+
+def _stored_flow(
+    velocity: CellField, phi: FaceField
+) -> tuple[CellField, FaceField]:
+    velocity0, phi0 = velocity.old_time, phi.old_time
+    if velocity0 is None or phi0 is None:
+        raise ValueError("ddtCorr requires store_old_time on U and phi")
+    return velocity0, phi0
+
+
+def _backward_mismatch(
+    velocity: CellField,
+    phi: FaceField,
+    dt: float,
+    mismatch: FaceField,
+    velocity0: CellField,
+    phi0: FaceField,
+) -> FaceField:
+    _, b, c = _backward_coefficients(velocity, dt)
+    history = mismatch.scale(b)
+    if c == 0.0:
+        return history
+    velocity00, phi00 = velocity0.old_time, phi0.old_time
+    if velocity00 is None or phi00 is None or velocity.delta_t0 != phi.delta_t0:
+        raise ValueError("backward ddtCorr needs synchronized U/phi history")
+    return history - _phi_minus_flux(velocity00, phi00).scale(c)
 
 
 def _phi_minus_flux(velocity: CellField, phi: FaceField) -> FaceField:
