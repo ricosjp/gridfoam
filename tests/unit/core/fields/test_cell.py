@@ -5,12 +5,13 @@ from __future__ import annotations
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
-from tests.helpers.fields import uniform_patches
+from tests.helpers.fields import is_empty_patch, uniform_patches
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
-from gridfoam.boundary.conditions.basic import DirichletBC
+from gridfoam.boundary.conditions.basic import DirichletBC, ZeroGradientBC
 from gridfoam.boundary.correct import correct_boundary
+from gridfoam.core.fields.boundary import require_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
@@ -66,8 +67,21 @@ class TestErrorHandling:
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:
         field = CellField.zeros(cartesian_grid, dimless, name=field_name("c"))
-        with pytest.raises(ValueError, match="store_prev_iter"):
+        with pytest.raises(
+            ValueError,
+            match="c has no previous iteration; call store_prev_iter",
+        ):
             field.relax(0.5)
+
+    def test_relax_requires_previous_boundary_values(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        field = _uniform(cartesian_grid, 3.0)
+        stored = field.with_data(field.data).store_prev_iter()
+        with pytest.raises(
+            ValueError, match="c previous iteration has no boundary"
+        ):
+            correct_boundary(stored).relax(0.5)
 
     @pytest.mark.untyped_input
     def test_product_with_nonscalar_tensor_raises(
@@ -118,6 +132,67 @@ class TestNumerics:
     ) -> None:
         relaxed = _relaxed(cartesian_grid)
         torch.testing.assert_close(relaxed, torch.full_like(relaxed, 2.0))
+
+    def test_detach_keeps_history_and_cuts_gradients(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        grid = cartesian_grid
+        data = torch.ones(
+            grid.num_cells,
+            dtype=grid.dtype,
+            device=grid.device,
+            requires_grad=True,
+        )
+        field = CellField(grid, data, dimless).with_boundary_conditions(
+            uniform_patches(grid, ZeroGradientBC())
+        )
+        field = correct_boundary(field).store_old_time(0.1).store_prev_iter()
+        current = correct_boundary(field.with_data(3 * data))
+        detached = current.detach()
+        assert detached.delta_t0 == 0.1
+        for original, copy in (
+            (current, detached),
+            (current.old_time, detached.old_time),
+            (current.prev_iter, detached.prev_iter),
+        ):
+            assert original is not None and copy is not None
+            for before, after in (
+                (original.data, copy.data),
+                (
+                    require_boundary(original).psi.domain,
+                    require_boundary(copy).psi.domain,
+                ),
+            ):
+                torch.testing.assert_close(after, before)
+                assert before.requires_grad
+                assert not after.requires_grad
+
+    @pytest.mark.parametrize("fixed", [True, False])
+    def test_relax_only_blends_assignable_faces(self, fixed: bool) -> None:
+        cartesian_grid = make_grid((1, 1, 1))
+        field = _uniform(cartesian_grid, 2.0).store_prev_iter()
+        updated = field.with_data(field.data + 4.0)
+        condition = (
+            DirichletBC(field.data.new_tensor(6.0))
+            if fixed
+            else ZeroGradientBC()
+        )
+        current = correct_boundary(
+            updated.with_boundary_conditions(
+                uniform_patches(cartesian_grid, condition)
+            )
+        )
+        relaxed = current.relax(0.25)
+        torch.testing.assert_close(
+            relaxed.data, torch.full_like(field.data, 3.0)
+        )
+        psi = require_boundary(relaxed).psi
+        for name, sides in cartesian_grid.patches.items():
+            imposed = fixed and not is_empty_patch(cartesian_grid, name)
+            for side in sides:
+                faces = psi.on_patch(side)
+                expected = torch.full_like(faces, 6.0 if imposed else 3.0)
+                torch.testing.assert_close(faces, expected)
 
     def test_on_grid_keeps_old_time_and_drops_prev_iter(self) -> None:
         grid = make_grid()

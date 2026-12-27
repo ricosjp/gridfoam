@@ -377,12 +377,15 @@ class CellField:
                 f"{label} has no previous iteration; call store_prev_iter"
             )
         data = previous.data + alpha * (self.data - previous.data)
-        updated = replace(self, data=data)
+        boundary = self._relaxed_boundary(previous, alpha)
+        return replace(self, data=data, boundary=boundary)
+
+    def _relaxed_boundary(
+        self, previous: CellField, alpha: float
+    ) -> BoundaryField | None:
         boundary = self.boundary
         if boundary is None or boundary.values is None:
-            return updated
-
-        # Also relax the boundary values
+            return boundary
         prev_boundary = previous.boundary
         if prev_boundary is None or prev_boundary.values is None:
             raise ValueError(
@@ -396,18 +399,14 @@ class CellField:
             for patch_side in patch_sides:
                 if patch_side.num_faces == 0:
                     continue
-                current = psi.boundary_side(patch_side.kind, patch_side.side)[
-                    patch_side.idx
-                ]
-                old = prev_psi.boundary_side(patch_side.kind, patch_side.side)[
-                    patch_side.idx
-                ]
+                current = psi.on_patch(patch_side)
+                old = prev_psi.on_patch(patch_side)
                 mixed = old + alpha * (current - old)
                 psi = psi.scatter_boundary_side(
                     patch_side.kind, patch_side.side, patch_side.idx, mixed
                 )
         values = replace(boundary.values, psi=psi)
-        return replace(updated, boundary=replace(boundary, values=values))
+        return replace(boundary, values=values)
 
     def detach(self) -> CellField:
         """Detach cell data, boundary, ``old_time`` and ``prev_iter``."""
