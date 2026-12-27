@@ -89,6 +89,20 @@ class TestErrorHandling:
 class TestNumerics:
     """``A x``, sources and reference cells against dense algebra."""
 
+    def test_add_and_subtract_preserve_the_whole_equation(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        matrix, unknown = _sample(cartesian_grid)
+        other = (matrix * 2.0).add_source(unknown)
+        left = matrix.residual(unknown)
+        right = other.residual(unknown)
+        torch.testing.assert_close(
+            (matrix + other).residual(unknown), left + right
+        )
+        torch.testing.assert_close(
+            (matrix - other).residual(unknown), left - right
+        )
+
     def test_product_and_residual_match_dense_matrix(
         self, cartesian_grid: AxisProjectedGrid
     ) -> None:

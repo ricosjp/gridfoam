@@ -82,20 +82,7 @@ class FaceField:
             Field label.
         """
 
-        def zero(n: int) -> Tensor:
-            return torch.zeros(
-                (n, *component_shape), dtype=grid.dtype, device=grid.device
-            )
-
-        return cls(
-            grid,
-            zero(grid.internal.num_single_faces),
-            zero(grid.boundary_side_size(BoundaryKind.DOMAIN)),
-            zero(grid.boundary_side_size(BoundaryKind.IMMERSED)),
-            zero(grid.boundary_side_size(BoundaryKind.IMMERSED)),
-            dimension,
-            name,
-        )
+        return cls.filled(grid, dimension, 0.0, component_shape, name=name)
 
     @classmethod
     def filled(

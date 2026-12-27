@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from typing import Literal
 
 import torch
 from jaxtyping import Bool, Float, Int
@@ -209,26 +210,28 @@ class FvMatrix:
     # ------------------------------------------------------------------
     def __add__(self, other: FvMatrix) -> FvMatrix:
         """Add coefficients and sources on the same grid."""
-        return FvMatrix(
-            self.grid,
-            self.diag + other.diag,
-            self.upper + other.upper,
-            self.lower + other.lower,
-            self.source + other.source,
-            _combine(self.face_flux_correction, other.face_flux_correction, 1),
-            _combine_internal(self.internal_coeffs, other.internal_coeffs, 1),
-        )
+        return self._combine_matrix(other, 1)
 
     def __sub__(self, other: FvMatrix) -> FvMatrix:
         """Subtract one operator from another on the same grid."""
+        return self._combine_matrix(other, -1)
+
+    def _combine_matrix(
+        self, other: FvMatrix, sign: Literal[1, -1]
+    ) -> FvMatrix:
+        """Use the same sign for matrix, source, flux and boundary terms."""
         return FvMatrix(
             self.grid,
-            self.diag - other.diag,
-            self.upper - other.upper,
-            self.lower - other.lower,
-            self.source - other.source,
-            _combine(self.face_flux_correction, other.face_flux_correction, -1),
-            _combine_internal(self.internal_coeffs, other.internal_coeffs, -1),
+            self.diag.add(other.diag, alpha=sign),
+            self.upper.add(other.upper, alpha=sign),
+            self.lower.add(other.lower, alpha=sign),
+            self.source.add(other.source, alpha=sign),
+            _combine(
+                self.face_flux_correction, other.face_flux_correction, sign
+            ),
+            _combine_internal(
+                self.internal_coeffs, other.internal_coeffs, sign
+            ),
         )
 
     def __neg__(self) -> FvMatrix:
