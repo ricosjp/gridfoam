@@ -155,15 +155,8 @@ def try_parse_grad(tokens: Tokens, where: str) -> GradSelection | None:
     ValueError
         A recognized scheme has a bad coefficient.
     """
-    if not tokens:
-        return None
-    name, args = tokens[0], tokens[1:]
-    if name == "Gauss" and args == ("linear",):
-        return GradSelection(GradScheme.GAUSS_LINEAR)
-    if name == "leastSquares" and not args:
-        return GradSelection(GradScheme.LEAST_SQUARES)
-    if name != "cellLimited":
-        return None
+    limited = tokens[:1] == ("cellLimited",)
+    args = tokens[1:] if limited else tokens
     if args[:2] == ("Gauss", "linear"):
         base = GradScheme.GAUSS_LINEAR
         coeff_tokens = args[2:]
@@ -172,6 +165,8 @@ def try_parse_grad(tokens: Tokens, where: str) -> GradSelection | None:
         coeff_tokens = args[1:]
     else:
         return None
+    if not limited:
+        return None if coeff_tokens else GradSelection(base)
     if len(coeff_tokens) > 1:
         return None
     coeff = 1.0 if not coeff_tokens else _unit_coeff(coeff_tokens[0], where)

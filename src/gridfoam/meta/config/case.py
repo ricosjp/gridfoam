@@ -128,6 +128,10 @@ class SimulatorConfig(OpenFoamModel, frozen=True):
             raise ValueError(
                 "potentialFlow needs the incompressibleFlow application"
             )
+        self._validate_without_flux()
+
+    def _validate_without_flux(self) -> None:
+        """Reject time controls, reports and equations that read flow fluxes."""
         if self.control.adjust_time_step:
             raise ValueError(
                 "adjustTimeStep needs a flux for the Courant number"
