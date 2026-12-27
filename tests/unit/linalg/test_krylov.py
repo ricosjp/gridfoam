@@ -156,6 +156,24 @@ class TestNumerics:
         assert source.grad is not None
         torch.testing.assert_close(source.grad, expected, rtol=1e-8, atol=1e-8)
 
+    def test_pcg_normalizes_the_pivot_before_testing_singularity(self) -> None:
+        # For A = 1e-25 and b = 1e-5 the first pivot is 1e-35.
+        # Dividing by the residual scale gives 1e-30, above float32 tiny.
+        diag = torch.tensor([1e-25], dtype=torch.float32)
+        source = torch.tensor([1e-5], dtype=diag.dtype)
+        empty = torch.empty(0, dtype=torch.long)
+        system = LduSystem.from_couplings(
+            diag, empty, empty, diag[:0], diag[:0]
+        )
+        psi, record = _solver(
+            SolverType.PCG, tolerance=1e-6
+        ).solve_preconditioned(
+            system, torch.zeros_like(source), source, NoPreconditioner()
+        )
+        assert record.converged
+        assert not record.singular
+        torch.testing.assert_close(psi, source / diag)
+
     def test_pbicgstab_keeps_partial_update_on_singular_correction(
         self,
     ) -> None:

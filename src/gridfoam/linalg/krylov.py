@@ -138,11 +138,12 @@ class _KrylovStart:
         norm = normalized_residual(residual, self.factor, self.config.norm_type)
         return self.monitor.update(norm, count)
 
-    def singular(self, denominator: Tensor) -> bool:
-        """Test the normalized pivot before computing the step length."""
-        return is_singular(
-            (denominator.abs() / self.factor).item(), self.psi.dtype
-        )
+    def step_length(self, rho: Tensor, denominator: Tensor) -> Tensor | None:
+        """Return alpha unless the normalized pivot is singular."""
+        pivot = (denominator.abs() / self.factor).item()
+        if is_singular(pivot, self.psi.dtype):
+            return None
+        return rho / denominator
 
     def stops(self, record: ScalarPerformance) -> bool:
         """Stop at zero residual before a zero direction looks singular."""
@@ -199,11 +200,10 @@ def pcg(
             beta = rho / rho_old
             direction = step + beta * direction
         product = system.amul(direction)
-        denominator = torch.dot(product, direction)
-        if start.singular(denominator):
+        alpha = start.step_length(rho, torch.dot(product, direction))
+        if alpha is None:
             record = record.as_singular()
             break
-        alpha = rho / denominator
         psi = psi + alpha * direction
         residual = residual - alpha * product
         record = start.update(residual, n_iterations + 1)
@@ -239,11 +239,10 @@ def pbicg(
             transpose_direction = transpose_step + beta * transpose_direction
         product = system.amul(direction)
         transpose_product = system.tmul(transpose_direction)
-        denominator = torch.dot(product, transpose_direction)
-        if start.singular(denominator):
+        alpha = start.step_length(rho, torch.dot(product, transpose_direction))
+        if alpha is None:
             record = record.as_singular()
             break
-        alpha = rho / denominator
         psi = psi + alpha * direction
         residual = residual - alpha * product
         transpose_residual = transpose_residual - alpha * transpose_product
@@ -284,11 +283,10 @@ def pbicgstab(
             direction = residual + beta * (direction - omega * product)
         preconditioned = preconditioner.apply(direction)
         product = system.amul(preconditioned)
-        denominator = torch.dot(initial_residual, product)
-        if start.singular(denominator):
+        alpha = start.step_length(rho, torch.dot(initial_residual, product))
+        if alpha is None:
             record = record.as_singular()
             break
-        alpha = rho / denominator
         # The first update stands even if the stabilization is singular.
         psi = psi + alpha * preconditioned
         intermediate = residual - alpha * product
