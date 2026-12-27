@@ -149,6 +149,36 @@ class ImmersedFaces:
             wall_normal=self.wall_normal.to(device, non_blocking=non_blocking),
         )
 
+    def validate_for(
+        self, background: FluxelGeometry, count: int, patch_ids: Tensor
+    ) -> None:
+        """Check face data against the intersection mask and patch IDs."""
+        side = self.side
+        for data, dtype, shape in (
+            (self.patch_id, torch.long, (count,)),
+            (self.anchor_id, torch.long, (count,)),
+            (self.is_near, torch.bool, (count,)),
+            (self.dist, background.dtype, (count,)),
+            (self.wall_normal, background.dtype, (count, 3)),
+        ):
+            if (
+                data.shape != shape
+                or data.dtype != dtype
+                or data.device != background.device
+            ):
+                raise ValueError(f"invalid {side} face shape, dtype or device")
+        if count == 0:
+            return
+        valid = (
+            torch.isin(self.patch_id, patch_ids)
+            & torch.isfinite(self.dist)
+            & (self.dist >= 0)
+            & torch.isfinite(self.wall_normal).all(dim=1)
+            & (self.wall_normal != 0).any(dim=1)
+        )
+        if not valid.all():
+            raise ValueError(f"invalid {side} patch ID, distance or normal")
+
 
 @dataclass(frozen=True, eq=False)
 class AxisSide:
@@ -310,30 +340,4 @@ class AxisWallGeometry:
             device=background.device,
         )
         for faces in (self.owner_faces, self.neighbour_faces):
-            side = faces.side
-            for data, dtype, shape in (
-                (faces.patch_id, torch.long, (count,)),
-                (faces.anchor_id, torch.long, (count,)),
-                (faces.is_near, torch.bool, (count,)),
-                (faces.dist, background.dtype, (count,)),
-                (faces.wall_normal, background.dtype, (count, 3)),
-            ):
-                if (
-                    data.shape != shape
-                    or data.dtype != dtype
-                    or data.device != background.device
-                ):
-                    raise ValueError(
-                        f"invalid {side} face shape, dtype or device"
-                    )
-            if count == 0:
-                continue
-            valid = (
-                torch.isin(faces.patch_id, ids)
-                & torch.isfinite(faces.dist)
-                & (faces.dist >= 0)
-                & torch.isfinite(faces.wall_normal).all(dim=1)
-                & (faces.wall_normal != 0).any(dim=1)
-            )
-            if not valid.all():
-                raise ValueError(f"invalid {side} patch ID, distance or normal")
+            faces.validate_for(background, count, ids)

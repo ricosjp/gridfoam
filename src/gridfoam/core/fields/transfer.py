@@ -83,23 +83,7 @@ class CellFieldTransfer:
         """
         if field.grid is not self.source:
             raise ValueError(f"{field.name}: field is not on the source grid")
-        conditions = boundary_conditions
-        if conditions is None and field.boundary is not None:
-            conditions = field.boundary.patches
-            for condition in conditions.values():
-                for value in vars(condition).values():
-                    if isinstance(value, torch.Tensor) and value.ndim > len(
-                        field.component_shape
-                    ):
-                        raise ValueError(
-                            f"{field.name}: face-wise boundary data requires "
-                            "new boundary_conditions after remeshing"
-                        )
-        boundary = (
-            None
-            if not conditions
-            else BoundaryField.create_conditions_only(self.target, conditions)
-        )
+        boundary = self._target_boundary(field, boundary_conditions)
         indices = self.indices.to(field.data.device)
         data = field.data[indices].to(
             device=self.target.device, dtype=self.target.dtype
@@ -121,6 +105,26 @@ class CellFieldTransfer:
             prev_iter=None,
             calculated=False,
         )
+
+    def _target_boundary(
+        self,
+        field: CellField,
+        conditions: Mapping[PatchName, BoundaryCondition] | None,
+    ) -> BoundaryField | None:
+        if conditions is None and field.boundary is not None:
+            conditions = field.boundary.patches
+            for condition in conditions.values():
+                for value in vars(condition).values():
+                    if isinstance(value, torch.Tensor) and value.ndim > len(
+                        field.component_shape
+                    ):
+                        raise ValueError(
+                            f"{field.name}: face-wise boundary data requires "
+                            "new boundary_conditions after remeshing"
+                        )
+        if conditions is None:
+            return None
+        return BoundaryField.create_conditions_only(self.target, conditions)
 
 
 def transfer_cell_fields(
