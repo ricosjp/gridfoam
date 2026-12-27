@@ -105,16 +105,21 @@ def make_solver(
                 if preconditioner_factory is None
                 else preconditioner_factory
             )
-            match config.solver:
-                case SolverType.PCG:
-                    return PcgSolver(config, preconditioner_factory=factory)
-                case SolverType.PBICG:
-                    return PBiCgSolver(config, preconditioner_factory=factory)
-                case SolverType.PBICG_STAB:
-                    return PBiCgStabSolver(
-                        config, preconditioner_factory=factory
-                    )
-                case _:
-                    assert_never(config.solver)
+            return _make_krylov_solver(config, factory)
         case _:
             assert_never(config)
+
+
+def _make_krylov_solver(
+    config: KrylovSolverConfig | KrylovGamgConfig,
+    factory: IPreconditionerFactory,
+) -> ILinearSolver:
+    match config.solver:
+        case SolverType.PCG:
+            return PcgSolver(config, preconditioner_factory=factory)
+        case SolverType.PBICG:
+            return PBiCgSolver(config, preconditioner_factory=factory)
+        case SolverType.PBICG_STAB:
+            return PBiCgStabSolver(config, preconditioner_factory=factory)
+        case _:
+            assert_never(config.solver)

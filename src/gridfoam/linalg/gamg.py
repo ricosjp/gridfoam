@@ -84,6 +84,10 @@ class _Hierarchy:
     scale_correction: bool
     controls: _VCycleControls
 
+    def scale_at(self, level: int) -> bool:
+        """Skip scaling on the two coarsest levels of the cycle."""
+        return self.scale_correction and level < len(self.restrict_maps) - 2
+
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -297,9 +301,7 @@ def _vcycle(
     controls = hierarchy.controls
     n_coarse = len(maps)
     sources: list[Float[Tensor, " _"]] = [_restrict(residual, maps[0])]
-    corrections: list[Float[Tensor, " _"]] = [
-        torch.zeros_like(sources[0]) for _ in range(n_coarse)
-    ]
+    pre_smoothed: list[Float[Tensor, " _"]] = []
     for level in range(n_coarse - 1):
         coarse = levels[level + 1]
         if controls.n_pre:
@@ -317,29 +319,26 @@ def _vcycle(
                 controls.smoother,
                 omega=controls.omega,
             )
-            if hierarchy.scale_correction and level < n_coarse - 2:
+            if hierarchy.scale_at(level):
                 corr = _scale_correction(coarse, corr, sources[level])
-            corrections[level] = corr
+            pre_smoothed.append(corr)
             sources[level] = sources[level] - coarse.amul(corr)
         sources.append(_restrict(sources[level], maps[level + 1]))
-        corrections[level + 1] = torch.zeros_like(sources[level + 1])
-    corrections[n_coarse - 1] = _solve_coarsest(
-        levels[-1], sources[n_coarse - 1], controls
-    )
+    corr = _solve_coarsest(levels[-1], sources[-1], controls)
     for level in range(n_coarse - 2, -1, -1):
         coarse = levels[level + 1]
-        corr = _prolong(corrections[level + 1], maps[level + 1])
-        if hierarchy.scale_correction and level < n_coarse - 2:
+        corr = _prolong(corr, maps[level + 1])
+        if hierarchy.scale_at(level):
             corr = _scale_correction(coarse, corr, sources[level])
         if controls.n_pre:
-            corr = corr + corrections[level]
+            corr = corr + pre_smoothed[level]
         sweeps = _level_sweeps(
             controls.n_post,
             controls.post_multiplier,
             level,
             controls.max_post,
         )
-        corrections[level] = smooth(
+        corr = smooth(
             coarse,
             corr,
             sources[level],
@@ -347,7 +346,7 @@ def _vcycle(
             controls.smoother,
             omega=controls.omega,
         )
-    finest = _prolong(corrections[0], maps[0])
+    finest = _prolong(corr, maps[0])
     if hierarchy.scale_correction:
         finest = _scale_correction(levels[0], finest, residual)
     return smooth(
