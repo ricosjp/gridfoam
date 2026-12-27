@@ -12,6 +12,8 @@ be singular.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import torch
 from jaxtyping import Float
 from torch import Tensor
@@ -130,37 +132,22 @@ def adjust_phi(
     # A fixed pressure patch already sets the level, so the flux stays.
     if not needs_reference(pressure):
         return phi, False
-    boundary = velocity.boundary
-    if boundary is None:
-        raise ValueError("adjustPhi needs the velocity boundary conditions")
     mass_in = phi.single.new_zeros(())
     fixed_out = phi.single.new_zeros(())
     adjustable_out = phi.single.new_zeros(())
     adjustable: list[PatchFaces] = []
-    # Split every boundary flux into inflow, fixed outflow and
-    # adjustable outflow.
-    for name, blocks in velocity.grid.patches.items():
-        if name not in boundary.patches:
-            raise ValueError(
-                f"velocity has no boundary condition for patch {name}"
-            )
-        condition = boundary.patches[name]
-        fixes = condition.fixes_value
-        for patch in blocks:
-            face_flux = phi.on_patch(patch)
-            if face_flux.numel() == 0:
-                continue
-            inflow = face_flux < 0
-            zeros = torch.zeros_like(face_flux)
-            # The sign selects inflow or outflow. Values on the selected
-            # side stay in the graph; the comparison itself does not.
-            mass_in = mass_in - torch.where(inflow, face_flux, zeros).sum()
-            outflow = torch.where(inflow, zeros, face_flux).sum()
-            if fixes:
-                fixed_out = fixed_out + outflow
-            else:
-                adjustable_out = adjustable_out + outflow
-                adjustable.append(patch)
+    for patch, fixes, face_flux in _boundary_fluxes(phi, velocity):
+        inflow = face_flux < 0
+        zeros = torch.zeros_like(face_flux)
+        # The sign selects inflow or outflow. Values on the selected
+        # side stay in the graph; the comparison itself does not.
+        mass_in = mass_in - torch.where(inflow, face_flux, zeros).sum()
+        outflow = torch.where(inflow, zeros, face_flux).sum()
+        if fixes:
+            fixed_out = fixed_out + outflow
+        else:
+            adjustable_out = adjustable_out + outflow
+            adjustable.append(patch)
     total = vsmall_like(phi.single) + _absolute_sum(phi)
     # (inflow - fixed outflow) / adjustable outflow, or 1 if balanced.
     correction = _mass_correction(mass_in, fixed_out, adjustable_out, total)
@@ -170,6 +157,25 @@ def adjust_phi(
         updated = _scale_outflow(updated, patch, correction)
     closed = _domain_is_closed(mass_in, fixed_out, adjustable_out, total)
     return updated, closed
+
+
+def _boundary_fluxes(
+    phi: FaceField, velocity: CellField
+) -> Iterator[tuple[PatchFaces, bool, Tensor]]:
+    """Yield each nonempty patch, whether it fixes velocity, and its flux."""
+    boundary = velocity.boundary
+    if boundary is None:
+        raise ValueError("adjustPhi needs the velocity boundary conditions")
+    for name, blocks in velocity.grid.patches.items():
+        if name not in boundary.patches:
+            raise ValueError(
+                f"velocity has no boundary condition for patch {name}"
+            )
+        fixes = boundary.patches[name].fixes_value
+        for patch in blocks:
+            face_flux = phi.on_patch(patch)
+            if face_flux.numel():
+                yield patch, fixes, face_flux
 
 
 def _mass_correction(

@@ -87,8 +87,24 @@ def wall_distance(
         ", ".join(map(str, names)) or "(none)",
     )
     started = time.perf_counter()
+    seeds = _wall_seeds(grid, names)
     centers = grid.cell_centers.detach().cpu().tolist()
-    seeds: list[tuple[int, float, list[float]]] = []
+    values = _propagate(centers, _fluid_adjacency(grid), seeds)
+    distance = grid.cell_centers.new_tensor(values)
+    logger.info(
+        "Wall distance computed (%.2f s)", time.perf_counter() - started
+    )
+    zero_distance = torch.finfo(distance.dtype).eps
+    return torch.where(distance == 0, zero_distance, distance)
+
+
+type _WallSeed = tuple[int, float, list[float]]
+"""Adjacent cell, wall-normal distance and projected origin."""
+
+
+def _wall_seeds(grid: IGrid, names: Iterable[PatchName]) -> list[_WallSeed]:
+    """Project the adjacent cell center onto each selected wall face."""
+    seeds: list[_WallSeed] = []
     for name in names:
         if name not in grid.patches:
             raise ValueError(f"wall patch {name!r} is not on the grid")
@@ -106,18 +122,28 @@ def wall_distance(
             seeds.extend(zip(cells, distances, points, strict=True))
     if not seeds:
         raise ValueError("a wall-distance model needs at least one wall face")
+    return seeds
 
-    # Fluid faces only. Immersed faces are absent, so a wave cannot
-    # cross a wall into another component.
+
+def _fluid_adjacency(grid: IGrid) -> list[list[int]]:
+    """Connect cells only across fluid faces, never across immersed walls."""
     owner = grid.internal.owner_s.detach().cpu().tolist()
     neighbour = grid.internal.neighbour_s.detach().cpu().tolist()
     adjacency: list[list[int]] = [[] for _ in range(grid.num_cells)]
     for left, right in zip(owner, neighbour, strict=True):
         adjacency[left].append(right)
         adjacency[right].append(left)
+    return adjacency
 
-    values = [float("inf")] * grid.num_cells
-    nearest = [-1] * grid.num_cells
+
+def _propagate(
+    centers: list[list[float]],
+    adjacency: list[list[int]],
+    seeds: list[_WallSeed],
+) -> list[float]:
+    """Propagate nearest origins in increasing Euclidean distance order."""
+    values = [float("inf")] * len(centers)
+    nearest = [-1] * len(centers)
     queue: list[tuple[float, int, int]] = []
     for origin, (cell, distance, _) in enumerate(seeds):
         if distance < values[cell]:
@@ -146,9 +172,4 @@ def wall_distance(
                 heapq.heappush(queue, (candidate, adjacent, origin))
     if any(not math.isfinite(value) for value in values):
         raise ValueError("wall patches do not reach every grid component")
-    distance = grid.cell_centers.new_tensor(values)
-    logger.info(
-        "Wall distance computed (%.2f s)", time.perf_counter() - started
-    )
-    zero_distance = torch.finfo(distance.dtype).eps
-    return torch.where(distance == 0, zero_distance, distance)
+    return values

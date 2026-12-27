@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
-from tests.helpers.grids import make_grid
+from tests.helpers.grids import immersed_plane_grid, make_grid
 from torch import Tensor
 
 from gridfoam.algorithm.support.wall_distance import (
@@ -107,6 +109,13 @@ class TestNumerics:
 
 
 class TestErrorHandling:
+    def test_origins_cannot_cross_an_immersed_wall(
+        self, tmp_path: Path
+    ) -> None:
+        grid = immersed_plane_grid(tmp_path, 8, 0.5)
+        with pytest.raises(ValueError, match="every grid component"):
+            wall_distance(grid, [_P.X_MINUS])
+
     def test_unknown_patch_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="not on the grid"):
             wall_distance(make_grid(), ["inlet"])

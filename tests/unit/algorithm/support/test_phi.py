@@ -127,6 +127,16 @@ class TestNumerics:
         boundary = adjusted.domain.sum()
         assert float(boundary) == pytest.approx(0.0, abs=1e-15)
 
+    def test_only_remaining_outflow_is_assigned_to_adjustable_faces(
+        self,
+    ) -> None:
+        grid = make_grid()
+        phi = _flux(grid, [-0.04, -0.04, 0.01, 0.03], [0.05] * 4)
+        adjusted, closed = adjust_phi(phi, _velocity(grid), _pressure(grid))
+        assert _x_plus(adjusted).tolist() == pytest.approx([0.01] * 4)
+        assert float(adjusted.domain.sum()) == pytest.approx(0.0, abs=1e-15)
+        assert not closed
+
     def test_inlet_outlet_patch_is_adjustable(self) -> None:
         grid = make_grid()
         velocity = _velocity(grid, {_P.X_PLUS: InletOutletBC(torch.zeros(3))})
