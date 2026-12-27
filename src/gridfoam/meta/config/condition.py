@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Annotated, Literal
 
 from phlower_tensor import PhlowerDimensionTensor
@@ -154,21 +155,43 @@ class ExternalWallHeatFluxTemperatureConfig(
 
     @model_validator(mode="after")
     def _require_mode_fields(self) -> ExternalWallHeatFluxTemperatureConfig:
-        match self.mode:
-            case ExternalWallHeatFluxMode.POWER:
-                if self.Q is None:
-                    raise ValueError("power mode requires Q")
-            case ExternalWallHeatFluxMode.FLUX:
-                if self.q is None:
-                    raise ValueError("flux mode requires q")
-            case ExternalWallHeatFluxMode.COEFFICIENT:
-                if self.h is None or self.Ta is None:
-                    raise ValueError("coefficient mode requires h and Ta")
-        if len(self.thickness_layers) != len(self.kappa_layers):
-            raise ValueError(
-                "thicknessLayers and kappaLayers must have the same length"
-            )
+        validate_wall_heat_flux(
+            self.mode,
+            Q=self.Q,
+            q=self.q,
+            h=self.h,
+            Ta=self.Ta,
+            thickness_layers=self.thickness_layers,
+            kappa_layers=self.kappa_layers,
+        )
         return self
+
+
+def validate_wall_heat_flux(
+    mode: ExternalWallHeatFluxMode,
+    *,
+    Q: float | None,
+    q: float | None,
+    h: float | None,
+    Ta: float | None,
+    thickness_layers: Sequence[float],
+    kappa_layers: Sequence[float],
+) -> None:
+    """Check mode inputs and paired layers for both construction paths."""
+    match mode:
+        case ExternalWallHeatFluxMode.POWER:
+            if Q is None:
+                raise ValueError("power mode requires Q")
+        case ExternalWallHeatFluxMode.FLUX:
+            if q is None:
+                raise ValueError("flux mode requires q")
+        case ExternalWallHeatFluxMode.COEFFICIENT:
+            if h is None or Ta is None:
+                raise ValueError("coefficient mode requires h and Ta")
+    if len(thickness_layers) != len(kappa_layers):
+        raise ValueError(
+            "thicknessLayers and kappaLayers must have the same length"
+        )
 
 
 class MarshakRadiationConfig(_BoundaryPatches, frozen=True):

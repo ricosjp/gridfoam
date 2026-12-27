@@ -20,6 +20,7 @@ from gridfoam.boundary.conditions.interfaces import (
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.patch_faces import PatchFaces
+from gridfoam.meta.config.condition import validate_wall_heat_flux
 from gridfoam.meta.enums import (
     BoundaryConditionType,
     ExternalWallHeatFluxMode,
@@ -57,20 +58,15 @@ class ExternalWallHeatFluxTemperatureBC(CoupledBoundaryCondition):
     assignable: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
-        match self.mode:
-            case ExternalWallHeatFluxMode.POWER:
-                if self.Q is None:
-                    raise ValueError("power mode requires Q")
-            case ExternalWallHeatFluxMode.FLUX:
-                if self.q is None:
-                    raise ValueError("flux mode requires q")
-            case ExternalWallHeatFluxMode.COEFFICIENT:
-                if self.h is None or self.Ta is None:
-                    raise ValueError("coefficient mode requires h and Ta")
-        if len(self.thickness_layers) != len(self.kappa_layers):
-            raise ValueError(
-                "thicknessLayers and kappaLayers must have the same length"
-            )
+        validate_wall_heat_flux(
+            self.mode,
+            Q=self.Q,
+            q=self.q,
+            h=self.h,
+            Ta=self.Ta,
+            thickness_layers=self.thickness_layers,
+            kappa_layers=self.kappa_layers,
+        )
 
     @override
     def evaluate_with(

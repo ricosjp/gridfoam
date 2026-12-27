@@ -64,59 +64,72 @@ def create_fields(
         override is unknown, not fixedValue, or nonfinite.
     """
     overrides = {} if dirichlet is None else dirichlet
-    labels = {field_name(name) for name in conditions}
-    unknown = overrides.keys() - labels
+    configured = {
+        field_name(name): config for name, config in conditions.items()
+    }
+    unknown = overrides.keys() - configured.keys()
     if unknown:
         raise ValueError(f"unknown Dirichlet fields: {sorted(unknown)}")
+
     fields: dict[FieldName, CellField] = {}
-    for name, config in conditions.items():
-        label = field_name(name)
-        patches: dict[PatchName, BoundaryCondition] = {}
-        for boundary in config.boundary.values():
-            condition = create_boundary_condition(
-                boundary, grid.dtype, grid.device
-            )
-            for patch in expand_patch_names(boundary.patches, grid.patches):
-                if patch in patches:
-                    raise ValueError(f"{label}: repeated boundary for {patch}")
-                patches[patch] = condition
-        # A patch without faces, such as the two sides of a periodic
-        # axis, is never evaluated; it needs no condition from the case.
-        for patch, sides in grid.patches.items():
-            if patch not in patches and all(
-                side.num_faces == 0 for side in sides
-            ):
-                patches[patch] = ZeroGradientBC()
-        missing = set(grid.patches) - patches.keys()
-        if missing:
-            raise ValueError(
-                f"{label}: missing boundary conditions for "
-                + str(sorted(map(str, missing)))
-            )
-        value = CellField.uniform(
-            grid,
-            config.internal,
-            config.dimension,
-            name=label,
-            boundary_conditions=patches,
+    for label, config in configured.items():
+        patches = _patch_conditions(grid, label, config)
+        field = CellField.uniform(
+            grid, config.internal, config.dimension, name=label
         )
         for patch, data in overrides.get(label, {}).items():
-            if patch not in patches:
-                raise ValueError(f"{label}: unknown boundary patch {patch!r}")
-            if not patches[patch].binds_value:
-                raise ValueError(
-                    f"{label}: Dirichlet binding requires a fixedValue "
-                    f"boundary at {patch}"
-                )
-            if not data.is_floating_point() or not torch.isfinite(data).all():
-                raise ValueError(
-                    f"{label}: boundary {patch} requires finite floating values"
-                )
-            for faces in grid.patches[patch]:
-                validate_boundary_shape(data, value, faces, label)
-            patches[patch] = DirichletBC(data)
-        fields[label] = value.with_boundary_conditions(patches)
+            patches[patch] = _bind_dirichlet(field, patches, patch, data)
+        fields[label] = field.with_boundary_conditions(patches)
     return fields
+
+
+def _patch_conditions(
+    grid: IGrid, label: FieldName, config: ConditionConfig
+) -> dict[PatchName, BoundaryCondition]:
+    """Expand selectors into one condition for every grid patch."""
+    patches: dict[PatchName, BoundaryCondition] = {}
+    for boundary in config.boundary.values():
+        condition = create_boundary_condition(boundary, grid.dtype, grid.device)
+        for patch in expand_patch_names(boundary.patches, grid.patches):
+            if patch in patches:
+                raise ValueError(f"{label}: repeated boundary for {patch}")
+            patches[patch] = condition
+    # A patch without faces, such as the two sides of a periodic
+    # axis, is never evaluated; it needs no condition from the case.
+    for patch, sides in grid.patches.items():
+        if patch not in patches and all(side.num_faces == 0 for side in sides):
+            patches[patch] = ZeroGradientBC()
+    missing = grid.patches.keys() - patches.keys()
+    if missing:
+        raise ValueError(
+            f"{label}: missing boundary conditions for "
+            + str(sorted(map(str, missing)))
+        )
+    return patches
+
+
+def _bind_dirichlet(
+    field: CellField,
+    patches: Mapping[PatchName, BoundaryCondition],
+    patch: PatchName,
+    data: Tensor,
+) -> DirichletBC:
+    """Bind a differentiable value only where the case allows it."""
+    label = field.name
+    if patch not in patches:
+        raise ValueError(f"{label}: unknown boundary patch {patch!r}")
+    if not patches[patch].binds_value:
+        raise ValueError(
+            f"{label}: Dirichlet binding requires a fixedValue "
+            f"boundary at {patch}"
+        )
+    if not data.is_floating_point() or not torch.isfinite(data).all():
+        raise ValueError(
+            f"{label}: boundary {patch} requires finite floating values"
+        )
+    for faces in field.grid.patches[patch]:
+        validate_boundary_shape(data, field, faces, label)
+    return DirichletBC(data)
 
 
 type BoundaryOverrides = Mapping[
