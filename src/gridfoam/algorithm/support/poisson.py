@@ -164,10 +164,7 @@ def solve_poisson(
     PoissonSolution
         Solved field, updated flux and one performance per iteration.
     """
-    if n_non_orthogonal < 0:
-        raise ValueError("nNonOrthogonalCorrectors must be >= 0")
-    if phi is not None and phi.component_shape != ():
-        raise ValueError("the flux subtracted on the last iteration is scalar")
+    _validate_corrections(n_non_orthogonal, phi)
     current = unknown
     updated = phi
     records: list[SolverPerformance] = []
@@ -216,3 +213,10 @@ def solve_poisson(
         updated,
         tuple(records),
     )
+
+
+def _validate_corrections(n_non_orthogonal: int, phi: FaceField | None) -> None:
+    if n_non_orthogonal < 0:
+        raise ValueError("nNonOrthogonalCorrectors must be >= 0")
+    if phi is not None and phi.component_shape != ():
+        raise ValueError("the flux subtracted on the last iteration is scalar")

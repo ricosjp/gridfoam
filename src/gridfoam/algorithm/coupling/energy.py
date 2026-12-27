@@ -113,6 +113,40 @@ class BoussinesqEnergy(ICoupledStage):
         temperature = state.fields.get(TEMPERATURE)
         if temperature is None:
             return StageResult(state)
+        equation = self._temperature_equation(state, temperature)
+        radiation = equation.radiation
+        solved = WeightedEquation(equation, self.context.operators).solve(
+            temperature,
+            self.context.solution,
+            solve_pass,
+            state.time_level(time),
+        )
+        temperature = solved.field
+        records = [SolveRecord(TEMPERATURE, solved.performance)]
+        if radiation is not None:
+            radiation, performance_g = correct_radiation(
+                radiation, temperature, state.phi, self.context, solve_pass
+            )
+            records.append(SolveRecord(INCIDENT_RADIATION, performance_g))
+
+        updated_fields: dict[FieldName, CellField] = {
+            TEMPERATURE: temperature,
+            RHOK: density_ratio(temperature, self.heat),
+        }
+        updated_fluxes: dict[FieldName, FaceField] = {}
+        if equation.alphat is not None:
+            updated_fields[ALPHA_T] = equation.alphat
+        if radiation is not None:
+            updated_fields[INCIDENT_RADIATION] = radiation.G
+            updated_fluxes[QR] = radiation.qr
+        return StageResult(
+            state.with_fields(updated_fields).with_fluxes(updated_fluxes),
+            tuple(records),
+        )
+
+    def _temperature_equation(
+        self, state: CouplingState, temperature: CellField
+    ) -> TemperatureEquation:
         phi = state.phi
         fields = state.fields
         turbulence = state.turbulence_state
@@ -125,7 +159,7 @@ class BoussinesqEnergy(ICoupledStage):
         if alphat is not None:
             alphat = refresh_alphat(alphat, phi, molecular, eddy, k, self.heat)
         radiation = self._radiation_state(state, temperature)
-        equation = TemperatureEquation(
+        return TemperatureEquation(
             self.context.scheme,
             phi,
             molecular,
@@ -133,34 +167,6 @@ class BoussinesqEnergy(ICoupledStage):
             self.heat,
             alphat=alphat,
             radiation=radiation,
-        )
-        solved = WeightedEquation(equation, self.context.operators).solve(
-            temperature,
-            self.context.solution,
-            solve_pass,
-            state.time_level(time),
-        )
-        temperature = solved.field
-        records = [SolveRecord(TEMPERATURE, solved.performance)]
-        if radiation is not None:
-            radiation, performance_g = correct_radiation(
-                radiation, temperature, phi, self.context, solve_pass
-            )
-            records.append(SolveRecord(INCIDENT_RADIATION, performance_g))
-
-        updated_fields: dict[FieldName, CellField] = {
-            TEMPERATURE: temperature,
-            RHOK: density_ratio(temperature, self.heat),
-        }
-        updated_fluxes: dict[FieldName, FaceField] = {}
-        if alphat is not None:
-            updated_fields[ALPHA_T] = alphat
-        if radiation is not None:
-            updated_fields[INCIDENT_RADIATION] = radiation.G
-            updated_fluxes[QR] = radiation.qr
-        return StageResult(
-            state.with_fields(updated_fields).with_fluxes(updated_fluxes),
-            tuple(records),
         )
 
     def _radiation_state(

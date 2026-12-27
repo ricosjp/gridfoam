@@ -90,6 +90,8 @@ def wall_distance(
     seeds = _wall_seeds(grid, names)
     centers = grid.cell_centers.detach().cpu().tolist()
     values = _propagate(centers, _fluid_adjacency(grid), seeds)
+    if any(not math.isfinite(value) for value in values):
+        raise ValueError("wall patches do not reach every grid component")
     distance = grid.cell_centers.new_tensor(values)
     logger.info(
         "Wall distance computed (%.2f s)", time.perf_counter() - started
@@ -170,6 +172,4 @@ def _propagate(
                 values[adjacent] = candidate
                 nearest[adjacent] = origin
                 heapq.heappush(queue, (candidate, adjacent, origin))
-    if any(not math.isfinite(value) for value in values):
-        raise ValueError("wall patches do not reach every grid component")
     return values
