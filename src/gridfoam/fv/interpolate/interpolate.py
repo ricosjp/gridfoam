@@ -4,15 +4,10 @@ from __future__ import annotations
 
 from typing import final, override
 
-from gridfoam.core.fields.boundary import require_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
 from gridfoam.fv.interfaces import IInterpolationOperator
-from gridfoam.fv.interpolate.weights import (
-    correct_hanging_values,
-    linear_face_values,
-)
-from gridfoam.fv.operators.grad import gauss_gradient
+from gridfoam.fv.operators.grad import gauss_linear_faces
 
 
 @final
@@ -21,14 +16,7 @@ class LinearInterpolation(IInterpolationOperator):
 
     @override
     def evaluate(self, field: CellField) -> FaceField:
-        grid = field.grid
-        psi_b = require_boundary(field).psi
-        single = linear_face_values(grid, field.data)
-        face = psi_b.with_single(single)
-        if grid.internal.num_hanging_faces:
-            grad = gauss_gradient(grid, face)
-            face = face.with_single(correct_hanging_values(grid, single, grad))
-        return face
+        return gauss_linear_faces(field)
 
 
 def interpolate(field: CellField) -> FaceField:

@@ -113,7 +113,7 @@ class GaussGradient(IGradOperator):
 
     @override
     def evaluate(self, field: CellField) -> Tensor:
-        return gauss_gradient(field.grid, _gauss_linear_faces(field))
+        return gauss_gradient(field.grid, gauss_linear_faces(field))
 
 
 @final
@@ -202,17 +202,21 @@ def make_gradient(
 # ---------------------------------------------------------------------------
 # Gauss linear faces
 # ---------------------------------------------------------------------------
-def _gauss_linear_faces(field: CellField) -> FaceField:
-    """Linear faces with the hanging correction used by ``Gauss linear``."""
-    grid = field.grid
-    single = linear_face_values(grid, field.data)
-    face = require_boundary(field).psi.with_single(single)
-    if grid.internal.num_hanging_faces:
-        provisional = gauss_gradient(grid, face)
-        face = face.with_single(
-            correct_hanging_values(grid, single, provisional)
-        )
-    return face
+def gauss_linear_faces(field: CellField) -> FaceField:
+    """Interpolate with the same hanging-face correction as Gauss linear."""
+    single = linear_face_values(field.grid, field.data)
+    return correct_hanging_faces(
+        require_boundary(field).psi.with_single(single)
+    )
+
+
+def correct_hanging_faces(face: FaceField) -> FaceField:
+    """Use the uncorrected face gradient to correct internal hanging faces."""
+    grid = face.grid
+    if not grid.internal.num_hanging_faces:
+        return face
+    gradient = gauss_gradient(grid, face)
+    return face.with_single(correct_hanging_values(grid, face.single, gradient))
 
 
 # ---------------------------------------------------------------------------

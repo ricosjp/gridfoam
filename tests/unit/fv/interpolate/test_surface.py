@@ -5,10 +5,13 @@ from __future__ import annotations
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
-from tests.helpers.fields import linear_scalar_field
+from tests.helpers.fields import linear_scalar_field, uniform_patches
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
+from gridfoam.boundary.conditions.basic import ZeroGradientBC
+from gridfoam.boundary.correct import correct_boundary
+from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.fv.interpolate.surface import owner_weight, surface_interpolate
@@ -59,6 +62,25 @@ class TestErrorHandling:
 
 class TestNumerics:
     """Upwind donor cells and linear face values of ``x``."""
+
+    def test_scalar_limiter_on_vectors_uses_squared_magnitude(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        grid = cartesian_grid
+        patches = uniform_patches(grid, ZeroGradientBC())
+        vectors = grid.cell_centers
+        magnitude_squared = vectors.square().sum(dim=1)
+        flux = torch.ones(grid.internal.num_single_faces, dtype=grid.dtype)
+
+        def weights(data: Tensor) -> Tensor:
+            field = CellField(grid, data, dimless).with_boundary_conditions(
+                patches
+            )
+            return owner_weight(
+                correct_boundary(field), flux, DivScheme.GAUSS_VAN_LEER
+            )
+
+        torch.testing.assert_close(weights(vectors), weights(magnitude_squared))
 
     @pytest.mark.parametrize("sign", [1.0, -1.0])
     def test_upwind_selects_the_donor_cell(

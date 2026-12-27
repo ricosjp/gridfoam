@@ -18,7 +18,7 @@ owner weight.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from types import MappingProxyType
 
 import torch
@@ -29,10 +29,13 @@ from gridfoam.core.fields.boundary import require_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
 from gridfoam.fv.interpolate.weights import (
-    correct_hanging_values,
     linear_face_values,
 )
-from gridfoam.fv.operators.grad import gauss_gradient, grad
+from gridfoam.fv.operators.grad import (
+    correct_hanging_faces,
+    gauss_gradient,
+    grad,
+)
 from gridfoam.meta.config.scheme_lines import DivSelection
 from gridfoam.meta.enums import DivScheme, GradScheme
 from gridfoam.utils.broadcast import broadcast_to
@@ -332,9 +335,7 @@ def _linear_correction(
         return None
     base = linear_face_values(grid, field.data)
     uncorrected = require_boundary(field).psi.with_single(base)
-    gradient = gauss_gradient(grid, uncorrected)
-    corrected = correct_hanging_values(grid, base, gradient)
-    return corrected - base
+    return correct_hanging_faces(uncorrected).single - base
 
 
 def _cubic_correction(
@@ -573,34 +574,25 @@ def _scalar_argument(
     """Field passed to NVDTVD.  Vectors use ``magSqr``."""
     if field.component_shape == ():
         return field.data, grad(field, GradScheme.GAUSS_LINEAR)
-    data = field.data.reshape(field.data.shape[0], -1).square().sum(dim=1)
-    boundary = require_boundary(field)
-    psi = boundary.psi
-
-    def squared(values: Float[Tensor, " F *s"]) -> Float[Tensor, " F"]:
-        if values.ndim == 1:
-            return values.square()
-        if values.shape[0] == 0:
-            return values.new_zeros(0)
-        flat = values.reshape(values.shape[0], -1)
-        return flat.square().sum(dim=1)
-
-    face = FaceField.from_faces(
-        field.grid,
-        dimension=field.dimension,
-        domain=squared(psi.domain),
-        immersed_owner=squared(psi.immersed_owner),
-        immersed_neighbour=squared(psi.immersed_neighbour),
+    grid = field.grid
+    data = _mag_squared(field.data)
+    psi = require_boundary(field).psi
+    face = FaceField(
+        grid,
+        dimension=field.dimension * field.dimension,
+        single=linear_face_values(grid, data),
+        domain=_mag_squared(psi.domain),
+        immersed_owner=_mag_squared(psi.immersed_owner),
+        immersed_neighbour=_mag_squared(psi.immersed_neighbour),
     )
-    boundary_correction = replace(boundary, psi=face)
-    assert field.boundary is not None
-    scalar = replace(
-        field,
-        data=data,
-        boundary=replace(field.boundary, values=boundary_correction),
-        old_time=None,
-    )
-    return data, grad(scalar, GradScheme.GAUSS_LINEAR)
+    return data, gauss_gradient(grid, correct_hanging_faces(face))
+
+
+def _mag_squared(values: Tensor) -> Tensor:
+    """Sum over components, keeping the possibly empty face or cell axis."""
+    if values.ndim == 1:
+        return values.square()
+    return values.flatten(start_dim=1).square().sum(dim=1)
 
 
 def _scalar_r(
