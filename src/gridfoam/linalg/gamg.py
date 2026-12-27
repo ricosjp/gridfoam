@@ -157,15 +157,7 @@ class GamgSolver(ILinearSolver):
     def __init__(self, config: GamgSolverConfig) -> None:
         self.config = config
 
-    @override
-    def solve(
-        self,
-        matrix: FvMatrix,
-        psi: Tensor | None = None,
-        *,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> tuple[Tensor, SolverPerformance]:
-        return solve_components(matrix, psi, self, grad_mode=grad_mode)
+    solve = solve_components
 
     @override
     def solve_system(

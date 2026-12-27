@@ -25,9 +25,9 @@ from gridfoam.meta.enums import SolverGradMode
 
 
 def solve_components(
+    self: ILinearSolver,
     matrix: FvMatrix,
-    psi: Tensor | None,
-    solver: ILinearSolver,
+    psi: Tensor | None = None,
     *,
     grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
 ) -> tuple[Tensor, SolverPerformance]:
@@ -41,14 +41,11 @@ def solve_components(
     psi : Tensor or None
         Initial guess, the same shape as ``matrix.source``. ``None``
         starts from zero. The guess is not differentiated.
-    solver : ILinearSolver
-        Solves one scalar system. An adjoint backward calls the same
-        solver on the transposed system.
     grad_mode : SolverGradMode, optional
         ``adjoint`` attaches one transposed solve after verifying that
         each differentiated forward component converged to its absolute
         ``tolerance`` with finite values. ``unrolled`` records
-        ``solver.solve_system`` on Krylov solvers; the initial guess and
+        ``self.solve_system`` on Krylov solvers; the initial guess and
         preconditioner factors remain detached in both modes.
 
     Returns
@@ -80,7 +77,7 @@ def solve_components(
         match grad_mode:
             case SolverGradMode.ADJOINT:
                 with torch.no_grad():
-                    solution, performance = solver.solve_system(
+                    solution, performance = self.solve_system(
                         system.without_grad(),
                         guess,
                         source.detach(),
@@ -95,10 +92,10 @@ def solve_components(
                         component=index,
                     )
                     solution = attach_adjoint(
-                        system, source, solution, matrix, solver
+                        system, source, solution, matrix, self
                     )
             case SolverGradMode.UNROLLED:
-                solution, performance = solver.solve_system(
+                solution, performance = self.solve_system(
                     system, guess, source, matrix, grad_mode
                 )
             case _:

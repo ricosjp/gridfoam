@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import final, override
+from typing import final
 
 import torch
 from jaxtyping import Float
@@ -311,6 +311,44 @@ def pbicgstab(
     return psi, record
 
 
+def _solve_system(
+    self: PcgSolver | PBiCgSolver | PBiCgStabSolver,
+    system: LduSystem,
+    psi: Tensor,
+    source: Tensor,
+    matrix: FvMatrix,
+    grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
+) -> tuple[Tensor, SolverPerformance]:
+    return self.solve_preconditioned(
+        system,
+        psi,
+        source,
+        self.preconditioner_factory.make(system, matrix, self.config),
+        grad_mode=grad_mode,
+    )
+
+
+def _solve_preconditioned(
+    self: PcgSolver | PBiCgSolver | PBiCgStabSolver,
+    system: LduSystem,
+    psi: Float[Tensor, " C"],
+    source: Float[Tensor, " C"],
+    preconditioner: IPreconditioner,
+    *,
+    grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
+) -> tuple[Float[Tensor, " C"], SolverPerformance]:
+    """Run this solver with an already constructed preconditioner."""
+    return solve_scalar(
+        self._iterate,
+        self.config,
+        system,
+        psi,
+        source,
+        preconditioner,
+        grad_mode=grad_mode,
+    )
+
+
 @final
 @dataclass(eq=False, repr=False)
 class PcgSolver(ILinearSolver):
@@ -319,52 +357,10 @@ class PcgSolver(ILinearSolver):
     config: KrylovConfig
     preconditioner_factory: IPreconditionerFactory = field(kw_only=True)
 
-    @override
-    def solve(
-        self,
-        matrix: FvMatrix,
-        psi: Tensor | None = None,
-        *,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> tuple[Tensor, SolverPerformance]:
-        return solve_components(matrix, psi, self, grad_mode=grad_mode)
-
-    @override
-    def solve_system(
-        self,
-        system: LduSystem,
-        psi: Tensor,
-        source: Tensor,
-        matrix: FvMatrix,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> tuple[Tensor, SolverPerformance]:
-        return self.solve_preconditioned(
-            system,
-            psi,
-            source,
-            self.preconditioner_factory.make(system, matrix, self.config),
-            grad_mode=grad_mode,
-        )
-
-    def solve_preconditioned(
-        self,
-        system: LduSystem,
-        psi: Float[Tensor, " C"],
-        source: Float[Tensor, " C"],
-        preconditioner: IPreconditioner,
-        *,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> tuple[Float[Tensor, " C"], SolverPerformance]:
-        """Run this solver with an already constructed preconditioner."""
-        return solve_scalar(
-            pcg,
-            self.config,
-            system,
-            psi,
-            source,
-            preconditioner,
-            grad_mode=grad_mode,
-        )
+    _iterate = staticmethod(pcg)
+    solve = solve_components
+    solve_system = _solve_system
+    solve_preconditioned = _solve_preconditioned
 
 
 @final
@@ -375,52 +371,10 @@ class PBiCgSolver(ILinearSolver):
     config: KrylovConfig
     preconditioner_factory: IPreconditionerFactory = field(kw_only=True)
 
-    @override
-    def solve(
-        self,
-        matrix: FvMatrix,
-        psi: Tensor | None = None,
-        *,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> tuple[Tensor, SolverPerformance]:
-        return solve_components(matrix, psi, self, grad_mode=grad_mode)
-
-    @override
-    def solve_system(
-        self,
-        system: LduSystem,
-        psi: Tensor,
-        source: Tensor,
-        matrix: FvMatrix,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> tuple[Tensor, SolverPerformance]:
-        return self.solve_preconditioned(
-            system,
-            psi,
-            source,
-            self.preconditioner_factory.make(system, matrix, self.config),
-            grad_mode=grad_mode,
-        )
-
-    def solve_preconditioned(
-        self,
-        system: LduSystem,
-        psi: Float[Tensor, " C"],
-        source: Float[Tensor, " C"],
-        preconditioner: IPreconditioner,
-        *,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> tuple[Float[Tensor, " C"], SolverPerformance]:
-        """Run this solver with an already constructed preconditioner."""
-        return solve_scalar(
-            pbicg,
-            self.config,
-            system,
-            psi,
-            source,
-            preconditioner,
-            grad_mode=grad_mode,
-        )
+    _iterate = staticmethod(pbicg)
+    solve = solve_components
+    solve_system = _solve_system
+    solve_preconditioned = _solve_preconditioned
 
 
 @final
@@ -431,49 +385,7 @@ class PBiCgStabSolver(ILinearSolver):
     config: KrylovConfig
     preconditioner_factory: IPreconditionerFactory = field(kw_only=True)
 
-    @override
-    def solve(
-        self,
-        matrix: FvMatrix,
-        psi: Tensor | None = None,
-        *,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> tuple[Tensor, SolverPerformance]:
-        return solve_components(matrix, psi, self, grad_mode=grad_mode)
-
-    @override
-    def solve_system(
-        self,
-        system: LduSystem,
-        psi: Tensor,
-        source: Tensor,
-        matrix: FvMatrix,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> tuple[Tensor, SolverPerformance]:
-        return self.solve_preconditioned(
-            system,
-            psi,
-            source,
-            self.preconditioner_factory.make(system, matrix, self.config),
-            grad_mode=grad_mode,
-        )
-
-    def solve_preconditioned(
-        self,
-        system: LduSystem,
-        psi: Float[Tensor, " C"],
-        source: Float[Tensor, " C"],
-        preconditioner: IPreconditioner,
-        *,
-        grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
-    ) -> tuple[Float[Tensor, " C"], SolverPerformance]:
-        """Run this solver with an already constructed preconditioner."""
-        return solve_scalar(
-            pbicgstab,
-            self.config,
-            system,
-            psi,
-            source,
-            preconditioner,
-            grad_mode=grad_mode,
-        )
+    _iterate = staticmethod(pbicgstab)
+    solve = solve_components
+    solve_system = _solve_system
+    solve_preconditioned = _solve_preconditioned
