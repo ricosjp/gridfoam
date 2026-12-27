@@ -56,23 +56,8 @@ class NoPreconditioner(IPreconditioner):
         """
         return residual.clone()
 
-    @override
-    def apply_transpose(
-        self, residual: Float[Tensor, " C"]
-    ) -> Float[Tensor, " C"]:
-        """Return a copy of ``residual``.
-
-        Parameters
-        ----------
-        residual : Tensor
-            Residual to copy, shape ``[C]``.
-
-        Returns
-        -------
-        Tensor
-            Clone of ``residual`` under the identity action.
-        """
-        return residual.clone()
+    # The operator is symmetric.
+    apply_transpose = apply
 
 
 @final
@@ -106,23 +91,8 @@ class DiagonalPreconditioner(IPreconditioner):
         """
         return self._reciprocal * residual
 
-    @override
-    def apply_transpose(
-        self, residual: Float[Tensor, " C"]
-    ) -> Float[Tensor, " C"]:
-        """Multiply by the reciprocal diagonal.
-
-        Parameters
-        ----------
-        residual : Tensor
-            Residual to scale, shape ``[C]``.
-
-        Returns
-        -------
-        Tensor
-            Residual multiplied by the same reciprocal diagonal.
-        """
-        return self._reciprocal * residual
+    # The operator is symmetric.
+    apply_transpose = apply
 
 
 @final
@@ -157,23 +127,8 @@ class DicPreconditioner(IPreconditioner):
         # Symmetric: the sweep is its own transpose.
         return _with_transpose_gradient(residual, self._sweep, self._sweep)
 
-    @override
-    def apply_transpose(
-        self, residual: Float[Tensor, " C"]
-    ) -> Float[Tensor, " C"]:
-        """Apply the DIC sweep, assuming a symmetric matrix.
-
-        Parameters
-        ----------
-        residual : Tensor
-            Residual to precondition, shape ``[C]``.
-
-        Returns
-        -------
-        Tensor
-            Result of :meth:`apply` on ``residual``.
-        """
-        return self.apply(residual)
+    # The operator is symmetric.
+    apply_transpose = apply
 
 
 @final
@@ -210,23 +165,8 @@ class FdicPreconditioner(IPreconditioner):
         # Symmetric: the sweep is its own transpose.
         return _with_transpose_gradient(residual, self._sweep, self._sweep)
 
-    @override
-    def apply_transpose(
-        self, residual: Float[Tensor, " C"]
-    ) -> Float[Tensor, " C"]:
-        """Apply the FDIC sweep, assuming a symmetric matrix.
-
-        Parameters
-        ----------
-        residual : Tensor
-            Residual to precondition, shape ``[C]``.
-
-        Returns
-        -------
-        Tensor
-            Result of :meth:`apply` on ``residual``.
-        """
-        return self.apply(residual)
+    # The operator is symmetric.
+    apply_transpose = apply
 
 
 @final
