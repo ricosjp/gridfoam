@@ -20,11 +20,16 @@ class BoxRegionConfig(OpenFoamModel, extra="forbid"):
 
     @model_validator(mode="after")
     def _bounds(self) -> BoxRegionConfig:
-        if not all(math.isfinite(v) for v in (*self.lower, *self.upper)):
-            raise ValueError("box bounds must be finite")
-        if any(a >= b for a, b in zip(self.lower, self.upper, strict=True)):
-            raise ValueError("box lower bounds must be below upper bounds")
+        validate_box_bounds(self.lower, self.upper)
         return self
+
+
+def validate_box_bounds(lower: Float3, upper: Float3) -> None:
+    """Require a finite box with positive extent along every axis."""
+    if not all(math.isfinite(v) for v in (*lower, *upper)):
+        raise ValueError("box bounds must be finite")
+    if any(a >= b for a, b in zip(lower, upper, strict=True)):
+        raise ValueError("box lower bounds must be below upper bounds")
 
 
 type RegionName = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")]

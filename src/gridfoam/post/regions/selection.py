@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 from typing import final, override
 
@@ -12,6 +11,7 @@ from torch import Tensor
 from gridfoam.core.fields import CellField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config.base import Float3
+from gridfoam.meta.config.regions import validate_box_bounds
 from gridfoam.post.regions.interfaces import IRegion
 
 
@@ -105,10 +105,7 @@ class BoxRegion(IRegion):
     def __post_init__(self) -> None:
         if len(self.lower) != 3 or len(self.upper) != 3:
             raise ValueError("box bounds must each contain three coordinates")
-        if not all(math.isfinite(v) for v in (*self.lower, *self.upper)):
-            raise ValueError("box bounds must be finite")
-        if any(a >= b for a, b in zip(self.lower, self.upper, strict=True)):
-            raise ValueError("box lower bounds must be below upper bounds")
+        validate_box_bounds(self.lower, self.upper)
 
     @override
     def select(self, grid: IGrid) -> CellSelection:
