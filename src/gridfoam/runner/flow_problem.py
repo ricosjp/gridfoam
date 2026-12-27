@@ -53,7 +53,7 @@ from gridfoam.meta.field_names import (
 from gridfoam.physics.flow.viscosity import kinematic_viscosity
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.post.forces.evaluator import ForceEvaluator, ForceResult
-from gridfoam.runner._advance import FlowAdvance
+from gridfoam.runner._advance import FlowAdvance, StepResult
 from gridfoam.runner._validation import CaseSource, read_config, validate_case
 from gridfoam.runner.fields import create_fields, initialize_flow
 from gridfoam.runner.mesh import CaseMesh
@@ -269,19 +269,8 @@ class FlowProblem:
             finite tensor of its cell shape on the grid device, or
             ``parameters`` are invalid for this case.
         """
-        if (steps is None) == (convergence is None):
-            raise ValueError("specify exactly one of steps or convergence")
-        if steps is not None and (type(steps) is not int or steps < 1):
-            raise ValueError("steps must be a positive integer")
-        if (
-            convergence is not None
-            and not self._config.simulator.fv_solution.steady
-        ):
-            raise ValueError(
-                "convergence stopping requires a steady algorithm (SIMPLE)"
-            )
-        if evaluate_forces and self._forces is None:
-            raise ValueError("evaluate_forces requires forceCoeff")
+        limit = self._iteration_limit(steps, convergence)
+        evaluator = self._force_evaluator(evaluate_forces)
         # Lazy geometry caches created by an evaluation must remain usable
         # in a later training call. Keep the caller's gradient policy.
         grad_enabled = torch.is_grad_enabled()
@@ -289,9 +278,9 @@ class FlowProblem:
             return self._solve(
                 (initial_velocity, initial_pressure),
                 parameters or FlowParameters(),
-                steps,
+                limit,
                 convergence,
-                evaluate_forces,
+                evaluator,
             )
 
     def solve_fixed_point(
@@ -346,8 +335,7 @@ class FlowProblem:
         AdjointConvergenceError
             The primal or adjoint iteration does not converge.
         """
-        if evaluate_forces and self._forces is None:
-            raise ValueError("evaluate_forces requires forceCoeff")
+        evaluator = self._force_evaluator(evaluate_forces)
         layout = parameters.layout()
         values = layout.pack(parameters)
         problem = self.as_fixed_point(
@@ -367,9 +355,8 @@ class FlowProblem:
             nu_eff = self._viscosity(flow.velocity, parameters.nu)
             report = result.diagnostics.forward
             forces = None
-            if evaluate_forces:
-                assert self._forces is not None
-                forces = self._forces.evaluate(
+            if evaluator is not None:
+                forces = evaluator.evaluate(
                     flow.pressure, flow.velocity, nu_eff, time=0.0
                 )
         return FlowResult(
@@ -457,11 +444,7 @@ class FlowProblem:
         """
         cell_field = self._case_field(field)
         allowed = self.fixed_value_patches(field)
-        shape = (self.grid.num_cells, *cell_field.component_shape)
-        if values.shape != shape:
-            raise ValueError(f"{field} cell values must have shape {shape}")
-        if values.device != self.grid.device:
-            raise ValueError(f"{field} cell values must be on the grid device")
+        self._check_cell_layout(f"{field} cell values", values, cell_field)
         if not values.is_floating_point():
             raise ValueError(f"{field} cell values must be floating")
         result: dict[PatchName, Tensor] = {}
@@ -493,13 +476,36 @@ class FlowProblem:
         with torch.no_grad():
             return create_fields(self.grid, conditions)[field_name(field)]
 
+    def _iteration_limit(
+        self, steps: int | None, convergence: IterationControl | None
+    ) -> int:
+        if (steps is None) == (convergence is None):
+            raise ValueError("specify exactly one of steps or convergence")
+        if steps is not None:
+            if type(steps) is not int or steps < 1:
+                raise ValueError("steps must be a positive integer")
+            return steps
+        assert convergence is not None
+        if not self._config.simulator.fv_solution.steady:
+            raise ValueError(
+                "convergence stopping requires a steady algorithm (SIMPLE)"
+            )
+        return convergence.max_iterations
+
+    def _force_evaluator(self, requested: bool) -> ForceEvaluator | None:
+        if not requested:
+            return None
+        if self._forces is None:
+            raise ValueError("evaluate_forces requires forceCoeff")
+        return self._forces
+
     def _solve(
         self,
         initial: tuple[Tensor | None, Tensor | None],
         parameters: FlowParameters,
-        steps: int | None,
+        limit: int,
         convergence: IterationControl | None,
-        evaluate_forces: bool,
+        evaluator: ForceEvaluator | None,
     ) -> FlowResult:
         velocity, pressure, phi, viscosity = self._initialize(
             initial, parameters
@@ -509,11 +515,12 @@ class FlowProblem:
             self._config.simulator.fv_solution,
         )
         flow = FlowAdvance(algorithm)
-        limit = steps if convergence is None else convergence.max_iterations
-        assert limit is not None
         sim = self._config.simulator
-        dt = None if sim.fv_solution.steady else sim.control.delta_t
-        step_time = StepTime.steady() if dt is None else StepTime.transient(dt)
+        step_time = (
+            StepTime.steady()
+            if sim.fv_solution.steady
+            else StepTime.transient(sim.control.delta_t)
+        )
         state = CaseState(
             {VELOCITY: velocity, PRESSURE: pressure},
             {PHI: phi},
@@ -521,46 +528,30 @@ class FlowProblem:
         )
         report = None
         records: SolveRecords = ()
+        previous = (
+            FlowState(velocity, pressure, phi).tensors()
+            if convergence is not None
+            else ()
+        )
         for iteration in range(1, limit + 1):
-            previous = (
-                FlowState(velocity, pressure, phi).tensors()
-                if convergence is not None
-                else ()
-            )
             with step_context(iteration):
                 result = flow.advance(state, step_time)
+            current = _checked_tensors(result, iteration)
             state, records = result.state, result.records
-            failed = [
-                record.name
-                for record in records
-                if not record.performance.converged
-            ]
-            if failed:
-                raise RuntimeError(
-                    f"linear solves did not converge at step {iteration}: "
-                    f"{failed}"
-                )
-            velocity, pressure, phi = (
-                state.fields[VELOCITY],
-                state.fields[PRESSURE],
-                state.fluxes[PHI],
-            )
-            # Packing is used only for diagnostics, never to restore a
-            # transient field: restoration would discard its old_time.
-            current = FlowState(velocity, pressure, phi).tensors()
-            if not all(torch.isfinite(value).all() for value in current):
-                raise FloatingPointError(f"nonfinite flow at step {iteration}")
             if convergence is not None:
                 report = convergence.check(previous, current, iteration)
                 if report.converged:
                     break
-        if report is not None and not report.converged:
-            raise FlowConvergenceError(report)
-        time = iteration * dt if dt is not None else 0.0
+                previous = current
+        else:
+            if report is not None:
+                raise FlowConvergenceError(report)
+        velocity, pressure = state.fields[VELOCITY], state.fields[PRESSURE]
+        phi = state.fluxes[PHI]
+        time = iteration * step_time.dt if step_time.dt is not None else 0.0
         forces = None
-        if evaluate_forces:
-            assert self._forces is not None
-            forces = self._forces.evaluate(
+        if evaluator is not None:
+            forces = evaluator.evaluate(
                 pressure, velocity, viscosity, time=time
             )
         return FlowResult(
@@ -598,14 +589,19 @@ class FlowProblem:
         viscosity = self._viscosity(fields[VELOCITY], parameters.nu)
         return fields[VELOCITY], fields[PRESSURE], phi, viscosity
 
-    def _initial_data(
+    def _check_cell_layout(
         self, label: str, data: Tensor, field: CellField
-    ) -> Tensor:
+    ) -> None:
         shape = (self.grid.num_cells, *field.component_shape)
         if data.shape != shape:
             raise ValueError(f"{label} must have shape {shape}")
         if data.device != self.grid.device:
             raise ValueError(f"{label} must be on the grid device")
+
+    def _initial_data(
+        self, label: str, data: Tensor, field: CellField
+    ) -> Tensor:
+        self._check_cell_layout(label, data, field)
         if not data.is_floating_point() or not torch.isfinite(data).all():
             raise ValueError(f"{label} requires finite floating values")
         return data.to(dtype=self.grid.dtype).clone()
@@ -696,6 +692,26 @@ class FlowProblem:
 
 
 @torch.inference_mode(False)
+def _checked_tensors(result: StepResult, iteration: int) -> TensorState:
+    """Pack diagnostics only. State restoration would discard old_time."""
+    failed = [
+        record.name
+        for record in result.records
+        if not record.performance.converged
+    ]
+    if failed:
+        raise RuntimeError(
+            f"linear solves did not converge at step {iteration}: {failed}"
+        )
+    state = result.state
+    current = FlowState(
+        state.fields[VELOCITY], state.fields[PRESSURE], state.fluxes[PHI]
+    ).tensors()
+    if not all(torch.isfinite(value).all() for value in current):
+        raise FloatingPointError(f"nonfinite flow at step {iteration}")
+    return current
+
+
 @torch.no_grad()
 def prepare_flow_problem(source: CaseSource) -> FlowProblem:
     """Prepare fixed-grid laminar flow once, keeping only its geometry.
@@ -745,14 +761,7 @@ def _validate_flow_case(
         raise NotImplementedError("flow problems require incompressible flow")
     if config.fluxel.motion is not MeshMotion.STATIC:
         raise NotImplementedError("flow problems require a fixed static grid")
-    properties = sim.flow_properties
-    if not isinstance(properties.turbulence, StokesTurbulence):
-        raise NotImplementedError("flow problems require laminar Stokes flow")
-    if not isinstance(properties.transport, NewtonianTransportConfig):
-        raise NotImplementedError("flow problems require Newtonian transport")
-    # The case schema requires Boussinesq transport for active radiation.
-    if properties.boussinesq is not None:
-        raise NotImplementedError("flow problems do not support heat/radiation")
+    _validate_flow_properties(sim)
     if sim.equations or sim.conditions.keys() - {VELOCITY, PRESSURE}:
         raise NotImplementedError("flow problems support only U and p")
     if sim.fv_solution.potential_flow is not None:
@@ -761,6 +770,17 @@ def _validate_flow_case(
         )
     if not sim.fv_solution.steady:
         _validate_transient_flow(sim, scheme)
+
+
+def _validate_flow_properties(sim: SimulatorConfig) -> None:
+    properties = sim.flow_properties
+    if not isinstance(properties.turbulence, StokesTurbulence):
+        raise NotImplementedError("flow problems require laminar Stokes flow")
+    if not isinstance(properties.transport, NewtonianTransportConfig):
+        raise NotImplementedError("flow problems require Newtonian transport")
+    # The case schema requires Boussinesq transport for active radiation.
+    if properties.boussinesq is not None:
+        raise NotImplementedError("flow problems do not support heat/radiation")
 
 
 def _validate_transient_flow(
