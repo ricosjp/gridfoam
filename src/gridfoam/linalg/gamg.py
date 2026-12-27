@@ -28,7 +28,7 @@ from gridfoam.linalg.interfaces import (
     ILinearSolver,
     IPreconditioner,
 )
-from gridfoam.linalg.krylov import PBiCgStabSolver, PcgSolver
+from gridfoam.linalg.krylov import pbicgstab, pcg, solve_scalar
 from gridfoam.linalg.ldu import LduSystem
 from gridfoam.linalg.performance import (
     ResidualMonitor,
@@ -364,26 +364,26 @@ def _solve_coarsest(
     system: LduSystem, source: Float[Tensor, " C"], controls: _VCycleControls
 ) -> Float[Tensor, " C"]:
     guess = torch.zeros_like(source)
+    if controls.symmetric:
+        solver, recurrence = SolverType.PCG, pcg
+        kind, preconditioner = PreconditionerType.DIC, DicPreconditioner(system)
+    else:
+        solver, recurrence = SolverType.PBICG_STAB, pbicgstab
+        kind, preconditioner = (
+            PreconditionerType.DILU,
+            DiluPreconditioner(system),
+        )
     config = KrylovSolverConfig(
-        solver=SolverType.PCG if controls.symmetric else SolverType.PBICG_STAB,
-        preconditioner=(
-            PreconditionerType.DIC
-            if controls.symmetric
-            else PreconditionerType.DILU
-        ),
+        solver=solver,
+        preconditioner=kind,
         tolerance=controls.tolerance,
         relTol=controls.rel_tol,
         normType=controls.norm_type,
         maxIter=_COARSEST_MAX_ITER,
     )
-    if controls.symmetric:
-        solution, _ = PcgSolver.solve_scalar(
-            config, system, guess, source, DicPreconditioner(system)
-        )
-    else:
-        solution, _ = PBiCgStabSolver.solve_scalar(
-            config, system, guess, source, DiluPreconditioner(system)
-        )
+    solution, _ = solve_scalar(
+        recurrence, config, system, guess, source, preconditioner
+    )
     return solution
 
 
