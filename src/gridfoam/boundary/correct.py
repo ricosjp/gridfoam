@@ -29,6 +29,7 @@ from gridfoam.boundary.conditions.interfaces import (
     LocalBoundaryCondition,
 )
 from gridfoam.core.fields.boundary import (
+    NO_CONDITIONS,
     BoundaryEvaluation,
     BoundaryField,
 )
@@ -36,6 +37,7 @@ from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.core.grid.patch_faces import PatchFaces
+from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import BoundaryKind
 from gridfoam.meta.field_names import FieldName
 from gridfoam.utils.broadcast import broadcast_to
@@ -43,6 +45,14 @@ from gridfoam.utils.dimensions import PhlowerDimensionTensor, dimLength, dimless
 
 # Local stand-ins for coupled condition types whose inputs are unavailable.
 type Substitutes = Mapping[type[BoundaryCondition], LocalBoundaryCondition]
+
+
+def _active_conditions(
+    field: CellField,
+) -> Mapping[PatchName, BoundaryCondition]:
+    if field.calculated or field.boundary is None:
+        return NO_CONDITIONS
+    return field.boundary.patches
 
 
 def evaluate_local_boundaries(
@@ -66,10 +76,8 @@ def evaluate_local_boundaries(
         Results for nonempty local conditions, or an empty dictionary
         for a calculated field or missing boundary data.
     """
-    if field.calculated or field.boundary is None:
-        return {}
     evaluated: dict[EvaluationKey, Evaluation] = {}
-    for name, condition in field.boundary.patches.items():
+    for name, condition in _active_conditions(field).items():
         if (
             not isinstance(condition, LocalBoundaryCondition)
             or not condition.evaluated
@@ -114,11 +122,9 @@ def evaluate_boundaries(
         A coupled condition needs an input that ``inputs`` lacks.
     """
     evaluated = evaluate_local_boundaries(field)
-    if field.calculated or field.boundary is None:
-        return evaluated
     inputs = BoundaryInputs() if inputs is None else inputs
     substitutes = {} if substitutes is None else substitutes
-    for name, condition in field.boundary.patches.items():
+    for name, condition in _active_conditions(field).items():
         if not isinstance(condition, CoupledBoundaryCondition):
             continue
         substitute = substitutes.get(type(condition))
@@ -204,8 +210,7 @@ def correct_boundary(
     """
     if field.calculated:
         return field
-    boundary = field.boundary
-    conditions = {} if boundary is None else boundary.patches
+    conditions = _active_conditions(field)
     if evaluations is None:
         evaluations = evaluate_local_boundaries(field)
 
@@ -242,20 +247,12 @@ def correct_boundary(
             )
             coefficients = coefficients.scatter(patch_side, a_v, b_v, a_g, b_g)
 
-            # Fully Dirichlet immersed faces may impose the cell value.
-            if patch_side.kind is not BoundaryKind.DOMAIN:
-                fraction, ref_value, _ = evaluation
-                full = (
-                    fraction.reshape(patch_side.num_faces, -1).amin(dim=1) == 1
-                )
-                selected = torch.nonzero(
-                    patch_side.near_boundary & full, as_tuple=True
-                )[0]
-                if selected.numel():
-                    fixed_faces.append((patch_side, selected))
-                    fixed_cells.append(patch_side.adj_cells[selected])
-                    fixed_distances.append(patch_side.mag_d[selected])
-                    fixed_values.append(ref_value[selected])
+            selected = _fixed_face_indices(patch_side, evaluation)
+            if selected is not None:
+                fixed_faces.append((patch_side, selected))
+                fixed_cells.append(patch_side.adj_cells[selected])
+                fixed_distances.append(patch_side.mag_d[selected])
+                fixed_values.append(evaluation[1][selected])
 
     cells, values = _nearest_fixed_cells(
         field, fixed_cells, fixed_distances, fixed_values
@@ -272,6 +269,18 @@ def correct_boundary(
         tuple(fixed_faces),
     )
     return replace(field, boundary=BoundaryField(conditions, evaluated))
+
+
+def _fixed_face_indices(
+    patch: PatchFaces, evaluation: Evaluation
+) -> Tensor | None:
+    """Only fully Dirichlet immersed faces can impose a cell value."""
+    if patch.kind is BoundaryKind.DOMAIN:
+        return None
+    fraction, _, _ = evaluation
+    full = fraction.reshape(patch.num_faces, -1).amin(dim=1) == 1
+    indices = torch.nonzero(patch.near_boundary & full, as_tuple=True)[0]
+    return indices if indices.numel() else None
 
 
 def _linear_coefficients(

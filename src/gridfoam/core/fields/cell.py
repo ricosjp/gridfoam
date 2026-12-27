@@ -75,10 +75,14 @@ class CellField:
     calculated: bool = False
     prev_iter: CellField | None = None
 
+    @property
+    def _label(self) -> str:
+        return self.name or "field"
+
     def __post_init__(self) -> None:
         if self.data.shape[0] != self.grid.num_cells:
             raise ValueError(
-                f"{self.name or 'field'}: expected {self.grid.num_cells} "
+                f"{self._label}: expected {self.grid.num_cells} "
                 + f"cells, got {tuple(self.data.shape)}"
             )
 
@@ -372,9 +376,8 @@ class CellField:
             return self
         previous = self.prev_iter
         if previous is None:
-            label = self.name or "field"
             raise ValueError(
-                f"{label} has no previous iteration; call store_prev_iter"
+                f"{self._label} has no previous iteration; call store_prev_iter"
             )
         data = previous.data + alpha * (self.data - previous.data)
         boundary = self._relaxed_boundary(previous, alpha)
@@ -389,7 +392,7 @@ class CellField:
         prev_boundary = previous.boundary
         if prev_boundary is None or prev_boundary.values is None:
             raise ValueError(
-                (self.name or "field") + " previous iteration has no boundary"
+                f"{self._label} previous iteration has no boundary"
             )
         psi = boundary.values.psi
         prev_psi = prev_boundary.values.psi
