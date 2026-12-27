@@ -212,6 +212,19 @@ class TestNumerics:
         assert constant.needs_rate is False
         assert function.value == pytest.approx(0.5)
 
+    def test_arrhenius_round_trip_keeps_base_and_factor(self) -> None:
+        config = ArrheniusTransportConfig.model_validate(
+            {
+                "type": "ArrheniusNewtonian",
+                "base": NewtonianCoeffs(nu=0.01),
+                "arrhenius": {"alpha": 0.25, "Talpha": 300.0},
+            }
+        )
+        assert (
+            ArrheniusTransportConfig.model_validate(config.model_dump())
+            == config
+        )
+
     def test_arrhenius_field_defaults_to_temperature(self) -> None:
         parsed = ArrheniusTransportConfig.model_validate(
             {

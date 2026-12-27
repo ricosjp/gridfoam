@@ -96,6 +96,14 @@ def small_like(values: Shaped[Tensor, "*"]) -> Shaped[Tensor, ""]:
     return values.new_tensor(floor)
 
 
+def _precision_constant(
+    values: Tensor, single: float, double: float
+) -> Shaped[Tensor, ""]:
+    return values.new_tensor(
+        double if values.dtype == torch.float64 else single
+    )
+
+
 def rootvsmall_like(values: Shaped[Tensor, "*"]) -> Shaped[Tensor, ""]:
     """OpenFOAM ``ROOTVSMALL`` on ``values`` dtype/device.
 
@@ -109,11 +117,9 @@ def rootvsmall_like(values: Shaped[Tensor, "*"]) -> Shaped[Tensor, ""]:
     Tensor
         Scalar ``ROOTVSMALL`` on that dtype and device.
     """
-    if values.dtype == torch.float64:
-        floor = sqrt(FLOAT64_VSMALL)
-    else:
-        floor = sqrt(FLOAT32_VSMALL)
-    return values.new_tensor(floor)
+    return _precision_constant(
+        values, sqrt(FLOAT32_VSMALL), sqrt(FLOAT64_VSMALL)
+    )
 
 
 def great_like(values: Shaped[Tensor, "*"]) -> Shaped[Tensor, ""]:
@@ -129,11 +135,7 @@ def great_like(values: Shaped[Tensor, "*"]) -> Shaped[Tensor, ""]:
     Tensor
         Scalar ``GREAT`` on that dtype and device.
     """
-    if values.dtype == torch.float64:
-        ceiling = FLOAT64_BIG
-    else:
-        ceiling = FLOAT32_BIG
-    return values.new_tensor(ceiling)
+    return _precision_constant(values, FLOAT32_BIG, FLOAT64_BIG)
 
 
 def vsmall_like(values: Shaped[Tensor, "*"]) -> Shaped[Tensor, ""]:
@@ -151,8 +153,4 @@ def vsmall_like(values: Shaped[Tensor, "*"]) -> Shaped[Tensor, ""]:
     Tensor
         Scalar ``VSMALL`` on that dtype and device.
     """
-    if values.dtype == torch.float64:
-        floor = FLOAT64_VSMALL
-    else:
-        floor = FLOAT32_VSMALL
-    return values.new_tensor(floor)
+    return _precision_constant(values, FLOAT32_VSMALL, FLOAT64_VSMALL)

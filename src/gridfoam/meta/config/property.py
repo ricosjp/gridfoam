@@ -74,6 +74,11 @@ class CrossPowerLawTransportConfig(CrossPowerLawCoeffs, frozen=True):
     type: Literal[TransportModelType.CROSS_POWER_LAW]
 
 
+def _check_viscosity_bounds(minimum: float, maximum: float) -> None:
+    if minimum > maximum:
+        raise ValueError("nuMin must be less than or equal to nuMax")
+
+
 class PowerLawTransportConfig(OpenFoamModel, frozen=True):
     """Power-law viscosity from ``powerLawCoeffs``.
 
@@ -90,8 +95,7 @@ class PowerLawTransportConfig(OpenFoamModel, frozen=True):
 
     @model_validator(mode="after")
     def _nu_min_not_above_nu_max(self) -> PowerLawTransportConfig:
-        if self.nu_min > self.nu_max:
-            raise ValueError("nuMin must be less than or equal to nuMax")
+        _check_viscosity_bounds(self.nu_min, self.nu_max)
         return self
 
 
@@ -122,8 +126,7 @@ class CassonCoeffs(OpenFoamModel, frozen=True):
 
     @model_validator(mode="after")
     def _nu_min_not_above_nu_max(self) -> CassonCoeffs:
-        if self.nu_min > self.nu_max:
-            raise ValueError("nuMin must be less than or equal to nuMax")
+        _check_viscosity_bounds(self.nu_min, self.nu_max)
         return self
 
 
