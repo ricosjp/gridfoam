@@ -282,10 +282,7 @@ def layer_nut(
     """
     scale = u_k / nu
     mean = mean_u_plus(lower * scale, upper * scale, kappa=kappa, E=E)
-    moving = mean > 0
-    safe_mean = torch.where(moving, mean, torch.ones_like(mean))
-    ratio = center * scale / safe_mean
-    return torch.where(moving, nu * (ratio - 1.0), torch.zeros_like(nu))
+    return _layer_diffusivity(nu, center * scale, mean, 1.0)
 
 
 def layer_alphat(
@@ -341,10 +338,17 @@ def layer_alphat(
     mean = mean_t_plus(
         lower * scale, upper * scale, pr=pr, prt=prt, kappa=kappa, E=E
     )
+    return _layer_diffusivity(nu, center * scale, mean, 1.0 / pr)
+
+
+def _layer_diffusivity(
+    nu: Tensor, y_plus: Tensor, mean: Tensor, molecular_ratio: float | Tensor
+) -> Tensor:
+    """Subtract the molecular share from the wall-law diffusivity."""
     moving = mean > 0
     safe_mean = torch.where(moving, mean, torch.ones_like(mean))
-    ratio = center * scale / safe_mean
-    return torch.where(moving, nu * (ratio - 1.0 / pr), torch.zeros_like(nu))
+    turbulent = nu * (y_plus / safe_mean - molecular_ratio)
+    return torch.where(moving, turbulent, torch.zeros_like(nu))
 
 
 def jayatilleke_p(prat: Tensor) -> Tensor:

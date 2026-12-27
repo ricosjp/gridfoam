@@ -61,6 +61,18 @@ class TestNumerics:
         expected = torch.tensor([0.25, 0.0, -0.5], dtype=torch.float64)
         torch.testing.assert_close(result, expected)
 
+    @pytest.mark.parametrize(
+        ("reciprocal", "negative_gradient"),
+        [(safe_positive_reciprocal, 0.0), (safe_reciprocal, -0.25)],
+    )
+    def test_masked_reciprocal_has_finite_gradient_at_zero(
+        self, reciprocal: Callable[[Tensor], Tensor], negative_gradient: float
+    ) -> None:
+        values = _signed().requires_grad_()
+        (gradient,) = torch.autograd.grad(reciprocal(values).sum(), values)
+        expected = values.new_tensor([-1.0 / 16, 0.0, negative_gradient])
+        torch.testing.assert_close(gradient, expected)
+
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     @pytest.mark.parametrize(
         ("floor", "references"),

@@ -5,7 +5,7 @@ from __future__ import annotations
 from math import sqrt
 
 import torch
-from jaxtyping import Float, Shaped
+from jaxtyping import Bool, Float, Shaped
 from torch import Tensor
 
 from gridfoam.utils.constants import (
@@ -52,9 +52,7 @@ def safe_positive_reciprocal(
     Tensor
         Reciprocal of positive entries, otherwise zero.
     """
-    active = values > 0
-    safe = torch.where(active, values, torch.ones_like(values))
-    return torch.where(active, 1.0 / safe, torch.zeros_like(values))
+    return _masked_reciprocal(values, values > 0)
 
 
 def safe_reciprocal(values: Float[Tensor, "*shape"]) -> Float[Tensor, "*shape"]:
@@ -70,7 +68,13 @@ def safe_reciprocal(values: Float[Tensor, "*shape"]) -> Float[Tensor, "*shape"]:
     Tensor
         Reciprocal, with zero entries left at zero.
     """
-    active = values != 0
+    return _masked_reciprocal(values, values != 0)
+
+
+def _masked_reciprocal(
+    values: Float[Tensor, "*shape"], active: Bool[Tensor, "*shape"]
+) -> Float[Tensor, "*shape"]:
+    """Mask before division so gradients stay finite at excluded zeros."""
     safe = torch.where(active, values, torch.ones_like(values))
     return torch.where(active, 1.0 / safe, torch.zeros_like(values))
 
