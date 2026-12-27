@@ -191,6 +191,30 @@ class TestErrorHandling:
                 memory=CrankNicolsonMemory().advance(field, 1.0),
             )
 
+    def test_backward_correction_requires_matching_older_flux(self) -> None:
+        velocity = uniform_velocity(make_grid(), (1.0, 0.0, 0.0))
+        phi = flux(velocity).store_old_time(0.1)
+        velocity = velocity.store_old_time(0.1).store_old_time(0.1, levels=2)
+        with pytest.raises(ValueError, match="synchronized U/phi"):
+            ddt_corr(velocity, phi, 0.1, DdtScheme.BACKWARD)
+        with pytest.raises(ValueError, match="synchronized U/phi"):
+            ddt_corr(
+                velocity,
+                phi.store_old_time(0.2, levels=2),
+                0.1,
+                DdtScheme.BACKWARD,
+            )
+
+    def test_local_correction_requires_cell_rates(self) -> None:
+        velocity = uniform_velocity(make_grid(), (1.0, 0.0, 0.0))
+        phi = flux(velocity).store_old_time(0.1)
+        with pytest.raises(
+            ValueError, match="localEuler ddtCorr needs r_delta_t"
+        ):
+            ddt_corr(
+                velocity.store_old_time(0.1), phi, 0.1, DdtScheme.LOCAL_EULER
+            )
+
     def test_ddt_corr_without_old_time_raises(self) -> None:
         grid = make_grid()
         phi = FaceField.zeros(
@@ -325,6 +349,43 @@ class TestNumerics:
         self, scheme: DdtScheme, levels: int
     ) -> None:
         assert old_time_levels(scheme) == levels
+
+    def test_backward_correction_uses_both_flux_mismatches(self) -> None:
+        velocity = uniform_velocity(make_grid(), (1.0, 1.0, 0.0))
+        base = flux(velocity)
+        phi = base.scale(1.5).store_old_time(0.1)
+        phi = phi.with_single(2 * base.single).store_old_time(0.1, levels=2)
+        velocity = velocity.store_old_time(0.1).store_old_time(0.1, levels=2)
+        result = ddt_corr(velocity, phi, 0.1, DdtScheme.BACKWARD)
+        # Coupling is 1/2. The two mismatches are base and base/2.
+        expected = 0.5 * (2 - 0.5 * 0.5) * base.single / 0.1
+        torch.testing.assert_close(result.single, expected)
+
+    def test_local_correction_interpolates_the_cell_rates(self) -> None:
+        grid = make_grid()
+        velocity = uniform_velocity(grid, (1.0, 1.0, 0.0))
+        base = flux(velocity)
+        phi = base.scale(2.0).store_old_time(0.1)
+        rate = 1 + grid.cell_centers[:, 0]
+        result = ddt_corr(
+            velocity.store_old_time(0.1),
+            phi,
+            0.1,
+            DdtScheme.LOCAL_EULER,
+            r_delta_t=rate,
+        )
+        face_rate = 1 + grid.face_centers[grid.internal.single_idx, 0]
+        torch.testing.assert_close(result.single, 0.5 * base.single * face_rate)
+        torch.testing.assert_close(
+            result.domain, torch.zeros_like(result.domain)
+        )
+
+    def test_steady_correction_needs_no_history(self) -> None:
+        velocity = uniform_velocity(make_grid(), (1.0, 0.0, 0.0))
+        result = ddt_corr(velocity, flux(velocity), 0.1, DdtScheme.STEADY_STATE)
+        torch.testing.assert_close(
+            result.pack(), torch.zeros_like(result.pack())
+        )
 
     def test_consistent_flux_has_zero_correction(self) -> None:
         correction = _correction(make_grid())

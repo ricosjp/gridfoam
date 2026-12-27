@@ -277,28 +277,13 @@ class TimeDerivative(IDdtOperator):
                 diagonal = volume * (a / dt)
                 source = broadcast_to(volume, history) * (history / dt)
             case DdtScheme.LOCAL_EULER:
-                if r_delta_t is None:
-                    raise ValueError("localEuler ddt needs r_delta_t")
-                rate = _cell_r_delta_t(field, r_delta_t)
+                rate = _cell_r_delta_t(field, r_delta_t, "ddt")
                 diagonal = volume * rate
                 source = broadcast_to(volume, old.data) * (
                     broadcast_to(rate, old.data) * old.data
                 )
             case DdtScheme.CRANK_NICOLSON:
-                if memory is None:
-                    raise ValueError(
-                        "CrankNicolson ddt requires the history of its unknown"
-                    )
-                scale = _off_center_scale(oc_coeff)
-                if memory.old is not old:
-                    raise ValueError(
-                        "CrankNicolson history was not advanced after "
-                        "store_old_time"
-                    )
-                derivative = memory.ddt0
-                assert derivative is not None
-                rate = (1.0 if memory.steps == 1 else 1.0 + oc_coeff) / dt
-                density = rate * old.data + scale * derivative
+                rate, density = _cn_source(old, dt, oc_coeff, memory)
                 diagonal = volume * rate
                 source = broadcast_to(volume, density) * density
             case _:
@@ -360,20 +345,10 @@ class TimeDerivative(IDdtOperator):
                     phi.dimension / dimTime
                 )
             case DdtScheme.LOCAL_EULER:
-                if r_delta_t is None:
-                    raise ValueError("localEuler ddtCorr needs r_delta_t")
-                rate = _face_r_delta_t(
-                    velocity, _cell_r_delta_t(velocity, r_delta_t)
-                )
-                history = rate * mismatch
+                rate = _cell_r_delta_t(velocity, r_delta_t, "ddtCorr")
+                history = _face_r_delta_t(velocity, rate) * mismatch
             case DdtScheme.CRANK_NICOLSON:
-                history = _cn_corr(
-                    velocity0,
-                    phi0,
-                    dt,
-                    oc_coeff,
-                    memory,
-                )
+                history = _cn_corr(velocity0, phi0, dt, oc_coeff, memory)
             case _:
                 assert_never(scheme)
         return coupling * history
@@ -507,6 +482,32 @@ def _off_center_scale(oc_coeff: float) -> float:
     return oc_coeff
 
 
+def _cn_rate(steps: int, dt: float, oc_coeff: float) -> float:
+    """Use Euler on the first step for both the matrix and flux correction."""
+    return (1.0 if steps == 1 else 1.0 + oc_coeff) / dt
+
+
+def _cn_source(
+    old: CellField,
+    dt: float,
+    oc_coeff: float,
+    memory: CrankNicolsonMemory | None,
+) -> tuple[float, Tensor]:
+    """Return the diagonal and history source per unit volume."""
+    if memory is None:
+        raise ValueError(
+            "CrankNicolson ddt requires the history of its unknown"
+        )
+    scale = _off_center_scale(oc_coeff)
+    if memory.old is not old:
+        raise ValueError(
+            "CrankNicolson history was not advanced after store_old_time"
+        )
+    assert memory.ddt0 is not None
+    rate = _cn_rate(memory.steps, dt, oc_coeff)
+    return rate, rate * old.data + scale * memory.ddt0
+
+
 def _cn_old_derivative(
     old: Float[Tensor, " C *s"],
     older: Float[Tensor, " C *s"] | None,
@@ -531,12 +532,18 @@ def _cn_old_derivative(
 
 
 def _cell_r_delta_t(
-    field: CellField, r_delta_t: Float[Tensor, " C"] | CellField
+    field: CellField,
+    r_delta_t: Float[Tensor, " C"] | CellField | None,
+    operator: str,
 ) -> Float[Tensor, " C"]:
     """Cell-local ``rDeltaT`` of ``localEuler``."""
+    if r_delta_t is None:
+        raise ValueError(f"localEuler {operator} needs r_delta_t")
     if isinstance(r_delta_t, CellField):
         assert_compatible(r_delta_t.dimension, dimless / dimTime, "rDeltaT")
-    rate = r_delta_t.data if isinstance(r_delta_t, CellField) else r_delta_t
+        rate = r_delta_t.data
+    else:
+        rate = r_delta_t
     if rate.shape != (field.grid.num_cells,):
         raise ValueError("localEuler rDeltaT must be one value per cell")
     return rate
@@ -657,7 +664,7 @@ def _cn_corr(
         and updated_phi is not None
         and updated_ub is not None
     )
-    r_dt = (1.0 if memory.steps == 1 else 1.0 + oc_coeff) / dt
+    r_dt = _cn_rate(memory.steps, dt, oc_coeff)
     cell = r_dt * velocity0.data + scale * updated_u
     phi_face = _cn_weighted_sum(phi0, updated_phi, r_dt, scale)
     boundary = _boundary_velocity(velocity0)
