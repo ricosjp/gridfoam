@@ -766,7 +766,7 @@ def _validate_flow_case(
 def _validate_transient_flow(
     sim: SimulatorConfig, scheme: IDiscretization
 ) -> None:
-    """A transient solve has a fixed time step and corrector count."""
+    """Require a fixed step and corrector count for transient solves."""
     if scheme.ddt_scheme(VELOCITY).scheme is not DdtScheme.EULER:
         raise NotImplementedError("transient flow problems require Euler ddt")
     if sim.control.adjust_time_step:

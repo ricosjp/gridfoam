@@ -100,7 +100,7 @@ class SimulatorConfig(OpenFoamModel, frozen=True):
                 )
 
     def _validate_steady_schedule(self) -> None:
-        """SIMPLE measures time and write intervals in whole iterations."""
+        """Check that SIMPLE counts time and writes in whole iterations."""
         control = self.control
         if control.delta_t != 1.0 or not control.end_time.is_integer():
             raise ValueError(

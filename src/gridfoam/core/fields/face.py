@@ -81,7 +81,6 @@ class FaceField:
         name : FieldName, optional
             Field label.
         """
-
         return cls.filled(grid, dimension, 0.0, component_shape, name=name)
 
     @classmethod

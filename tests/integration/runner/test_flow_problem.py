@@ -208,6 +208,40 @@ class TestNumerics:
 class TestErrorHandling:
     """Cases and calls outside the supported laminar, fixed-grid problem."""
 
+    def test_equation_only_case_is_rejected(self) -> None:
+        case = Path(__file__).parents[3] / "examples/extending/custom_equation"
+        with pytest.raises(NotImplementedError, match="incompressible flow"):
+            prepare_flow_problem(case / "case.yaml")
+
+    def test_non_newtonian_transport_is_rejected(self) -> None:
+        config = load_asset(
+            "laminar/simple.yaml",
+            transport={
+                "type": "BirdCarreau",
+                "nu0": 0.1,
+                "nuInf": 0.01,
+                "k": 1.0,
+                "n": 0.5,
+            },
+        )
+        with pytest.raises(NotImplementedError, match="Newtonian transport"):
+            prepare_flow_problem(config)
+
+    def test_extra_field_is_rejected(self, tmp_path: Path) -> None:
+        case = build_flow_case(tmp_path).model_dump(by_alias=True)
+        fields = case["simulator"]["conditions"]
+        fields["extra"] = fields["p"]
+        with pytest.raises(NotImplementedError, match="only U and p"):
+            prepare_flow_problem(GridfoamConfig.model_validate(case))
+
+    def test_potential_flow_is_rejected_before_solver_lookup(
+        self, tmp_path: Path
+    ) -> None:
+        case = build_flow_case(tmp_path).model_dump(by_alias=True)
+        case["simulator"]["fvSolution"]["potentialFlow"] = {}
+        with pytest.raises(NotImplementedError, match="potential-flow"):
+            prepare_flow_problem(GridfoamConfig.model_validate(case))
+
     @pytest.mark.parametrize(
         ("asset", "message"),
         [

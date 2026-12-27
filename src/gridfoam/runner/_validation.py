@@ -129,7 +129,7 @@ def _require_field(
     name: FieldName,
     requirement: FieldRequirement,
 ) -> None:
-    """A shape requires the field. A dimension also checks optional fields."""
+    """Require fields with a shape and check dimensions on optional fields."""
     condition = conditions.get(name)
     shape = requirement.shape
     if condition is None:
