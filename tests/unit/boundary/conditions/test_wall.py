@@ -30,6 +30,7 @@ from gridfoam.boundary.conditions.wall_law import (
     y_plus_laminar,
     y_plus_thermal,
 )
+from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.patch_faces import PatchFaces
@@ -369,6 +370,23 @@ class TestNumerics:
             nu=_uniform(grid, _NU),
         )
         assert not bool(value.any())
+
+    def test_spalding_converges_from_a_stored_boundary_value(
+        self, grid: AxisProjectedGrid
+    ) -> None:
+        law = NutUSpaldingWallFunctionBC(n_iterations=200, tolerance=1e-10)
+        cold = _uniform(grid, 0.0)
+        warm = correct_boundary(_with_conditions(_uniform(grid, 0.001), {}))
+        velocity = _uniform(grid, [5.0, 0.0, 0.0])
+        nu = _uniform(grid, _NU)
+        _, reference, _ = law.evaluate(
+            cold, _patch(grid), velocity=velocity, nu=nu
+        )
+        _, result, _ = law.evaluate(
+            warm, _patch(grid), velocity=velocity, nu=nu
+        )
+        assert bool((reference > 0).all())
+        torch.testing.assert_close(result, reference)
 
     @pytest.mark.parametrize(
         ("speed", "n_iterations"),

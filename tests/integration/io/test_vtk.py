@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 import pyvista as pv
 from tests.helpers.cases import build_flow_case
@@ -93,6 +94,27 @@ class TestNumerics:
         assert vtp.name in face_pvd.read_text(encoding="utf-8")
         assert cell_pvd.is_file()
         assert pv.read(vtp).n_cells > 0
+
+    def test_face_shrink_and_offset_preserve_quad_order(
+        self, tmp_path: Path
+    ) -> None:
+        output, _ = _write_step(build_flow_case(tmp_path), faces=True)
+        vtp = time_vtp_path(output, 1)
+        export_snapshots(output)
+        original = np.asarray(pv.read(vtp).points).reshape(-1, 4, 3)
+
+        export_snapshots(output, shrink=0.5, overwrite=True)
+        smaller = np.asarray(pv.read(vtp).points).reshape(-1, 4, 3)
+        edges = np.diff(original, axis=1)
+        np.testing.assert_allclose(
+            np.diff(smaller, axis=1), 0.5 * edges, atol=1e-12
+        )
+
+        export_snapshots(output, shrink=0.5, offset=0.01, overwrite=True)
+        shifted = np.asarray(pv.read(vtp).points).reshape(-1, 4, 3)
+        delta = shifted - smaller
+        np.testing.assert_allclose(np.diff(delta, axis=1), 0.0, atol=1e-12)
+        np.testing.assert_allclose(np.linalg.norm(delta, axis=2), 0.01)
 
 
 class TestErrorHandling:

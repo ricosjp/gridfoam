@@ -34,7 +34,12 @@ from gridfoam.meta.config import (
     PotentialFlowConfig,
 )
 from gridfoam.meta.enums import DomainBoundaryPatch as Patch
-from gridfoam.meta.field_names import PRESSURE, VELOCITY, VELOCITY_POTENTIAL
+from gridfoam.meta.field_names import (
+    PRESSURE,
+    UNNAMED,
+    VELOCITY,
+    VELOCITY_POTENTIAL,
+)
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
 from gridfoam.utils.dimensions import dimVelocityPotential
@@ -136,6 +141,28 @@ class TestNumerics:
         assert divergence.abs().max() < 1e-8
         assert float(result.continuity_error) < 1e-8
         assert float(result.velocity_error) < 1e-8
+
+    def test_unnamed_pressure_and_potential_receive_case_names(
+        self, case: Simulation
+    ) -> None:
+        velocity = case.fields[VELOCITY]
+        solver = case.solution.solver(PRESSURE)
+        config = PotentialFlowConfig()
+        pressure = case.fields[PRESSURE]
+        initial = potential_flow(
+            velocity, case.scheme, solver, config, pressure=pressure
+        )
+        result = potential_flow(
+            velocity,
+            case.scheme,
+            solver,
+            config,
+            pressure=pressure.with_name(UNNAMED),
+            potential=initial.potential.with_name(UNNAMED),
+        )
+        assert result.pressure.name == PRESSURE
+        assert result.potential.name == VELOCITY_POTENTIAL
+        torch.testing.assert_close(result.phi.single, initial.phi.single)
 
     def test_velocity_is_uniform_inflow(self, case: Simulation) -> None:
         """Slip walls leave the irrotational solution at ``U = (1, 0, 0)``.
