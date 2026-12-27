@@ -79,6 +79,17 @@ class FieldRequirement:
             Both requirements set a ``dimension`` or a ``shape`` and the
             two differ, so no field satisfies both.
         """
+        self._check_compatible(other)
+        return FieldRequirement(
+            self.dimension if other.dimension is None else other.dimension,
+            self.shape if other.shape is None else other.shape,
+            self.solved or other.solved,
+            self.transient or other.transient,
+            self.memory or other.memory,
+            self.reported or other.reported,
+        )
+
+    def _check_compatible(self, other: FieldRequirement) -> None:
         if (
             self.dimension is not None
             and other.dimension is not None
@@ -97,14 +108,6 @@ class FieldRequirement:
                 f"conflicting shape requirements: {self.shape} and "
                 f"{other.shape}"
             )
-        return FieldRequirement(
-            self.dimension if other.dimension is None else other.dimension,
-            self.shape if other.shape is None else other.shape,
-            self.solved or other.solved,
-            self.transient or other.transient,
-            self.memory or other.memory,
-            self.reported or other.reported,
-        )
 
 
 @dataclass(frozen=True)
