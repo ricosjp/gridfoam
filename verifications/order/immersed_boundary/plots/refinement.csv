@@ -1,0 +1,5 @@
+Mesh,Quantity,Order,Error at N = 128
+Uniform,L2 temperature,2.03,5.21e-05
+Uniform,Relative heat rate,2.01,0.000117
+Refined,L2 temperature,1.19,0.000253
+Refined,Relative heat rate,1.13,0.000755

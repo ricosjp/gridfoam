@@ -13,10 +13,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import matplotlib.pyplot as plt
 import torch
 from torch import Tensor
-from verifications._common import box_grid, save_figure
+from verifications._common import box_grid
+from verifications.analytical._profile import show_profile
 
 from gridfoam.boundary.conditions.basic import DirichletBC, EmptyBC
 from gridfoam.boundary.correct import correct_boundary
@@ -42,11 +42,7 @@ _PLOT = _HERE / "plots" / "profile.png"
 def main() -> None:
     """Solve the channel and write the straight profile."""
     y_coord, velocity = _solve()
-    error = float((velocity - y_coord).abs().max())
-    print(f"max |u - y| = {error:.3e}")
-    if error > 1e-8:
-        raise SystemExit("Couette profile left the straight line")
-    _plot(y_coord, velocity)
+    show_profile(_PLOT, y_coord, velocity, y_coord, quantity="u", limit=1e-08)
     print(_PLOT)
 
 
@@ -96,32 +92,6 @@ def _solve() -> tuple[Tensor, Tensor]:
         raise RuntimeError("Couette did not converge")
     order = torch.argsort(mesh.cell_centers[:, 1])
     return mesh.cell_centers[order, 1], values[order]
-
-
-def _plot(y_coord: Tensor, velocity: Tensor) -> None:
-    """Straight line with the cell values on top of it."""
-    y_line = torch.linspace(0.0, 1.0, 50)
-    figure, axis = plt.subplots(figsize=(6.0, 5.0))
-    axis.plot(
-        y_line.numpy(),
-        y_line.numpy(),
-        color="black",
-        linewidth=1.5,
-        label="u = y",
-    )
-    axis.plot(
-        velocity.numpy(),
-        y_coord.numpy(),
-        marker="o",
-        linestyle="none",
-        label="numerical",
-    )
-    axis.set_xlabel("u")
-    axis.set_ylabel("y")
-    axis.set_title("Plane Couette")
-    axis.legend(loc="best")
-    figure.tight_layout()
-    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

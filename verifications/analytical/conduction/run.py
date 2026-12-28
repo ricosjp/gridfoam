@@ -15,10 +15,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import matplotlib.pyplot as plt
-import torch
-from torch import Tensor
-from verifications._common import profile, save_figure
+from verifications._common import profile
+from verifications.analytical._profile import show_profile
 
 from gridfoam.meta.field_names import TEMPERATURE
 from gridfoam.runner import Runner, StepResult
@@ -32,16 +30,13 @@ def main() -> None:
     """Solve the slab and write the straight profile."""
     state = _run()
     y_coord, temperature = profile(state.fields[TEMPERATURE])
-    error = float((temperature - y_coord).abs().max())
-    speed = float(state.velocity.data.norm(dim=1).max())
-    print(
-        f"steps {state.index}, converged {state.converged}, "
-        f"max |T - y| = {error:.3e}, max |U| = {speed:.3e}"
+    if not float(state.velocity.data.norm(dim=1).max()) <= 1e-8:
+        raise SystemExit("nonzero velocity in a conduction problem")
+    print("Steps", state.index)
+    show_profile(
+        _PLOT, y_coord, temperature, y_coord, quantity="T", limit=1e-06
     )
-    _plot(y_coord, temperature)
     print(_PLOT)
-    if error > 1.0e-6 or speed > 1.0e-8:
-        raise SystemExit("conduction left the straight temperature")
 
 
 def _run() -> StepResult:
@@ -52,32 +47,6 @@ def _run() -> StepResult:
     if last is None:
         raise RuntimeError("conduction took no step")
     return last
-
-
-def _plot(y_coord: Tensor, temperature: Tensor) -> None:
-    """Straight line with the cell values on top of it."""
-    y_line = torch.linspace(0.0, 1.0, 50)
-    figure, axis = plt.subplots(figsize=(6.0, 5.0))
-    axis.plot(
-        y_line.numpy(),
-        y_line.numpy(),
-        color="black",
-        linewidth=1.5,
-        label="T = y",
-    )
-    axis.plot(
-        temperature.numpy(),
-        y_coord.numpy(),
-        marker="o",
-        linestyle="none",
-        label="numerical",
-    )
-    axis.set_xlabel("T")
-    axis.set_ylabel("y")
-    axis.set_title("Steady wall conduction")
-    axis.legend(loc="best")
-    figure.tight_layout()
-    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

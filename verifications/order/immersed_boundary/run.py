@@ -49,6 +49,7 @@ import torch
 from matplotlib.ticker import NullFormatter
 from torch import Tensor
 from verifications._common import box_grid, save_figure
+from verifications._report import write_table
 
 from gridfoam.boundary.conditions.basic import (
     DirichletBC,
@@ -204,8 +205,36 @@ def main() -> None:
 
     if failed:
         raise SystemExit("immersed boundary check failed: " + "; ".join(failed))
+    _refined_study(curved)
     _plot(plane, sweep, curved, neumann)
     print(_PLOT)
+
+
+def _refined_study(uniform: list[CurvedResult]) -> None:
+    """Compare orthogonal diffusion on curved cuts with and without AMR."""
+    cells = _BOX_CELLS[:4]
+    refined = [_curved(n, refined=True) for n in cells]
+    spacing = 2 / np.array(cells)
+    rows = []
+    figure, axes = plt.subplots(1, 2, figsize=(9, 4))
+    for label, results, marker in (
+        ("Uniform", uniform[: len(cells)], "o"),
+        ("Refined", refined, "s"),
+    ):
+        for axis, quantity, values in (
+            (axes[0], "L2 temperature", [r.l2 for r in results]),
+            (axes[1], "Relative heat rate", [abs(r.heat) for r in results]),
+        ):
+            order = _slope(spacing, values)
+            if not (order >= 0.9 and values[-1] < 1e-3):
+                raise SystemExit(f"{label} {quantity} no longer converges")
+            axis.loglog(spacing, values, marker=marker, label=label)
+            axis.set(xlabel="Root cell width", ylabel=quantity + " error")
+            axis.legend()
+            rows.append([label, quantity, f"{order:.2f}", f"{values[-1]:.3g}"])
+    path = _PLOT.with_name("refinement.png")
+    save_figure(figure, path)
+    write_table(path, ["Mesh", "Quantity", "Order", "Error at N = 128"], rows)
 
 
 def _check_curved(name: str, results: list[CurvedResult]) -> list[str]:
@@ -393,7 +422,9 @@ def _slab(name: str, bottom: float, top: float) -> str:
 # ---------------------------------------------------------------------------
 # Curved walls
 # ---------------------------------------------------------------------------
-def _curved(cells: int, *, neumann: bool = False) -> CurvedResult:
+def _curved(
+    cells: int, *, neumann: bool = False, refined: bool = False
+) -> CurvedResult:
     """Annulus between two immersed circles on ``cells`` x ``cells``.
 
     ``neumann`` holds the outer circle at the exact outward gradient
@@ -406,6 +437,10 @@ def _curved(cells: int, *, neumann: bool = False) -> CurvedResult:
         lower=(-1.0, -1.0, 0.0),
         empty=_ANNULUS_EMPTY,
         stl=stl,
+        target_level=int(refined),
+        refinement_regions=(
+            [((-0.5, -0.5, 0.0), (0.5, 0.5, _DEPTH), 1)] if refined else []
+        ),
     )
     zero, one = torch.zeros(()), torch.ones(())
     fixed: dict[PatchName, BoundaryCondition] = {
@@ -554,7 +589,8 @@ def _plot(
     neumann: list[CurvedResult],
 ) -> None:
     """Plane-wall errors, offset sweep, and the two curved-wall studies."""
-    figure, axes = plt.subplots(1, 4, figsize=(20.0, 4.5))
+    figure, panels = plt.subplots(2, 2, figsize=(10, 8.5))
+    axes = panels.ravel()
     sizes = np.array([1.0 / cells for cells in _CHANNEL_CELLS])
     axis = axes[0]
     for theta, results in plane.items():
@@ -576,10 +612,8 @@ def _plot(
     _guides(axis, sizes, 3e-2)
     axis.set_xlabel("cell size h / channel height")
     axis.set_ylabel("error")
-    axis.set_title("Plane walls: velocity (solid), wall shear (dashed)")
-    axis.legend(
-        fontsize="x-small", loc="lower right", title="wall offset theta"
-    )
+    axis.set_title("Plane wall · velocity (solid), shear (dashed)")
+    axis.legend(fontsize="small", loc="lower right", title="wall offset theta")
 
     axis = axes[1]
     thetas = np.asarray(_SWEEP)
@@ -613,8 +647,8 @@ def _plot(
 
     boxes = np.array([2.0 / cells for cells in _BOX_CELLS])
     for axis, results, title in (
-        (axes[2], curved, "Curved walls (annulus)"),
-        (axes[3], neumann, "Curved walls, Neumann outer circle"),
+        (axes[2], curved, "Outer circle · fixed value"),
+        (axes[3], neumann, "Outer circle · fixed gradient"),
     ):
         for values, label in (
             ([result.peak for result in results], "max |T|"),

@@ -17,10 +17,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import matplotlib.pyplot as plt
-import torch
-from torch import Tensor
-from verifications._common import profile, save_figure
+from verifications._common import profile
+from verifications.analytical._profile import show_profile
 
 from gridfoam.meta.field_names import TEMPERATURE
 from gridfoam.runner import Runner, StepResult
@@ -37,19 +35,15 @@ def main() -> None:
     """Solve the HTC slab and compare with ``T = Tw y``."""
     state = _run()
     y_coord, temperature = profile(state.fields[TEMPERATURE])
-    error = float((temperature - _WALL * y_coord).abs().max())
-    speed = float(state.velocity.data.norm(dim=1).max())
-    print(
-        f"steps {state.index}, converged {state.converged}, "
-        f"max |T - Tw y| = {error:.3e} (Tw = {_WALL:.4f}), "
-        f"max |U| = {speed:.3e}"
-    )
-    _plot(y_coord, temperature)
-    print(_PLOT)
+    if not float(state.velocity.data.norm(dim=1).max()) <= 1e-8:
+        raise SystemExit("nonzero velocity in a conduction problem")
     if not state.converged:
-        raise SystemExit("wall HTC did not reach the residual control")
-    if error > 1.0e-8 or speed > 1.0e-8:
-        raise SystemExit("wall HTC left the exact Robin profile")
+        raise SystemExit("wall_htc did not reach residual control")
+    print("Steps", state.index)
+    show_profile(
+        _PLOT, y_coord, temperature, _WALL * y_coord, quantity="T", limit=1e-08
+    )
+    print(_PLOT)
 
 
 def _run() -> StepResult:
@@ -60,34 +54,6 @@ def _run() -> StepResult:
     if last is None:
         raise RuntimeError("wall_htc took no step")
     return last
-
-
-def _plot(y_coord: Tensor, temperature: Tensor) -> None:
-    """Exact profile with the cell values on top of it."""
-    y_line = torch.linspace(0.0, 1.0, 50)
-    figure, axis = plt.subplots(figsize=(6.0, 5.0))
-    axis.plot(
-        (_WALL * y_line).numpy(),
-        y_line.numpy(),
-        color="black",
-        linewidth=1.5,
-        label=f"exact T = {_WALL:.3f} y",
-    )
-    axis.axvline(1.0, color="0.6", linestyle="--", label="ambient Ta = 1")
-    axis.plot(
-        temperature.numpy(),
-        y_coord.numpy(),
-        marker="o",
-        linestyle="none",
-        color="C0",
-        label="gridfoam",
-    )
-    axis.set_xlabel("T")
-    axis.set_ylabel("y")
-    axis.legend(frameon=False)
-    axis.set_xlim(-0.05, 1.05)
-    axis.set_ylim(0.0, 1.0)
-    save_figure(figure, _PLOT, bbox_inches="tight")
 
 
 if __name__ == "__main__":

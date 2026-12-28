@@ -9,12 +9,10 @@ iteration behind the velocity.
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import Path
 
-import matplotlib.pyplot as plt
 import torch
 from torch import Tensor
-from verifications._common import box_grid, save_figure
+from verifications._common import box_grid
 
 from gridfoam.boundary.conditions.basic import (
     DirichletBC,
@@ -138,47 +136,6 @@ def diagonal_pcg(tolerance: float, max_iter: int) -> KrylovSolverConfig:
         relTol=0.0,
         maxIter=max_iter,
     )
-
-
-def plot_channel(
-    y_coord: Tensor, velocity: Tensor, exact: Tensor, title: str, path: Path
-) -> None:
-    """Write the reference profile with the cell values on top.
-
-    Parameters
-    ----------
-    y_coord : Tensor
-        Cell heights.
-    velocity : Tensor
-        Computed speed.
-    exact : Tensor
-        Reference speed at the cell heights.
-    title : str
-        Plot title.
-    path : pathlib.Path
-        Destination PNG.
-    """
-    figure, axis = plt.subplots(figsize=(6.0, 5.0))
-    axis.plot(
-        exact.numpy(),
-        y_coord.numpy(),
-        color="black",
-        linewidth=1.5,
-        label="exact",
-    )
-    axis.plot(
-        velocity.numpy(),
-        y_coord.numpy(),
-        marker="o",
-        linestyle="none",
-        label="numerical",
-    )
-    axis.set_xlabel("u")
-    axis.set_ylabel("y")
-    axis.set_title(title)
-    axis.legend(loc="best")
-    figure.tight_layout()
-    save_figure(figure, path)
 
 
 def _viscosity(mesh: IGrid, speed: Tensor, model: TransportConfig) -> CellField:

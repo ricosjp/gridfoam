@@ -20,9 +20,9 @@ from verifications.analytical._generalized_newtonian import (
     GRADIENT,
     HALF,
     diagonal_pcg,
-    plot_channel,
     solve_channel,
 )
+from verifications.analytical._profile import show_profile
 
 from gridfoam.meta.config import HerschelBulkleyTransportConfig
 from gridfoam.meta.enums import LaplacianScheme, TransportModelType
@@ -42,11 +42,8 @@ def main() -> None:
     """Iterate the lagged viscosity and write the plug profile."""
     y_coord, velocity, steps = _solve()
     exact = _exact(y_coord)
-    error = float((velocity - exact).abs().max())
-    print(f"steps {steps}, max |u - Bingham| = {error:.3e}")
-    if error > 5e-2:
-        raise SystemExit("Bingham profile left the exact plug")
-    plot_channel(y_coord, velocity, exact, "Bingham Poiseuille", _PLOT)
+    print("Steps", steps)
+    show_profile(_PLOT, y_coord, velocity, exact, quantity="u", limit=0.05)
     print(_PLOT)
 
 

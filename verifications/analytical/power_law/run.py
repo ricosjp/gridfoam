@@ -23,9 +23,9 @@ from verifications.analytical._generalized_newtonian import (
     GRADIENT,
     HALF,
     diagonal_pcg,
-    plot_channel,
     solve_channel,
 )
+from verifications.analytical._profile import show_profile
 
 from gridfoam.meta.config import PowerLawTransportConfig
 from gridfoam.meta.enums import LaplacianScheme, TransportModelType
@@ -44,17 +44,8 @@ def main() -> None:
     """Iterate the lagged viscosity and write the profile."""
     y_coord, velocity, steps = _solve()
     exact = _exact(y_coord)
-    error = float((velocity - exact).abs().max())
-    print(f"steps {steps}, max |u - power law| = {error:.3e}")
-    if error > 2e-2:
-        raise SystemExit("power-law profile left the exact channel")
-    plot_channel(
-        y_coord,
-        velocity,
-        exact,
-        f"Power-law Poiseuille, n = {_EXPONENT}",
-        _PLOT,
-    )
+    print("Steps", steps)
+    show_profile(_PLOT, y_coord, velocity, exact, quantity="u", limit=0.02)
     print(_PLOT)
 
 

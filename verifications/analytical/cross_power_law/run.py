@@ -23,9 +23,9 @@ from verifications.analytical._generalized_newtonian import (
     GRADIENT,
     HALF,
     diagonal_pcg,
-    plot_channel,
     solve_channel,
 )
+from verifications.analytical._profile import show_profile
 
 from gridfoam.meta.config import CrossPowerLawTransportConfig
 from gridfoam.meta.enums import LaplacianScheme, TransportModelType
@@ -46,13 +46,9 @@ def main() -> None:
     """Iterate the lagged viscosity and write the profile."""
     y_coord, velocity, steps = _solve()
     exact = _exact(y_coord)
-    error = float((velocity - exact).abs().max())
-    print(f"steps {steps}, max |u - Cross| = {error:.3e}")
-    plot_channel(y_coord, velocity, exact, "Cross-power-law Poiseuille", _PLOT)
+    print("Steps", steps)
+    show_profile(_PLOT, y_coord, velocity, exact, quantity="u", limit=0.01)
     print(_PLOT)
-    # Observed 4e-3; constant nu or a sqrt(2) strain-rate error exceeds 0.08.
-    if error > 1e-2:
-        raise SystemExit("Cross profile left the integrated channel")
 
 
 def _exact(y_coord: Tensor) -> Tensor:

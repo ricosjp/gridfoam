@@ -14,10 +14,10 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-import matplotlib.pyplot as plt
 import torch
 from torch import Tensor
-from verifications._common import box_grid, save_figure
+from verifications._common import box_grid
+from verifications.analytical._profile import show_profile
 
 from gridfoam.boundary.conditions.basic import DirichletBC, EmptyBC
 from gridfoam.boundary.correct import correct_boundary
@@ -43,11 +43,9 @@ _PLOT = _HERE / "plots" / "centerline.png"
 def main() -> None:
     """Solve the Poisson problem and write the centerline."""
     x_coord, values, exact = _solve()
-    error = float((values - exact).abs().max())
-    print(f"max |psi - sin| = {error:.3e}")
-    if error > 1e-2:
-        raise SystemExit("Poisson centerline left the sine")
-    _plot(x_coord, values)
+    show_profile(
+        _PLOT, x_coord, values, exact, quantity="ψ", limit=0.01, horizontal=True
+    )
     print(_PLOT)
 
 
@@ -97,33 +95,6 @@ def _solve() -> tuple[Tensor, Tensor, Tensor]:
     row = torch.round(centers[:, 1] * _N - 0.5).to(torch.long) == _N // 2
     order = torch.argsort(centers[row, 0])
     return centers[row, 0][order], values[row][order], sine[row][order]
-
-
-def _plot(x_coord: Tensor, values: Tensor) -> None:
-    """Sine at ``y = 0.5`` with the cell values on top of it."""
-    x_line = torch.linspace(0.0, 1.0, 200)
-    exact = torch.sin(math.pi * x_line)
-    figure, axis = plt.subplots(figsize=(7.0, 4.5))
-    axis.plot(
-        x_line.numpy(),
-        exact.numpy(),
-        color="black",
-        linewidth=1.5,
-        label="sin(pi x) sin(pi y)",
-    )
-    axis.plot(
-        x_coord.numpy(),
-        values.numpy(),
-        marker="o",
-        linestyle="none",
-        label="numerical",
-    )
-    axis.set_xlabel("x")
-    axis.set_ylabel("psi")
-    axis.set_title("Poisson centerline, y = 0.5")
-    axis.legend(loc="best")
-    figure.tight_layout()
-    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":
