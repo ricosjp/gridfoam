@@ -118,12 +118,15 @@ perf-export: ## Copy a local summary into docs/benchmarks (RUN=<id>)
 	uv run python -m tests.profile.history "$$RUN"
 
 ## Experiments
-.PHONY: experiment-gf-vs-of experiment-re-vs-cd experiment-operator
+.PHONY: experiment-gf-vs-of experiment-re-vs-cd experiment-re-vs-cd-plot experiment-operator
 experiment-gf-vs-of: ## Compare gridfoam and OpenFOAM slices
 	GRIDFOAM_RUNTIME_TYPE_CHECKS=0 uv run python experiments/gf_vs_of/run.py
 
 experiment-re-vs-cd: ## Compare drag by shape and Reynolds number (EXPERIMENT_ARGS)
 	GRIDFOAM_RUNTIME_TYPE_CHECKS=0 uv run python -m experiments.re_vs_cd.run $(EXPERIMENT_ARGS)
+
+experiment-re-vs-cd-plot: ## Plot saved drag histories (EXPERIMENT_ARGS)
+	uv run python -m experiments.re_vs_cd.plot_drag $(EXPERIMENT_ARGS)
 
 experiment-operator: ## Run the operator experiments
 	$(call run_cases,experiments/operator,script)

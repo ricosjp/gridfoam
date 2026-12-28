@@ -1,29 +1,18 @@
-# ruff: noqa: E402
 from __future__ import annotations
 
 import argparse
 import csv
 import re
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-import yaml
 
-_REPO_ROOT = str(Path(__file__).resolve().parents[2])
-if _REPO_ROOT not in sys.path:
-    sys.path.insert(0, _REPO_ROOT)
+from .cases import diagnostic_root, parameters
+from .openfoam_diagnostics import ensure_openfoam_diagnostic_csvs
 
-from experiments.re_vs_cd.openfoam_diagnostics import (
-    ensure_openfoam_diagnostic_csvs,  # noqa: E402
-)
-from pydantic import BaseModel
-
-ROOT = Path(__file__).resolve().parent
-OUTPUTS_ROOT = ROOT / "outputs"
-PARAMETERS_PATH = ROOT / "data" / "parameters.yml"
+OUTPUTS_ROOT = diagnostic_root()
 DEFAULT_OUTPUT_DIR = OUTPUTS_ROOT / "diagnostic_plots"
 SOLVERS = ("gridfoam", "openfoam")
 FIELD_DISPLAY_NAMES = {
@@ -33,19 +22,6 @@ FIELD_DISPLAY_NAMES = {
 }
 
 RE_DIR_PATTERN = re.compile(r"^re_(?P<re>.+)$")
-
-
-class CaseConfig(BaseModel):
-    name: str
-    mesh_path: str
-    magU_ref: float
-    A_ref: float
-    L_ref: float
-
-
-class ExperimentParameters(BaseModel):
-    case: list[CaseConfig]
-    Re: list[float]
 
 
 @dataclass(frozen=True)
@@ -69,11 +45,6 @@ class SolverFieldSeries:
 class SolverInfoSeries:
     time: np.ndarray
     fields: tuple[SolverFieldSeries, ...]
-
-
-def _load_parameters(path: Path) -> ExperimentParameters:
-    with path.open() as f:
-        return ExperimentParameters.model_validate(yaml.safe_load(f))
 
 
 def _re_label(re_value: float) -> str:
@@ -691,8 +662,7 @@ def _parse_args(case_names: list[str]) -> argparse.Namespace:
 
 
 def main() -> None:
-    parameters = _load_parameters(PARAMETERS_PATH)
-    case_names = [case.name for case in parameters.case]
+    case_names: list[str] = [case.name for case in parameters().case]
     args = _parse_args(case_names)
     args.output_dir.mkdir(parents=True, exist_ok=True)
 

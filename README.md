@@ -110,7 +110,7 @@ Run the suites locally with `make verify` and `make validate`.
 | [`assets/`](assets/README.md) | Minimal starter YAML cases (laminar, heat transfer, RANS) to copy and adapt |
 | [`verifications/`](verifications/) | Checks against exact answers: analytical/manufactured solutions, orders of accuracy, conservation, and gradients |
 | [`validations/`](validations/) | Comparisons against experiments, empirical correlations, and published CFD benchmarks |
-| [`experiments/`](experiments/) | Numerical experiments (e.g., NACA 0012 at Re = 6 × 10⁶) and OpenFOAM comparisons |
+| [`experiments/`](experiments/) | Numerical experiments (e.g., NACA 0012 at Re = 6 × 10⁶) and [Re–Cd comparisons with OpenFOAM](experiments/re_vs_cd/README.md) |
 | [`tests/profile/`](tests/profile/README.md) | CPU and CUDA resolution benchmarks and time/memory profiling tools |
 
 ## Interactive Code Tours

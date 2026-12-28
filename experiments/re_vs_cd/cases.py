@@ -1,5 +1,6 @@
 """The shared physical problem and the two solver input formats."""
 
+import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +27,13 @@ _ENV = Environment(
     trim_blocks=True,
     lstrip_blocks=True,
 )
+
+
+def diagnostic_root() -> Path:
+    """The single study/mesh directory used by the optional field viewers."""
+    return Path(
+        os.environ.get("GRIDFOAM_DRAG_INPUT", OUTPUTS / "comparison/coarse")
+    )
 
 
 class Shape(BaseModel):

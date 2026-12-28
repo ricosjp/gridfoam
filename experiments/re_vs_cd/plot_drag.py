@@ -1,277 +1,294 @@
-from __future__ import annotations
+"""Report matched drag and the histories behind accepted or excluded points."""
 
 import argparse
 import csv
-import math
-import re
-from collections.abc import Callable
+import json
+from collections import defaultdict
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-import yaml
-from pydantic import BaseModel
+import numpy as np
+from matplotlib.ticker import NullFormatter
 
-ROOT = Path(__file__).resolve().parent
-OUTPUTS_ROOT = ROOT / "outputs"
-PARAMETERS_PATH = ROOT / "data" / "parameters.yml"
-DEFAULT_OUTPUT = OUTPUTS_ROOT / "re_vs_cd_comparison.png"
+from .cases import MESHES, OUTPUTS, STUDIES
+from .results import DURATION, RESIDUAL, reference
 
-RE_DIR_PATTERN = re.compile(r"^re_(?P<re>.+)$")
-
-
-class CaseConfig(BaseModel):
-    name: str
-    mesh_path: str
-    magU_ref: float
-    A_ref: float
-    L_ref: float
-
-
-class ExperimentParameters(BaseModel):
-    case: list[CaseConfig]
-    Re: list[float]
-
-
-def _load_parameters(path: Path) -> ExperimentParameters:
-    with path.open() as f:
-        return ExperimentParameters.model_validate(yaml.safe_load(f))
-
-
-def _parse_re_dir(name: str) -> float | None:
-    match = RE_DIR_PATTERN.match(name)
-    if match is None:
-        return None
-    return float(match.group("re"))
-
-
-def _read_gridfoam_rows(case_name: str) -> list[tuple[float, float]]:
-    case_dir = OUTPUTS_ROOT / case_name / "gridfoam"
-    if not case_dir.exists():
-        return []
-
-    rows: list[tuple[float, float]] = []
-    for re_dir in sorted(case_dir.iterdir()):
-        if not re_dir.is_dir():
-            continue
-        re_value = _parse_re_dir(re_dir.name)
-        if re_value is None:
-            continue
-
-        coeffs_path = re_dir / "coefficients.csv"
-        if not coeffs_path.exists():
-            continue
-
-        with coeffs_path.open(newline="") as f:
-            reader = csv.DictReader(f)
-            coeffs = list(reader)
-        if not coeffs:
-            continue
-
-        rows.append((re_value, float(coeffs[-1]["Cd"])))
-    return rows
-
-
-def _read_openfoam_numeric_rows(path: Path) -> list[list[float]]:
-    rows: list[list[float]] = []
-    with path.open() as f:
-        for line in f:
-            stripped = line.strip()
-            if not stripped or stripped.startswith("#"):
-                continue
-            try:
-                rows.append([float(item) for item in stripped.split()])
-            except ValueError:
-                continue
-    return rows
-
-
-def _read_openfoam_rows(case_name: str) -> list[tuple[float, float]]:
-    case_dir = OUTPUTS_ROOT / case_name / "openfoam"
-    if not case_dir.exists():
-        return []
-
-    rows: list[tuple[float, float]] = []
-    for re_dir in sorted(case_dir.iterdir()):
-        if not re_dir.is_dir():
-            continue
-        re_value = _parse_re_dir(re_dir.name)
-        if re_value is None:
-            continue
-
-        force_coeffs_dir = re_dir / "postProcessing" / "forceCoeffs1" / "0"
-        candidates = sorted(force_coeffs_dir.glob("**/coefficient.dat"))
-        if not candidates:
-            continue
-
-        coeffs = _read_openfoam_numeric_rows(candidates[-1])
-        if not coeffs:
-            continue
-
-        rows.append((re_value, coeffs[-1][1]))
-    return rows
-
-
-def _clift_cd(re: float) -> float:
-    # Clift et al. (1978).
-    w = math.log(re)
-    if re < 0.01:
-        return (24.0 / re) * (1.0 + (3.0 / 16.0) * re)
-    if re < 20.0:
-        return (24.0 / re) * (1.0 + 0.1315 * re ** (0.82 - 0.05 * w))
-    if re < 260.0:
-        return (24.0 / re) * (1.0 + 0.1935 * re**0.6305)
-
-    raise ValueError("Re is out of validity range.")
-
-
-def _sucker_brauwer_cd(re: float) -> float:
-    # Sucker-Brauwer (1975).
-    return (
-        6.8 / re**0.89
-        + 1.96 / re**0.5
-        + 1.18
-        - 0.0004 * re / (1 + 3.63e-7 * re * re)
-    )
-
-
-def _logspace(start: float, stop: float, count: int) -> list[float]:
-    if start <= 0.0 or stop <= 0.0:
-        raise ValueError("Log-space bounds must be positive.")
-    if count < 2:
-        return [start]
-
-    log_start = math.log10(start)
-    log_stop = math.log10(stop)
-    return [
-        10 ** (log_start + (log_stop - log_start) * i / (count - 1))
-        for i in range(count)
-    ]
-
-
-def _plot_rows(
-    ax: plt.Axes,
-    rows: list[tuple[float, float]],
-    *,
-    label: str,
-    marker: str,
-) -> None:
-    if not rows:
-        return
-
-    re_values, cd_values = zip(*sorted(rows), strict=True)
-    ax.loglog(re_values, cd_values, marker=marker, linewidth=1.5, label=label)
-
-
-def _plot_correlation(
-    ax: plt.Axes,
-    re_values: list[float],
-    *,
-    label: str,
-    cd_function: Callable[[float], float],
-) -> None:
-    if not re_values:
-        return
-
-    xs = _logspace(min(re_values), max(re_values), 160)
-    ys = [cd_function(re) for re in xs]
-    ax.loglog(xs, ys, linestyle="--", color="black", linewidth=1.2, label=label)
-
-
-CASE_METADATA: dict[str, dict[str, object]] = {
-    "sphere": {
-        "title": "Sphere",
-        "correlation_label": "Clift et al.",
-        "cd_function": _clift_cd,
-    },
-    "cylinder": {
-        "title": "Circular cylinder",
-        "correlation_label": "Sucker-Brauwer",
-        "cd_function": _sucker_brauwer_cd,
-    },
-    "cube": {
-        "title": "Cube",
-        "correlation_label": None,
-        "cd_function": None,
-    },
+STYLE = {
+    "gridfoam": ("gridfoam", "#007873", "o"),
+    "openfoam": ("OpenFOAM", "#be551f", "s"),
 }
+DELTA = {
+    "comparison": "vs OpenFOAM",
+    "validation": "vs correlation",
+    "grid": "vs D/32",
+}
+REFERENCES = {"sphere": "Clift et al.", "cylinder": "Sucker & Brauer"}
 
 
-def _plot_case(ax: plt.Axes, case_name: str) -> None:
-    metadata = CASE_METADATA.get(
-        case_name,
-        {"title": case_name, "correlation_label": None, "cd_function": None},
+def _load(folder: Path) -> list[dict]:
+    """Read only completed runs for this study, never legacy last-row values."""
+    rows = []
+    conditions = {}
+    for path in sorted(folder.glob("*/*/*/re_*/summary.json")):
+        row = json.loads(path.read_text())
+        ctx = row.pop("context")
+        level = ctx.pop("level")
+        relative = path.relative_to(folder).parts
+        if (
+            relative[:3] != (row["mesh"], row["shape"], row["solver"])
+            or level != MESHES[row["mesh"]]
+            or row["study"] != folder.name
+        ):
+            raise ValueError(f"Incompatible mesh or run label at {path}")
+        row["D_over_h"] = 2 ** (level + 1)
+        key = (row["shape"], row["re"])
+        signature = (row.pop("geometry"), ctx)
+        if conditions.setdefault(key, signature) != signature:
+            raise ValueError(f"Incompatible inputs for {key} at {path}")
+        row["path"] = path.parent / "history.csv"
+        rows.append(row)
+    if not rows:
+        raise FileNotFoundError(f"No completed runs in {folder}")
+    return sorted(
+        rows, key=lambda r: (r["shape"], r["re"], r["D_over_h"], r["solver"])
     )
-    title = str(metadata["title"])
-    correlation_label = metadata["correlation_label"]
-    cd_function = metadata["cd_function"]
 
-    gridfoam_rows = _read_gridfoam_rows(case_name)
-    openfoam_rows = _read_openfoam_rows(case_name)
-    _plot_rows(ax, gridfoam_rows, label="gridfoam", marker="o")
-    _plot_rows(ax, openfoam_rows, label="OpenFOAM", marker="s")
 
-    if correlation_label is not None and callable(cd_function):
-        all_re = [re for re, _ in gridfoam_rows + openfoam_rows]
-        _plot_correlation(
-            ax,
-            all_re,
-            label=str(correlation_label),
-            cd_function=cd_function,
+def _deltas(rows: list[dict], study: str) -> None:
+    lookup = {
+        (r["shape"], r["re"], r["mesh"], r["solver"]): r["cd"] for r in rows
+    }
+    for row in rows:
+        shape, re, solver = row["shape"], row["re"], row["solver"]
+        row["reference"] = None
+        baseline = None
+        if study == "validation":
+            row["reference"] = baseline = reference(shape, re)
+        elif study == "grid" and row["mesh"] != "fine":
+            baseline = lookup.get((shape, re, "fine", solver))
+        elif study == "comparison" and solver == "gridfoam":
+            baseline = lookup.get((shape, re, row["mesh"], "openfoam"))
+        row["delta_pct"] = None
+        if baseline and row["cd"] is not None:
+            row["delta_pct"] = 100 * (row["cd"] / baseline - 1)
+
+
+def _axes(title: str) -> tuple[plt.Figure, np.ndarray]:
+    fig, axes = plt.subplots(2, 2, figsize=(10, 6), layout="constrained")
+    fig.suptitle(title, weight="bold", size=14, color="#173649")
+    for ax in axes.flat:
+        ax.grid(True, alpha=0.2)
+        ax.spines[["right", "top"]].set_visible(False)
+    return fig, axes.ravel()
+
+
+def history_start(mode: str, end: float, field: str) -> float:
+    """Show periodic drag at the scale of the averaging window."""
+    if mode != "PIMPLE" or end < 2 * DURATION:
+        return 0
+    if field == "cd":
+        return end - DURATION
+    return 1.0 if field == "lift" else 0
+
+
+def _history(folder: Path, rows: list[dict]) -> None:
+    row = rows[0]
+    name, mesh, re = row["shape"], row["mesh"], row["re"]
+    transient = row["mode"] == "PIMPLE"
+    title = f"{name.title()}   /   Re {re:g}   /   {mesh}   /   {row['mode']}"
+    fig, axes = _axes(title)
+    end = 0.0
+    for r in rows:
+        label, color, _ = STYLE[r["solver"]]
+        data = np.genfromtxt(r["path"], delimiter=",", names=True, ndmin=1)
+        end = float(data["t"][-1])
+        for ax, field in zip(axes, ("cd", "lift", "u", "p"), strict=True):
+            keep = data["t"] >= history_start(r["mode"], end, field)
+            ax.plot(
+                data["t"][keep],
+                data[field][keep],
+                label=f"{label} · {r['status']}",
+                color=color,
+            )
+    axes[0].legend(frameon=False, fontsize=9)
+    for ax, ylabel in zip(
+        axes,
+        (
+            "Drag coefficient",
+            "Lift coefficient",
+            "Initial U residual",
+            "Initial p residual",
+        ),
+        strict=True,
+    ):
+        ax.set(
+            xlabel="tU/D" if transient else "SIMPLE iteration", ylabel=ylabel
         )
-
-    ax.set_title(title)
-    ax.set_xlabel("Re")
-    ax.set_ylabel("Cd")
-    ax.grid(True, which="both", linestyle=":", linewidth=0.6)
-    ax.legend()
-
-
-def plot(output: Path, cases: list[str]) -> None:
-    n_cases = len(cases)
-    fig, axes = plt.subplots(
-        1,
-        n_cases,
-        figsize=(4.3 * n_cases, 4),
-        constrained_layout=True,
-        squeeze=False,
-    )
-
-    for ax, case_name in zip(axes[0], cases, strict=True):
-        _plot_case(ax, case_name)
-
-    fig.suptitle("Low-Reynolds Drag Comparison")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(output, dpi=200)
+    for ax in axes[2:]:
+        ax.set_yscale("log")
+        if not transient:
+            ax.axhline(RESIDUAL, color="#707784", ls="--", lw=1)
+    _window(axes, transient, end)
+    fig.savefig(folder / f"{name}_{mesh}_re_{re:g}.png", dpi=145)
     plt.close(fig)
 
 
-def main() -> None:
-    parameters = _load_parameters(PARAMETERS_PATH)
-    case_names = [case.name for case in parameters.case]
+def _window(axes: np.ndarray, transient: bool, end: float) -> None:
+    if transient and end >= 2 * DURATION:
+        axes[0].set_title("Final drag window", fontsize=10)
+        axes[1].set_title("Lift after tU/D = 1", fontsize=10)
+        axes[1].axvspan(end - DURATION, end, color="#087a76", alpha=0.09)
 
-    parser = argparse.ArgumentParser(
-        description=(
-            "Plot low-Reynolds drag comparisons from "
-            "experiments/re_vs_cd outputs."
+
+def _panel(folder: Path, rows: list[dict], study: str, stem: str) -> None:
+    row = rows[0]
+    grid = study == "grid"
+    xkey = "D_over_h" if grid else "re"
+    by = f"Re {row['re']:g}" if grid else row["mesh"]
+    available = [r for r in rows if r["cd"] is not None]
+    title = f"{row['shape'].title()}   /   {study.title()}   /   {by}"
+    title += f"     ·     {len(available)} of {len(rows)} accepted"
+    fig, axes = _axes(title)
+    _series(axes, rows, xkey)
+    axes[1].axhline(0, color="#707784", lw=1, ls="--")
+    axes[0].legend(frameon=False, fontsize=9)
+    _scales(axes, rows, study, xkey, available)
+    fig.savefig(folder / f"{stem}.png", dpi=145)
+    plt.close(fig)
+
+
+def _series(axes: np.ndarray, rows: list[dict], xkey: str) -> None:
+    row = rows[0]
+    groups = defaultdict(list)
+    for r in rows:
+        groups[r["solver"], r["mode"]].append(r)
+    for (solver, mode), series in groups.items():
+        label, color, marker = STYLE[solver]
+        if mode == "PIMPLE":
+            label += " (mean)"
+        for ax, key in zip(
+            axes, ("cd", "delta_pct", "pressure", "viscous"), strict=True
+        ):
+            ax.plot(
+                [r[xkey] for r in series],
+                [r[key] for r in series],
+                label=label,
+                marker=marker,
+                markerfacecolor="white" if mode == "PIMPLE" else color,
+                color=color,
+                lw=1.4,
+            )
+    if row["reference"] is not None:
+        shape = row["shape"]
+        xs = np.geomspace(rows[0]["re"], rows[-1]["re"], 180)
+        axes[0].plot(
+            xs,
+            [reference(shape, x) for x in xs],
+            "k--",
+            label=REFERENCES[shape],
+            marker="_" if xs[0] == xs[-1] else None,
         )
-    )
-    parser.add_argument(
-        "--cases",
-        choices=case_names,
-        nargs="+",
-        default=case_names,
-        help="Cases to plot.",
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=DEFAULT_OUTPUT,
-        help=f"Output image path. Default: {DEFAULT_OUTPUT}",
-    )
-    args = parser.parse_args()
 
-    plot(args.output, args.cases)
-    print(f"Wrote {args.output}")
+
+def _scales(
+    axes: np.ndarray,
+    rows: list[dict],
+    study: str,
+    xkey: str,
+    available: list[dict],
+) -> None:
+    grid = study == "grid"
+    unique = sorted({r[xkey] for r in rows})
+    has_difference = any(r["delta_pct"] is not None for r in rows)
+    for ax, ylabel in zip(
+        axes,
+        (
+            "Drag coefficient",
+            f"Difference {DELTA[study]} (%)",
+            "Pressure contribution",
+            "Viscous contribution",
+        ),
+        strict=True,
+    ):
+        ax.set(
+            xlabel="D/h at surface (target)" if grid else "Re", ylabel=ylabel
+        )
+        _ticks(ax, unique, grid)
+    if not available:
+        for ax in axes:
+            _notice(ax, "No accepted results")
+    elif not has_difference:
+        _notice(axes[1], "No matching baseline")
+    if not grid and available and unique[-1] / unique[0] > 10:
+        axes[0].set_yscale("log")
+    _component_limits(axes, available)
+
+
+def _ticks(ax: plt.Axes, unique: list[float], grid: bool) -> None:
+    if grid:
+        ax.set_xscale("log", base=2)
+        ax.set_xlim(7, 36)
+        ax.set_xticks([8, 16, 32], ["8", "16", "32"])
+    elif len(unique) > 1:
+        ax.set_xscale("log")
+        ax.set_xlim(unique[0] * 0.9, unique[-1] * 1.1)
+        if len(unique) <= 10:
+            ax.set_xticks(unique, [f"{x:g}" for x in unique])
+            ax.xaxis.set_minor_formatter(NullFormatter())
+    else:
+        ax.set_xticks(unique)
+
+
+def _notice(ax: plt.Axes, message: str) -> None:
+    ax.text(
+        0.5, 0.75, message, transform=ax.transAxes, ha="center", color="#73563d"
+    )
+
+
+def _component_limits(axes: np.ndarray, available: list[dict]) -> None:
+    # A common scale keeps small pressure differences in proportion.
+    if available:
+        top = max(axes[2].get_ylim()[1], axes[3].get_ylim()[1])
+        bottom = min(0, axes[2].get_ylim()[0], axes[3].get_ylim()[0])
+        for ax in axes[2:]:
+            ax.set_ylim(bottom, top)
+
+
+def report(root: Path, study: str) -> Path:
+    """Rebuild the same table and plots without launching a solver."""
+    folder = root / study
+    rows = _load(folder)
+    _deltas(rows, study)
+    output = folder / "report.csv"
+    with output.open("w", newline="") as stream:
+        writer = csv.DictWriter(
+            stream, [k for k in rows[0] if k != "path"], extrasaction="ignore"
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+    histories = defaultdict(list)
+    panels = defaultdict(list)
+    for row in rows:
+        name, mesh, re = row["shape"], row["mesh"], row["re"]
+        histories[name, mesh, re].append(row)
+        if study == "grid":
+            stem = f"{name}_re_{re:g}"
+        else:
+            stem = name if mesh == "coarse" else f"{name}_{mesh}"
+        panels[stem].append(row)
+    for pair in histories.values():
+        _history(folder, pair)
+    for stem, series in panels.items():
+        _panel(folder, series, study, stem)
+    return output
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--study", choices=STUDIES, default="comparison")
+    parser.add_argument("--output", type=Path, default=OUTPUTS)
+    args = parser.parse_args()
+    print(report(args.output, args.study))
 
 
 if __name__ == "__main__":

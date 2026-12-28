@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,15 +8,11 @@ from typing import Literal
 
 import numpy as np
 import pyvista as pv
-import yaml
-from pydantic import BaseModel
 
-ROOT = Path(__file__).resolve().parent
-OUTPUTS_ROOT = ROOT / "outputs"
-PARAMETERS_PATH = ROOT / "data" / "parameters.yml"
+from .cases import diagnostic_root, parameters
+
+OUTPUTS_ROOT = diagnostic_root()
 DEFAULT_OUTPUT_DIR = OUTPUTS_ROOT / "slice_plots"
-
-VTU_STEP_PATTERN = re.compile(r"(\d+)$")
 
 SourceName = Literal["gridfoam", "openfoam", "openfoam_fine"]
 
@@ -26,29 +21,11 @@ SOURCE_LABELS: dict[SourceName, str] = {
     "openfoam": "OpenFOAM",
     "openfoam_fine": "OpenFOAM fine",
 }
-SOURCE_DIRS: dict[SourceName, str] = {
-    "gridfoam": "gridfoam",
-    "openfoam": "openfoam",
-    "openfoam_fine": "openfoam_fine",
-}
 COMPARE_PRESETS: dict[str, tuple[SourceName, SourceName]] = {
     "gridfoam-openfoam": ("gridfoam", "openfoam"),
     "gridfoam-openfoam_fine": ("gridfoam", "openfoam_fine"),
     "openfoam-openfoam_fine": ("openfoam", "openfoam_fine"),
 }
-
-
-class CaseConfig(BaseModel):
-    name: str
-    mesh_path: str
-    magU_ref: float
-    A_ref: float
-    L_ref: float
-
-
-class ExperimentParameters(BaseModel):
-    case: list[CaseConfig]
-    Re: list[float]
 
 
 @dataclass(frozen=True)
@@ -75,11 +52,6 @@ SLICE_PLANES = {
 }
 
 
-def _load_parameters(path: Path) -> ExperimentParameters:
-    with path.open() as f:
-        return ExperimentParameters.model_validate(yaml.safe_load(f))
-
-
 def _re_label(re_value: float) -> str:
     return f"{re_value:g}"
 
@@ -87,30 +59,20 @@ def _re_label(re_value: float) -> str:
 def _source_output_dir(
     source: SourceName, case_name: str, re_value: float
 ) -> Path:
-    return (
-        OUTPUTS_ROOT
-        / case_name
-        / SOURCE_DIRS[source]
-        / (f"re_{_re_label(re_value)}")
-    )
+    base = OUTPUTS_ROOT
+    if source == "openfoam_fine":
+        base = base.parent / "fine"
+        source = "openfoam"
+    return base / case_name / source / f"re_{_re_label(re_value)}"
 
 
-def _parse_vtu_step(path: Path) -> int | None:
-    match = VTU_STEP_PATTERN.search(path.stem)
-    if match is None:
-        return None
-    return int(match.group(1))
-
-
-def _gridfoam_samples(output_dir: Path, case_name: str) -> dict[int, Path]:
+def _gridfoam_samples(output_dir: Path, case_name: str) -> dict[float, Path]:
     """Use the current PVD series, excluding files left by an older run."""
     collection = output_dir / f"{case_name}_cells.pvd"
-    samples: dict[int, Path] = {}
+    samples: dict[float, Path] = {}
     for entry in ET.parse(collection).findall(".//DataSet"):
         path = output_dir / entry.attrib["file"]
-        step = _parse_vtu_step(path)
-        if step is not None:
-            samples[step] = path
+        samples[float(entry.attrib["timestep"])] = path
     return samples
 
 
@@ -137,12 +99,21 @@ def _largest_dataset(mesh: pv.DataObject) -> pv.DataSet:
     return max(datasets, key=lambda item: item.n_cells)
 
 
-def _find_final_openfoam_time(case_dir: Path) -> int:
-    time_dirs = [
-        int(path.name)
-        for path in case_dir.iterdir()
-        if path.is_dir() and path.name.isdigit()
-    ]
+def _openfoam_times(case_dir: Path) -> list[float]:
+    times = []
+    for path in case_dir.iterdir():
+        if path.is_dir():
+            try:
+                time = float(path.name)
+            except ValueError:
+                continue
+            if time > 0:
+                times.append(time)
+    return sorted(times)
+
+
+def _find_final_openfoam_time(case_dir: Path) -> float:
+    time_dirs = _openfoam_times(case_dir)
     if not time_dirs:
         raise FileNotFoundError(
             f"OpenFOAM time directories were not found under {case_dir}"
@@ -150,7 +121,7 @@ def _find_final_openfoam_time(case_dir: Path) -> int:
     return max(time_dirs)
 
 
-def _read_openfoam_mesh(case_dir: Path, time: int | None) -> pv.DataSet:
+def _read_openfoam_mesh(case_dir: Path, time: float | None) -> pv.DataSet:
     if not case_dir.exists():
         raise FileNotFoundError(f"OpenFOAM case was not found: {case_dir}")
 
@@ -170,7 +141,7 @@ def _read_openfoam_mesh(case_dir: Path, time: int | None) -> pv.DataSet:
 
 
 def _read_gridfoam_mesh(
-    case_name: str, re_value: float, time: int | None
+    case_name: str, re_value: float, time: float | None
 ) -> pv.DataSet:
     output_dir = _source_output_dir("gridfoam", case_name, re_value)
     if time is None:
@@ -186,7 +157,7 @@ def _read_source_mesh(
     source: SourceName,
     case_name: str,
     re_value: float,
-    time: int | None,
+    time: float | None,
 ) -> pv.DataSet:
     if source == "gridfoam":
         return _read_gridfoam_mesh(case_name, re_value, time)
@@ -197,19 +168,14 @@ def _read_source_mesh(
 
 def _list_source_times(
     source: SourceName, case_name: str, re_value: float
-) -> list[int]:
+) -> list[float]:
     output_dir = _source_output_dir(source, case_name, re_value)
     if source == "gridfoam":
         return sorted(_gridfoam_samples(output_dir, case_name))
 
     if not output_dir.exists():
         raise FileNotFoundError(f"OpenFOAM case was not found: {output_dir}")
-    times = [
-        int(path.name)
-        for path in output_dir.iterdir()
-        if path.is_dir() and path.name.isdigit() and int(path.name) > 0
-    ]
-    return sorted(set(times))
+    return _openfoam_times(output_dir)
 
 
 def _average_fields(
@@ -249,7 +215,7 @@ def _read_averaged_source_mesh(
     source: SourceName,
     case_name: str,
     re_value: float,
-    times: list[int],
+    times: list[float],
 ) -> pv.DataSet:
     if not times:
         raise ValueError(f"No times available to average for source={source!r}")
@@ -263,9 +229,9 @@ def _select_average_times(
     source: SourceName,
     case_name: str,
     re_value: float,
-    average_from: int,
-    average_to: int,
-) -> list[int]:
+    average_from: float,
+    average_to: float,
+) -> list[float]:
     available = _list_source_times(source, case_name, re_value)
     selected = [t for t in available if average_from <= t <= average_to]
     if not selected:
@@ -281,9 +247,9 @@ def _load_comparison_meshes(
     case_name: str,
     *,
     re_value: float,
-    time: int | None,
-    average_from: int | None,
-    average_to: int | None,
+    time: float | None,
+    average_from: float | None,
+    average_to: float | None,
     left_source: SourceName,
     right_source: SourceName,
 ) -> tuple[pv.DataSet, pv.DataSet, str]:
@@ -715,9 +681,9 @@ def _plot_case(
     case_name: str,
     *,
     re_value: float,
-    time: int | None,
-    average_from: int | None,
-    average_to: int | None,
+    time: float | None,
+    average_from: float | None,
+    average_to: float | None,
     plane: SlicePlane,
     left_source: SourceName,
     right_source: SourceName,
@@ -830,13 +796,13 @@ def _parse_args(case_names: list[str]) -> argparse.Namespace:
     )
     parser.add_argument(
         "--time",
-        type=int,
+        type=float,
         default=None,
-        help="Output time/step. Default: final available step.",
+        help="Physical time or SIMPLE iteration. Default: final step.",
     )
     parser.add_argument(
         "--average-from",
-        type=int,
+        type=float,
         default=None,
         help=(
             "Start iteration/time for field averaging (inclusive). "
@@ -845,7 +811,7 @@ def _parse_args(case_names: list[str]) -> argparse.Namespace:
     )
     parser.add_argument(
         "--average-to",
-        type=int,
+        type=float,
         default=None,
         help=(
             "End iteration/time for field averaging (inclusive). "
@@ -896,8 +862,7 @@ def _parse_args(case_names: list[str]) -> argparse.Namespace:
 
 
 def main() -> None:
-    parameters = _load_parameters(PARAMETERS_PATH)
-    case_names = [case.name for case in parameters.case]
+    case_names: list[str] = [case.name for case in parameters().case]
     args = _parse_args(case_names)
     plane = SLICE_PLANES[args.plane]
     left_source, right_source = COMPARE_PRESETS[args.compare]
