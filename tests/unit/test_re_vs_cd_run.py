@@ -1,10 +1,14 @@
 """Run selection and OpenFOAM observations without requiring an installation."""
 
+import shutil
 from pathlib import Path
 
 import pytest
 from experiments.re_vs_cd import run
-from experiments.re_vs_cd.openfoam_diagnostics import read_samples
+from experiments.re_vs_cd.openfoam_diagnostics import (
+    ensure_openfoam_diagnostic_csvs,
+    read_samples,
+)
 
 
 @pytest.mark.parametrize(
@@ -77,3 +81,37 @@ def test_output_refuses_to_replace_an_existing_case(tmp_path: Path):
     target.mkdir(parents=True)
     with pytest.raises(FileExistsError):
         run.execute(trial, solver, tmp_path, "cpu")
+
+
+def test_planning_does_not_create_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    monkeypatch.setattr(
+        "sys.argv",
+        ["run", "--study", "grid", "--dry-run", "--output", str(tmp_path)],
+    )
+    run.main()
+    text = capsys.readouterr().out
+    assert "cylinder/gridfoam/re_100  PIMPLE" in text
+    assert "sphere/gridfoam/re_100  SIMPLE" in text
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("solver", ["gridfoam", "openfoam"])
+@pytest.mark.parametrize("re", [20, 100])
+def test_short_solver_run(tmp_path: Path, solver: str, re: int):
+    """Both paths must produce forces but neither can claim a result yet."""
+    trial = run.Trial(
+        run.parameters().by_name("cylinder"), re, "comparison", "coarse", 2
+    )
+    if solver == "openfoam" and not shutil.which("blockMesh"):
+        pytest.skip("OpenFOAM unavailable")
+    assert run.execute(trial, solver, tmp_path, "cpu").status == "short history"
+    output = trial.directory(tmp_path, solver)
+    assert (output / "summary.json").is_file()
+    assert len((output / "history.csv").read_text().splitlines()) == 3
+    if solver == "openfoam":
+        assert ensure_openfoam_diagnostic_csvs(output)

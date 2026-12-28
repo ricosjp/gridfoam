@@ -126,42 +126,46 @@ def parse_simplefoam_log(path: Path) -> list[_TimeStep]:
             if current is None:
                 continue
 
-            if match := _FORCE.match(line):
-                name, total, pressure, viscous = match.groups()
-                if name == "Cd":
-                    current.drag = (
-                        float(total),
-                        float(pressure),
-                        float(viscous),
-                    )
-                else:
-                    current.lift = float(total)
-                continue
-
-            solve_match = SOLVE_PATTERN.match(line)
-            if solve_match is not None:
-                csv_key = _normalize_field_name(solve_match.group("field"))
-                if csv_key is None:
-                    continue
-                record = _SolveRecord(
-                    solver=solve_match.group("solver").lower(),
-                    initial=float(solve_match.group("initial")),
-                    final=float(solve_match.group("final")),
-                    iters=int(solve_match.group("iters")),
-                )
-                current.solves.setdefault(csv_key, []).append(record)
-                continue
-
-            continuity_match = CONTINUITY_PATTERN.match(line)
-            if continuity_match is not None:
-                current.local = float(continuity_match.group("local"))
-                current.global_ = float(continuity_match.group("global"))
-                current.cumulative = float(continuity_match.group("cumulative"))
+            _read_line(current, line)
 
     if current is not None:
         steps.append(current)
 
     return [step for step in steps if step.solves or step.local is not None]
+
+
+def _read_line(current: _TimeStep, line: str) -> None:
+    if match := _FORCE.match(line):
+        name, total, pressure, viscous = match.groups()
+        if name == "Cd":
+            current.drag = (
+                float(total),
+                float(pressure),
+                float(viscous),
+            )
+        else:
+            current.lift = float(total)
+        return
+
+    solve_match = SOLVE_PATTERN.match(line)
+    if solve_match is not None:
+        csv_key = _normalize_field_name(solve_match.group("field"))
+        if csv_key is None:
+            return
+        record = _SolveRecord(
+            solver=solve_match.group("solver").lower(),
+            initial=float(solve_match.group("initial")),
+            final=float(solve_match.group("final")),
+            iters=int(solve_match.group("iters")),
+        )
+        current.solves.setdefault(csv_key, []).append(record)
+        return
+
+    continuity_match = CONTINUITY_PATTERN.match(line)
+    if continuity_match is not None:
+        current.local = float(continuity_match.group("local"))
+        current.global_ = float(continuity_match.group("global"))
+        current.cumulative = float(continuity_match.group("cumulative"))
 
 
 def _solver_log(run_dir: Path) -> Path:
@@ -205,63 +209,55 @@ def write_diagnostic_csvs(
     if not steps:
         raise ValueError(f"No diagnostic rows parsed from {log_path}")
 
-    continuity_written: Path | None = None
-    solver_written: Path | None = None
+    return (
+        _write_continuity(continuity_path, steps, overwrite),
+        _write_solves(solver_path, steps, overwrite),
+    )
 
-    continuity_rows = [
-        step
-        for step in steps
-        if step.local is not None
-        and step.global_ is not None
-        and step.cumulative is not None
+
+def _write_continuity(
+    path: Path, steps: list[_TimeStep], overwrite: bool
+) -> Path | None:
+    rows = [
+        (s.time, s.local, s.global_, s.cumulative)
+        for s in steps
+        if s.local is not None
     ]
-    if continuity_rows and (overwrite or not continuity_path.exists()):
-        with continuity_path.open("w", newline="") as f:
-            writer = csv.writer(f)
-            writer.writerow(["time", "local", "global", "cumulative"])
-            for step in continuity_rows:
-                writer.writerow(
-                    [step.time, step.local, step.global_, step.cumulative]
-                )
-        continuity_written = continuity_path
+    if not rows or (path.exists() and not overwrite):
+        return None
+    with path.open("w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["time", "local", "global", "cumulative"])
+        writer.writerows(rows)
+    return path
 
-    solver_rows = [step for step in steps if step.solves]
-    if solver_rows and (overwrite or not solver_path.exists()):
-        header = ["time"]
-        for name in SOLVER_FIELDS:
-            header.extend(
-                [
-                    f"{name}_solver",
-                    f"{name}_initial",
-                    f"{name}_final",
-                    f"{name}_iters",
-                    f"{name}_converged",
-                ]
-            )
-        with solver_path.open("w", newline="") as f:
-            writer = csv.writer(f)
-            writer.writerow(header)
-            for step in solver_rows:
-                row: list[object] = [step.time]
-                for name in SOLVER_FIELDS:
-                    records = step.solves.get(name)
-                    if not records:
-                        row.extend(["", "", "", "", ""])
-                        continue
-                    agg = _aggregate_solves(records)
-                    row.extend(
-                        [
-                            agg.solver,
-                            agg.initial,
-                            agg.final,
-                            agg.iters,
-                            1,
-                        ]
-                    )
-                writer.writerow(row)
-        solver_written = solver_path
 
-    return continuity_written, solver_written
+def _write_solves(
+    path: Path, steps: list[_TimeStep], overwrite: bool
+) -> Path | None:
+    rows = [s for s in steps if s.solves]
+    if not rows or (path.exists() and not overwrite):
+        return None
+    columns = ("solver", "initial", "final", "iters", "converged")
+    header = [f"{n}_{c}" for n in SOLVER_FIELDS for c in columns]
+    with path.open("w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["time", *header])
+        for step in rows:
+            writer.writerow(_solver_row(step))
+    return path
+
+
+def _solver_row(step: _TimeStep) -> list[object]:
+    row: list[object] = [step.time]
+    for name in SOLVER_FIELDS:
+        records = step.solves.get(name)
+        if not records:
+            row.extend([""] * 5)
+            continue
+        agg = _aggregate_solves(records)
+        row.extend([agg.solver, agg.initial, agg.final, agg.iters, 1])
+    return row
 
 
 def ensure_openfoam_diagnostic_csvs(

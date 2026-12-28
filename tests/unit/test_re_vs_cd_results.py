@@ -66,3 +66,58 @@ def test_reference_domains():
     assert reference("sphere", 300) is None
     assert reference("cylinder", 10) == pytest.approx(2.672, abs=1e-3)
     assert reference("cube", 10) is None
+
+
+def test_gaps_cannot_pass_as_a_complete_window():
+    with pytest.raises(ValueError, match="Empty"):
+        assess([])
+    with pytest.raises(ValueError, match="spacing"):
+        assess(steady(30) + steady(103)[32:])
+
+
+def test_reference_edges():
+    assert reference("sphere", 0.001) == pytest.approx(24004.5)
+    assert reference("sphere", 260) == pytest.approx(
+        24 / 260 * (1 + 0.1935 * 260**0.6305)
+    )
+    assert reference("cylinder", 100) == pytest.approx(1.44899658)
+
+
+def test_steady_tolerance_includes_both_window_edges():
+    last = Sample(103, 1000, 500, 500, 0, 1e-8, 1e-8)
+    h = [replace(last, t=i) for i in range(1, 104)]
+    h[0] = replace(h[0], cd=1200, pressure=700, u=1)
+    h[2] = replace(h[2], cd=1001, pressure=501)
+    assert assess(h).accepted
+    h[2] = replace(h[2], cd=1001.1, pressure=501.1)
+    assert not assess(h).accepted
+    assert not assess(
+        [replace(r, cd=0, pressure=0, viscous=0) for r in h]
+    ).accepted
+    assert assess(steady(1)).status == "short history"
+    with pytest.raises(ValueError, match="increasing"):
+        assess(h[:1] * 2)
+
+
+def test_five_periods_are_enough():
+    assert assess(shedding(7), transient=True).cycles == 5
+    assert assess(shedding(7), transient=True).accepted
+
+
+@pytest.mark.parametrize(
+    "re,expected", [(0.01, 2404.56181), (5, 7.0330294), (20, 2.7351882)]
+)
+def test_sphere_branch_limits(re: float, expected: float):
+    assert reference("sphere", re) == pytest.approx(expected)
+
+
+def test_stability_scales_with_the_final_positive_drag():
+    h = [Sample(i, 0.5, 0.2, 0.3, 0.0, 0.0, 0.0) for i in range(1, 104)]
+    assert assess(h[:2]).status == "short history"
+    assert assess(h).accepted
+    # A startup spike is outside the window and must not set the scale.
+    h[0] = replace(h[0], cd=1000.0, pressure=999.7)
+    h[1] = replace(h[1], cd=-1.0, pressure=-1.3)
+    assert assess(h).accepted
+    h[2] = replace(h[2], cd=0.501, pressure=0.201)
+    assert not assess(h).accepted

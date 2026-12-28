@@ -63,25 +63,34 @@ def reference(shape: str, re: float) -> float | None:
 
 def assess(history: list[Sample], *, transient: bool = False) -> Result:
     """Check stability before reporting steady or periodic drag."""
-    if not history:
-        raise ValueError("Empty force history")
-    values = np.array([astuple(sample) for sample in history], dtype=float)
+    values = _validated(history)
     t, cd, pressure, viscous, lift, u, p = values.T
-    if not np.isfinite(values).all() or np.any(np.diff(t) <= 0):
-        raise ValueError("Expected finite samples at increasing times")
-    if not np.allclose(cd, pressure + viscous, atol=1e-8, rtol=2e-6):
-        raise ValueError("Pressure and viscous contributions do not sum to Cd")
     if transient:
         return _periodic(t, values[:, 1:4], lift)
     if len(history) <= WINDOW:
         return Result("short history")
     if max(u[-1], p[-1]) > RESIDUAL:
         return Result("high residual")
-    if cd[-1] <= 0 or np.ptp(cd[-WINDOW - 1 :]) > CD_SPREAD * cd[-1]:
+    final = history[-1]
+    spread = np.ptp(cd[-(WINDOW + 1) :])
+    if final.cd <= 0 or spread > CD_SPREAD * final.cd:
         return Result("drifting Cd")
-    return Result(
-        "converged", float(cd[-1]), float(pressure[-1]), float(viscous[-1])
-    )
+    return Result("converged", final.cd, final.pressure, final.viscous)
+
+
+def _validated(history: list[Sample]) -> np.ndarray:
+    if not history:
+        raise ValueError("Empty force history")
+    values = np.array([astuple(sample) for sample in history], dtype=float)
+    t, cd, pressure, viscous, lift, u, p = values.T
+    if not np.isfinite(values).all() or np.any(np.diff(t) <= 0):
+        raise ValueError("Expected finite samples at increasing times")
+    intervals = np.diff(t)
+    if intervals.size and not np.allclose(intervals, intervals[0], rtol=1e-4):
+        raise ValueError("Irregular sample spacing")
+    if not np.allclose(cd, pressure + viscous, atol=1e-8, rtol=2e-6):
+        raise ValueError("Pressure and viscous contributions do not sum to Cd")
+    return values
 
 
 def _crossings(t: np.ndarray, lift: np.ndarray) -> np.ndarray:
