@@ -96,6 +96,18 @@ def refined_grid() -> AxisProjectedGrid:
     )
 
 
+def write_plate(tmp_path: Path) -> Path:
+    """STL plate normal to ``x`` through the full thickness."""
+    path = tmp_path / "plate.stl"
+    pv.Plane(
+        center=(0.53, 0.5, 0.05),
+        direction=(1, 0, 0),
+        i_size=0.3,
+        j_size=0.4,
+    ).triangulate().save(path)
+    return path
+
+
 def write_immersed_plane(path: Path, n: int, theta: float) -> Path:
     """Write the plane used by the cut channel and return its STL path."""
     path.mkdir(parents=True, exist_ok=True)

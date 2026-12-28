@@ -10,9 +10,8 @@ from typing import BinaryIO
 import fluxel
 import numpy as np
 import pytest
-import pyvista as pv
 import torch
-from tests.helpers.grids import make_grid
+from tests.helpers.grids import make_grid, write_plate
 from torch import Tensor
 
 from gridfoam.core.fields import CellField, FaceField
@@ -63,18 +62,6 @@ def _fluxel_mesh(
         target_level,
         list(refinement_regions),
     )
-
-
-def _plate(tmp_path: Path) -> Path:
-    """STL plate normal to ``x`` through the full thickness."""
-    path = tmp_path / "plate.stl"
-    pv.Plane(
-        center=(0.53, 0.5, 0.05),
-        direction=(1, 0, 0),
-        i_size=0.3,
-        j_size=0.4,
-    ).triangulate().save(path)
-    return path
 
 
 def _collapsed_mesh_arrays(
@@ -375,7 +362,7 @@ class TestNumerics:
         self, tmp_path: Path
     ) -> None:
         grid, arrays = _collapsed_mesh_arrays(
-            tmp_path, mesh_path=_plate(tmp_path)
+            tmp_path, mesh_path=write_plate(tmp_path)
         )
         assert int(grid.is_immersed.sum()) > 0
         np.testing.assert_array_equal(

@@ -14,7 +14,7 @@ import pytest
 import pyvista as pv
 import torch
 from tests.helpers.devices import assert_matches_cuda
-from tests.helpers.grids import make_grid
+from tests.helpers.grids import make_grid, write_plate
 from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import EmptyBC, ZeroGradientBC
@@ -42,18 +42,6 @@ def _refined(
         target_level=1,
         refinement_regions=_CENTRAL_BOX,
     )
-
-
-def _plate(tmp_path: Path) -> Path:
-    """STL plate normal to ``x`` through the full thickness."""
-    path = tmp_path / "plate.stl"
-    pv.Plane(
-        center=(0.53, 0.5, 0.05),
-        direction=(1, 0, 0),
-        i_size=0.3,
-        j_size=0.4,
-    ).triangulate().save(path)
-    return path
 
 
 def _linear_gradient(grid: AxisProjectedGrid) -> Tensor:
@@ -190,7 +178,7 @@ class TestNumerics:
         )
 
     def test_extruded_surface_keeps_its_cut_faces(self, tmp_path: Path) -> None:
-        path = _plate(tmp_path)
+        path = write_plate(tmp_path)
         original = make_grid(
             (8, 8, 1),
             empty=(),
