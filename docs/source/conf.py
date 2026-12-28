@@ -18,6 +18,7 @@ os.environ.setdefault("GRIDFOAM_RUNTIME_TYPE_CHECKS", "0")
 # Repository root (conf.py lives in docs/source/).
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 DOCS_SOURCE_DIR = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(DOCS_SOURCE_DIR))
 sys.path.insert(0, str(DOCS_SOURCE_DIR / "_ext"))
 sys.path.insert(0, str(REPO_ROOT / "src"))
@@ -50,6 +51,7 @@ extensions = [
     "sphinxcontrib.mermaid",
     # Validation plots regenerated during the build (custom extension in _ext/).
     "validation_plots",
+    "performance",
 ]
 
 templates_path = ["_templates"]

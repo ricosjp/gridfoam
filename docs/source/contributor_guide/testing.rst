@@ -118,6 +118,10 @@ changes must preserve the default implicit adjoint. Test
 Measure performance separately
 ------------------------------
 
+Run performance measurements locally. See :doc:`../performance/index`
+for recorded runs and :doc:`../performance/methodology` to export a
+summary for the shared documentation.
+
 ``make perf-all`` runs ``perf-benchmark``, ``perf-time`` and ``perf-memory``.
 Each command measures CPU and CUDA sequentially and saves separate results.
 Set ``PERF_DEVICES=cpu`` or ``PERF_DEVICES=cuda`` to select one device.

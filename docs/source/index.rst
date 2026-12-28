@@ -23,6 +23,7 @@ simulation results for sensitivity analysis and optimization.
    examples/index
    verifications/index
    validations/index
+   performance/index
    api_reference/index
    contributor_guide/index
    release_notes/index
