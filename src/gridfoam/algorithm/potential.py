@@ -172,10 +172,16 @@ class PotentialFlowSolver:
         )
         if not phi_field.name:
             phi_field = phi_field.with_name(VELOCITY_POTENTIAL)
+        tolerance = config.absolute_flux_tolerance
         regions = PressureRegions.from_field(
-            phi_field, absolute_flux_tolerance=config.absolute_flux_tolerance
+            phi_field, phi=phi, absolute_flux_tolerance=tolerance
         )
-        phi, _closed = adjust_phi(phi, flow, regions)
+        adjusted, _closed = adjust_phi(phi, flow, regions)
+        if adjusted is not phi:
+            phi = adjusted
+            regions = PressureRegions.from_field(
+                phi_field, phi=phi, absolute_flux_tolerance=tolerance
+            )
         # laplacian(Phi) = div(phi). The last pass does phi -= flux(Phi).
         solved = solve_poisson(
             phi_field,
@@ -189,6 +195,7 @@ class PotentialFlowSolver:
                 "Phi",
             ),
             source_flux=phi,
+            boundary_inputs=BoundaryInputs(phi=phi, velocity=flow),
             phi=phi,
         )
         if solved.phi is None:
@@ -415,7 +422,7 @@ def _euler_pressure(
         rhs=-divergence,
         # The Euler equation uses acceleration flux, not volume per time.
         reference=PressureRegions.from_field(
-            pressure, absolute_flux_tolerance=0.0
+            pressure, phi=phi, absolute_flux_tolerance=0.0
         ).reference(config.p_ref_cell, config.p_ref_value, "p"),
         source_flux=flux(carrier),
         boundary_inputs=BoundaryInputs(phi=phi, velocity=velocity),

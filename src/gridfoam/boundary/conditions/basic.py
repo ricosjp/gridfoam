@@ -150,6 +150,7 @@ class CalculatedBC(LocalBoundaryCondition):
     """
 
     type: ClassVar[BoundaryConditionType] = BoundaryConditionType.CALCULATED
+    fixes_value: ClassVar[bool] = True
     implicit: ClassVar[bool] = False
 
     value: Tensor

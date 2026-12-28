@@ -103,7 +103,7 @@ class _FluxBalance:
                 raise ValueError(
                     f"velocity has no boundary condition for patch {name}"
                 )
-            fixes = boundary.patches[name].fixes_value
+            can_adjust = boundary.patches[name].adjustable_outflow
             for patch in blocks:
                 face_flux = phi.on_patch(patch)
                 region = labels[patch.adj_cells]
@@ -117,13 +117,13 @@ class _FluxBalance:
                     0, region, torch.where(inflow, -face_flux, zeros)
                 )
                 outflow = torch.where(inflow, zeros, face_flux)
-                if fixes:
-                    fixed_out = fixed_out.index_add(0, region, outflow)
-                else:
+                if can_adjust:
                     adjustable_out = adjustable_out.index_add(
                         0, region, outflow
                     )
                     adjustable.append(patch)
+                else:
+                    fixed_out = fixed_out.index_add(0, region, outflow)
 
         return cls(mass_in, fixed_out, adjustable_out, total, tuple(adjustable))
 

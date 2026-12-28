@@ -26,6 +26,10 @@ from gridfoam.boundary.conditions.basic import (
     EmptyBC,
     ZeroGradientBC,
 )
+from gridfoam.boundary.conditions.flow import (
+    InletOutletBC,
+    PressureInletOutletVelocityBC,
+)
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
 from gridfoam.fv.discretization import FvDiscretization
@@ -168,6 +172,32 @@ class TestNumerics:
         )
         assert result.performances[0].converged
         assert gauss_div(velocity.grid, result.phi).abs().max() < 1e-10
+
+    def test_explicit_mixed_potential_and_euler_pressure(
+        self, case: Simulation
+    ) -> None:
+        velocity = case.fields[VELOCITY]
+        pressure = case.fields[PRESSURE]
+        patches = exact_patches(pressure, None)
+        patches[Patch.X_MINUS] = InletOutletBC(torch.tensor(3.0))
+        potential = CellField.zeros(
+            velocity.grid, dimVelocityPotential, boundary_conditions=patches
+        )
+        result = potential_flow(
+            velocity,
+            EULER_SCHEMES,
+            TIGHT_PCG,
+            PotentialFlowConfig(),
+            pressure=pressure.with_boundary_conditions(patches),
+            potential=potential,
+            write_pressure=True,
+        )
+        # Internal flux starts at zero. A slope of -1 restores unit speed
+        # while the inlet flux is unchanged and fixes the first row at 3.
+        x = velocity.grid.cell_centers[:, 0]
+        torch.testing.assert_close(result.potential.data, 3.0 - (x - x.min()))
+        expected = torch.full_like(result.pressure.data, 3.0)
+        torch.testing.assert_close(result.pressure.data, expected)
 
     def test_two_closed_regions_have_independent_potential_levels(
         self, tmp_path: Path
@@ -329,15 +359,17 @@ class TestNumerics:
     ) -> None:
         """A patch that fixes ``U`` gets zero-gradient ``p``, others ``0``.
 
-        The slip walls are replaced by fixed velocities so that only the
+        The mixed walls retain their static classification so only the
         outlet is free. ``Phi`` then copies the ``p`` types: fixed where
         ``p`` is fixed, zero-gradient elsewhere.
         """
         velocity = case.fields[VELOCITY]
         assert velocity.boundary is not None
         inflow = torch.tensor([1.0, 0.0, 0.0], dtype=torch.float64)
-        walls = {Patch.Y_MINUS: DirichletBC(inflow)}
-        walls[Patch.Y_PLUS] = DirichletBC(inflow)
+        walls = {
+            Patch.Y_MINUS: InletOutletBC(inflow),
+            Patch.Y_PLUS: PressureInletOutletVelocityBC(),
+        }
         velocity = velocity.with_boundary_conditions(
             {**velocity.boundary.patches, **walls}
         )

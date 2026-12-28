@@ -587,7 +587,7 @@ def _phi_minus_flux(velocity: CellField, phi: FaceField) -> FaceField:
 
 
 def _fixed_value_mask(velocity: CellField) -> FaceField:
-    """Zero on boundary faces whose condition fixes the velocity.
+    """Suppress ddtCorr on fixed and mixed velocity patches, even on outflow.
 
     The caller must already have a corrected velocity boundary.
     """

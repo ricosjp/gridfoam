@@ -22,7 +22,8 @@ from gridfoam.algorithm.coupling.iteration import (
     make_turbulence_model,
 )
 from gridfoam.boundary.conditions.basic import EmptyBC, ZeroGradientBC
-from gridfoam.boundary.correct import correct_boundary
+from gridfoam.boundary.conditions.flow import InletOutletBC
+from gridfoam.boundary.correct import correct_boundary, correct_inlet_outlet
 from gridfoam.core.fields import require_boundary
 from gridfoam.equation.context import SolverContext
 from gridfoam.fv.operators.div import gauss_div
@@ -32,6 +33,7 @@ from gridfoam.meta.config import (
     GridfoamConfig,
     SIMPLEAlgorithm,
 )
+from gridfoam.meta.enums import DomainBoundaryPatch as Patch
 from gridfoam.meta.field_names import PHI, PRESSURE, VELOCITY
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
@@ -162,6 +164,31 @@ class TestNumerics:
         assert torch.isfinite(after)
         assert before > 1e-2
         assert after < 1e-6
+
+    @pytest.mark.parametrize("inflow", [True, False])
+    def test_predicted_flux_overrides_old_pressure_direction(
+        self, case: Simulation, inflow: bool
+    ) -> None:
+        state = _closed_pressure(_non_solenoidal_state(case))
+        pressure = state.pressure
+        assert pressure.boundary is not None
+        name = Patch.X_MINUS if inflow else Patch.X_PLUS
+        pressure = pressure.with_boundary_conditions(
+            {
+                **pressure.boundary.patches,
+                name: InletOutletBC(torch.tensor(0.0)),
+            }
+        )
+        # Simulate a reversal between the previous and predicted flux.
+        pressure = correct_inlet_outlet(pressure, state.phi.scale(-1.0))
+        state = replace(state, pressure=pressure)
+        iteration = _iteration(case, SIMPLEAlgorithm())
+        if not inflow:
+            with pytest.raises(ValueError, match="pRefCell"):
+                iteration.run(state, StepTime.steady())
+            return
+        result = iteration.run(state, StepTime.steady())
+        assert gauss_div(state.phi.grid, result.state.phi).abs().max() < 1e-6
 
     def test_reference_cell_pins_closed_pressure(
         self, case: Simulation

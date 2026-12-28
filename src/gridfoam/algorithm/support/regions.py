@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 import torch
 from jaxtyping import Bool, Float, Int
 from torch import Tensor
 
-from gridfoam.core.fields import CellField
+from gridfoam.boundary.conditions.flow import InletOutletBC
+from gridfoam.core.fields import (
+    BoundaryEvaluation,
+    BoundaryField,
+    CellField,
+    FaceField,
+)
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config.fvsolution import DEFAULT_ABSOLUTE_FLUX_TOLERANCE
 
@@ -47,6 +54,36 @@ def continuity_tolerance(
     return (relative * total.detach()).clamp_min(absolute)
 
 
+def _evaluated_anchors(
+    grid: IGrid, values: BoundaryEvaluation
+) -> Iterator[Tensor]:
+    """Use the normal-gradient coefficients of the assembled Laplacian."""
+    # Snapped cells have no gradient coupling and are constrained directly.
+    yield values.fixed_cells
+    for patches in grid.patches.values():
+        for patch in patches:
+            gradient = values.gradient_internal.on_patch(patch)
+            yield patch.adj_cells[(patch.mag_Sf > 0) & (gradient != 0)]
+
+
+def _predicted_anchors(
+    grid: IGrid, boundary: BoundaryField, phi: FaceField | None
+) -> Iterator[Tensor]:
+    """Recompute active faces because even snapped cells may be stale."""
+    for name, condition in boundary.patches.items():
+        if not condition.fixes_value:
+            continue
+        for patch in grid.patches[name]:
+            active = (patch.mag_Sf > 0) | patch.near_boundary
+            if isinstance(condition, InletOutletBC):
+                if phi is None:
+                    raise ValueError(
+                        "inletOutlet needs flux or evaluated pressure"
+                    )
+                active = active & condition.inflow(phi, patch)
+            yield patch.adj_cells[active]
+
+
 @dataclass(frozen=True, eq=False)
 class PressureReference:
     """One pressure or potential gauge per unanchored region."""
@@ -73,6 +110,7 @@ class PressureRegions:
         cls,
         field: CellField,
         *,
+        phi: FaceField | None = None,
         absolute_flux_tolerance: float = DEFAULT_ABSOLUTE_FLUX_TOLERANCE,
     ) -> PressureRegions:
         """Inspect live fixed-value faces and snapped cells once per pass.
@@ -81,6 +119,9 @@ class PressureRegions:
         ----------
         field : CellField
             Field whose boundary conditions fix its level.
+        phi : FaceField, optional
+            Use this predicted flux to select inflow before balancing.
+            Otherwise inspect the evaluated pressure coefficients.
         absolute_flux_tolerance : float, optional
             Absolute imbalance allowed in each region, in flux units.
 
@@ -93,16 +134,16 @@ class PressureRegions:
         fixed = torch.zeros_like(components.first, dtype=torch.bool)
         boundary = field.boundary
         if boundary is not None:
-            for name, patches in field.grid.patches.items():
-                condition = boundary.patches.get(name)
-                if condition is None or not condition.fixes_value:
-                    continue
-                for patch in patches:
-                    # CUDA has no scatter_reduce kernel for booleans.
-                    cells = patch.adj_cells[patch.mag_Sf > 0]
-                    fixed[components.labels[cells]] = True
-            if boundary.values is not None:
-                fixed[components.labels[boundary.values.fixed_cells]] = True
+            anchors = (
+                _evaluated_anchors(field.grid, boundary.values)
+                if phi is None
+                and field.is_scalar
+                and boundary.values is not None
+                else _predicted_anchors(field.grid, boundary, phi)
+            )
+            for cells in anchors:
+                # CUDA has no scatter_reduce kernel for booleans.
+                fixed[components.labels[cells]] = True
         return cls(field.grid, ~fixed, absolute_flux_tolerance)
 
     @property

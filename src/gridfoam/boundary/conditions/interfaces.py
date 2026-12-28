@@ -46,8 +46,9 @@ class BoundaryCondition:
     type : BoundaryConditionType or str
         Name used in diagnostics. Custom conditions can supply a string.
     fixes_value : bool
-        Whether the condition prescribes the face value independently of
-        the adjacent cell value.
+        Static OpenFOAM patch classification for time corrections and
+        potential-flow initialization. Mixed patches keep this flag
+        when the current flux selects a zero gradient.
     assignable : bool
         Whether assigning a field may replace values on this patch.
     marks_wall : bool
@@ -68,6 +69,11 @@ class BoundaryCondition:
     evaluated: ClassVar[bool] = True
     implicit: ClassVar[bool] = True
     binds_value: ClassVar[bool] = False
+
+    @property
+    def adjustable_outflow(self) -> bool:
+        """Whether adjustPhi may rescale positive fluxes on this patch."""
+        return not self.fixes_value
 
 
 class LocalBoundaryCondition(BoundaryCondition, ABC):

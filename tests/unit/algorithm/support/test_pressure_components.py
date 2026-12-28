@@ -15,7 +15,8 @@ from gridfoam.algorithm.support.phi import adjust_phi
 from gridfoam.algorithm.support.poisson import PoissonConstraints
 from gridfoam.algorithm.support.regions import PressureRegions
 from gridfoam.boundary.conditions.basic import DirichletBC, ZeroGradientBC
-from gridfoam.boundary.correct import correct_boundary
+from gridfoam.boundary.conditions.flow import InletOutletBC
+from gridfoam.boundary.correct import correct_boundary, correct_inlet_outlet
 from gridfoam.core.fields import CellField, FaceField, require_boundary
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.fv.operators.div import gauss_div
@@ -84,6 +85,37 @@ def test_reference_per_unanchored_region(
     torch.testing.assert_close(
         values[~left], torch.full_like(values[~left], 2.0 if outlet else 0.0)
     )
+
+
+def test_pressure_inlet_outlet_on_inflow_fixes_the_region(
+    tmp_path: Path,
+) -> None:
+    grid = immersed_plane_grid(tmp_path, 8, 0.30)
+    pressure = _pressure(grid, outlet=True)
+    assert pressure.boundary is not None
+    conditions = dict(pressure.boundary.patches)
+    conditions[Patch.X_MINUS] = InletOutletBC(grid.cell_volumes.new_tensor(3.0))
+    pressure = pressure.with_boundary_conditions(conditions)
+    phi = FaceField.zeros(grid, dimVolumetricFlux)
+    domain = phi.domain.clone()
+    inlet = grid.patches[Patch.X_MINUS][0]
+    top = grid.patches[Patch.Y_PLUS][0]
+    # A balanced flux through two faces of the same cell.
+    domain[inlet.idx] = -0.1
+    domain[top.idx[top.adj_cells == inlet.adj_cells[0]]] = 0.1
+    phi = replace(phi, domain=domain)
+    assert not gauss_div(grid, phi).any()
+    pressure = correct_inlet_outlet(pressure, phi)
+    regions = PressureRegions.from_field(pressure)
+    raw = laplacian(1.0, pressure)
+    matrix = PoissonConstraints(regions.reference(None, None, "p"), phi).apply(
+        raw, require_boundary(pressure)
+    )
+    cfg = parse_solver_config({"solver": "PCG", "tolerance": 1e-9})
+    x, perf = solve(matrix, cfg)
+    assert perf.converged
+    expected = torch.where(grid.cell_centers[:, 0] < 0.5, 3.0, 2.0).to(x)
+    torch.testing.assert_close(x, expected)
 
 
 def test_singleton_references_preserve_gradient(tmp_path: Path) -> None:

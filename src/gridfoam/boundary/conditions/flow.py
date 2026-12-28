@@ -42,10 +42,22 @@ class InletOutletBC(CoupledBoundaryCondition):
     """
 
     type: ClassVar[BoundaryConditionType] = BoundaryConditionType.INLET_OUTLET
+    fixes_value: ClassVar[bool] = True
     # mixedFvPatchField::assignable is false; inletOutlet overrides it.
     assignable: ClassVar[bool] = True
 
     inlet_value: Tensor
+
+    @property
+    @override
+    def adjustable_outflow(self) -> bool:
+        """Only the inflowing part of an inletOutlet patch is prescribed."""
+        return True
+
+    @staticmethod
+    def inflow(phi: FaceField, patch: PatchFaces) -> Tensor:
+        """Select the same faces for prescribed values and pressure gauges."""
+        return phi.on_patch(patch) < 0.0
 
     def __init__(self, inlet_value: Tensor):
         self.inlet_value = inlet_value
@@ -88,8 +100,7 @@ class InletOutletBC(CoupledBoundaryCondition):
                 patch_zero(field, patch),
                 patch_zero(field, patch),
             )
-        phi_b = phi.on_patch(patch)
-        inflow = phi_b < 0.0
+        inflow = self.inflow(phi, patch)
         expand = inflow.reshape(-1, *([1] * len(field.component_shape)))
         return (
             inflow.to(dtype=field.data.dtype),
@@ -121,6 +132,7 @@ class PressureInletOutletVelocityBC(CoupledBoundaryCondition):
     type: ClassVar[BoundaryConditionType] = (
         BoundaryConditionType.PRESSURE_INLET_OUTLET_VELOCITY
     )
+    fixes_value: ClassVar[bool] = True
     # directionMixed::assignable is false; this condition overrides it.
     assignable: ClassVar[bool] = True
 

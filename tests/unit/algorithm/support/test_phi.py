@@ -14,16 +14,23 @@ from torch import Tensor
 from gridfoam.algorithm.support.phi import adjust_phi
 from gridfoam.algorithm.support.regions import PressureRegions
 from gridfoam.boundary.conditions.basic import (
+    CalculatedBC,
     DirichletBC,
     EmptyBC,
     NoSlipBC,
     ZeroGradientBC,
 )
-from gridfoam.boundary.conditions.flow import InletOutletBC, TotalPressureBC
+from gridfoam.boundary.conditions.flow import (
+    InletOutletBC,
+    PressureInletOutletVelocityBC,
+    TotalPressureBC,
+)
 from gridfoam.boundary.conditions.interfaces import BoundaryCondition
+from gridfoam.boundary.correct import correct_inlet_outlet
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
+from gridfoam.fv.operators.ddt import ddt_corr
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.utils.dimensions import (
@@ -162,14 +169,54 @@ class TestNumerics:
         assert float(adjusted.domain.sum()) == pytest.approx(0.0, abs=1e-15)
         assert not closed
 
-    def test_inlet_outlet_patch_is_adjustable(self) -> None:
-        grid = make_grid()
-        velocity = _velocity(grid, {_P.X_PLUS: InletOutletBC(torch.zeros(3))})
-        phi = _flux(grid, _INFLOW, [0.05] * 4)
-        adjusted, _ = adjust_phi(
-            phi, velocity, PressureRegions.from_field(_pressure(grid))
+    @pytest.mark.parametrize(
+        ("condition", "correction", "adjustable"),
+        [
+            (InletOutletBC(torch.ones(3)), 0.0, True),
+            (PressureInletOutletVelocityBC(torch.ones(3)), 0.0, False),
+            (CalculatedBC(torch.ones(3)), 0.0, False),
+            (DirichletBC(torch.ones(3)), 0.0, False),
+            (ZeroGradientBC(), 1.0 / 120, True),
+        ],
+    )
+    def test_euler_correction_and_balance_on_outflow(
+        self, condition: BoundaryCondition, correction: float, adjustable: bool
+    ) -> None:
+        """OpenFOAM v2412, normal speed 5, area 5e-5, dt 0.005."""
+        grid = make_grid((20, 20, 1), upper=(0.1, 0.1, 0.01))
+        velocity = _velocity(grid, {_P.X_PLUS: condition})
+        phi = _flux(grid, [-1.5e-4] * 20, [3e-4] * 20)
+        velocity = correct_inlet_outlet(
+            velocity.with_data(torch.full_like(velocity.data, 5.0)), phi
         )
-        assert _x_plus(adjusted).tolist() == pytest.approx([0.025] * 4)
+        dt = 0.005
+        corr = ddt_corr(velocity.store_old_time(dt), phi.store_old_time(dt), dt)
+        assert _x_plus(corr).tolist() == pytest.approx([correction] * 20)
+        regions = PressureRegions.from_field(_pressure(grid))
+        if adjustable:
+            adjusted, _ = adjust_phi(phi, velocity, regions)
+            assert _x_plus(adjusted).tolist() == pytest.approx([1.5e-4] * 20)
+        else:
+            with pytest.raises(ValueError, match="continuity error"):
+                adjust_phi(phi, velocity, regions)
+
+    def test_pressure_switches_with_each_face_of_the_predicted_flux(
+        self,
+    ) -> None:
+        grid = make_grid()
+        pressure = _pressure(grid, InletOutletBC(torch.tensor(3.0)))
+        with pytest.raises(ValueError, match="inletOutlet"):
+            PressureRegions.from_field(pressure)
+        for rates, free in [
+            ([0.0] * 4, True),
+            ([0.5, 0.0, -0.1, 0.5], False),
+            ([0.1] * 4, True),
+        ]:
+            phi = _flux(grid, _INFLOW, rates)
+            predicted = PressureRegions.from_field(pressure, phi=phi)
+            pressure = correct_inlet_outlet(pressure, phi)
+            assert predicted.needs_reference is free
+            assert PressureRegions.from_field(pressure).needs_reference is free
 
     def test_fixed_pressure_returns_the_flux_unchanged(self) -> None:
         grid = make_grid()
