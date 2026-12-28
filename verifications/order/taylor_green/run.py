@@ -39,15 +39,15 @@ import numpy as np
 import torch
 from torch import Tensor
 from verifications._common import save_figure
+from verifications._report import write_table
+from verifications.order._periodic import periodic_config
 
-from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.field_names import VELOCITY
 from gridfoam.runner import Runner, Simulation, StepResult
 
 _SPACE_NU = 0.1
 _TIME_NU = 0.5
 _END = 1.0
-_DEPTH = 0.1
 _SPACE_MESHES = (16, 32, 64)
 _SPACE_COURANT_DT = 0.1  # dt = this * h
 _TIME_CELLS = 64
@@ -67,6 +67,8 @@ def main() -> None:
     """Run the space and time studies and check their orders."""
     failed: list[str] = []
     space = []
+    spatial_rows = []
+    temporal_rows = []
     for cells in _SPACE_MESHES:
         spacing = 2.0 * math.pi / cells
         state, energy = _run(
@@ -75,6 +77,9 @@ def main() -> None:
         error = _error(state, _SPACE_NU)
         pressure = _pressure_error(state, _SPACE_NU)
         space.append((spacing, error, pressure))
+        spatial_rows.append(
+            (cells, f"{error:.4g}", f"{pressure:.4g}", f"{energy:.5f}")
+        )
         print(
             f"space: {cells} cells  L2 {error:.3e}  "
             f"p {pressure:.3e}  energy ratio {energy:.6f}"
@@ -106,125 +111,23 @@ def main() -> None:
             + " ".join(f"{jump:.2e}" for jump in jumps)
             + f"  order {order:.2f} (formal {formal})"
         )
+        temporal_rows.append((algorithm, scheme, formal, f"{order:.2f}"))
         if not order >= formal - 0.2:
             failed.append(f"{algorithm} {scheme} temporal order {order:.2f}")
     _plot(space, time)
+    write_table(
+        _PLOT,
+        ["Cells per axis", "Velocity RMS", "Pressure RMS", "Energy / exact"],
+        spatial_rows,
+    )
+    write_table(
+        _PLOT.with_name("temporal.csv"),
+        ["Algorithm", "Time scheme", "Formal order", "Observed order"],
+        temporal_rows,
+    )
     print(_PLOT)
     if failed:
         raise SystemExit("Taylor-Green check failed: " + "; ".join(failed))
-
-
-def _config(
-    cells: int, algorithm: str, scheme: str, dt: float, nu: float
-) -> GridfoamConfig:
-    """Periodic Taylor-Green case for one algorithm and step size."""
-    control = {"nNonOrthogonalCorrectors": 0, "pRefCell": 0, "pRefValue": 0.0}
-    if algorithm == "PISO":
-        block = {"PISO": {**control, "nCorrectors": 3}}
-    else:
-        block = {
-            "PIMPLE": {
-                **control,
-                "nOuterCorrectors": 3,
-                "nCorrectors": 2,
-                "consistent": False,
-            }
-        }
-    solver = {"tolerance": 1e-12, "relTol": 0.0, "maxIter": 2000}
-    tag = f"{algorithm}_{scheme}_{cells}_{dt:g}_nu{nu:g}"
-    data = {
-        "fluxel": {
-            "domain": {
-                "coordinate_system": "cartesian",
-                "lower": [0.0, 0.0, 0.0],
-                "upper": [2.0 * math.pi, 2.0 * math.pi, _DEPTH],
-            },
-            "root_resolution": [cells, cells, 1],
-            "target_level": 0,
-            "n_leaf_refinement": 0,
-            "periodic": [True, True, False],
-            "ibm_type": "axis_projected",
-            "motion": "static",
-        },
-        "simulator": {
-            "control": {
-                "deltaT": dt,
-                "endTime": _END,
-                "writeInterval": 1000000,
-                "precision": "float64",
-                "output": {
-                    "output_dir": str(_HERE / "outputs" / tag),
-                    "base_name": "tg",
-                    "overwrite_file": True,
-                },
-            },
-            "fvSchemes": {
-                "ddtSchemes": {"default": scheme},
-                "gradSchemes": {"default": "Gauss linear"},
-                "divSchemes": {
-                    "default": "none",
-                    "div(phi,U)": "Gauss linear",
-                    "div((nuEff*dev2(T(grad(U)))))": "Gauss linear",
-                },
-                "laplacianSchemes": {"default": "Gauss linear orthogonal"},
-                "interpolationSchemes": {"default": "linear"},
-                "snGradSchemes": {"default": "orthogonal"},
-            },
-            "fvSolution": {
-                "solvers": {
-                    "p": {"solver": "PCG", "preconditioner": "DIC", **solver},
-                    "pFinal": {
-                        "solver": "PCG",
-                        "preconditioner": "DIC",
-                        **solver,
-                    },
-                    "U": {
-                        "solver": "PBiCGStab",
-                        "preconditioner": "DILU",
-                        **solver,
-                    },
-                    "UFinal": {
-                        "solver": "PBiCGStab",
-                        "preconditioner": "DILU",
-                        **solver,
-                    },
-                },
-                **block,
-                "relaxationFactors": {
-                    "fields": {"p": 1.0},
-                    "equations": {"U": 1.0},
-                },
-            },
-            "conditions": {
-                "U": {
-                    "dimension": "[0 1 -1 0 0 0 0]",
-                    "internal": [0.0, 0.0, 0.0],
-                    "boundary": {
-                        "frontAndBack": {
-                            "type": "empty",
-                            "patches": ["domain:zMinus", "domain:zPlus"],
-                        }
-                    },
-                },
-                "p": {
-                    "dimension": "[0 2 -2 0 0 0 0]",
-                    "internal": 0.0,
-                    "boundary": {
-                        "frontAndBack": {
-                            "type": "empty",
-                            "patches": ["domain:zMinus", "domain:zPlus"],
-                        }
-                    },
-                },
-            },
-            "properties": {
-                "transport": {"type": "Newtonian", "nu": nu},
-                "turbulence": {"simulationType": "laminar", "model": "Stokes"},
-            },
-            "device": "cpu",
-        },
-    }
-    return GridfoamConfig.model_validate(data)
 
 
 def _run(
@@ -235,9 +138,18 @@ def _run(
     def start(case: Simulation, index: int, time: float) -> None:
         _start(case, index, nu)
 
-    state = Runner.from_config(_config(cells, algorithm, scheme, dt, nu)).run(
-        before_step=start
+    tag = f"{algorithm}_{scheme}_{cells}_{dt:g}_nu{nu:g}"
+    config = periodic_config(
+        cells,
+        algorithm,
+        scheme,
+        dt,
+        nu,
+        end=_END,
+        output=_HERE / "outputs" / tag,
+        cube=False,
     )
+    state = Runner.from_config(config).run(before_step=start)
     grid = state.velocity.grid
     energy = float((state.velocity.data**2).sum(dim=1) @ grid.cell_volumes)
     exact_velocity = _velocity(grid.cell_centers, _END, nu)

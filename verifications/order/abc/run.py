@@ -9,9 +9,8 @@ import torch
 from torch import Tensor
 from verifications._common import save_figure
 from verifications._report import write_table
-from verifications.order.taylor_green.run import _config
+from verifications.order._periodic import periodic_config
 
-from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.field_names import VELOCITY
 from gridfoam.runner import Runner
 
@@ -32,21 +31,17 @@ def exact(points: Tensor, time: float) -> tuple[Tensor, Tensor]:
 
 def measure(n: int) -> tuple[float, float]:
     """March a periodic cube to the same end time on every mesh."""
-    data = _config(n, "PISO", "backward", _END / n, _NU).model_dump(
-        by_alias=True
+    config = periodic_config(
+        n,
+        "PISO",
+        "backward",
+        _END / n,
+        _NU,
+        end=_END,
+        output=_FIGURE.parents[1] / "outputs" / str(n),
+        cube=True,
     )
-    grid = data["fluxel"]
-    grid["domain"]["upper"] = [2 * math.pi] * 3
-    grid["root_resolution"] = [n] * 3
-    grid["periodic"] = [True] * 3
-    simulator = data["simulator"]
-    simulator["control"]["endTime"] = _END
-    simulator["control"]["output"]["output_dir"] = str(
-        _FIGURE.parents[1] / "outputs" / str(n)
-    )
-    for field in simulator["conditions"].values():
-        field["boundary"] = {}
-    runner = Runner.from_config(GridfoamConfig.model_validate(data))
+    runner = Runner.from_config(config)
     case = runner.prepare()
     points = case.mesh.grid.cell_centers
     u, p = exact(points, 0)

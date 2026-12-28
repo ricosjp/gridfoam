@@ -1,0 +1,4 @@
+Cells per axis,Velocity RMS,Pressure RMS,Energy / exact
+16,0.01488,0.01208,0.98253
+32,0.001334,0.00194,0.99861
+64,8.933e-05,0.0007059,1.00014
