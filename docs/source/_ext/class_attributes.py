@@ -1,5 +1,6 @@
 """Render NumPy field descriptions once, with the matching attribute."""
 
+import re
 from dataclasses import dataclass
 from importlib import import_module
 
@@ -42,7 +43,25 @@ def omit_inline_list(
         lines[:] = str(doc).splitlines()
 
 
+def format_constructor(
+    app: Sphinx,
+    what: str,
+    name: str,
+    obj: object,
+    options: object,
+    signature: str | None,
+    return_annotation: str | None,
+) -> tuple[str, str | None] | None:
+    """Keep generated defaults parseable so Sphinx can link parameter types."""
+    if what != "class" or signature is None:
+        return None
+    signature = re.sub(r"(=\s*)<factory>", r"\1...", signature)
+    signature = re.sub(r"(=\s*)<function ([\w.]+)>", r"\1\2", signature)
+    return signature, return_annotation
+
+
 def setup(app: Sphinx) -> dict[str, bool]:
     """Process the class docstring before numpydoc formats the sections."""
+    app.connect("autodoc-process-signature", format_constructor)
     app.connect("autodoc-process-docstring", omit_inline_list, priority=400)
     return {"parallel_read_safe": True, "parallel_write_safe": True}

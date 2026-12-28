@@ -5,7 +5,8 @@ API reference
 
 For a worked example, start with :doc:`../user_guide/usage`. The pages
 below list public classes and functions. Each class page includes its
-attributes and links to the full method signatures.
+attributes and links to the full method signatures. A default shown
+as ``...`` in a constructor is created when the object is built.
 
 .. toctree::
    :maxdepth: 1

@@ -13,32 +13,35 @@ Choose the flow derivative
 
 .. list-table::
    :header-rows: 1
-   :widths: 29 34 37
+   :widths: 30 43 27
 
-   * - Quantity
-     - Arguments to ``solve()``
-     - What receives gradients
-   * - Result after a fixed number of updates
-     - ``steps=10`` (default mode ``"unrolled"``)
-     - Initial fields and supplied parameters
-   * - Result of the SIMPLE updates executed up to convergence
-     - ``convergence=control`` in unrolled mode
-     - Initial fields and parameters through those updates. The stopping
-       decision is outside the graph.
-   * - Converged SIMPLE solution
-     - ``mode="adjoint"``, optionally ``convergence=control`` and ``backward=control``
-     - Supplied parameters only. Initial fields are starting guesses.
+   * - Flow result
+     - Pass to ``solve()``
+     - Gradients reach
+   * - Ten updates
+     - ``steps=10``
+     - Initial fields and parameters
+   * - SIMPLE updates until convergence
+     - ``convergence=rule``
+     - Initial fields and parameters
+   * - Steady SIMPLE solution
+     - ``mode="adjoint"``
+     - Parameters only
 
-Unrolling stores the operations for each update. The first-order adjoint
-converges SIMPLE without storing the trajectory, then replays one update
-during backward. It takes no ``steps`` argument. See :doc:`usage` for a
-steady viscosity derivative.
+The first two calls use the default ``mode="unrolled"``. PyTorch records
+each update and ignores the stopping decision. In adjoint mode the
+initial fields are starting guesses. SIMPLE converges without storing
+the trajectory. The first-order adjoint replays one update during
+backward. Omit ``steps`` in this mode. See :doc:`usage` for a steady
+viscosity derivative.
 
-Use :class:`~gridfoam.adjoint.IterationControl` for ``control``. It checks
-the change in each state tensor against absolute and relative tolerances.
-The forward and backward controls each default to ``IterationControl()``
-in adjoint mode. Inspect ``flow.convergence`` after the forward solve and
-``flow.adjoint.backward`` after calling ``backward()``.
+Use :class:`~gridfoam.adjoint.IterationControl` for the stopping rule.
+It checks the change in each state tensor against absolute and relative
+tolerances. Set ``convergence`` for the forward SIMPLE solve and ``backward``
+for the adjoint. Both default to ``IterationControl()`` in adjoint mode.
+Inspect :attr:`flow.convergence <gridfoam.runner.FlowResult.convergence>`
+after the forward solve and ``flow.adjoint.backward`` after calling
+``backward()``.
 
 Differentiate a boundary value
 ------------------------------
@@ -66,9 +69,11 @@ mesh name (``domain:yPlus``) with ``fixed_value_patches``. The YAML group
    mean_squared_speed.backward()
    print(wall.grad[0].item())
 
-The printed value is about ``0.0927``. The first component gives the derivative of the mean squared speed with
-respect to the lid's x velocity after ten SIMPLE iterations. You can reuse
-``problem`` for another input. Each call starts with fresh fields and
+The printed value is about ``0.0927``. This is the derivative of the mean
+squared speed with respect to the lid's x velocity after ten SIMPLE
+iterations.
+
+Reuse ``problem`` for another input. Each call starts with fresh fields and
 returns an in-memory result. YAML ``endTime`` and ``residualControl`` do
 not determine the number of updates.
 

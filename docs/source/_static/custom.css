@@ -1,6 +1,38 @@
-.sphx-glr-signature {
-    display: none !important;
+/* Wrap qualified API names while keeping code blocks copyable. */
+article h1,
+article .sig .pre,
+article :not(pre) > code .pre {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+@media (max-width: 575px) {
+  article h1 {
+    font-size: 1.8rem;
   }
+
+  article h1:has(+ dl.py) {
+    font-size: 1.35rem;
+  }
+
+  article h2 {
+    font-size: 1.45rem;
+  }
+
+  article .sig,
+  article .table {
+    font-size: 0.9rem;
+  }
+
+  article .table th,
+  article .table td {
+    padding: 0.35rem;
+  }
+}
+
+.sphx-glr-signature {
+  display: none !important;
+}
 
 div.math mjx-container {
   overflow: initial !important;

@@ -64,6 +64,7 @@ autosummary_generate = True
 autosummary_context = {"field_descriptions": FieldDescriptions()}
 autosummary_imported_members = False
 numpydoc_show_class_members = False
+python_maximum_signature_line_length = 72
 autodoc_default_options = {
     "members": False,
     "inherited-members": False,
