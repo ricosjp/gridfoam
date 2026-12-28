@@ -36,7 +36,12 @@ from tests.profile.case import (
     positive_int,
     resolution_label,
 )
-from tests.profile.history import RUNS, save_run, start_run
+from tests.profile.history import (
+    RUNS,
+    report_run,
+    save_run,
+    start_run,
+)
 from tests.profile.plot_cells_vs_time import plot_cells_vs_time
 
 DEFAULT_RESOLUTIONS: list[Resolution] = [
@@ -301,7 +306,8 @@ def main(argv: list[str] | None = None) -> int:
     if rows:
         plot_cells_vs_time(csv_path, output / "cells_vs_time.png")
     print(f"Results: {csv_path}", flush=True)
-    return int(bool(failed) or not rows)
+    report_run(args.output, run)
+    return int(bool(failed) or not rows or bool(requested and not devices))
 
 
 def _measure(

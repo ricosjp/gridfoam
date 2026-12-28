@@ -42,12 +42,39 @@ a fresh pytest-benchmark process; CUDA tests carry the `gpu` marker.
   including simpleFoam start-up) and the timed SIMPLE loop of gridfoam.
   Compare solvers with `solve_s` / `solve_per_step_s`.
 
+## Local history
+
+A sweep discards one warm-up and measures five rounds per point by default.
+Use `--rounds` to change the count. The CLI reports the change in median
+solve time per step since the last successful run under matching conditions.
+A slowdown above 20% is a prompt to rerun on an idle machine.
+
+Each sweep prints its run directory. Keep the full results locally. To
+include a measurement in the shared docs, copy only the summary and review
+its hardware and commit metadata before adding the file to Git.
+
+```bash
+make perf-export RUN=<run-id>
+GRIDFOAM_SKIP_VALIDATION_PLOTS=1 make docs
+```
+
+Open `docs/build/performance/index.html` to browse measurements. Once the
+site exists, a new local sweep updates just its data. Reload the page.
+Local builds include both the local runs and the summaries in `docs/benchmarks/`,
+deduplicated by run ID. CI only reads the committed summaries. No benchmark
+job or external storage is required.
+
+Set `GRIDFOAM_BENCHMARK_DIR` to change the local root for all three commands.
+The benchmark option `--output` overrides that root for one sweep.
+
 ## Outputs
 
-- `outputs/benchmark/`: one pytest-benchmark JSON per gridfoam point,
+- `outputs/benchmark/<run-id>/`: one pytest-benchmark JSON per gridfoam point,
   one JSON per OpenFOAM resolution, `cells_vs_time.csv`,
   `cells_vs_time.png` (wall time and solver time against cell count per
-  solver, device and thread count) and `summary.json`.
+  solver, device and thread count) and `summary.json`. The overview plot
+  uses means. The [Performance pages](../../docs/source/performance/index.rst)
+  use the median solver time per step and show the spread between rounds.
 - `outputs/time/{device}/`: `profile.html` (pyinstrument), `config.json`
   and `summary.json`.
 - `outputs/memory/{device}/`: the memray capture `host-*.bin`, its flame

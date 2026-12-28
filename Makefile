@@ -97,7 +97,7 @@ example-sensitivity: ## Run the sensitivity examples
 	$(call run_cases,examples/sensitivity)
 
 ## Performance
-.PHONY: perf-benchmark perf-openfoam perf-time perf-memory perf-all
+.PHONY: perf-benchmark perf-openfoam perf-time perf-memory perf-all perf-export
 perf-benchmark: ## Benchmark gridfoam and OpenFOAM across mesh sizes
 	GRIDFOAM_RUNTIME_TYPE_CHECKS=0 uv run python -m tests.profile.benchmark_resolution \
 		--devices $(PERF_DEVICES) $(PERF_ARGS) $(BENCHMARK_ARGS)
@@ -113,6 +113,9 @@ perf-time perf-memory:
 		$(@:perf-%=%) --devices $(PERF_DEVICES) $(PERF_ARGS) $(PROFILE_ARGS)
 
 perf-all: perf-benchmark perf-time perf-memory ## Run the benchmark and both profiles
+
+perf-export: ## Copy a local summary into docs/benchmarks (RUN=<id>)
+	uv run python -m tests.profile.history "$$RUN"
 
 ## Experiments
 .PHONY: experiment-gf-vs-of experiment-re-vs-cd experiment-operator
