@@ -8,13 +8,13 @@ from torch import Tensor
 
 from gridfoam.boundary.conditions.helpers import (
     axial_gradient,
-    patch_fraction,
     wall_normal_distance,
 )
 from gridfoam.boundary.conditions.interfaces import (
     BoundaryInputs,
     CoupledBoundaryCondition,
     Evaluation,
+    MixedHistory,
     require_input,
 )
 from gridfoam.core.fields.cell import CellField
@@ -63,10 +63,10 @@ class ExternalWallHeatFluxTemperatureBC(CoupledBoundaryCondition):
     kappa_layers : tuple of float
         Conductivity of each layer in W/(m K), in thickness order.
     relaxation : float
-        Weight of the mixed condition in ``coefficient`` mode. Reducing
-        it from one moves the condition toward zero gradient.
+        Weight of the new value fraction and reference temperature in
+        every mode. The initial state prescribes the wall temperature.
     qr_relaxation : float
-        Multiplier applied to the supplied radiative flux ``qr``.
+        Weight of the incoming ``qr``. Previous flux starts at zero.
 
     Notes
     -----
@@ -111,17 +111,7 @@ class ExternalWallHeatFluxTemperatureBC(CoupledBoundaryCondition):
         self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
     ) -> Evaluation:
         """Evaluate from the shared coupling inputs; see :meth:`evaluate`."""
-        return self.evaluate(
-            field,
-            patch,
-            nu=require_input(self, inputs.nu, "nu"),
-            pr=require_input(self, inputs.pr, "Pr"),
-            alphat=inputs.alphat,
-            nut=inputs.nut,
-            prt=inputs.prt,
-            qr=inputs.qr,
-            rho_cp_ref=1.0 if inputs.rho_cp_ref is None else inputs.rho_cp_ref,
-        )
+        return self.evaluate_update(field, patch, inputs)[0]
 
     def evaluate(
         self,
@@ -170,17 +160,64 @@ class ExternalWallHeatFluxTemperatureBC(CoupledBoundaryCondition):
             ``field`` is not scalar, ``nu`` is not scalar, or ``pr`` is
             not positive.
         """
+        return self.evaluate_with(
+            field,
+            patch,
+            BoundaryInputs(
+                nu=nu,
+                pr=pr,
+                alphat=alphat,
+                nut=nut,
+                prt=prt,
+                qr=qr,
+                rho_cp_ref=rho_cp_ref,
+            ),
+        )
+
+    @override
+    def evaluate_update(
+        self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
+    ) -> tuple[Evaluation, MixedHistory | None]:
+        """Relax against the last correction of this field and patch side."""
         if not field.is_scalar:
             raise ValueError(
                 "externalWallHeatFluxTemperature requires a scalar field"
             )
-        kappa = _wall_kappa(patch, nu, pr, alphat=alphat, nut=nut, prt=prt)
-        # Wall-normal distance: on a cut face the heat flux crosses the
-        # wall, not the background face.
-        delta = 1.0 / wall_normal_distance(patch)
+        kappa = _wall_kappa(
+            patch,
+            require_input(self, inputs.nu, "nu"),
+            require_input(self, inputs.pr, "Pr"),
+            alphat=inputs.alphat,
+            nut=inputs.nut,
+            prt=inputs.prt,
+        )
         face_t = _face_temperature(field, patch)
-        rho_cp = rho_cp_ref
-        q_tot = _radiative_flux(patch, qr, self.qr_relaxation) / rho_cp
+        rho_cp = 1.0 if inputs.rho_cp_ref is None else inputs.rho_cp_ref
+        qr = _radiative_flux(patch, inputs.qr)
+        if self.relaxation == 1.0 and self.qr_relaxation == 1.0:
+            return self._coefficients(patch, face_t, kappa, qr, rho_cp), None
+
+        previous = _previous_state(field, patch, face_t)
+        if self.qr_relaxation != 1.0:
+            qr = torch.lerp(previous.qr, qr, self.qr_relaxation)
+        fraction, ref_v, ref_g = self._coefficients(
+            patch, face_t, kappa, qr, rho_cp
+        )
+        if self.relaxation != 1.0:
+            fraction = torch.lerp(previous.fraction, fraction, self.relaxation)
+            ref_v = torch.lerp(previous.ref_value, ref_v, self.relaxation)
+        return (fraction, ref_v, ref_g), MixedHistory(fraction, ref_v, qr)
+
+    def _coefficients(
+        self,
+        patch: PatchFaces,
+        face_t: Tensor,
+        kappa: Tensor,
+        qr: Tensor,
+        rho_cp: float | Tensor,
+    ) -> Evaluation:
+        """Compute unrelaxed wall coefficients in kinematic units."""
+        q_tot = qr / rho_cp
         if self.mode is ExternalWallHeatFluxMode.POWER:
             assert self.Q is not None
             # Wall area: cut faces project onto it with |n . e_axis|.
@@ -195,11 +232,14 @@ class ExternalWallHeatFluxTemperatureBC(CoupledBoundaryCondition):
             ref_g = axial_gradient(
                 patch, q_tot / torch.maximum(kappa, small_like(kappa))
             )
-            return (
-                patch_fraction(field, patch, 0.0),
-                face_t,
-                ref_g,
+            # v2412 uses 293.15 K as the inactive reference. It contributes
+            # only while relaxation keeps a nonzero value fraction.
+            ref_v = (
+                face_t
+                if self.relaxation == 1.0
+                else torch.full_like(face_t, 293.15)
             )
+            return torch.zeros_like(face_t), ref_v, ref_g
         assert self.h is not None and self.Ta is not None
         h_kin = self.h / rho_cp
         resistance = _layer_resistance(self.thickness_layers, self.kappa_layers)
@@ -213,21 +253,11 @@ class ExternalWallHeatFluxTemperatureBC(CoupledBoundaryCondition):
             resistance,
             rho_cp,
         )
-        kappa_delta = kappa * delta
+        kappa_delta = kappa / wall_normal_distance(patch)
         fraction, ref_v = _coefficient_mixed(
             hp, self.Ta, q_tot, face_t, kappa_delta
         )
-        if self.relaxation != 1.0:
-            # First evaluation has no previous mixed state; relax toward
-            # the adiabatic (zero-gradient) limit.
-            relax = float(self.relaxation)
-            fraction = relax * fraction
-            ref_v = relax * ref_v + (1.0 - relax) * face_t
-        return (
-            fraction,
-            ref_v,
-            torch.zeros_like(face_t),
-        )
+        return fraction, ref_v, torch.zeros_like(face_t)
 
 
 @final
@@ -365,20 +395,29 @@ def _face_temperature(field: CellField, patch: PatchFaces) -> Tensor:
     return field.data[patch.adj_cells]
 
 
+def _previous_state(
+    field: CellField, patch: PatchFaces, face_t: Tensor
+) -> MixedHistory:
+    """Start with prescribed wall temperature and zero radiative flux."""
+    if field.boundary is not None:
+        key = (patch.name, patch.kind, patch.side)
+        previous = field.boundary.history.get(key)
+        if previous is not None:
+            return previous
+    return MixedHistory(
+        torch.ones_like(face_t), face_t, torch.zeros_like(face_t)
+    )
+
+
 def _radiative_flux(
-    patch: PatchFaces, qr: FaceField | CellField | None, qr_relaxation: float
+    patch: PatchFaces, qr: FaceField | CellField | None
 ) -> Tensor:
-    """Patch radiative flux ``qr``, or zeros."""
-    zeros = patch.mag_d.new_zeros(patch.num_faces)
-    if qr is None:
-        return zeros
+    """Return the current wall flux before relaxation and unit conversion."""
     if isinstance(qr, FaceField):
-        values = qr.on_patch(patch)
-    elif isinstance(qr, CellField) and qr.is_scalar:
-        values = qr.data[patch.adj_cells]
-    else:
-        return zeros
-    return float(qr_relaxation) * values
+        return qr.on_patch(patch)
+    if qr is not None and qr.is_scalar:
+        return qr.data[patch.adj_cells]
+    return torch.zeros_like(patch.mag_d)
 
 
 def _layer_resistance(

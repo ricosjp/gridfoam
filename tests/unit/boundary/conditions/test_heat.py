@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
-from tests.helpers.fields import uniform_field
+from tests.helpers.fields import uniform_field, zero_gradient_conditions
 from tests.helpers.grids import immersed_plane_grid, make_grid
 from torch import Tensor
 
@@ -18,7 +18,9 @@ from gridfoam.boundary.conditions.heat import (
     ExternalWallHeatFluxTemperatureBC,
     MarshakRadiationBC,
 )
-from gridfoam.boundary.correct import correct_boundary
+from gridfoam.boundary.conditions.interfaces import BoundaryInputs
+from gridfoam.boundary.correct import correct_boundary, correct_coupled_boundary
+from gridfoam.core.fields import CellFieldTransfer, FaceField, require_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.patch_faces import PatchFaces
@@ -165,14 +167,69 @@ class TestNumerics:
         expected = 1.0 / (_KAPPA + 0.03)
         torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
 
-    def test_heat_flux_radiative_flux_is_relaxed(self) -> None:
+    def test_radiative_heat_tracks_previous_updates_and_detaches(self) -> None:
         grid = make_grid()
-        condition = ExternalWallHeatFluxTemperatureBC(
-            mode=_FLUX, q=1.0, qr_relaxation=0.5
+        patch = _patch(grid)
+        bc = ExternalWallHeatFluxTemperatureBC(
+            mode=_FLUX, q=0.0, qr_relaxation=0.5
         )
-        _, _, ref_g = _evaluate(condition, qr=uniform_field(grid, 2.0))
-        expected = (1.0 + 0.5 * 2.0) / _KAPPA
-        torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
+        initial = uniform_field(grid, 300.0).with_boundary_conditions(
+            zero_gradient_conditions(grid, {patch.name: bc})
+        )
+        raw = grid.cell_volumes.new_tensor(100.0, requires_grad=True)
+        inputs = BoundaryInputs(
+            nu=uniform_field(grid, 1.0),
+            pr=1.0,
+            qr=uniform_field(grid, 0.0).with_data(raw.expand(grid.num_cells)),
+        )
+        current = initial
+        for expected in (50.0, 75.0, 87.5):
+            current = correct_coupled_boundary(
+                current.with_data(current.data), inputs
+            )
+            flux = require_boundary(current).gradient_boundary.on_patch(patch)
+            torch.testing.assert_close(flux, torch.full_like(flux, expected))
+        assert torch.autograd.grad(flux.mean(), raw)[0].item() == pytest.approx(
+            0.875
+        )
+        cold = replace(inputs, qr=uniform_field(grid, 0.0))
+        for start, expected in [(initial, 0.0), (current.detach(), 43.75)]:
+            updated = correct_coupled_boundary(start, cold)
+            flux = require_boundary(updated).gradient_boundary.on_patch(patch)
+            assert not flux.requires_grad
+            torch.testing.assert_close(flux, torch.full_like(flux, expected))
+
+    def test_remeshing_starts_fresh_wall_history(self) -> None:
+        grid = make_grid()
+        bc = ExternalWallHeatFluxTemperatureBC(
+            mode=_FLUX, q=0.0, qr_relaxation=0.5
+        )
+        initial = uniform_field(grid, 300.0).with_boundary_conditions(
+            zero_gradient_conditions(grid, {_patch(grid).name: bc})
+        )
+        current = correct_coupled_boundary(
+            initial,
+            BoundaryInputs(
+                nu=uniform_field(grid, 1.0),
+                pr=1.0,
+                qr=uniform_field(grid, 100.0),
+            ),
+        )
+        target = make_grid((6, 6, 1))
+        mapped = CellFieldTransfer(grid, target).map(current)
+
+        fresh = correct_coupled_boundary(
+            mapped,
+            BoundaryInputs(
+                nu=uniform_field(target, 1.0),
+                pr=1.0,
+                qr=uniform_field(target, 100.0),
+            ),
+        )
+        flux = require_boundary(fresh).gradient_boundary.on_patch(
+            _patch(target)
+        )
+        torch.testing.assert_close(flux, torch.full_like(flux, 50.0))
 
     @pytest.mark.parametrize("h", [1.0, 25.0])
     def test_coefficient_mode_mixes_towards_ambient(self, h: float) -> None:
@@ -215,17 +272,48 @@ class TestNumerics:
             fraction, torch.full_like(fraction, expected)
         )
 
-    def test_heat_flux_relaxation_blends_with_face_temperature(self) -> None:
-        relaxed = ExternalWallHeatFluxTemperatureBC(
-            mode=_COEFFICIENT, h=1.0, Ta=280.0, relaxation=0.5
+    @pytest.mark.parametrize(
+        ("condition", "temperatures"),
+        [
+            (
+                ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=0.0),
+                (298.35, 298.85625, 299.4421875),
+            ),
+            (
+                ExternalWallHeatFluxTemperatureBC(mode=_POWER, Q=0.0),
+                (298.35, 298.85625, 299.4421875),
+            ),
+            (
+                ExternalWallHeatFluxTemperatureBC(
+                    mode=_COEFFICIENT, h=400.0, Ta=280.0
+                ),
+                (292.546875, 290.703125, 290.2529296875),
+            ),
+        ],
+    )
+    def test_relaxed_wall_matches_openfoam_v2412(
+        self,
+        condition: ExternalWallHeatFluxTemperatureBC,
+        temperatures: tuple[float, ...],
+    ) -> None:
+        """Three updateCoeffs calls at constant cell T and wall qr."""
+        grid = make_grid((20, 20, 1), upper=(0.1, 0.1, 0.01))
+        patch = _patch(grid)
+        bc = replace(condition, relaxation=0.5, qr_relaxation=0.5)
+        field = uniform_field(grid, 300.0).with_boundary_conditions(
+            zero_gradient_conditions(grid, {patch.name: bc})
         )
-        full = ExternalWallHeatFluxTemperatureBC(
-            mode=_COEFFICIENT, h=1.0, Ta=280.0
+        inputs = BoundaryInputs(
+            nu=uniform_field(grid, 1.0),
+            pr=1.0,
+            qr=FaceField.filled(grid, dimless, 100.0),
         )
-        fraction, ref_v, _ = _evaluate(relaxed)
-        full_fraction, full_ref, _ = _evaluate(full)
-        torch.testing.assert_close(fraction, 0.5 * full_fraction)
-        torch.testing.assert_close(ref_v, 0.5 * full_ref + 0.5 * 300.0)
+        for expected in temperatures:
+            field = correct_coupled_boundary(
+                field.with_data(field.data), inputs
+            )
+            wall = require_boundary(field).psi.on_patch(patch)
+            torch.testing.assert_close(wall, torch.full_like(wall, expected))
 
     @pytest.mark.parametrize("emissivity", [1.0, 0.5, 0.0])
     def test_marshak_mixes_cell_towards_blackbody_radiation(
@@ -331,6 +419,37 @@ class TestCutFaces:
         )
         expected = 0.5 * 4.0 / _KAPPA
         torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
+
+    def test_radiation_history_is_independent_on_each_side(
+        self, tmp_path: Path
+    ) -> None:
+        grid = immersed_plane_grid(tmp_path, 8, 0.3)
+        bc = ExternalWallHeatFluxTemperatureBC(
+            mode=_POWER, Q=10.0, qr_relaxation=0.5
+        )
+        field = uniform_field(grid, 300.0).with_boundary_conditions(
+            zero_gradient_conditions(grid, {"_default": bc})
+        )
+        sides = grid.patches["_default"]
+        qr = FaceField.zeros(grid, dimless)
+        for side, raw in zip(sides, (100.0, -20.0), strict=True):
+            qr = qr.scatter_boundary_side(
+                side.kind,
+                side.side,
+                side.idx,
+                torch.full_like(side.mag_Sf, raw),
+            )
+        inputs = BoundaryInputs(nu=uniform_field(grid, 1.0), pr=1.0, qr=qr)
+        for weight in (0.5, 0.75):
+            field = correct_coupled_boundary(field, inputs)
+            for side in sides:
+                gradient = require_boundary(field).gradient_boundary.on_patch(
+                    side
+                )
+                power = (
+                    (gradient - weight * qr.on_patch(side)) * side.mag_Sf
+                ).sum()
+                assert power.item() == pytest.approx(10.0)
 
     def test_power_mode_conserves_total_power(self, tmp_path: Path) -> None:
         grid, patch = _tilted(tmp_path)

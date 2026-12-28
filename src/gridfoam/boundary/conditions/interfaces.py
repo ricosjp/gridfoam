@@ -166,6 +166,21 @@ class BoundaryInputs:
     wall_cell_values: Tensor | None = None
 
 
+@dataclass(frozen=True)
+class MixedHistory:
+    """Relaxed coefficients and radiative flux of one patch side."""
+
+    fraction: Tensor
+    ref_value: Tensor
+    qr: Tensor
+
+    def detach(self) -> MixedHistory:
+        """Retain the numerical history without its autograd graph."""
+        return MixedHistory(
+            self.fraction.detach(), self.ref_value.detach(), self.qr.detach()
+        )
+
+
 class CoupledBoundaryCondition(BoundaryCondition, ABC):
     """A condition that also reads other fields, fluxes or constants."""
 
@@ -194,6 +209,12 @@ class CoupledBoundaryCondition(BoundaryCondition, ABC):
         ValueError
             An input the condition needs is missing from ``inputs``.
         """
+
+    def evaluate_update(
+        self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
+    ) -> tuple[Evaluation, MixedHistory | None]:
+        """Return coefficients and any history for the corrected field."""
+        return self.evaluate_with(field, patch, inputs), None
 
 
 def require_input[V](

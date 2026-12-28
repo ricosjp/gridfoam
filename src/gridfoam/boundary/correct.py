@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from types import MappingProxyType
 from typing import final
 
 import torch
@@ -27,9 +28,11 @@ from gridfoam.boundary.conditions.interfaces import (
     Evaluation,
     EvaluationKey,
     LocalBoundaryCondition,
+    MixedHistory,
 )
 from gridfoam.core.fields.boundary import (
     NO_CONDITIONS,
+    NO_HISTORY,
     BoundaryEvaluation,
     BoundaryField,
 )
@@ -99,6 +102,9 @@ def evaluate_boundaries(
 ) -> dict[EvaluationKey, Evaluation]:
     """Evaluate every patch condition, coupled ones from ``inputs``.
 
+    This only previews the coefficients. Use :func:`correct_coupled_boundary`
+    to keep the relaxation history in the returned field.
+
     Parameters
     ----------
     field : CellField
@@ -121,6 +127,17 @@ def evaluate_boundaries(
     ValueError
         A coupled condition needs an input that ``inputs`` lacks.
     """
+    evaluated, _ = _evaluate(field, inputs, substitutes)
+    return evaluated
+
+
+def _evaluate(
+    field: CellField,
+    inputs: BoundaryInputs | None,
+    substitutes: Substitutes | None,
+) -> tuple[dict[EvaluationKey, Evaluation], dict[EvaluationKey, MixedHistory]]:
+    """Compute the next patch state without modifying the input field."""
+    history: dict[EvaluationKey, MixedHistory] = {}
     evaluated = evaluate_local_boundaries(field)
     inputs = BoundaryInputs() if inputs is None else inputs
     substitutes = {} if substitutes is None else substitutes
@@ -135,10 +152,12 @@ def evaluate_boundaries(
             if substitute is not None:
                 evaluated[key] = substitute.evaluate(field, patch_side)
             else:
-                evaluated[key] = condition.evaluate_with(
+                evaluated[key], state = condition.evaluate_update(
                     field, patch_side, inputs
                 )
-    return evaluated
+                if state is not None:
+                    history[key] = state
+    return evaluated, history
 
 
 def correct_coupled_boundary(
@@ -151,7 +170,8 @@ def correct_coupled_boundary(
 
     This is the single entry point for fields whose conditions read other
     fields: the caller states what it can supply, and each condition
-    takes what it needs.
+    takes what it needs. Each returned field carries its own updated
+    patch history. Reusing the input field repeats the same correction.
 
     Parameters
     ----------
@@ -172,8 +192,9 @@ def correct_coupled_boundary(
     ValueError
         A coupled condition needs an input that ``inputs`` lacks.
     """
-    return correct_boundary(
-        field, evaluate_boundaries(field, inputs, substitutes=substitutes)
+    evaluated, history = _evaluate(field, inputs, substitutes)
+    return _assemble(
+        field, evaluated, MappingProxyType(history) if history else NO_HISTORY
     )
 
 
@@ -208,12 +229,20 @@ def correct_boundary(
     ValueError
         A mixed boundary at zero distance needs a cell constraint.
     """
+    if evaluations is None:
+        evaluations = evaluate_local_boundaries(field)
+    return _assemble(field, evaluations, NO_HISTORY)
+
+
+def _assemble(
+    field: CellField,
+    evaluations: Mapping[EvaluationKey, Evaluation],
+    history: Mapping[EvaluationKey, MixedHistory],
+) -> CellField:
+    """Publish face coefficients and their history in one field snapshot."""
     if field.calculated:
         return field
     conditions = _active_conditions(field)
-    if evaluations is None:
-        evaluations = evaluate_local_boundaries(field)
-
     psi = _extrapolated_faces(field)
     coefficients = _Coefficients.empty(field)
     implicit = True
@@ -268,7 +297,9 @@ def correct_boundary(
         implicit,
         tuple(fixed_faces),
     )
-    return replace(field, boundary=BoundaryField(conditions, evaluated))
+    return replace(
+        field, boundary=BoundaryField(conditions, evaluated, history)
+    )
 
 
 def _fixed_face_indices(

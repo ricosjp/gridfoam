@@ -20,10 +20,15 @@ from gridfoam.utils.dimensions import PhlowerDimensionTensor, dimLength, dimless
 from gridfoam.utils.safe import safe_positive_reciprocal
 
 if TYPE_CHECKING:
-    from gridfoam.boundary.conditions.interfaces import BoundaryCondition
+    from gridfoam.boundary.conditions.interfaces import (
+        BoundaryCondition,
+        EvaluationKey,
+        MixedHistory,
+    )
     from gridfoam.core.fields.cell import CellField
 
 NO_CONDITIONS: Mapping[PatchName, BoundaryCondition] = MappingProxyType({})
+NO_HISTORY: Mapping[EvaluationKey, MixedHistory] = MappingProxyType({})
 
 
 @dataclass(frozen=True)
@@ -128,12 +133,16 @@ class BoundaryField:
     values : BoundaryEvaluation or None
         Evaluated face values and linearization, or ``None`` until
         filled.
+    history : Mapping
+        Relaxed patch data retained when cell values change. Replacing
+        the patch conditions or transferring to a new grid clears it.
     """
 
     patches: Mapping[PatchName, BoundaryCondition] = field(
         default=NO_CONDITIONS
     )
     values: BoundaryEvaluation | None = None
+    history: Mapping[EvaluationKey, MixedHistory] = field(default=NO_HISTORY)
 
     @classmethod
     def create_conditions_only(
@@ -170,9 +179,18 @@ class BoundaryField:
 
     def detach(self) -> BoundaryField:
         """Detach evaluated tensors; conditions are left unchanged."""
-        if self.values is None:
+        if self.values is None and not self.history:
             return self
-        return replace(self, values=self.values.detach())
+        history = self.history
+        if history:
+            history = MappingProxyType(
+                {key: state.detach() for key, state in history.items()}
+            )
+        return replace(
+            self,
+            values=None if self.values is None else self.values.detach(),
+            history=history,
+        )
 
 
 def require_boundary(field: CellField) -> BoundaryEvaluation:
