@@ -26,26 +26,22 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import torch
 import yaml
-
-from gridfoam.meta.config import GridfoamConfig
-from gridfoam.runner.runner import Runner
-
-_ASSETS = Path(__file__).parents[3] / "assets"
-_DT = 0.01
-_STEPS = 3
-# Far above the ~1e-11 spread of converged solves across summation orders,
-# far below any change in the scheme or the order of the histories.
-_RTOL = 1e-8
+from tests.helpers.cases import ASSETS
+from tests.helpers.recorded_run import (
+    DELTA_T,
+    STEPS,
+    assert_recorded_fields,
+    converge_solvers,
+)
 
 
 def _transient(data: dict[str, Any], fields: list[str]) -> dict[str, Any]:
     """Turn a SIMPLE asset into a small Crank-Nicolson PIMPLE case."""
     sim = data["simulator"]
     sim["device"] = "cpu"
-    sim["control"]["deltaT"] = _DT
-    sim["control"]["endTime"] = _DT * _STEPS
+    sim["control"]["deltaT"] = DELTA_T
+    sim["control"]["endTime"] = DELTA_T * STEPS
     sim["fvSchemes"]["ddtSchemes"]["default"] = "CrankNicolson 0.9"
     simple = sim["fvSolution"].pop("SIMPLE")
     sim["fvSolution"]["PIMPLE"] = {
@@ -58,16 +54,13 @@ def _transient(data: dict[str, Any], fields: list[str]) -> dict[str, Any]:
         "equations": {f"{name}Final": 1.0 for name in fields},
         "fields": {"pFinal": 1.0},
     }
-    for solver in sim["fvSolution"]["solvers"].values():
-        solver["tolerance"] = 1e-12
-        solver["relTol"] = 0.0
-    return data
+    return converge_solvers(data)
 
 
 def _heated(tmp_path: Path) -> dict[str, Any]:
     """Heated cavity with a transient passive scalar ``s``."""
     data = yaml.safe_load(
-        (_ASSETS / "heat" / "simple_boussinesq.yaml").read_text()
+        (ASSETS / "heat" / "simple_boussinesq.yaml").read_text()
     )
     data["fluxel"]["root_resolution"] = [6, 6, 1]
     sim = data["simulator"]
@@ -92,21 +85,10 @@ def _heated(tmp_path: Path) -> dict[str, Any]:
 
 
 def _ras(tmp_path: Path, asset: str, second: str) -> dict[str, Any]:
-    data = yaml.safe_load((_ASSETS / "ras" / asset).read_text())
+    data = yaml.safe_load((ASSETS / "ras" / asset).read_text())
     data["fluxel"]["root_resolution"] = [8, 4, 1]
     data["simulator"]["control"]["output"]["output_dir"] = str(tmp_path)
     return _transient(data, ["U", "k", second])
-
-
-def _run(data: dict[str, Any]) -> dict[str, tuple[float, float]]:
-    """Sum and sum of squares of each cell field after ``_STEPS`` steps."""
-    case = Runner.from_config(GridfoamConfig.model_validate(data)).prepare()
-    for index in range(1, _STEPS + 1):
-        case.step(index, index * _DT, _DT, _DT)
-    return {
-        str(name): (float(field.data.sum()), float((field.data**2).sum()))
-        for name, field in case.fields.items()
-    }
 
 
 # Recorded before the history became immutable (parent of 403c55d), with
@@ -137,16 +119,12 @@ _EXPECTED: dict[str, dict[str, tuple[float, float]]] = {
 
 class TestNumerics:
     @pytest.mark.parametrize(
-        ("label", "fields"),
-        [
-            ("heated", ("U", "p", "T", "s")),
-            ("k_epsilon", ("U", "p", "k", "epsilon", "nut")),
-            ("k_omega_sst", ("U", "p", "k", "omega", "nut")),
-        ],
+        "label",
+        list(_EXPECTED),
         ids=["heated", "k-epsilon", "k-omega-sst"],
     )
     def test_fields_match_the_recorded_run(
-        self, tmp_path: Path, label: str, fields: tuple[str, ...]
+        self, tmp_path: Path, label: str
     ) -> None:
         data = {
             "heated": lambda: _heated(tmp_path),
@@ -157,12 +135,4 @@ class TestNumerics:
                 tmp_path, "simple_k_omega_sst.yaml", "omega"
             ),
         }[label]()
-        got = _run(data)
-        for name in fields:
-            torch.testing.assert_close(
-                torch.tensor(got[name], dtype=torch.float64),
-                torch.tensor(_EXPECTED[label][name], dtype=torch.float64),
-                rtol=_RTOL,
-                atol=1e-12,
-                msg=f"{label}: {name}",
-            )
+        assert_recorded_fields(data, _EXPECTED[label])

@@ -33,6 +33,13 @@ from typing import Any
 import pytest
 import torch
 import yaml
+from tests.helpers.cases import ASSETS
+from tests.helpers.recorded_run import (
+    DELTA_T,
+    STEPS,
+    assert_recorded_fields,
+    converge_solvers,
+)
 
 from gridfoam.equation.context import SolvePass
 from gridfoam.linalg.performance import SolveRecords
@@ -43,15 +50,9 @@ from gridfoam.runner._equations import UserEquations
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.state import CaseState
 
-_ASSETS = Path(__file__).parents[3] / "assets"
 _POISSON = (
     Path(__file__).parents[3] / "examples/extending/custom_equation/case.yaml"
 )
-_DT = 0.01
-_STEPS = 3
-# Far above the ~1e-13 spread of converged solves across summation orders,
-# far below any change in the stage order or the state passed between them.
-_RTOL = 1e-8
 _STAGES = {
     "a": "beforeMomentum",
     "b": "afterPressure",
@@ -59,18 +60,10 @@ _STAGES = {
 }
 
 
-def _converged(data: dict[str, Any]) -> dict[str, Any]:
-    """Converge every linear solve to round-off."""
-    for solver in data["simulator"]["fvSolution"]["solvers"].values():
-        solver["tolerance"] = 1e-12
-        solver["relTol"] = 0.0
-    return data
-
-
 def _case(tmp_path: Path, *, transient: bool) -> dict[str, Any]:
     """k-epsilon channel with one scalar per stage."""
     data = yaml.safe_load(
-        (_ASSETS / "ras" / "simple_k_epsilon.yaml").read_text()
+        (ASSETS / "ras" / "simple_k_epsilon.yaml").read_text()
     )
     data["fluxel"]["root_resolution"] = [8, 4, 1]
     sim = data["simulator"]
@@ -116,8 +109,8 @@ def _case(tmp_path: Path, *, transient: bool) -> dict[str, Any]:
             }
         )
     if transient:
-        sim["control"]["deltaT"] = _DT
-        sim["control"]["endTime"] = _DT * _STEPS
+        sim["control"]["deltaT"] = DELTA_T
+        sim["control"]["endTime"] = DELTA_T * STEPS
         sim["fvSchemes"]["ddtSchemes"]["default"] = "Euler"
         simple = solution.pop("SIMPLE")
         solution["PIMPLE"] = {
@@ -132,7 +125,7 @@ def _case(tmp_path: Path, *, transient: bool) -> dict[str, Any]:
             },
             "fields": {"pFinal": 1.0},
         }
-    return _converged(data)
+    return converge_solvers(data)
 
 
 def _equations_only(tmp_path: Path) -> dict[str, Any]:
@@ -140,8 +133,8 @@ def _equations_only(tmp_path: Path) -> dict[str, Any]:
     data = yaml.safe_load(_POISSON.read_text())
     data["fluxel"]["root_resolution"] = [6, 6, 1]
     sim = data["simulator"]
-    sim["control"]["deltaT"] = _DT
-    sim["control"]["endTime"] = _DT * _STEPS
+    sim["control"]["deltaT"] = DELTA_T
+    sim["control"]["endTime"] = DELTA_T * STEPS
     sim["control"]["output"]["output_dir"] = str(tmp_path)
     sim["control"]["output"]["export_field_names"] = ["psi", "q"]
     sim["fvSchemes"]["ddtSchemes"] = {
@@ -176,18 +169,7 @@ def _equations_only(tmp_path: Path) -> dict[str, Any]:
             "source": 2.0,
         },
     ]
-    return _converged(data)
-
-
-def _run(data: dict[str, Any]) -> dict[str, tuple[float, float]]:
-    """Sum and sum of squares of each cell field after ``_STEPS`` steps."""
-    case = Runner.from_config(GridfoamConfig.model_validate(data)).prepare()
-    for index in range(1, _STEPS + 1):
-        case.step(index, index * _DT, _DT, _DT)
-    return {
-        str(name): (float(field.data.sum()), float((field.data**2).sum()))
-        for name, field in case.fields.items()
-    }
+    return converge_solvers(data)
 
 
 # Recorded before the runner passed its state as a value (parent of
@@ -258,7 +240,7 @@ class TestNumerics:
             return solve(state, stage, dt, solve_pass or SolvePass())
 
         monkeypatch.setattr(UserEquations, "solve", observe)
-        result = case.step(1, _DT, _DT, _DT)
+        result = case.step(1, DELTA_T, DELTA_T, DELTA_T)
         assert list(views) == list(EquationStage)
         before = views[EquationStage.BEFORE_MOMENTUM]
         pressure = views[EquationStage.AFTER_PRESSURE]
@@ -283,7 +265,7 @@ class TestNumerics:
             solved, _ = solve(
                 pressure.with_fields({NUT: perturbed}),
                 EquationStage.AFTER_PRESSURE,
-                _DT,
+                DELTA_T,
                 SolvePass(final=True),
             )
             return solved.fields[b].data
@@ -336,14 +318,4 @@ class TestNumerics:
             if label == "equations"
             else _case(tmp_path, transient=label == "pimple")
         )
-        result = _run(data)
-        expected = _EXPECTED[label]
-        assert set(expected) <= set(result)
-        for name, (total, squares) in expected.items():
-            torch.testing.assert_close(
-                torch.tensor(result[name]),
-                torch.tensor((total, squares)),
-                rtol=_RTOL,
-                atol=1e-12,
-                msg=name,
-            )
+        assert_recorded_fields(data, _EXPECTED[label])
