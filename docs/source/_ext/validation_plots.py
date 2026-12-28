@@ -1,20 +1,21 @@
 """Run verification and validation scripts during the Sphinx build.
 
 Each ``verifications/**/run.py`` and ``validations/**/run.py`` writes PNG
-files under ``plots/``.  This extension re-runs a script when its sources
+and CSV files under ``plots/``.  It re-runs a script when its sources
 (the script, its ``case.yaml`` and the shared ``_*.py`` modules above
 it) are newer than those plots (or when plots are missing), then copies the
-PNGs into ``docs/source/_static/verifications/`` or
+results into ``docs/source/_static/verifications/`` or
 ``docs/source/_static/validations/`` so the RST pages can embed them.
 
 Set ``GRIDFOAM_SKIP_VALIDATION_PLOTS=1`` to skip execution and only
-stage existing PNGs.  Set ``GRIDFOAM_FORCE_VALIDATION_PLOTS=1`` to
+stage existing results.  Set ``GRIDFOAM_FORCE_VALIDATION_PLOTS=1`` to
 re-run every script regardless of timestamps.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -40,7 +41,7 @@ _ROOTS = ("verifications", "validations")
 
 
 def _refresh_plots(app: Sphinx) -> None:
-    """Run stale cases and copy PNGs into ``_static/<root>``."""
+    """Run stale cases and copy results into ``_static/<root>``."""
     repo = Path(app.confdir).resolve().parents[1]
     skip = os.environ.get("GRIDFOAM_SKIP_VALIDATION_PLOTS") == "1"
     force = os.environ.get("GRIDFOAM_FORCE_VALIDATION_PLOTS") == "1"
@@ -59,19 +60,50 @@ def _refresh_plots(app: Sphinx) -> None:
             _stage_plots(case_dir, staged / case_dir.relative_to(repo / root))
 
 
+_EXTRA_INPUTS = {
+    "validations/flow/cylinder_shedding": [
+        "validations/flow/cylinder/case.yaml",
+        "validations/flow/cylinder/cylinder.stl",
+    ],
+    "validations/flow/oscillating_cylinder": [
+        "validations/flow/cylinder/case.yaml",
+        "validations/flow/cylinder/cylinder.stl",
+    ],
+    "verifications/gradients/forces": [
+        "examples/optimize/simple_from_yaml.yaml"
+    ],
+    "verifications/consistency/moving_wall": [
+        "examples/dynamic_motions/update_ib/config.yaml",
+        "examples/dynamic_motions/remesh/config.yaml",
+        "examples/dynamic_motions/data/cube.stl",
+    ],
+}
+
+
 def _is_stale(case_dir: Path, repo: Path) -> bool:
-    """True when sources are newer than every PNG, or no PNG exists."""
-    plot_dir = case_dir / "plots"
-    plots = sorted(plot_dir.glob("*.png")) if plot_dir.is_dir() else []
-    if not plots:
+    """Refresh a case if a referenced result is missing or out of date."""
+    rel = case_dir.relative_to(repo).as_posix()
+    folder = case_dir / "plots"
+    page = repo / "docs" / "source" / f"{rel}.rst"
+    outputs = set(folder.glob("*.png"))
+    if page.exists():
+        pattern = rf"/_static/{re.escape(rel)}/([\w.-]+\.(?:csv|png))"
+        outputs.update(
+            folder / name for name in re.findall(pattern, page.read_text())
+        )
+    if not outputs or any(not path.exists() for path in outputs):
         return True
-    newest_plot = max(path.stat().st_mtime for path in plots)
-    sources = [case_dir / "run.py", *_shared_modules(case_dir, repo)]
-    case_yaml = case_dir / "case.yaml"
-    if case_yaml.is_file():
-        sources.append(case_yaml)
-    newest_source = max(path.stat().st_mtime for path in sources)
-    return newest_source > newest_plot
+    inputs = [
+        case_dir / "run.py",
+        *case_dir.glob("*.yaml"),
+        *case_dir.glob("*.stl"),
+        *case_dir.glob("*.csv"),
+        *_shared_modules(case_dir, repo),
+        *(repo / name for name in _EXTRA_INPUTS.get(rel, ())),
+    ]
+    return max(path.stat().st_mtime for path in inputs) > min(
+        path.stat().st_mtime for path in outputs
+    )
 
 
 def _shared_modules(case_dir: Path, repo: Path) -> list[Path]:
@@ -82,6 +114,8 @@ def _shared_modules(case_dir: Path, repo: Path) -> list[Path]:
     validations import too.
     """
     modules = [repo / "verifications" / "_common.py"]
+    if "verifications._report" in (case_dir / "run.py").read_text():
+        modules.append(repo / "verifications" / "_report.py")
     for folder in case_dir.parents:
         if folder == repo:
             break
@@ -107,7 +141,7 @@ def _run(script: Path, repo: Path) -> None:
 
 
 def _stage_plots(case_dir: Path, destination: Path) -> None:
-    """Copy PNG plots into the Sphinx static tree."""
+    """Copy PNG plots and CSV measurements into the Sphinx static tree."""
     plot_dir = case_dir / "plots"
     if not plot_dir.is_dir():
         LOGGER.warning("no plots directory for %s", case_dir)
@@ -117,5 +151,5 @@ def _stage_plots(case_dir: Path, destination: Path) -> None:
         LOGGER.warning("no PNG plots for %s", case_dir)
         return
     destination.mkdir(parents=True, exist_ok=True)
-    for plot in plots:
+    for plot in [*plots, *plot_dir.glob("*.csv")]:
         shutil.copy2(plot, destination / plot.name)

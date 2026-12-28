@@ -30,6 +30,10 @@ Where content belongs
 
 ``docs/source/examples``
    Runnable simulation, optimization, and sensitivity workflows.
+   To regenerate a figure, run the example with its original geometry
+   and parameters first. Then run ``uv run python docs/plot_examples.py
+   cavity``, replacing ``cavity`` with the case shown by ``--help``.
+   Review the image in ``docs/source/_static/examples/`` before committing.
 
 ``docs/source/verifications``
    Checks against exact answers: analytical and manufactured solutions,
@@ -114,7 +118,16 @@ plots are missing or older than their inputs. To preview text changes
 when the plots are already available, use
 ``GRIDFOAM_SKIP_VALIDATION_PLOTS=1 make document``. To refresh every
 plot, use ``GRIDFOAM_FORCE_VALIDATION_PLOTS=1 make document``.
-Both commands stage the plots from the case directories.
+Both commands copy PNG figures and CSV tables from the case directories.
+
+For a new numerical case, add ``<suite>/<group>/<case>/run.py`` and
+the matching page under ``docs/source/<suite>/``. Link it from the
+suite index. Start with results and comparison limits, then explain
+the setup and give the command under **Reproduce**. Keep computed
+values in a CSV next to the plot using ``verifications._report.write_table``.
+Commit both outputs so the offline build can use them. Register inputs
+outside the case directory in ``_EXTRA_INPUTS`` in
+``docs/source/_ext/validation_plots.py``.
 
 Keeping architecture documentation current
 ------------------------------------------

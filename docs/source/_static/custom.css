@@ -63,3 +63,19 @@ article :not(pre) > code .pre {
 div.math mjx-container {
   overflow: initial !important;
 }
+
+/* Keep ticks legible when a multi-panel plot exceeds the phone viewport. */
+@media (max-width: 575px) {
+  article #results figure a.image-reference:has(img[src$=".png"]) {
+    display: block;
+    overflow-x: auto;
+  }
+
+  article #results figure img[src$=".png"] {
+    min-width: 27rem;
+  }
+
+  article #results figure img[src$=".png"][style*="width: 100%"] {
+    min-width: 35rem;
+  }
+}
