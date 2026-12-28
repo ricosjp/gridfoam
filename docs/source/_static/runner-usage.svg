@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 416"
+     role="img" aria-labelledby="title description">
+  <title id="title">Two ways to run a gridfoam case from Python</title>
+  <desc id="description">
+    Runner.run returns the last StepResult and Runner.iterate yields each one.
+    Runner.prepare builds a Simulation that holds SimulationState and returns
+    a StepResult from step. FlowProblem.solve accepts FlowParameters and
+    returns a FlowResult in either differentiation mode.
+  </desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#4c667d"/>
+    </marker>
+    <style>
+      text { font: 17px system-ui, sans-serif; fill: #20394d; text-anchor: middle; }
+      .type { font-size: 20px; font-weight: 650; }
+      .method { font: 16px monospace; }
+      .entry { fill: #194e80; }
+      .entry text { fill: white; }
+      .detail { fill: #edf4fb; stroke: #a7c3de; }
+      .result { fill: #e3f5ef; stroke: #75b5a1; }
+      .result text { fill: #0c5845; stroke: none; }
+      .link { stroke: #4c667d; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect width="660" height="416" rx="14" fill="#f8fafc"/>
+  <text x="330" y="32" class="type">YAML file or GridfoamConfig</text>
+  <path class="link" d="M330 43V55H168V77"/>
+  <path class="link" d="M330 43V55H492V77"/>
+  <g class="entry">
+    <rect x="16" y="80" width="304" height="66" rx="9"/>
+    <text x="168" y="106" class="method">Runner.from_config()</text>
+    <text x="168" y="132" class="type">Runner</text>
+    <rect x="340" y="80" width="304" height="66" rx="9"/>
+    <text x="492" y="106" class="method">prepare_flow_problem()</text>
+    <text x="492" y="132" class="type">FlowProblem</text>
+  </g>
+  <path class="link" d="M54 146V204M54 269V333"/>
+  <path class="link" d="M213 146V198"/>
+  <text x="268" y="179" class="method">prepare()</text>
+  <rect class="detail" x="106" y="201" width="214" height="73" rx="8"/>
+  <text x="213" y="230" class="type">Simulation</text>
+  <text x="213" y="256">keeps SimulationState</text>
+  <path class="link" d="M213 274V333"/>
+  <text x="255" y="310" class="method">step()</text>
+  <text x="54" y="230" class="method">run()</text>
+  <text x="54" y="255" class="method">iterate()</text>
+  <path class="link" d="M492 146V198"/>
+  <text x="535" y="179" class="method">solve()</text>
+  <rect class="detail" x="344" y="201" width="296" height="73" rx="8"/>
+  <text x="492" y="230" class="type">unrolled or adjoint</text>
+  <text x="492" y="256">Optional FlowParameters</text>
+  <path class="link" d="M492 274V333"/>
+  <g class="result">
+    <rect x="16" y="336" width="304" height="64" rx="9"/>
+    <text x="168" y="362" class="type">StepResult</text>
+    <text x="168" y="386">Fields and step diagnostics</text>
+    <rect x="340" y="336" width="304" height="64" rx="9"/>
+    <text x="492" y="362" class="type">FlowResult</text>
+    <text x="492" y="386">Final fields and diagnostics</text>
+  </g>
+</svg>

@@ -3,6 +3,9 @@
 Running a simulation
 ====================
 
+See :doc:`../user_guide/usage` for a map of the entry points, examples and
+guidance on choosing between a simulation and a differentiable solve.
+
 Use ``Runner`` to load a YAML case, build its mesh and fields, and run it with
 scheduled output. Paths in the case remain relative to the working directory.
 
@@ -11,8 +14,8 @@ scheduled output. Paths in the case remain relative to the working directory.
    from gridfoam.runner import Runner
 
    runner = Runner.from_config("examples/cavity/gridfoam/case.yaml")
-   state = runner.run()
-   velocity = state.fields["U"]
+   result = runner.run()
+   velocity = result.velocity
 
 Set the case's device for your environment before running. Use
 ``runner.iterate()`` to inspect each completed step, or ``runner.prepare()``
@@ -33,10 +36,20 @@ Case execution
    Simulation
    SimulationState
    StepResult
+
+Scheduling, output and mesh interfaces
+--------------------------------------
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   ICase
    CaseMesh
    IMeshBuilder
    RemeshRequest
    TimeControl
+   ISnapshotWriter
    SnapshotWriter
    PostProcessor
 
@@ -103,8 +116,8 @@ laminar SIMPLE case, the same inputs can drive either solve:
 
    prepare_flow_problem
 
-Flow results
-------------
+Flow problems, inputs and results
+---------------------------------
 
 .. currentmodule:: gridfoam.runner
 
@@ -114,9 +127,21 @@ Flow results
 
    FlowProblem
    FlowParameters
-   FlowParameterLayout
    FlowResult
    FlowConvergenceError
+
+Fixed-point adapters
+--------------------
+
+``FlowProblem.solve(mode="adjoint")`` builds the adapter and parameter layout
+internally. Use ``FlowProblem.as_fixed_point()`` and ``parameters.layout()``
+when implementing a custom adjoint method.
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+
+   FlowParameterLayout
 
 Runtime type checks
 -------------------

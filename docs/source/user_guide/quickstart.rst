@@ -55,4 +55,4 @@ Next steps
 
 * :doc:`configuration` explains the settings used in the case file.
 * :doc:`running_cases` lists other examples and their hardware settings.
-* :doc:`../api_reference/runner` shows how to run a case from Python.
+* :doc:`usage` shows how to run and inspect a case from Python.

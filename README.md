@@ -62,11 +62,12 @@ Or invoke it directly from Python:
 ```python
 from gridfoam.runner import Runner
 
-state = Runner.from_config("examples/cavity/gridfoam/case.yaml").run()
-velocity = state.fields["U"]  # CellField backed by a PyTorch Tensor
+result = Runner.from_config("examples/cavity/gridfoam/case.yaml").run()
+velocity = result.velocity  # CellField backed by a PyTorch Tensor
 ```
 
 Snapshots are written during the run and converted to VTK (`.pvd` / `.vtu`) for inspection in ParaView.
+The [Python usage guide](docs/source/user_guide/usage.rst) shows how to inspect each step, change the initial fields, and compute gradients.
 
 ### 3. Differentiate & optimize
 
