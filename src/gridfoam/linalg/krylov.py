@@ -28,8 +28,10 @@ import torch
 from jaxtyping import Float
 from torch import Tensor
 
+from gridfoam.core.grid.components import CellComponents
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg._components import solve_components
+from gridfoam.linalg._residual import ResidualCheck
 from gridfoam.linalg.interfaces import (
     ILinearSolver,
     IPreconditioner,
@@ -37,13 +39,10 @@ from gridfoam.linalg.interfaces import (
 )
 from gridfoam.linalg.ldu import LduSystem
 from gridfoam.linalg.performance import (
-    ResidualMonitor,
     ScalarPerformance,
     SolverPerformance,
     is_singular,
     iteration_limit,
-    norm_factor,
-    normalized_residual,
 )
 from gridfoam.meta.config.fvsolution import KrylovConfig
 from gridfoam.meta.enums import SolverGradMode
@@ -72,19 +71,13 @@ class _KrylovStart:
         Solver name, norm type and stopping tolerances.
     psi : Tensor
         Copy of the initial guess that the recurrence updates.
-    residual : Tensor
-        ``source - A psi``.
-    factor : float
-        Normalization factor of the residual norm.
-    monitor : ResidualMonitor
-        Stopping test seeded with the initial residual.
+    check : ResidualCheck
+        Residual normalization and stopping test.
     """
 
     config: KrylovConfig
     psi: Float[Tensor, " C"]
-    residual: Float[Tensor, " C"]
-    factor: float
-    monitor: ResidualMonitor
+    check: ResidualCheck
 
     @classmethod
     def of(
@@ -94,6 +87,7 @@ class _KrylovStart:
         psi: Float[Tensor, " C"],
         source: Float[Tensor, " C"],
         grad_mode: SolverGradMode,
+        regions: CellComponents | None,
     ) -> _KrylovStart:
         """Evaluate the initial residual of ``system`` at ``psi``.
 
@@ -109,6 +103,8 @@ class _KrylovStart:
             Scalar right-hand side.
         grad_mode : SolverGradMode
             Whether the copy stays on the autograd graph.
+        regions : CellComponents or None
+            Connected regions to check separately.
 
         Returns
         -------
@@ -116,16 +112,8 @@ class _KrylovStart:
             The start of one Krylov solve.
         """
         psi = _initial_unknown(psi, grad_mode)
-        ax = system.amul(psi)
-        residual = source - ax
-        factor = norm_factor(system, psi, source, ax, config.norm_type)
-        monitor = ResidualMonitor(
-            normalized_residual(residual, factor, config.norm_type),
-            config.tolerance,
-            config.rel_tol,
-            config.min_iter,
-        )
-        return cls(config, psi, residual, factor, monitor)
+        check = ResidualCheck.prepare(config, system, psi, source, regions)
+        return cls(config, psi, check)
 
     def iterations(self) -> range:
         """Include the mandatory first sweep in the iteration indices."""
@@ -133,21 +121,16 @@ class _KrylovStart:
             iteration_limit(self.config.max_iter, self.config.min_iter)
         )
 
-    def update(self, residual: Tensor, count: int) -> ScalarPerformance:
-        """Record the normalized residual after a full or intermediate step."""
-        norm = normalized_residual(residual, self.factor, self.config.norm_type)
-        return self.monitor.update(norm, count)
-
     def step_length(self, rho: Tensor, denominator: Tensor) -> Tensor | None:
         """Return alpha unless the normalized pivot is singular."""
-        pivot = (denominator.abs() / self.factor).item()
+        pivot = (denominator.abs() / self.check.system_factor).item()
         if is_singular(pivot, self.psi.dtype):
             return None
         return rho / denominator
 
     def stops(self, record: ScalarPerformance) -> bool:
         """Stop at zero residual before a zero direction looks singular."""
-        return record.final_residual == 0.0 or self.monitor.stops(record)
+        return record.final_residual == 0.0 or self.check.stops(record)
 
     def performance(self, record: ScalarPerformance) -> SolverPerformance:
         """Report ``record`` under this solver's name."""
@@ -168,11 +151,12 @@ def solve_scalar(
     source: Float[Tensor, " C"],
     preconditioner: IPreconditioner,
     *,
+    regions: CellComponents | None = None,
     grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
 ) -> tuple[Tensor, SolverPerformance]:
     """Solve one scalar system given its preconditioner directly."""
-    start = _KrylovStart.of(config, system, psi, source, grad_mode)
-    record = start.monitor.start()
+    start = _KrylovStart.of(config, system, psi, source, grad_mode, regions)
+    record = start.check.start()
     psi = start.psi
     if not start.stops(record):
         psi, record = iterate(system, source, preconditioner, start, record)
@@ -187,7 +171,7 @@ def pcg(
     record: ScalarPerformance,
 ) -> tuple[Tensor, ScalarPerformance]:
     """Run the PCG recurrence from the initial residual."""
-    psi, residual = start.psi, start.residual
+    psi, residual = start.psi, start.check.residual
     rho = psi.new_zeros(())
     direction = torch.zeros_like(psi)
     for n_iterations in start.iterations():
@@ -206,7 +190,7 @@ def pcg(
             break
         psi = psi + alpha * direction
         residual = residual - alpha * product
-        record = start.update(residual, n_iterations + 1)
+        record = start.check.update(residual, n_iterations + 1)
         if start.stops(record):
             break
     return psi, record
@@ -220,7 +204,7 @@ def pbicg(
     record: ScalarPerformance,
 ) -> tuple[Tensor, ScalarPerformance]:
     """Run the PBiCG recurrence from the initial residual."""
-    psi, residual = start.psi, start.residual
+    psi, residual = start.psi, start.check.residual
     transpose_residual = source - system.tmul(psi)
     rho = psi.new_zeros(())
     direction = torch.zeros_like(psi)
@@ -246,7 +230,7 @@ def pbicg(
         psi = psi + alpha * direction
         residual = residual - alpha * product
         transpose_residual = transpose_residual - alpha * transpose_product
-        record = start.update(residual, n_iterations + 1)
+        record = start.check.update(residual, n_iterations + 1)
         if start.stops(record):
             break
     return psi, record
@@ -260,7 +244,7 @@ def pbicgstab(
     record: ScalarPerformance,
 ) -> tuple[Tensor, ScalarPerformance]:
     """Run the PBiCGStab recurrence from the initial residual."""
-    psi, residual = start.psi, start.residual
+    psi, residual = start.psi, start.check.residual
     initial_residual = residual.clone()
     direction = torch.zeros_like(psi)
     product = torch.zeros_like(psi)
@@ -291,7 +275,7 @@ def pbicgstab(
         psi = psi + alpha * preconditioned
         intermediate = residual - alpha * product
         count = n_iterations + 1
-        record = start.update(intermediate, count)
+        record = start.check.update(intermediate, count)
         if start.stops(record):
             break
         correction = preconditioner.apply(intermediate)
@@ -303,7 +287,7 @@ def pbicgstab(
         omega = torch.dot(search, intermediate) / search_norm
         psi = psi + omega * correction
         residual = intermediate - omega * search
-        record = start.update(residual, count)
+        record = start.check.update(residual, count)
         if start.stops(record):
             break
     return psi, record
@@ -322,6 +306,7 @@ def _solve_system(
         psi,
         source,
         self.preconditioner_factory.make(system, matrix, self.config),
+        regions=matrix.residual_regions,
         grad_mode=grad_mode,
     )
 
@@ -333,6 +318,7 @@ def _solve_preconditioned(
     source: Float[Tensor, " C"],
     preconditioner: IPreconditioner,
     *,
+    regions: CellComponents | None = None,
     grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
 ) -> tuple[Float[Tensor, " C"], SolverPerformance]:
     """Run this solver with an already constructed preconditioner."""
@@ -343,6 +329,7 @@ def _solve_preconditioned(
         psi,
         source,
         preconditioner,
+        regions=regions,
         grad_mode=grad_mode,
     )
 

@@ -39,6 +39,16 @@ cycle count. An initial guess already within tolerance requires no cycles.
 The implicit-adjoint transpose solve uses the configured norm and tolerances
 as well.
 
+Residuals by connected region
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For pressure and potential Poisson solves, the built-in solvers normalize
+the residual within each connected region. Every region must meet the
+absolute tolerance or its own relative tolerance. The reported initial and
+final residuals are the largest values across regions. These maxima can
+come from different regions. Coupled-flow residual control uses the field
+summary.
+
 Coupled-flow residual control
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

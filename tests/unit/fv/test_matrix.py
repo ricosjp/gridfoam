@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
@@ -105,6 +107,25 @@ class TestErrorHandling:
 
 class TestNumerics:
     """``A x``, sources and reference cells against dense algebra."""
+
+    def test_equivalent_equations_keep_the_regional_stopping_rule(
+        self, grid: AxisProjectedGrid
+    ) -> None:
+        matrix, _ = _sample(grid)
+        regional = replace(matrix, residual_regions=grid.components)
+        zero = FvMatrix.zeros(grid, ())
+        fixed = regional.with_fixed_values(
+            grid.components.first, matrix.source[grid.components.first]
+        )
+        for equation in (
+            zero + regional,
+            regional - zero,
+            -regional,
+            2.0 * regional,
+            regional.transpose(),
+            fixed,
+        ):
+            assert equation.residual_regions is grid.components
 
     def test_add_and_subtract_preserve_the_whole_equation(
         self, cartesian_grid: AxisProjectedGrid

@@ -10,6 +10,7 @@ import torch
 from tests.helpers.devices import assert_matches_cuda
 from torch import Tensor
 
+from gridfoam.linalg._residual import ResidualNorm, magnitude
 from gridfoam.linalg.ldu import LduSystem
 from gridfoam.linalg.performance import (
     NORM_SMALL,
@@ -17,12 +18,8 @@ from gridfoam.linalg.performance import (
     ScalarPerformance,
     SolverPerformance,
     component_field_names,
-    converged,
     is_singular,
     iteration_limit,
-    magnitude,
-    norm_factor,
-    normalized_residual,
 )
 from gridfoam.meta.enums import NormType
 
@@ -39,6 +36,10 @@ def _chain(device: torch.device | str = "cpu") -> LduSystem:
     )
 
 
+def _vector(value: float) -> Tensor:
+    return torch.tensor([value], dtype=torch.float64)
+
+
 class TestNumerics:
     @pytest.mark.parametrize(
         ("norm", "expected"),
@@ -51,10 +52,14 @@ class TestNumerics:
         assert magnitude(field, norm) == pytest.approx(expected)
 
     def test_normalized_residual_divides_by_factor(self) -> None:
-        residual = torch.tensor([1.0, -1.0], dtype=torch.float64)
-        assert normalized_residual(
-            residual, 4.0, NormType.L_1
-        ) == pytest.approx(0.5)
+        residual = torch.tensor([1.0, -1.0, 0.0], dtype=torch.float64)
+        system = _chain()
+        psi = torch.zeros(3, dtype=torch.float64)
+        source = torch.tensor([1.0, 1.0, 2.0], dtype=torch.float64)
+        norm = ResidualNorm.prepare(
+            NormType.L_1, system, psi, source, system.amul(psi), None
+        )
+        assert norm.normalize(residual).tolist() == [0.5]
 
     @pytest.mark.parametrize("norm", list(NormType))
     def test_uniform_psi_leaves_only_source_term(self, norm: NormType) -> None:
@@ -62,7 +67,9 @@ class TestNumerics:
         psi = torch.full((3,), 2.0, dtype=torch.float64)
         source = torch.tensor([1.0, 0.0, -1.0], dtype=torch.float64)
         a_psi = system.amul(psi)
-        factor = norm_factor(system, psi, source, a_psi, norm)
+        factor = ResidualNorm.prepare(
+            norm, system, psi, source, a_psi, None
+        ).system_factor
         expected = magnitude(source - a_psi, norm) + NORM_SMALL
         assert factor == pytest.approx(expected)
 
@@ -71,7 +78,9 @@ class TestNumerics:
         empty = torch.empty(0, dtype=torch.int64)
         values = torch.empty(0, dtype=torch.float64)
         system = LduSystem.from_couplings(zeros, empty, empty, values, values)
-        factor = norm_factor(system, zeros, zeros, zeros, NormType.L_1)
+        factor = ResidualNorm.prepare(
+            NormType.L_1, system, zeros, zeros, zeros, None
+        ).system_factor
         assert factor == NORM_SMALL
 
     @pytest.mark.parametrize(
@@ -94,7 +103,8 @@ class TestNumerics:
         expected: bool,
     ) -> None:
         """Both bounds are strict, and ``rel_tol <= NORM_SMALL`` is off."""
-        assert converged(final, initial, tolerance, rel_tol) is expected
+        monitor = ResidualMonitor(_vector(initial), tolerance, rel_tol)
+        assert monitor.update(_vector(final), 1).converged is expected
 
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     def test_is_singular_uses_dtype_tiny(self, dtype: torch.dtype) -> None:
@@ -196,23 +206,23 @@ class TestNumerics:
 
 class TestResidualMonitor:
     def test_start_records_the_initial_residual(self) -> None:
-        record = ResidualMonitor(1.0, 1e-6, 0.1).start()
+        record = ResidualMonitor(_vector(1.0), 1e-6, 0.1).start()
         assert record == ScalarPerformance(1.0, 1.0, 0, False)
 
     @pytest.mark.parametrize(("min_iter", "expected"), [(0, True), (1, False)])
     def test_converged_start_returns_only_without_min_iter(
         self, min_iter: int, expected: bool
     ) -> None:
-        monitor = ResidualMonitor(1e-8, 1e-6, 0.0, min_iter)
+        monitor = ResidualMonitor(_vector(1e-8), 1e-6, 0.0, min_iter)
         assert monitor.start().converged
-        assert monitor.done_at_start is expected
+        assert monitor.stops(monitor.start()) is expected
 
     def test_update_tests_the_relative_tolerance_against_initial(
         self,
     ) -> None:
-        monitor = ResidualMonitor(2.0, 1e-12, 0.1)
-        assert not monitor.update(0.3, 1).converged
-        record = monitor.update(0.1, 2)
+        monitor = ResidualMonitor(_vector(2.0), 1e-12, 0.1)
+        assert not monitor.update(_vector(0.3), 1).converged
+        record = monitor.update(_vector(0.1), 2)
         assert record == ScalarPerformance(
             2.0, 0.1, 2, True, stopped_by_rel_tol=True
         )
@@ -220,16 +230,16 @@ class TestResidualMonitor:
     def test_update_meeting_absolute_tolerance_clears_rel_tol_flag(
         self,
     ) -> None:
-        monitor = ResidualMonitor(2.0, 1e-3, 0.1)
-        record = monitor.update(1e-4, 2)
+        monitor = ResidualMonitor(_vector(2.0), 1e-3, 0.1)
+        record = monitor.update(_vector(1e-4), 2)
         assert record == ScalarPerformance(
             2.0, 1e-4, 2, True, stopped_by_rel_tol=False
         )
 
     def test_stops_only_after_min_iter(self) -> None:
-        monitor = ResidualMonitor(1.0, 0.5, 0.0, min_iter=3)
-        assert not monitor.stops(monitor.update(0.1, 2))
-        assert monitor.stops(monitor.update(0.1, 3))
+        monitor = ResidualMonitor(_vector(1.0), 0.5, 0.0, min_iter=3)
+        assert not monitor.stops(monitor.update(_vector(0.1), 2))
+        assert monitor.stops(monitor.update(_vector(0.1), 3))
 
     def test_as_singular_keeps_the_residuals(self) -> None:
         record = ScalarPerformance(1.0, 0.5, 4, False)
@@ -262,8 +272,9 @@ class TestErrorHandling:
 
 def _factor(psi: Tensor, source: Tensor) -> Tensor:
     system = _chain(psi.device)
-    factor = norm_factor(system, psi, source, system.amul(psi), NormType.L_2)
-    return torch.tensor(factor, dtype=torch.float64)
+    return ResidualNorm.prepare(
+        NormType.L_2, system, psi, source, system.amul(psi), None
+    ).denominators
 
 
 @pytest.mark.gpu

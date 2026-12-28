@@ -150,6 +150,57 @@ def test_flux_and_derivatives_stay_in_their_region(tmp_path: Path) -> None:
     assert torch.autograd.gradcheck(outflow, (rates,))
 
 
+@pytest.mark.parametrize("method", ["PCG", "PBiCG", "PBiCGStab"])
+def test_large_region_cannot_hide_an_unsolved_pocket(
+    tmp_path: Path, method: str
+) -> None:
+    grid = immersed_plane_grid(tmp_path, 8, 0.30)
+    pressure = _pressure(grid)
+    raw = laplacian(1.0, pressure)
+    reference = PressureRegions.from_field(pressure).reference(0, 0.0, "p")
+    matrix = PoissonConstraints(reference).apply(
+        raw, require_boundary(pressure)
+    )
+    assert raw.residual_regions is None
+    assert matrix.residual_regions is grid.components
+    system = LduSystem.from_matrix(matrix)
+    # An exact, high-amplitude solution on one side and a missing pressure
+    # profile on the other. Only the small block still needs a solve.
+    cells = torch.arange(grid.num_cells)
+    side = grid.components.labels == 0
+    profile = torch.where(cells % 2 == 0, 1.0, -1.0).to(grid.dtype)
+    guess = torch.where(side, 1e8 * profile, 0.0)
+    target = torch.where(side, guess, profile)
+    matrix = replace(matrix, source=system.amul(target))
+    config = parse_solver_config({"solver": method, "tolerance": 1e-6})
+    _, global_result = solve(
+        replace(matrix, residual_regions=None), config, guess
+    )
+    assert global_result.components[0].n_iterations == 0
+    solution, result = solve(matrix, config, guess)
+    assert result.converged and result.components[0].n_iterations > 0
+    torch.testing.assert_close(solution, target, atol=1e-6, rtol=1e-12)
+
+
+def test_region_normalization_in_forward_and_adjoint(tmp_path: Path) -> None:
+    grid = immersed_plane_grid(tmp_path, 8, 0.30)
+    pressure = _pressure(grid)
+    reference = PressureRegions.from_field(pressure).reference(0, 0.0, "p")
+    matrix = PoissonConstraints(reference).apply(
+        laplacian(1.0, pressure), require_boundary(pressure)
+    )
+    dense = dense_ldu(LduSystem.from_matrix(matrix))
+    cells = grid.cell_centers[:, 0]
+    levels = torch.where(cells < 0.5, 1.0, 1e-4)
+    source = (cells * levels).requires_grad_()
+    solver = parse_solver_config({"solver": "PCG", "tolerance": 1e-11})
+    solution, _ = solve(replace(matrix, source=source), solver)
+    weights = (cells + 1.0) / levels
+    (derivative,) = torch.autograd.grad(solution @ weights, source)
+    torch.testing.assert_close(solution, torch.linalg.solve(dense, source))
+    torch.testing.assert_close(derivative, torch.linalg.solve(dense.T, weights))
+
+
 @pytest.mark.parametrize(
     "device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)]
 )

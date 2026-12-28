@@ -19,13 +19,11 @@ from torch import Tensor
 
 from gridfoam.fv.matrix import FvMatrix
 from gridfoam.linalg._components import solve_components
+from gridfoam.linalg._residual import ResidualCheck
 from gridfoam.linalg.interfaces import ILinearSolver
 from gridfoam.linalg.ldu import LduSystem
 from gridfoam.linalg.performance import (
-    ResidualMonitor,
     SolverPerformance,
-    norm_factor,
-    normalized_residual,
 )
 from gridfoam.meta.config.fvsolution import PyamgSolverConfig
 from gridfoam.meta.enums import SolverGradMode
@@ -79,19 +77,12 @@ class PyamgSolver(ILinearSolver):
             )
         config = self.config
         psi = psi.detach().clone()
-        product = system.amul(psi)
-        residual = source - product
-        norm = config.norm_type
-        factor = norm_factor(system, psi, source, product, norm)
-        monitor = ResidualMonitor(
-            normalized_residual(residual, factor, norm),
-            config.tolerance,
-            config.rel_tol,
-            config.min_iter,
+        check = ResidualCheck.prepare(
+            config, system, psi, source, matrix.residual_regions
         )
-        record = monitor.start()
+        record = check.start()
         name = config.solver.value
-        if monitor.done_at_start:
+        if check.stops(record):
             return psi, SolverPerformance.from_scalar(name, record)
         iterations = 0
 
@@ -110,8 +101,7 @@ class PyamgSolver(ILinearSolver):
             dtype=np.float64,
         )
         psi = torch.tensor(solved, dtype=psi.dtype, device=psi.device)
-        final = normalized_residual(source - system.amul(psi), factor, norm)
-        record = monitor.update(final, iterations)
+        record = check.update(source - system.amul(psi), iterations)
         return psi, SolverPerformance.from_scalar(name, record)
 
 

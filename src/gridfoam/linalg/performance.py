@@ -4,26 +4,22 @@ One segregated component is a :class:`ScalarPerformance`. A field solve
 stores those components on :class:`SolverPerformance`. Residual control
 reads the maximum residual across components.
 
-The normalized residual is ``||r|| / norm_factor``. ``norm_factor``
-follows OpenFOAM ``lduMatrix::solver::normFactor``: compare ``A psi`` and
-the source with the row-sum matrix applied to the mean of ``psi``.
-``NORM_SMALL`` (``1e-20``) keeps an exact zero matrix finite. Convergence
-is ``final < tolerance``, or ``final < relTol * initial`` when ``relTol``
-exceeds that floor.
+The monitor compares each normalized residual with its absolute and
+relative tolerances. A solve converges when every entry passes. Regional
+records are available for pressure and potential solves.
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from functools import cached_property
 
 import torch
 from jaxtyping import Float
 from torch import Tensor
 
-from gridfoam.linalg.ldu import LduSystem
-from gridfoam.meta.enums import NormType
 from gridfoam.meta.field_names import FieldName
 
 logger = logging.getLogger(__name__)
@@ -31,6 +27,33 @@ logger = logging.getLogger(__name__)
 NORM_SMALL = 1e-20
 
 _VECTOR_SUFFIXES = ("x", "y", "z")
+
+
+@dataclass(frozen=True)
+class RegionalResidual:
+    """Tolerance check for one connected region of the current grid."""
+
+    region_id: int
+    initial_residual: float
+    final_residual: float
+    converged: bool
+
+
+@dataclass(frozen=True, eq=False)
+class _RegionalResiduals:
+    """Detached region vectors, ordered by the grid's component labels."""
+
+    initial: Float[Tensor, " R"]
+    final: Float[Tensor, " R"]
+    limits: Float[Tensor, " R"]
+
+    def rows(self) -> tuple[RegionalResidual, ...]:
+        """Transfer the three vectors together only when a report is read."""
+        data = torch.stack((self.initial, self.final, self.limits), dim=1)
+        return tuple(
+            RegionalResidual(index, start, end, end < limit)
+            for index, (start, end, limit) in enumerate(data.tolist())
+        )
 
 
 @dataclass(frozen=True)
@@ -61,6 +84,14 @@ class ScalarPerformance:
     converged: bool = False
     singular: bool = False
     stopped_by_rel_tol: bool = False
+    _regions: _RegionalResiduals | None = field(
+        default=None, repr=False, compare=False, kw_only=True
+    )
+
+    @property
+    def regions(self) -> tuple[RegionalResidual, ...]:
+        """One row per Poisson region, empty for non-regional solves."""
+        return () if self._regions is None else self._regions.rows()
 
     def as_singular(self) -> ScalarPerformance:
         """Return this record marked as stopped on a singular pivot.
@@ -73,83 +104,60 @@ class ScalarPerformance:
         return replace(self, singular=True)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class ResidualMonitor:
-    """Convergence test of one scalar solve against its initial residual.
+    """Check each entry against its own initial residual before reducing.
 
-    Attributes
-    ----------
-    initial : float
-        Normalized residual before the first iteration.
-    tolerance : float
-        Absolute limit of the normalized residual.
-    rel_tol : float
-        Limit relative to ``initial``, active above ``NORM_SMALL``.
-    min_iter : int, optional
-        Iterations performed before a converged residual may stop.
+    A global solve supplies a length-one vector. Only solves with a grid
+    region mapping expose the entries as regional records. Each residual
+    must be strictly below the absolute tolerance or its own relative
+    limit. Relative tolerances at or below ``NORM_SMALL`` are disabled.
     """
 
-    initial: float
+    initial: Float[Tensor, " R"]
     tolerance: float
     rel_tol: float
     min_iter: int = 0
+    report_regions: bool = False
 
-    def met(self, final: float) -> bool:
-        """Whether ``final`` meets either tolerance.
+    @cached_property
+    def _initial_max(self) -> float:
+        return float(self.initial.max().item())
 
-        Parameters
-        ----------
-        final : float
-            Normalized residual to test.
-
-        Returns
-        -------
-        bool
-            Result of :func:`converged` against ``initial``.
-        """
-        return converged(final, self.initial, self.tolerance, self.rel_tol)
+    @cached_property
+    def _limits(self) -> Tensor:
+        """The larger of the absolute and relative limits for each region."""
+        if self.rel_tol > NORM_SMALL:
+            return (self.rel_tol * self.initial).clamp_min(self.tolerance)
+        return torch.full_like(
+            self.initial, self.tolerance, dtype=torch.float64
+        )
 
     def start(self) -> ScalarPerformance:
-        """Record before the first iteration.
+        """Apply the same stopping rule before the first iteration."""
+        return self.update(self.initial, 0)
 
-        Returns
-        -------
-        ScalarPerformance
-            Initial and final residual ``initial``, zero iterations.
-        """
-        return self._record(self.initial, 0)
-
-    @property
-    def done_at_start(self) -> bool:
-        """Whether the solve may return before any iteration."""
-        return self.min_iter == 0 and self.met(self.initial)
-
-    def update(self, final: float, n_iterations: int) -> ScalarPerformance:
-        """Record after ``n_iterations`` with residual ``final``.
-
-        Parameters
-        ----------
-        final : float
-            Normalized residual after the iteration.
-        n_iterations : int
-            Iterations performed so far.
-
-        Returns
-        -------
-        ScalarPerformance
-            Record whose ``converged`` is :meth:`met` of ``final``.
-        """
-        return self._record(final, n_iterations)
-
-    def _record(self, final: float, n_iterations: int) -> ScalarPerformance:
-        is_converged = self.met(final)
-        stopped_by_rel_tol = is_converged and not (final < self.tolerance)
+    def update(
+        self, final: Float[Tensor, " R"], n_iterations: int
+    ) -> ScalarPerformance:
+        """Record the maxima and the result of all paired tolerance tests."""
+        if self.rel_tol <= NORM_SMALL:
+            # A common absolute tolerance only requires the largest value.
+            worst = float(final.max().item())
+            passed = worst < self.tolerance
+        else:
+            # The largest initial and final values can be in different regions.
+            met = final < self._limits
+            worst, passed = torch.stack((final.max(), met.all())).tolist()
         return ScalarPerformance(
-            self.initial,
-            final,
+            self._initial_max,
+            worst,
             n_iterations,
-            converged=is_converged,
-            stopped_by_rel_tol=stopped_by_rel_tol,
+            converged=bool(passed),
+            stopped_by_rel_tol=bool(passed) and worst >= self.tolerance,
+            _regions=_RegionalResiduals(self.initial, final, self._limits)
+            if self.report_regions
+            else None,
         )
 
     def stops(self, record: ScalarPerformance) -> bool:
@@ -342,33 +350,6 @@ def component_field_names(field: str, n_components: int) -> tuple[str, ...]:
     return tuple(f"{field}_{index}" for index in range(n_components))
 
 
-def converged(
-    final: float, initial: float, tolerance: float, rel_tol: float
-) -> bool:
-    """Whether the residual meets the absolute or the relative tolerance.
-
-    Parameters
-    ----------
-    final : float
-        Residual compared with the two tolerances.
-    initial : float
-        Residual that scales the relative test.
-    tolerance : float
-        Absolute limit, which ``final`` must undercut.
-    rel_tol : float
-        Relative limit, used only when it exceeds ``NORM_SMALL``.
-
-    Returns
-    -------
-    bool
-        True when ``final`` is below ``tolerance``, or below ``rel_tol``
-        times ``initial`` once ``rel_tol`` exceeds ``NORM_SMALL``.
-    """
-    return final < tolerance or (
-        rel_tol > NORM_SMALL and final < rel_tol * initial
-    )
-
-
 def is_singular(value: float, dtype: torch.dtype) -> bool:
     """Whether a pivot is smaller than the floating-point tiny value.
 
@@ -406,85 +387,3 @@ def iteration_limit(max_iter: int, min_iter: int) -> int:
         Equals ``max(max_iter, min_iter, 1)``.
     """
     return max(max_iter, min_iter, 1)
-
-
-def norm_factor(
-    system: LduSystem,
-    psi: Float[Tensor, " C"],
-    source: Float[Tensor, " C"],
-    a_psi: Float[Tensor, " C"],
-    norm: NormType,
-) -> float:
-    """Denominator of a normalized residual.
-
-    Parameters
-    ----------
-    system : LduSystem
-        Scalar system whose row sums define the reference.
-    psi : Tensor
-        Current solution, shape ``[C]``.
-    source : Tensor
-        Right-hand side, shape ``[C]``.
-    a_psi : Tensor
-        Matrix-vector product ``A psi``, shape ``[C]``.
-    norm : NormType
-        ``L_1``, ``L_2``, or ``L_inf``.
-
-    Returns
-    -------
-    float
-        Denominator used to normalize the residual.
-    """
-    reference = system.sum_a() * psi.mean()
-    return (
-        magnitude(a_psi - reference, norm)
-        + magnitude(source - reference, norm)
-        + NORM_SMALL
-    )
-
-
-def normalized_residual(
-    residual: Float[Tensor, " C"], factor: float, norm: NormType
-) -> float:
-    """``||residual|| / factor`` in ``norm``.
-
-    Parameters
-    ----------
-    residual : Tensor
-        Cell residual, shape ``[C]``.
-    factor : float
-        Divisor of the residual magnitude.
-    norm : NormType
-        Selects the ``L_1``, ``L_2``, or ``L_inf`` magnitude.
-
-    Returns
-    -------
-    float
-        Magnitude of ``residual`` divided by ``factor``.
-    """
-    return magnitude(residual, norm) / factor
-
-
-def magnitude(field: Float[Tensor, " C"], norm: NormType) -> float:
-    """``L_1``, ``L_2``, or ``L_inf`` magnitude of a cell vector.
-
-    Parameters
-    ----------
-    field : Tensor
-        Cell values, shape ``[C]``.
-    norm : NormType
-        Sums absolute values for ``L_1``, uses Euclidean length for
-        ``L_2``, and takes the largest absolute value for ``L_inf``.
-
-    Returns
-    -------
-    float
-        Magnitude of ``field`` under ``norm``.
-    """
-    match norm:
-        case NormType.L_1:
-            return float(field.abs().sum().item())
-        case NormType.L_2:
-            return float(torch.sqrt(torch.dot(field, field)).item())
-        case NormType.L_inf:
-            return float(field.abs().max().item())

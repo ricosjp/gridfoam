@@ -9,6 +9,7 @@ import torch
 from jaxtyping import Bool, Float, Int
 from torch import Tensor
 
+from gridfoam.core.grid.components import CellComponents
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.utils.broadcast import broadcast_to
 
@@ -60,6 +61,9 @@ class FvMatrix:
     internal_coeffs : tuple of InternalCoeffs
         Contributions to the diagonal by patch side. Each side stores
         shared ``[Fp]`` or component-specific ``[Fp, *s]`` coefficients.
+    residual_regions : CellComponents or None
+        For a pressure or potential solve, check the residual separately
+        in each connected region. Other equations use the whole grid.
 
     Notes
     -----
@@ -93,6 +97,7 @@ class FvMatrix:
     source: Float[Tensor, " C *s"]
     face_flux_correction: Float[Tensor, " Fs *s"] | None = None
     internal_coeffs: tuple[InternalCoeffs, ...] = ()
+    residual_regions: CellComponents | None = None
 
     # ------------------------------------------------------------------
     @classmethod
@@ -267,6 +272,7 @@ class FvMatrix:
             _combine_internal(
                 self.internal_coeffs, other.internal_coeffs, sign
             ),
+            residual_regions=self.residual_regions or other.residual_regions,
         )
 
     def __neg__(self) -> FvMatrix:
@@ -280,6 +286,7 @@ class FvMatrix:
             -self.source,
             None if correction is None else -correction,
             _combine_internal((), self.internal_coeffs, -1),
+            residual_regions=self.residual_regions,
         )
 
     def __mul__(self, factor: float | Float[Tensor, ""]) -> FvMatrix:
@@ -296,6 +303,7 @@ class FvMatrix:
                 InternalCoeffs(entry.cells, entry.coeffs * factor)
                 for entry in self.internal_coeffs
             ),
+            residual_regions=self.residual_regions,
         )
 
     def __rmul__(self, factor: float | Float[Tensor, ""]) -> FvMatrix:
@@ -622,6 +630,7 @@ class FvMatrix:
                 0, cells, broadcast_to(constraint_diag[cells], values) * values
             ),
             internal_coeffs=_clear_fixed(self.internal_coeffs, fixed),
+            residual_regions=self.residual_regions,
         )
 
     def with_reference(
