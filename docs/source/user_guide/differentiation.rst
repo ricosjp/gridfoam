@@ -87,7 +87,7 @@ PIMPLE, use ``steps`` with Euler time integration, a fixed ``deltaT`` and
 fixed corrector counts. Remove PIMPLE ``residualControl``.
 
 For heat transfer or equation-term weights, see the dedicated scripts in
-:doc:`../examples/index`.
+:doc:`../examples/differentiable`.
 
 Check the linear solves
 -----------------------

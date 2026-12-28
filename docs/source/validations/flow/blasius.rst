@@ -1,25 +1,34 @@
 Blasius flat plate
 ==================
 
-Path
-  ``validations/flow/blasius/``
+The velocity profile approaches the Blasius similarity solution with
+a mean absolute gap of 0.015 in the boundary layer.
 
-Purpose
+Results
 -------
 
-Check developing laminar boundary-layer growth against the classical
-Blasius similarity solution, using Howarth's tabulated profile as the
-numerical reference.
+.. csv-table::
+   :file: /_static/validations/flow/blasius/profile.csv
+   :header-rows: 1
 
-Benchmark origin
-----------------
+.. figure:: /_static/validations/flow/blasius/profile.png
+   :alt: Blasius profile against Howarth table
+   :align: center
+   :width: 70%
 
-Blasius reduced the steady laminar flat-plate boundary layer to an ODE
-in the similarity variable :math:`\eta`.  Howarth (1938) tabulated
-:math:`f'(\eta)`.  This page compares :math:`u/U` with that table.
+   :math:`u/U` versus :math:`\eta` at the sample station.
 
-Method
-------
+The wall is :math:`\eta = 0` with :math:`u/U = 0`; the free stream is
+approached as :math:`\eta` increases.  The reference curve is
+Howarth's tabulated :math:`f'`.
+
+**Checks**
+
+The solver must reach residual control. Upwind convection slightly
+thickens the layer on this mesh.
+
+Setup
+-----
 
 .. figure:: /_static/validations/flow_blasius.svg
    :alt: Growing flat-plate boundary layer with a sampling section, beside the reference velocity profile in similarity coordinates.
@@ -46,30 +55,18 @@ The green curve in the sketch is the 99% thickness
 :math:`\delta_{99}(x)`, the wall distance at which
 :math:`u = 0.99\,U_\infty`.
 
-Results
--------
+Blasius reduced the steady laminar flat-plate boundary layer to an ODE
+in the similarity variable :math:`\eta`.  Howarth (1938) tabulated
+:math:`f'(\eta)`.  This page compares :math:`u/U` with that table.
 
-.. figure:: /_static/validations/flow/blasius/profile.png
-   :alt: Blasius profile against Howarth table
-   :align: center
-   :width: 70%
+Reproduce
+---------
 
-   :math:`u/U` versus :math:`\eta` at the sample station.
+Run from the repository root.
 
-How to read the figure
-  The wall is :math:`\eta = 0` with :math:`u/U = 0`; the free stream is
-  approached as :math:`\eta` increases.  The reference curve is
-  Howarth's tabulated :math:`f'`.
+.. code-block:: console
 
-What good looks like
-  At :math:`0 < \eta \leq 5` the mean absolute gap at the tabulated
-  points is 0.0150 (limit 0.03). In :math:`6 \leq \eta \leq 8` the
-  maximum deviation from free-stream speed is 0.0101 (limit 0.025).
-  The solver must also reach residual control. Upwind
-  convection thickens the layer relative to the table; a moderate
-  offset is therefore expected on this mesh.  A much thicker layer or a
-  wrong wall slope points to viscosity, wall BC, or station extraction
-  errors.
+   $ uv run python -m validations.flow.blasius.run
 
 References
 ----------
@@ -79,7 +76,3 @@ References
   Proceedings of the Royal Society of London. Series A **164**, 547–579
   (1938).
   https://doi.org/10.1098/rspa.1938.0037
-
-Run::
-
-    uv run python -m validations.flow.blasius.run

@@ -1,32 +1,14 @@
 Verification
 ============
 
-Verification asks whether gridfoam solves its equations correctly.
-Choose the property to test from the tables below. Each case gives the
-setup, a plot with reading guidance and the thresholds checked by its
-script. For comparisons with experiments, see :doc:`../validations/index`.
+Start with a property you need to trust. For example, the
+:doc:`Poiseuille profile <analytical/poiseuille>` tests the viscous
+operator, while :doc:`mesh refinement <order/spatial_order>` shows how
+errors change near grid transitions. A measured order applies to the
+listed meshes, schemes and boundary conditions.
 
-Run a check
------------
-
-Run a single module from the repository root or use the Make target
-to run every verification.
-
-.. code-block:: console
-
-   $ uv run python -m verifications.order.spatial_order.run
-   $ make verification
-
-A failing check raises ``SystemExit``. See :doc:`../contributor_guide/documentation`
-for how Sphinx refreshes the plots.
-
-Reduced versions of the spatial and temporal orders, Kovasznay flow and
-the autograd checks also run with pytest, in the test files of the
-modules they exercise: ``tests/unit/fv/operators/test_laplacian.py``,
-``test_ddt.py``, ``tests/integration/runner/test_flow_problem.py`` and
-``tests/integration/algorithm/test_simple.py``. A change that lowers an
-order therefore fails the test suite as well. The Kovasznay test is
-marked ``slow`` and runs with ``make slow-test``.
+See :doc:`../examples/index` to run a simulation and
+:doc:`../validations/index` to compare a prediction with published data.
 
 Order of accuracy
 -----------------
@@ -48,15 +30,19 @@ How fast the error falls as the mesh or the time step is refined.
      - 1st, 2nd, 2nd order
    * - :doc:`order/taylor_green`
      - PISO and PIMPLE on decaying vortices, periodic mesh
-     - 2nd order in space; formal order in time
+     - Velocity order above 1.8 in space, expected time orders
    * - :doc:`order/navier_stokes_refined`
      - Full SIMPLE on Kovasznay flow with a refined box
      - 2nd order; 2nd next to 2:1 faces with ``corrected``
    * - :doc:`order/immersed_boundary`
      - Plane and curved immersed walls, every region solved
-     - Velocity 2nd, wall shear 1st, heat rate 2nd order
+     - Plane shear 1st order. Heat-rate order 2.01 uniform, 1.13 refined
+   * - :doc:`order/abc`
+     - Periodic 3-D ABC flow with coupled grid and time refinement
+     - Observed orders of 2.15 for velocity and 2.74 for pressure
 
 .. toctree::
+   :caption: Order of accuracy
    :hidden:
 
    order/spatial_order
@@ -64,6 +50,7 @@ How fast the error falls as the mesh or the time step is refined.
    order/taylor_green
    order/navier_stokes_refined
    order/immersed_boundary
+   order/abc
 
 Schemes
 -------
@@ -93,6 +80,7 @@ conservation.
      - ``harmonic`` exact to :math:`10^{-5}`; better than ``linear``
 
 .. toctree::
+   :caption: Schemes
    :hidden:
 
    schemes/advection
@@ -148,8 +136,12 @@ Complete solves compared with closed-form solutions.
    * - :doc:`analytical/herschel_bulkley`
      - Yield-stress fluid: plug and sheared layers
      - Within 0.05 of the exact profile
+   * - :doc:`analytical/radiation`
+     - P1 incident radiation with prescribed temperature
+     - Maximum normalized error falls at order 1.97 on the finest pair
 
 .. toctree::
+   :caption: Analytical solutions
    :hidden:
 
    analytical/couette
@@ -164,6 +156,7 @@ Complete solves compared with closed-form solutions.
    analytical/power_law
    analytical/cross_power_law
    analytical/herschel_bulkley
+   analytical/radiation
 
 Consistency
 -----------
@@ -189,13 +182,18 @@ property when the mesh changes.
    * - :doc:`consistency/wall_offset`
      - Wall functions where an immersed wall cuts the first cell
      - Centerline :math:`u^+`, :math:`T^+` move by less than 2
+   * - :doc:`consistency/moving_wall`
+     - Uniform flow immediately after 20 wall translations
+     - Zero load and no jumps before pressure correction
 
 .. toctree::
+   :caption: Consistency
    :hidden:
 
    consistency/relaxation
    consistency/remesh_transfer
    consistency/wall_offset
+   consistency/moving_wall
 
 Gradients
 ---------
@@ -212,13 +210,32 @@ finite differences.
      - Result
    * - :doc:`gradients/adjoint_gradient`
      - Fixed-point adjoint of laminar SIMPLE
-     - Agrees to :math:`10^{-8}`
+     - Relative gap about :math:`10^{-8}` or smaller
    * - :doc:`gradients/gradients`
      - Autograd through heat and buoyancy (SIMPLE) and through PISO
      - Agrees to :math:`10^{-7}` or better with tight solver tolerances
+   * - :doc:`gradients/forces`
+     - Wall drag and lift differentiated with respect to viscosity
+     - Relative gaps below 1e-10 for both components
 
 .. toctree::
+   :caption: Gradients
    :hidden:
 
    gradients/gradients
    gradients/adjoint_gradient
+   gradients/forces
+
+Run a check
+-----------
+
+Run a single module from the repository root or use the Make target
+to run every verification.
+
+.. code-block:: console
+
+   $ uv run python -m verifications.order.spatial_order.run
+   $ make verification
+
+A failing check raises ``SystemExit``. See :doc:`../contributor_guide/documentation`
+for how Sphinx refreshes the plots.

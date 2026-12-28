@@ -57,14 +57,17 @@ Check boundaries and changes of grid
 :doc:`immersed wall test <../verifications/order/immersed_boundary>`,
 velocity near a plane wall is second order and shear stress on each side
 is first order. The two shear errors largely cancel in the total. For the
-tested curved wall, the field converges at about order 1.6 and the
-integrated heat rate at order 2.
+curved wall on a uniform grid, the field converges at about order 1.6
+and the integrated heat rate at order 2. Across a 2:1 transition the
+heat-rate order falls to 1.13 with the orthogonal stencil.
 
 **Monitor totals across a remesh.** The
 :doc:`transfer test <../verifications/consistency/remesh_transfer>`
 preserves constants and bounds. The total changes by an amount first
 order in cell size. Repeating the same round trip produced no additional
 drift in that test. A moving grid also restarts time histories.
+The :doc:`moving wall check <../verifications/consistency/moving_wall>`
+measures fluxes and forces before the next pressure correction.
 
 Check gradients
 ---------------
@@ -73,9 +76,10 @@ Compare a scalar objective with a finite difference on a small case.
 The :doc:`unrolled tests <../verifications/gradients/gradients>` check
 SIMPLE with heat and a transient PISO case. The
 :doc:`steady adjoint test <../verifications/gradients/adjoint_gradient>`
-checks laminar SIMPLE. Its relative mismatch falls below
-:math:`10^{-8}`. These tests do not establish gradients for turbulence
-models.
+checks laminar SIMPLE. Its best relative mismatch is about
+:math:`10^{-8}` or smaller. The :doc:`force check <../verifications/gradients/forces>`
+covers the viscosity dependence of wall drag and lift. These tests do
+not establish gradients for turbulence models.
 
 Choose a benchmark
 ------------------
@@ -86,6 +90,9 @@ Reynolds number 100 predicts a Strouhal number of 0.165 against 0.164,
 while mean drag and lift amplitude are about 9% low. Agreement in
 frequency alone would miss the force error.
 
-Each case page gives the setup, plots, acceptance criteria and command
+The :doc:`Ahmed body comparison <../validations/flow/ahmed_body>` shows
+why a steady force history alone cannot establish accuracy.
+
+Each case page gives the results, assumptions and command
 to reproduce the result. Start with one comparison before running the
 full suite.

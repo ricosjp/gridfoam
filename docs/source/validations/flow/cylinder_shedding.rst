@@ -1,18 +1,34 @@
 Vortex shedding behind a cylinder
 =================================
 
-Path
-  ``validations/flow/cylinder_shedding/``
+The shedding frequency agrees with the experiment within 1%. Mean drag
+and lift amplitude are about 9% below the published numerical values.
 
-Purpose
+Results
 -------
 
-Check the frequency and the forces of periodic vortex shedding behind an
-immersed circular cylinder at :math:`\mathrm{Re} = 100` with the
-transient solver.
+.. csv-table::
+   :file: /_static/validations/flow/cylinder_shedding/lift.csv
+   :header-rows: 1
 
-Method
-------
+.. figure:: /_static/validations/flow/cylinder_shedding/lift.png
+   :width: 100%
+   :align: center
+   :alt: Drag, lift and upward mean crossings in the measurement window
+
+   Seven upward crossings of mean lift delimit six complete periods.
+
+The mean period is 6.06 in units of :math:`D/U`. Frequency is less
+sensitive to the coarse wall spacing than the measured loads in this
+comparison. For a separate grid study of steady drag, see :doc:`cylinder`.
+
+**Checks**
+
+At least five complete periods must fit in the measurement window.
+The force bands allow for the coarse wall spacing.
+
+Setup
+-----
 
 .. figure:: /_static/validations/flow_cylinder_shedding.svg
    :alt: Vortices shed alternately behind a cylinder, and the periodic lift coefficient.
@@ -31,8 +47,7 @@ of :doc:`cylinder`, with :math:`\nu = 0.01` and a wall spacing of
   :math:`\Delta t = 0.05`, run to :math:`t = 80`.
 * Start: a small antisymmetric cross-flow disturbance in the near wake,
   so the shedding starts early instead of waiting for round-off.
-* Measurement: the last 40 time units, about seven periods (shaded in
-  the figure below). The period :math:`T` is the mean spacing of the
+* Measurement: the last 40 time units, shown in the lower panel. The period :math:`T` is the mean spacing of the
   upward crossings of the mean lift coefficient, and
   :math:`\mathrm{St} = D/(UT)`. The mean drag and the lift amplitude
   come from the same window. Seven upward crossings delimit six complete periods.
@@ -43,45 +58,16 @@ The references are for an unconfined cylinder: :math:`\mathrm{St} =
 Choi 1998). The side walls block 3.3 % of the slab, which raises all
 three slightly.
 
-Results
--------
+Reproduce
+---------
 
-.. figure:: /_static/validations/flow/cylinder_shedding/lift.png
-   :alt: Drag and lift coefficient histories with the analyzed window shaded
-   :align: center
-   :width: 100%
+The table and plot use a saved 1600-step history. To regenerate both
+from a fresh solve, run from the repository root. Allow about 80 minutes
+on the reference CPU.
 
-   Drag and lift histories; the analyzed window is shaded.
+.. code-block:: console
 
-.. list-table::
-   :header-rows: 1
-
-   * - Quantity
-     - gridfoam (:math:`D/16`)
-     - Reference
-   * - :math:`\mathrm{St}`
-     - 0.165
-     - 0.164
-   * - Mean :math:`C_d`
-     - 1.21
-     - 1.33–1.35
-   * - Lift amplitude
-     - 0.30
-     - 0.33
-
-How to read the figure
-  The shedding frequency matches the experiments. The drag and the lift
-  amplitude are about 9 % low, as the steady drag on the same
-  :math:`D/16` mesh is 7–8 % low in :doc:`cylinder`, where it converges
-  towards the references as the wall spacing falls. The lift amplitude
-  still grows slightly until :math:`t \approx 50`; extending the run to
-  :math:`t = 105` changes none of the three values by more than 0.2 %.
-
-What good looks like
-  The script fails if :math:`\mathrm{St}` leaves :math:`[0.155, 0.180]`,
-  the mean :math:`C_d` leaves :math:`[1.15, 1.45]`, the lift amplitude
-  leaves :math:`[0.25, 0.42]`, or fewer than five periods fall in the
-  window. The drag band is wide because of the :math:`D/16` spacing.
+   $ uv run python -m validations.flow.cylinder_shedding.run
 
 References
 ----------
@@ -95,7 +81,3 @@ References
   *Numerical solutions of flow past a circular cylinder at Reynolds
   numbers up to 160*, KSME International Journal **12**, 1200–1205
   (1998). https://doi.org/10.1007/BF02942594
-
-Run (about 80 minutes on a CPU)::
-
-    uv run python -m validations.flow.cylinder_shedding.run

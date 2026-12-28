@@ -1,26 +1,24 @@
 Cross-power-law Poiseuille flow
 ===============================
 
-Path
-  ``verifications/analytical/cross_power_law/``
+For these coefficients, viscosity increases with shear rate towards the walls.
 
-Purpose
+Results
 -------
 
-Check OpenFOAM's Cross-power-law viscosity on a channel whose exact
-profile can be integrated from the constitutive law.
+.. csv-table::
+   :file: /_static/verifications/analytical/cross_power_law/profile.csv
+   :header-rows: 1
 
-Method
-------
-
-.. figure:: /_static/verifications/analytical_cross_power_law.svg
-   :alt: Cross-power-law channel with a schematic velocity distribution and a separate integrated reference profile.
-   :align: center
+.. figure:: /_static/verifications/analytical/cross_power_law/profile.png
    :width: 100%
+   :align: center
+   :alt: Cross-power-law channel profile versus integrated exact solution and signed error
 
-   Left: the channel and a velocity distribution scaled to fit the sketch.
-   Right: the integrated reference profile using the same unnormalized
-   :math:`u` and :math:`y` as Results.
+   The reference comes from integrating the constitutive law. The right panel shows the signed difference.
+
+Setup
+-----
 
 Viscosity follows the ``nonNewtonianIcoFoam/offsetCylinder`` model,
 
@@ -38,29 +36,11 @@ exact speed.
 The cylinder tutorial itself has no analytical profile; the channel
 reduction does.
 
-Results
--------
+Reproduce
+---------
 
-.. figure:: /_static/verifications/analytical/cross_power_law/profile.png
-   :alt: Cross-power-law channel profile versus integrated exact solution
-   :align: center
-   :width: 70%
+Run from the repository root.
 
-   Numerical velocity against the integrated Cross-power-law profile.
+.. code-block:: console
 
-How to read the figure
-  These coefficients make the fluid shear-thickening
-  (:math:`\nu_0 < \nu_\infty`).  In the core the shear rate is low and
-  the viscosity is near :math:`\nu_0 = 0.01`; it rises towards the walls
-  to about 0.5, far below :math:`\nu_\infty = 10`, because the wall
-  shear rate is only about 1.
-
-What good looks like
-  The maximum pointwise gap is about :math:`4\times 10^{-3}` and must
-  stay within :math:`0.01`.  Errors
-  concentrated near the wall usually mean the strain-rate evaluation
-  or the coefficients differ from the values above.
-
-Run::
-
-    uv run python -m verifications.analytical.cross_power_law.run
+   $ uv run python -m verifications.analytical.cross_power_law.run

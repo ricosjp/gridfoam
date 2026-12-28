@@ -1,26 +1,99 @@
 Immersed boundary
 =================
 
-Path
-  ``verifications/order/immersed_boundary/``
+On uniform meshes, velocity near a plane wall converges at second order
+and shear stress on each side at first order. Local refinement changes
+the measured heat-rate order for the curved wall.
 
-Purpose
+Results
 -------
 
-Measure how the error of the axis-projected immersed boundary falls with
-the cell size, for a plane wall at any position relative to the grid and
-for a curved wall with a fixed value or a fixed gradient, and check the
-wall shear stress and heat rate that the post-processing integrates over
-immersed patches.
+**Uniform grids**
 
-The axis-projected grid does not classify cells as fluid or solid. Every
-region that an immersed surface cuts off is solved with the wall
-condition on its side, and the force integration adds the tractions of
-both sides of a surface. The problems here have an exact solution in
-every scored region, and both sides of the wall are checked.
+.. figure:: /_static/verifications/order/immersed_boundary/convergence.png
+   :alt: Errors against cell size for plane and curved immersed walls, and wall shear errors on both sides of the wall against its offset
+   :align: center
+   :width: 100%
 
-Method
-------
+   The top row compares plane-wall velocity and shear errors across
+   offsets. The lower panels compare prescribed temperature and flux
+   on curved walls.
+
+.. list-table:: Observed orders
+   :header-rows: 1
+
+   * - Quantity
+     - Order
+     - Finest mesh
+   * - Plane walls, velocity in all regions (every :math:`\theta`)
+     - 2.00
+     - :math:`4\times10^{-5}` on 80 cells
+   * - Plane walls, wall shear stress on each side
+     - 1.00
+     - :math:`\le 0.6\,\%` on 80 cells
+   * - Curved walls, maximum temperature error
+     - 1.58
+     - :math:`3.4\times10^{-5}` on 512 cells
+   * - Curved walls, L2 temperature error
+     - 1.65
+     - :math:`1.1\times10^{-5}`
+   * - Curved walls, heat rate
+     - 1.99
+     - :math:`6\times10^{-6}` relative
+   * - Curved Neumann wall, maximum temperature error
+     - 1.33
+     - :math:`1.3\times10^{-4}` on 512 cells
+   * - Curved Neumann wall, L2 temperature error
+     - 1.66
+     - :math:`2.1\times10^{-5}`
+   * - Curved Neumann wall, heat rate
+     - 1.88
+     - :math:`1.3\times10^{-5}` relative
+
+The velocity is second order in every region wherever the walls sit.
+The wall shear stress on each side uses the two-point difference
+between the nearest cell and the wall, which is first order on a
+curved profile, as on body-fitted meshes; its error stays within about
+half a cell width times :math:`|u''|` through the whole offset sweep.
+The two sides err in opposite directions, so the patch total, which is
+what a force coefficient reports, is far more accurate than either
+side, except when a cell center lies on the wall and both sides use a
+one-sided gradient. On the curved walls the error concentrates in cut
+cells at an angle to the grid, so the field converges between first and
+second order while the integrated heat rate keeps second order. The
+Neumann circle behaves the same; its maximum error converges more
+slowly than with a fixed value because nothing pins the cut cells.
+
+**Checks**
+
+The script fails if the velocity order drops below 1.9 for any offset,
+the wall shear order below 0.9, the wall shear error on either side on
+80 cells above 2 %, or any offset of the sweep above 6 % on 20 cells;
+if the patch total differs from the sum of its sides; or if, for either
+curved study, the field order drops below 1.3, the heat-rate order below
+1.7, or the heat-rate error on 512 cells above :math:`10^{-4}`.
+
+**Local refinement across a curved boundary**
+
+.. csv-table::
+   :file: /_static/verifications/order/immersed_boundary/refinement.csv
+   :header-rows: 1
+
+.. figure:: /_static/verifications/order/immersed_boundary/refinement.png
+   :width: 100%
+   :align: center
+   :alt: Temperature and heat-rate errors for uniform and locally refined meshes
+
+   The orthogonal stencil gives a heat-rate order of 1.13 on the refined sequence.
+
+These runs use 16, 32, 64 and 128 background cells per side. Refine
+the central box :math:`[-0.5,0.5]^2` by one level in the square
+:math:`[-1,1]^2` and refine the surface cells. The 2:1 interfaces
+change the error trend. Both measured orders must reach 0.9 and
+both errors on the finest mesh must stay below 0.001.
+
+Setup
+-----
 
 .. figure:: /_static/verifications/order_immersed_boundary.svg
    :alt: A column cut by two immersed slabs at an offset, and an annulus between two immersed circles on a Cartesian grid.
@@ -80,76 +153,8 @@ Curved Neumann wall
    corners, bounded by the box and the Neumann circle, have no closed form
    and are not scored.
 
-Results
--------
-
-.. figure:: /_static/verifications/order/immersed_boundary/convergence.png
-   :alt: Errors against cell size for plane and curved immersed walls, and wall shear errors on both sides of the wall against its offset
-   :align: center
-   :width: 100%
-
-   Left: velocity error over all regions (solid) and channel-side wall
-   shear error (dashed), one color per wall offset :math:`\theta`. Center: wall shear errors on each side and their
-   total through one cell of wall offset. Third: temperature error over
-   all regions and heat-rate error for the curved walls. Right: the same
-   for the Neumann outer circle, over the disc and the annulus.
-
-.. list-table:: Observed orders
-   :header-rows: 1
-
-   * - Quantity
-     - Order
-     - Finest mesh
-   * - Plane walls, velocity in all regions (every :math:`\theta`)
-     - 2.00
-     - :math:`4\times10^{-5}` on 80 cells
-   * - Plane walls, wall shear stress on each side
-     - 1.00
-     - :math:`\le 0.6\,\%` on 80 cells
-   * - Curved walls, maximum temperature error
-     - 1.58
-     - :math:`3.4\times10^{-5}` on 512 cells
-   * - Curved walls, L2 temperature error
-     - 1.65
-     - :math:`1.1\times10^{-5}`
-   * - Curved walls, heat rate
-     - 1.99
-     - :math:`6\times10^{-6}` relative
-   * - Curved Neumann wall, maximum temperature error
-     - 1.33
-     - :math:`1.3\times10^{-4}` on 512 cells
-   * - Curved Neumann wall, L2 temperature error
-     - 1.66
-     - :math:`2.1\times10^{-5}`
-   * - Curved Neumann wall, heat rate
-     - 1.88
-     - :math:`1.3\times10^{-5}` relative
-
-How to read the figure
-  The velocity is second order in every region wherever the walls sit.
-  The wall shear stress on each side uses the two-point difference
-  between the nearest cell and the wall, which is first order on a
-  curved profile, as on body-fitted meshes; its error stays within about
-  half a cell width times :math:`|u''|` through the whole offset sweep.
-  The two sides err in opposite directions, so the patch total, which is
-  what a force coefficient reports, is far more accurate than either
-  side, except when a cell center lies on the wall and both sides use a
-  one-sided gradient. On the curved walls the error concentrates in cut
-  cells at an angle to the grid, so the field converges between first and
-  second order while the integrated heat rate keeps second order. The
-  Neumann circle behaves the same; its maximum error converges more
-  slowly than with a fixed value because nothing pins the cut cells.
-
-What good looks like
-  The script fails if the velocity order drops below 1.9 for any offset,
-  the wall shear order below 0.9, the wall shear error on either side on
-  80 cells above 2 %, or any offset of the sweep above 6 % on 20 cells;
-  if the patch total differs from the sum of its sides; or if, for either
-  curved study, the field order drops below 1.3, the heat-rate order below
-  1.7, or the heat-rate error on 512 cells above :math:`10^{-4}`.
-
-Notes
------
+Limitations
+-----------
 
 Found by this case
   A cell whose center lies within about a tenth of a cell of the wall is
@@ -171,6 +176,11 @@ Found by this case
   ``MarshakRadiation``) likewise use the wall-normal distance
   :math:`|\mathbf{d}\cdot\mathbf{n}|` instead of the axial one.
 
-Run::
+Reproduce
+---------
 
-    uv run python -m verifications.order.immersed_boundary.run
+Run from the repository root.
+
+.. code-block:: console
+
+   $ uv run python -m verifications.order.immersed_boundary.run

@@ -1,18 +1,42 @@
 Taylor–Green vortices
 =====================
 
-Path
-  ``verifications/order/taylor_green/``
+Both velocity and mean-free pressure converge for this periodic vortex.
+At 64 cells per direction, the pressure RMS error is 0.000706 against
+a limit of 0.002. Checking pressure independently catches a sign error
+that a velocity-only comparison can miss.
 
-Purpose
+Results
 -------
 
-Measure the spatial and temporal order of the transient solvers PISO and
-PIMPLE on an exact Navier–Stokes solution, on a mesh that is periodic in
-both directions.
+.. figure:: /_static/verifications/order/taylor_green/convergence.png
+   :alt: Velocity error against cell size, and successive differences against the time step for four solver settings
+   :align: center
+   :width: 100%
 
-Method
-------
+   Left: velocity and pressure RMS errors. The mean pressure is removed from each field. Right: differences between successive time steps.
+
+.. csv-table:: Errors at t = 1
+   :file: /_static/verifications/order/taylor_green/convergence.csv
+   :header-rows: 1
+
+.. csv-table:: Temporal order on the finest pair
+   :file: /_static/verifications/order/taylor_green/temporal.csv
+   :header-rows: 1
+
+The velocity error falls at order 3.90 on the finest pair. The three
+grids show rapid convergence but do not establish the asymptotic rate.
+All four transient settings reach their expected temporal orders.
+
+**Checks**
+
+The pressure RMS error must stay at or below 0.002 on the 64 × 64 mesh.
+The script fails if the spatial order on the finest pair drops below
+1.8, the kinetic energy is off by more than 5 %, or a temporal order
+falls more than 0.2 below its formal value.
+
+Setup
+-----
 
 .. figure:: /_static/verifications/order_taylor_green.svg
    :alt: Four counter-rotating vortices on a square that is periodic in both directions.
@@ -37,77 +61,16 @@ spatial and the temporal error:
 
 Space
    :math:`\nu = 0.1`, PISO with ``backward`` and
-   :math:`\Delta t = 0.1\,h` (small enough that the time error is
-   negligible), on 16, 32 and 64 cells; velocity error at :math:`t = 1`.
+   :math:`\Delta t = 0.1\,h` (to reduce time error), on 16, 32 and 64
+   cells per direction. Compare velocity and mean-free pressure at :math:`t = 1`.
 Time
    :math:`\nu = 0.5` on 64 cells, PISO and PIMPLE with ``Euler`` and
    ``backward``, :math:`\Delta t = 0.1, 0.05, 0.025, 0.0125`. The spatial
    error is the same in every run, so the differences between successive
    step sizes give the temporal order.
 
-Results
--------
-
-.. figure:: /_static/verifications/order/taylor_green/convergence.png
-   :alt: Velocity error against cell size, and successive differences against the time step for four solver settings
-   :align: center
-   :width: 100%
-
-   Left: velocity and pressure RMS errors. The mean pressure is removed from each field. Right: differences between successive time steps.
-
-.. list-table:: Spatial study
-   :header-rows: 1
-
-   * - Cells per axis
-     - Velocity RMS error
-     - Pressure RMS error
-     - Kinetic energy / exact
-   * - 16
-     - 0.01488
-     - 0.01208
-     - 0.98253
-   * - 32
-     - 0.001334
-     - 0.001940
-     - 0.99861
-   * - 64
-     - 0.00008933
-     - 0.0007059
-     - 1.00014
-
-.. list-table:: Temporal order on the finest pair
-   :header-rows: 1
-
-   * - Setting
-     - Formal
-     - Observed
-   * - PISO, Euler
-     - 1
-     - 1.02
-   * - PISO, backward
-     - 2
-     - 2.13
-   * - PIMPLE, Euler
-     - 1
-     - 0.98
-   * - PIMPLE, backward
-     - 2
-     - 2.02
-
-How to read the figure
-  The velocity error falls at order 3.90 on the finest pair. The three
-  grids show rapid convergence but do not establish the asymptotic rate.
-  The pressure check detects a sign error that velocity alone can miss.
-  All four transient settings reach their expected temporal orders.
-
-What good looks like
-  The pressure RMS error must stay at or below 0.002 on the 64 × 64 mesh.
-  The script fails if the spatial order on the finest pair drops below
-  1.8, the kinetic energy is off by more than 5 %, or a temporal order
-  falls more than 0.2 below its formal value.
-
-Notes
------
+Limitations
+-----------
 
 Step-size dependence of the face flux
   With :math:`\nu = 0.1` on 32 cells the time differences stopped
@@ -127,6 +90,15 @@ Found by this case
   length on. A case also had to name a condition for the two sides of a
   periodic axis, which have no faces; such patches now need none.
 
+Reproduce
+---------
+
+Run from the repository root.
+
+.. code-block:: console
+
+   $ uv run python -m verifications.order.taylor_green.run
+
 References
 ----------
 
@@ -137,7 +109,3 @@ References
 
 * For the pressure sign with this velocity convention, see
   `the two-dimensional solution in section 3.4.2 <https://arxiv.org/pdf/1602.05806#page=22>`_.
-
-Run::
-
-    uv run python -m verifications.order.taylor_green.run

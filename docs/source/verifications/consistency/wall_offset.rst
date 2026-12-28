@@ -1,32 +1,46 @@
 Wall offset on a cut-cell channel
 =================================
 
-Path
-  ``verifications/consistency/wall_offset/``
+Moving an immersed wall through a grid cell changes the centerline
+velocity and temperature by less than two wall units with both closures.
+The wall function averages the wall law over the cut cell.
 
-Purpose
+Results
 -------
 
-Check that the turbulence and thermal wall functions do not depend on
-where an immersed wall cuts the grid.  On the axis-projected grid the first cell
-center can sit anywhere from on the wall to a full cell away, and no
-boundary-layer mesh fixes its :math:`y^+`.  A wall function that reads the
-wall law only at the cell center then changes the flow with the cut.
+.. figure:: /_static/verifications/consistency/wall_offset/offset.png
+   :alt: Channel u+ and T+ profiles at six wall offsets for k-epsilon and k-omega SST, and their scores against the first center distance
+   :align: center
+   :width: 100%
 
-Benchmark origin
-----------------
+   Top: :math:`u^+`; bottom: :math:`T^+`.  Left: profiles against
+   :math:`y^+`, colored by the first center distance :math:`s/h`, with
+   one marker per closure.  Right, against :math:`s/h`: the centerline
+   value minus its mean over the sweep (solid) and the mean log-layer gap
+   to Spalding or Jayatilleke (dashed).  The gray dashed band is the
+   allowed spread of the centerline value, the dotted line the allowed
+   gap.
 
-The channel is the one of :doc:`../../validations/turbulence/channel`: a fully developed plane channel
-at :math:`Re_\tau = 1600` compared with Spalding's law of the wall, and
-the same channel heated uniformly and compared with Jayatilleke's
-thermal law of the wall.  Here
-both walls are immersed STL surfaces, and they slide through one cell
-width while the grid stays fixed.  The reference does not change with the
-offset, so any change of the profile is an artifact of the wall
-treatment.
+The first point of each profile is a cell mean over the layer it
+covers, so it sits above the law at its center :math:`y^+`
+when that center is close to the wall.  The remaining points should
+follow the curve for every offset.  On the right, the solid lines stay
+inside the dashed band and the dashed lines stay below the dotted
+line when the cut does not matter.
 
-Method
-------
+**Checks**
+
+For both closures the mean gaps on :math:`30 < y^+ < 300` stay below 1.25
+and the centerline :math:`u^+` and :math:`T^+` vary by less than 2
+across the sweep.  Reading the wall laws at the center instead, the
+centerline moved by about 10 in :math:`u^+` with the center at
+:math:`y^+ \approx 4`, and by about 6 in :math:`T^+` with the center at
+:math:`y^+ \approx 7`.  The
+remaining spread of about 0.9 comes from the linear flux between the
+first two centers, which cannot follow the logarithmic profile.
+
+Setup
+-----
 
 .. figure:: /_static/verifications/consistency_wall_offset.svg
    :alt: A channel column between two immersed walls, and the first fluid cell cut by the wall at distance s below its center.
@@ -83,39 +97,23 @@ stress, so :math:`T^+ = T u_\tau / q_w` follows
 with Jayatilleke's :math:`P(Pr/Pr_t)` and the thermal sublayer edge
 :math:`y^+_T` where the two branches meet.
 
-Results
--------
+The channel is the one of :doc:`../../validations/turbulence/channel`: a fully developed plane channel
+at :math:`Re_\tau = 1600` compared with Spalding's law of the wall, and
+the same channel heated uniformly and compared with Jayatilleke's
+thermal law of the wall.  Here
+both walls are immersed STL surfaces, and they slide through one cell
+width while the grid stays fixed.  The reference does not change with the
+offset, so any change of the profile is an artifact of the wall
+treatment.
 
-.. figure:: /_static/verifications/consistency/wall_offset/offset.png
-   :alt: Channel u+ and T+ profiles at six wall offsets for k-epsilon and k-omega SST, and their scores against the first center distance
-   :align: center
-   :width: 100%
+Reproduce
+---------
 
-   Top: :math:`u^+`; bottom: :math:`T^+`.  Left: profiles against
-   :math:`y^+`, colored by the first center distance :math:`s/h`, with
-   one marker per closure.  Right, against :math:`s/h`: the centerline
-   value minus its mean over the sweep (solid) and the mean log-layer gap
-   to Spalding or Jayatilleke (dashed).  The gray dashed band is the
-   allowed spread of the centerline value, the dotted line the allowed
-   gap.
+Run from the repository root.
 
-How to read the figure
-  The first point of each profile is a cell mean over the layer it
-  covers, so it sits above the law at its center :math:`y^+`
-  when that center is close to the wall.  The remaining points should
-  follow the curve for every offset.  On the right, the solid lines stay
-  inside the dashed band and the dashed lines stay below the dotted
-  line when the cut does not matter.
+.. code-block:: console
 
-What good looks like
-  For both closures the mean gaps on :math:`30 < y^+ < 300` stay below 1.25
-  and the centerline :math:`u^+` and :math:`T^+` vary by less than 2
-  across the sweep.  Reading the wall laws at the center instead, the
-  centerline moved by about 10 in :math:`u^+` with the center at
-  :math:`y^+ \approx 4`, and by about 6 in :math:`T^+` with the center at
-  :math:`y^+ \approx 7`.  The
-  remaining spread of about 0.9 comes from the linear flux between the
-  first two centers, which cannot follow the logarithmic profile.
+   $ uv run python -m verifications.consistency.wall_offset.run
 
 References
 ----------
@@ -133,7 +131,3 @@ References
 * F. R. Menter, M. Kuntz and R. Langtry,
   *Ten years of industrial experience with the SST turbulence model*,
   Turbulence, Heat and Mass Transfer **4**, 625–632 (2003).
-
-Run::
-
-    uv run python -m verifications.consistency.wall_offset.run

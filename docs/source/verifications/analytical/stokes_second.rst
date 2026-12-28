@@ -1,24 +1,30 @@
 Stokes' second problem
 ======================
 
-Path
-  ``verifications/analytical/stokes_second/``
+An oscillating wall drives a wave that decays and lags in phase with
+distance from the wall.
 
-Purpose
+Results
 -------
 
-Check unsteady viscous diffusion driven by an oscillating wall, where
-both amplitude decay and phase lag must match the Stokes wave.
+.. figure:: /_static/verifications/analytical/stokes_second/profiles.png
+   :alt: Stokes second problem profiles versus the traveling wave
+   :align: center
+   :width: 80%
 
-Benchmark origin
-----------------
+   Wall-normal profiles at the sampled times.
 
-See :doc:`stokes_first`.  The wall velocity :math:`\cos(t)` produces an
-exponentially damped traveling wave, so the comparison covers both
-the decay and the phase.
+Oscillations decay with :math:`y` and shift in phase.  Compare both
+envelope and zero crossings to the analytical wave.
 
-Method
-------
+**Checks**
+
+Markers track the analytical curves.  Wrong :math:`k` (phase or
+decay) usually means an incorrect diffusivity or time discretization.
+The maximum sampled absolute error must be at most 0.004.
+
+Setup
+-----
 
 .. figure:: /_static/verifications/analytical_stokes_second.svg
    :alt: An oscillating lower wall and exact upper-boundary values, beside reference profiles at the sampled phases.
@@ -49,23 +55,14 @@ dominated by a start-up transient. The computational column extends to
 :math:`y=8`, where the same time-dependent exact wave supplies the upper
 boundary value. Profiles are sampled at :math:`t=\pi/2, \pi, 3\pi/2`.
 
-Results
--------
+Reproduce
+---------
 
-.. figure:: /_static/verifications/analytical/stokes_second/profiles.png
-   :alt: Stokes second problem profiles versus the traveling wave
-   :align: center
-   :width: 80%
+Run from the repository root.
 
-   Wall-normal profiles at the sampled times.
+.. code-block:: console
 
-How to read the figure
-  Oscillations decay with :math:`y` and shift in phase.  Compare both
-  envelope and zero crossings to the analytical wave.
-
-What good looks like
-  Markers track the analytical curves.  Wrong :math:`k` (phase or
-  decay) usually means an incorrect diffusivity or time discretization.
+   $ uv run python -m verifications.analytical.stokes_second.run
 
 References
 ----------
@@ -78,7 +75,3 @@ References
   https://archive.org/details/b22464074
   (ADS:
   https://ui.adsabs.harvard.edu/abs/1851TCaPS...9....8S/abstract).
-
-Run::
-
-    uv run python -m verifications.analytical.stokes_second.run

@@ -1,19 +1,48 @@
 Gradients of coupled and transient solves
 =========================================
 
-Path
-  ``verifications/gradients/gradients/``
+Autograd through the executed iterations agrees with central differences
+to about 1e-7 or better for three parameters. For a derivative of a
+converged steady solution, see :doc:`adjoint_gradient`.
 
-Purpose
+Results
 -------
 
-Check the derivatives that autograd records through executed solver
-updates, for heat transfer with buoyancy and for transient flow, against
-central finite differences. :doc:`adjoint_gradient` covers the
-fixed-point adjoint of laminar SIMPLE.
+.. figure:: /_static/verifications/gradients/gradients/taylor.png
+   :alt: Relative mismatch between autograd and central differences against the step size
+   :align: center
+   :width: 80%
 
-Method
-------
+   Relative mismatch against :math:`h`, with a slope-2 guide.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Derivative
+     - Slope
+     - Smallest mismatch
+   * - :math:`\partial J/\partial T_\mathrm{hot}`
+     - 2.00
+     - :math:`9\times10^{-11}`
+   * - :math:`\partial J/\partial \mathrm{Pr}`
+     - 2.00
+     - :math:`1\times10^{-10}`
+   * - :math:`\partial J/\partial \varepsilon` (PISO)
+     - 2.27
+     - :math:`6\times10^{-8}`
+
+Each mismatch falls as :math:`h^2` until it reaches a floor that does
+not depend on :math:`h`, about :math:`10^{-10}` for the heat
+derivatives (see the linear-solver note).
+
+**Checks**
+
+The script fails if the smallest mismatch exceeds :math:`10^{-6}`, or if
+the mismatch falls more slowly than slope 1.8 between the two largest
+steps.
+
+Setup
+-----
 
 .. figure:: /_static/verifications/gradients_gradients.svg
    :alt: Heated cavity with its objective region next to the hot wall, and lid-driven cavity with its objective region in the upper half.
@@ -48,44 +77,8 @@ Each derivative is compared with
 The linear solves are converged to :math:`10^{-14}` (heat) and
 :math:`10^{-12}` (transient).
 
-Results
--------
-
-.. figure:: /_static/verifications/gradients/gradients/taylor.png
-   :alt: Relative mismatch between autograd and central differences against the step size
-   :align: center
-   :width: 80%
-
-   Relative mismatch against :math:`h`, with a slope-2 guide.
-
-.. list-table::
-   :header-rows: 1
-
-   * - Derivative
-     - Slope
-     - Smallest mismatch
-   * - :math:`\partial J/\partial T_\mathrm{hot}`
-     - 2.00
-     - :math:`9\times10^{-11}`
-   * - :math:`\partial J/\partial \mathrm{Pr}`
-     - 2.00
-     - :math:`1\times10^{-10}`
-   * - :math:`\partial J/\partial \varepsilon` (PISO)
-     - 2.27
-     - :math:`6\times10^{-8}`
-
-How to read the figure
-  Each mismatch falls as :math:`h^2` until it reaches a floor that does
-  not depend on :math:`h`, about :math:`10^{-10}` for the heat
-  derivatives (see the linear-solver note).
-
-What good looks like
-  The script fails if the smallest mismatch exceeds :math:`10^{-6}`, or if
-  the mismatch falls more slowly than slope 1.8 between the two largest
-  steps.
-
-Notes
------
+Limitations
+-----------
 
 Linear-solver tolerance
   An earlier heated cavity comparison used an absolute tolerance of
@@ -123,6 +116,11 @@ Not covered
   Turbulence models have no differentiable path: ``FlowProblem`` and the
   adjoint accept laminar flow only.
 
-Run::
+Reproduce
+---------
 
-    uv run python -m verifications.gradients.gradients.run
+Run from the repository root.
+
+.. code-block:: console
+
+   $ uv run python -m verifications.gradients.gradients.run

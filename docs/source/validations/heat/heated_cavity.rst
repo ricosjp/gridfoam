@@ -1,29 +1,35 @@
 Differentially heated cavity
 ============================
 
-Path
-  ``validations/heat/heated_cavity/``
+The computed mean Nusselt number exceeds the reference at all three
+Rayleigh numbers. The largest gap, 4.93%, is close to the 5% limit on
+this mesh.
 
-Purpose
+Results
 -------
 
-Validate coupled Boussinesq natural convection (buoyancy + energy +
-momentum) against the de Vahl Davis square-cavity benchmark that is
-shared by OpenFOAM ``buoyantBoussinesq`` studies, ANSYS Fluent
-heat-transfer validation, and the research literature.
+.. csv-table::
+   :file: /_static/validations/heat/heated_cavity/centerlines.csv
+   :header-rows: 1
 
-Benchmark origin
-----------------
+.. figure:: /_static/validations/heat/heated_cavity/centerlines.png
+   :width: 100%
+   :align: center
+   :alt: Cavity velocity profiles and reference peak positions at three Rayleigh numbers
 
-de Vahl Davis (1983) published an extrapolated solution for air
-(:math:`Pr = 0.71`) in a differentially heated square, and with Jones
-made that solution the common reference for a comparison exercise.
-This page uses Table 1 at :math:`Ra = 10^3`.  Convection is still weak
-there, so an error in the buoyancy term or the wall heat flux remains
-visible in the Nusselt number and the centerline velocity peaks.
+   Each row shows horizontal velocity on the vertical cut and vertical velocity on the horizontal cut. Dots mark the published peaks.
 
-Method
-------
+Nu is the area-averaged negative temperature gradient at the hot wall.
+Reversing gravity mirrors the circulation and moves the peaks, even
+when their magnitudes and Nu are unchanged.
+
+**Checks**
+
+Require convergence, Nu within 5%, peak speeds within 10% and peak
+positions within 0.05 of the reference coordinates.
+
+Setup
+-----
 
 .. figure:: /_static/validations/heat_heated_cavity.svg
    :alt: Hot left and cold right cavity walls, insulated horizontal walls, downward gravity and clockwise circulation.
@@ -33,59 +39,35 @@ Method
    The arrows indicate the main circulation driven by heating on the left and
    cooling on the right. All walls are no slip.
 
-Square cavity, hot wall at :math:`x = 0` (:math:`T = 1`), cold wall at
-:math:`x = 1` (:math:`T = 0`), adiabatic horizontal walls, gravity
-downward.  With :math:`Pr = 0.71`, :math:`\nu = 0.71` one has
-:math:`\alpha = \nu/Pr = 1`, so velocities are already scaled by
-:math:`\alpha/L`.  Choosing :math:`|g|\beta = 710` gives
+Use the numerical benchmark of de Vahl Davis (1983), Table 1. The
+unit square has a hot left wall at 1, a cold right wall at 0 and
+insulated horizontal walls. Set :math:`Pr=\nu=0.71` and
+:math:`\alpha=1`. Vary only downward gravity to set
+:math:`Ra=|g|\beta\Delta T L^3/(\nu\alpha)`. Steady SIMPLE uses
+upwind convection on a :math:`32\times32` mesh.
 
-.. math::
+.. csv-table::
+   :header: "Ra", "Reference u peak", "y", "Reference v peak", "x"
 
-   Ra
-   = \frac{|g|\beta\,\Delta T\,L^3}{\nu\alpha}
-   = 10^3.
+   1000, 3.649, 0.813, 3.697, 0.178
+   10000, 16.178, 0.823, 19.617, 0.119
+   100000, 34.730, 0.855, 68.590, 0.066
 
-Steady SIMPLE on a :math:`32\times 32` mesh is run to its residual
-control (about 500 iterations) and compared to the benchmark values,
-which de Vahl Davis extrapolated from meshes up to :math:`81\times 81`:
+Limitations
+-----------
 
-* mean Nusselt number :math:`1.118`, within :math:`5\%`
-* maximum horizontal velocity :math:`3.649` on the vertical centerline,
-  within :math:`10\%`, at :math:`y = 0.813 \pm 0.05`
-* maximum vertical velocity :math:`3.697` on the horizontal centerline,
-  within :math:`10\%`, at :math:`x = 0.178 \pm 0.05`
+The sweep uses a single mesh. A separate refinement study would be
+needed to estimate the discretization error. See the
+:doc:`temperature field <../../examples/flow>` at Ra = 1000.
 
-The peak positions are checked as well as the values.  Reversing
-gravity mirrors the circulation: Nu and both peak values stay the same,
-but the peaks move to :math:`y \approx 0.19` and :math:`x \approx 0.82`.
-The run also fails when it stops before the residual control.
+Reproduce
+---------
 
-Results
--------
+Run from the repository root.
 
-.. figure:: /_static/validations/heat/heated_cavity/centerlines.png
-   :alt: de Vahl Davis cavity centerline velocities and Nusselt number
-   :align: center
-   :width: 95%
+.. code-block:: console
 
-   Left: :math:`u` on the vertical centerline.  Right: :math:`v` on the
-   horizontal centerline.  Black markers are the de Vahl Davis peaks;
-   the title reports the computed mean Nusselt number (compare to
-   :math:`1.118`).
-
-How to read the figure
-  The circulation is clockwise for heating on the left: positive
-  :math:`u` in the upper half of the vertical centerline, positive
-  :math:`v` near the hot wall on the horizontal centerline.  Nu is the
-  area-averaged :math:`-\partial T/\partial x` on the hot wall.
-
-What good looks like
-  On :math:`32\times 32` with upwind convection the run gives Nu
-  :math:`\approx 1.129` (1 %) and velocity peaks about 2 % low, at
-  :math:`y = 0.83` and :math:`x = 0.17`, consistent with mesh truncation.
-  Peaks on the wrong side of the center mean the wrong sign of buoyancy;
-  larger value errors usually mean an incorrect Rayleigh number setup
-  or a broken temperature boundary condition.
+   $ uv run python -m validations.heat.heated_cavity.run
 
 References
 ----------
@@ -102,7 +84,3 @@ References
   International Journal for Numerical Methods in Fluids **3**, 227–248
   (1983).
   https://doi.org/10.1002/fld.1650030304
-
-Run::
-
-    uv run python -m validations.heat.heated_cavity.run

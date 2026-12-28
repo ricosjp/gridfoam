@@ -1,26 +1,24 @@
 Plane Poiseuille flow
 =====================
 
-Path
-  ``verifications/analytical/poiseuille/``
+A constant pressure gradient produces a parabolic velocity profile between stationary walls.
 
-Purpose
+Results
 -------
 
-Check that a constant body force (pressure gradient) plus the viscous
-Laplacian produce the classical parabolic channel profile.
+.. csv-table::
+   :file: /_static/verifications/analytical/poiseuille/profile.csv
+   :header-rows: 1
 
-Method
-------
-
-.. figure:: /_static/verifications/analytical_poiseuille.svg
-   :alt: A driven channel with a schematic velocity distribution, beside the analytical velocity profile.
-   :align: center
+.. figure:: /_static/verifications/analytical/poiseuille/profile.png
    :width: 100%
+   :align: center
+   :alt: Numerical Poiseuille profile against the parabola and signed error
 
-   Left: the driven channel, with velocity arrows and a profile scaled to fit
-   the sketch. Right: the analytical profile using the same unnormalized
-   :math:`u` and :math:`y` as Results.
+   The peak speed is 0.25. A shifted peak suggests checking the wall conditions. The right panel shows the signed difference.
+
+Setup
+-----
 
 Solve
 
@@ -34,25 +32,11 @@ with no-slip walls.  Taking :math:`\nu = 1` and :math:`G = 2` gives the
 exact parabola :math:`u = y(1 - y)`.  As in Couette, the setup is a
 1-D column with ``empty`` side patches.
 
-Results
--------
+Reproduce
+---------
 
-.. figure:: /_static/verifications/analytical/poiseuille/profile.png
-   :alt: Numerical Poiseuille profile against the parabola
-   :align: center
-   :width: 70%
+Run from the repository root.
 
-   Cell velocity against the analytical parabola.
+.. code-block:: console
 
-How to read the figure
-  The solid curve is :math:`y(1 - y)`; markers are the numerical cells.
-  Peak speed at mid-channel should be :math:`1/4`.
-
-What good looks like
-  Markers lie on the parabola.  A flatter or shifted peak usually means
-  the source term or wall Dirichlet handling is inconsistent with the
-  Laplacian.
-
-Run::
-
-    uv run python -m verifications.analytical.poiseuille.run
+   $ uv run python -m verifications.analytical.poiseuille.run

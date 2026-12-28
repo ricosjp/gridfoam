@@ -1,17 +1,34 @@
 Adjoint gradient
 ================
 
-Path
-  ``verifications/gradients/adjoint_gradient/``
+Halving the perturbation should reduce the central-difference error by
+a factor of four. Both derivatives show this second-order trend.
 
-Purpose
+Results
 -------
 
-Check that the fixed-point adjoint of a converged SIMPLE solution returns
-the same derivative as finite differences of the forward solver.
+.. csv-table::
+   :file: /_static/verifications/gradients/adjoint_gradient/taylor.csv
+   :header-rows: 1
 
-Method
-------
+.. figure:: /_static/verifications/gradients/adjoint_gradient/taylor.png
+   :alt: Relative mismatch between adjoint and central-difference derivatives against step size
+   :align: center
+   :width: 80%
+
+   Relative mismatch against :math:`h`, with a slope-2 guide.
+
+The slope uses the two largest steps. The relative gap is the minimum
+across all four steps. A plateau at small steps can indicate round-off
+or a limit set by the forward tolerance.
+
+**Checks**
+
+The script fails if the slope between the two largest steps is below
+1.8 or if the smallest mismatch is above :math:`10^{-6}`.
+
+Setup
+-----
 
 .. figure:: /_static/verifications/gradients_adjoint_gradient.svg
    :alt: A lid-driven cavity with the objective region in the upper half.
@@ -46,47 +63,19 @@ relative mismatch also falls as :math:`h^2` until round-off and the
 forward tolerance limit it. A mismatch that levels off at a large value
 would mean the adjoint derivative itself is wrong.
 
-Results
--------
-
-.. figure:: /_static/verifications/gradients/adjoint_gradient/taylor.png
-   :alt: Relative mismatch between adjoint and central-difference derivatives against step size
-   :align: center
-   :width: 80%
-
-   Relative mismatch against :math:`h`, with a slope-2 guide.
-
-.. list-table:: Relative mismatch at the smallest step
-   :header-rows: 1
-
-   * - Derivative
-     - Slope
-     - Mismatch at :math:`h = 10^{-4}`
-   * - :math:`\partial J/\partial \log\nu`
-     - 2.00
-     - :math:`8\times10^{-9}`
-   * - :math:`\partial J/\partial U`
-     - 2.00
-     - :math:`6\times10^{-12}`
-
-How to read the figure
-  Both curves follow slope 2 over the whole range, so the remaining
-  difference is the finite-difference truncation error and the adjoint
-  agrees with the forward solver to the accuracy that finite differences
-  can resolve.
-
-What good looks like
-  The script fails if the slope between the two largest steps is below
-  1.8 or if the smallest mismatch is above :math:`10^{-6}`.
-
-Notes
------
+Limitations
+-----------
 
 Scope
   Laminar SIMPLE on a uniform mesh with ``Gauss linear`` schemes. The
   unrolled-autograd path in ``examples/_differentiable.py`` and turbulent
   or heat-transfer cases are not covered here.
 
-Run::
+Reproduce
+---------
 
-    uv run python -m verifications.gradients.adjoint_gradient.run
+Run from the repository root.
+
+.. code-block:: console
+
+   $ uv run python -m verifications.gradients.adjoint_gradient.run

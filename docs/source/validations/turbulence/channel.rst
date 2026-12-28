@@ -1,38 +1,53 @@
-Turbulent channel (Spalding)
-============================
+Turbulent channel
+=================
 
-Path
-  ``validations/turbulence/channel/``
+Compare mean velocity with direct numerical simulation (DNS) at low
+friction Reynolds number and with Spalding’s wall law at higher Reynolds
+number. Each comparison uses a separate flow condition.
 
-Purpose
+Results
 -------
 
-Check a fully developed channel against Spalding's law of the wall.
-One mesh uses high-Re :math:`k`–:math:`\varepsilon` with
-``nutkWallFunction``, laid out as OpenFOAM
-``boundaryFoam/steadyBoundaryLayer``.  gridfoam's ``nutkWallFunction``
-matches the wall law averaged over the wall cell rather than read at its
-center (see :doc:`../../verifications/consistency/wall_offset`), so the numbers differ slightly from
-OpenFOAM's.  A second mesh resolves the viscous sublayer with
-Spalart–Allmaras.
+**DNS at Reτ = 182.088**
 
-Benchmark origin
-----------------
+.. csv-table::
+   :file: /_static/validations/turbulence/channel/dns.csv
+   :header-rows: 1
 
-Spalding (1961) proposed a *single* formula for the universal near-wall
-velocity profile that covers the viscous sublayer, the buffer region,
-and the logarithmic layer.  Earlier practice used piecewise laws; his
-intent was a compact, analytically useful expression that fits
-experimental :math:`u^+(y^+)` and can be differentiated for heat-transfer
-and boundary-layer theory.
+.. figure:: /_static/validations/turbulence/channel/dns.png
+   :width: 100%
+   :align: center
+   :alt: Velocity in wall units against 15 DNS stations
 
-CFD wall-function implementations therefore compare the resolved
-:math:`u^+` in a driven channel to Spalding's implicit relation.  OpenFOAM's
-``boundaryFoam/steadyBoundaryLayer`` tutorial is the same check for
-``kEpsilon`` with ``nutkWallFunction``.
+   Open circles denote the sampled DNS values. The mean gap must be at most one wall unit.
 
-Method
-------
+**Spalding’s law at Reτ = 1600**
+
+.. figure:: /_static/validations/turbulence/channel/law.png
+   :alt: Channel u+ against Spalding law of the wall
+   :align: center
+   :width: 70%
+
+   :math:`u^+` versus :math:`y^+` for both meshes, compared with
+   Spalding's law.
+
+The black curve is Spalding's law.  The coarse :math:`k`–:math:`\varepsilon`
+markers start near :math:`y^+ \approx 40`, in the log layer.  The
+Spalart–Allmaras markers start near :math:`y^+ \approx 1`, follow
+:math:`u^+ = y^+` through the viscous sublayer, and then join the
+log layer.  Towards the centerline the computed profile falls below
+the curve: Spalding's law extends the log law across the whole
+channel, while the RANS outer layer bends away from it.
+
+**Checks**
+
+On :math:`30 < y^+ < 300` the mean gap to Spalding is about 0.88 for
+:math:`k`–:math:`\varepsilon` and 0.53 for Spalart–Allmaras.  A parallel shift often means the friction velocity or
+wall distance is inconsistent; a wrong slope usually means the eddy
+viscosity or production term is wrong.
+
+Setup
+-----
 
 .. figure:: /_static/validations/turbulence_channel.svg
    :alt: Turbulent channel with a schematic velocity distribution, beside a solid Spalding curve and dashed linear and logarithmic wall laws.
@@ -82,31 +97,27 @@ converge, or if the mean :math:`|u^+|` gap on :math:`30 < y^+ < 300`
 exceeds 1.25; a 10 % error in :math:`\kappa` shifts :math:`u^+` by about
 1.5 there.
 
-Results
--------
+For the DNS comparison, keep :math:`u_\tau` and :math:`\delta` fixed
+and set :math:`\nu=u_\tau\delta/182.088`. Use Spalart–Allmaras on
+192 cells with the same stopping criterion as above. Average paired
+samples at equal distances from the walls. Interpolate the mean to
+the 15 stations stored in ``dns.csv``, starting at record 11 and
+taking every fifth row of the mean profile.
 
-.. figure:: /_static/validations/turbulence/channel/law.png
-   :alt: Channel u+ against Spalding law of the wall
-   :align: center
-   :width: 70%
+Limitations
+-----------
 
-   :math:`u^+` versus :math:`y^+` for both meshes, compared with
-   Spalding's law.
+Only the mean streamwise velocity is compared with DNS. The two wall-law
+runs also differ in resolution and wall treatment.
 
-How to read the figure
-  The black curve is Spalding's law.  The coarse :math:`k`–:math:`\varepsilon`
-  markers start near :math:`y^+ \approx 40`, in the log layer.  The
-  Spalart–Allmaras markers start near :math:`y^+ \approx 1`, follow
-  :math:`u^+ = y^+` through the viscous sublayer, and then join the
-  log layer.  Towards the centerline the computed profile falls below
-  the curve: Spalding's law extends the log law across the whole
-  channel, while the RANS outer layer bends away from it.
+Reproduce
+---------
 
-What good looks like
-  On :math:`30 < y^+ < 300` the mean gap to Spalding is about 0.88 for
-  :math:`k`–:math:`\varepsilon` and 0.53 for Spalart–Allmaras.  A parallel shift often means the friction velocity or
-  wall distance is inconsistent; a wrong slope usually means the eddy
-  viscosity or production term is wrong.
+Run from the repository root.
+
+.. code-block:: console
+
+   $ uv run python -m validations.turbulence.channel.run
 
 References
 ----------
@@ -120,6 +131,6 @@ References
   wall-function layout mirrored by this case):
   https://develop.openfoam.com/Development/openfoam/-/tree/master/tutorials/incompressible/boundaryFoam/steadyBoundaryLayer
 
-Run::
-
-    uv run python -m validations.turbulence.channel.run
+* Lee and Moser (2015), `channel DNS mean velocity profile
+  <https://turbulence.oden.utexas.edu/channel2015/data/LM_Channel_0180_mean_prof.dat>`_.
+  The sample uses the columns for wall distance and mean velocity in wall units.

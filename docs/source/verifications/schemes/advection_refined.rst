@@ -1,37 +1,9 @@
 Convection across refinement levels
 ===================================
 
-Path
-  ``verifications/schemes/advection_refined/``
-
-Purpose
--------
-
-Check that convection stays conservative, bounded where the scheme
-promises it, and as accurate as on a uniform mesh when a profile crosses
-2:1 faces.
-
-Method
-------
-
-.. figure:: /_static/verifications/schemes_advection_refined.svg
-   :alt: A strip with a refined box; a smooth pulse starts upstream of the box and is carried past it.
-   :align: center
-   :width: 100%
-
-   The pulse (or square wave) enters the refined box across 2:1 faces,
-   runs along 2:1 faces inside it, and leaves it again.
-
-:math:`\partial q/\partial t + \partial q/\partial x = 0` on the strip
-:math:`[0, 1.5]\times[0, 0.25]` with :math:`q = 0` at the inlet. The box
-:math:`[0.375, 0.625]\times[0.0625, 0.1875]` is refined once, so a
-profile crosses 2:1 faces normal to the flow on entering and leaving the
-box and runs along 2:1 faces parallel to it. A smooth :math:`\cos^4`
-pulse and a square wave start at :math:`x = 0.15` and move by 0.6, past
-the box, with ``backward`` time integration at Courant number 0.25 on
-the fine cells and three outer passes per step. The smooth pulse is run
-on 32, 64 and 128 root cells along :math:`x` (per unit length), on the
-refined and on uniform meshes; the square wave on 64.
+The refined mesh preserves the transported amount across 2:1 faces.
+Upwind and limitedLinear keep the square wave bounded. The vanLeer
+overshoot is about 0.2%.
 
 Results
 -------
@@ -79,30 +51,57 @@ Results
      - 0.45
      - :math:`2\times10^{-12}`
 
-How to read the figure
-  The refined mesh is never less accurate than the uniform one and
-  converges at the same rate, and every scheme keeps the total amount to
-  round-off. ``upwind`` and ``limitedLinear`` stay inside the initial
-  bounds. ``vanLeer`` overshoots by 0.2 %: its gradient ratio is
-  extrapolated with the cell gradient along the center-to-center line,
-  which is not normal to a 2:1 face, so the TVD bound of a uniform mesh
-  (see :doc:`advection`) is not guaranteed there. On these meshes the
-  schemes are not yet asymptotic (the upwind diffusion spans the pulse),
-  hence the low orders, which are reported rather than judged against
-  their formal values.
+The refined mesh is never less accurate than the uniform one and
+converges at the same rate, and every scheme keeps the total amount to
+round-off. ``upwind`` and ``limitedLinear`` stay inside the initial
+bounds. ``vanLeer`` overshoots by 0.2 %: its gradient ratio is
+extrapolated with the cell gradient along the center-to-center line,
+which is not normal to a 2:1 face, so the TVD bound of a uniform mesh
+(see :doc:`advection`) is not guaranteed there. On these meshes the
+schemes are not yet asymptotic (the upwind diffusion spans the pulse),
+hence the low orders, which are reported rather than judged against
+their formal values.
 
-  The exact solution is uniform in :math:`y`, but the rows through the
-  box are resolved more finely, so the discrete solution varies across
-  :math:`y` by a few per cent at these resolutions; the script reports
-  that spread.
+The exact solution is uniform in :math:`y`, but the rows through the
+box are resolved more finely, so the discrete solution varies across
+:math:`y` by a few per cent at these resolutions; the script reports
+that spread.
 
-What good looks like
-  The script fails if the refined order falls more than 0.3 below the
-  uniform order or the refined error exceeds the uniform one; if the total
-  changes by more than :math:`10^{-8}`; if ``upwind`` or
-  ``limitedLinear`` leave :math:`[0, 1]` by more than :math:`10^{-10}`, or
-  ``vanLeer`` by more than :math:`5\times10^{-3}`.
+**Checks**
 
-Run::
+The script fails if the refined order falls more than 0.3 below the
+uniform order or the refined error exceeds the uniform one; if the total
+changes by more than :math:`10^{-8}`; if ``upwind`` or
+``limitedLinear`` leave :math:`[0, 1]` by more than :math:`10^{-10}`, or
+``vanLeer`` by more than :math:`5\times10^{-3}`.
 
-    uv run python -m verifications.schemes.advection_refined.run
+Setup
+-----
+
+.. figure:: /_static/verifications/schemes_advection_refined.svg
+   :alt: A strip with a refined box; a smooth pulse starts upstream of the box and is carried past it.
+   :align: center
+   :width: 100%
+
+   The pulse (or square wave) enters the refined box across 2:1 faces,
+   runs along 2:1 faces inside it, and leaves it again.
+
+:math:`\partial q/\partial t + \partial q/\partial x = 0` on the strip
+:math:`[0, 1.5]\times[0, 0.25]` with :math:`q = 0` at the inlet. The box
+:math:`[0.375, 0.625]\times[0.0625, 0.1875]` is refined once, so a
+profile crosses 2:1 faces normal to the flow on entering and leaving the
+box and runs along 2:1 faces parallel to it. A smooth :math:`\cos^4`
+pulse and a square wave start at :math:`x = 0.15` and move by 0.6, past
+the box, with ``backward`` time integration at Courant number 0.25 on
+the fine cells and three outer passes per step. The smooth pulse is run
+on 32, 64 and 128 root cells along :math:`x` (per unit length), on the
+refined and on uniform meshes; the square wave on 64.
+
+Reproduce
+---------
+
+Run from the repository root.
+
+.. code-block:: console
+
+   $ uv run python -m verifications.schemes.advection_refined.run

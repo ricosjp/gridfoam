@@ -1,29 +1,36 @@
 Backward-facing step
 ====================
 
-Path
-  ``validations/flow/backward_step/``
+The predicted reattachment length is within 1% of the numerical value
+reported by Katsoudas et al. at Re = 200.
 
-Purpose
+Results
 -------
 
-Validate separated laminar flow past a sudden expansion and the
-reattachment length against the classical step-flow literature.
+.. figure:: /_static/validations/flow/backward_step/reattachment.png
+   :alt: Streamwise velocity in the floor cells behind a laminar backward-facing step, with the literature reattachment and the acceptance band
+   :align: center
+   :width: 90%
 
-Benchmark origin
-----------------
+   Floor velocity behind the step.  The dashed line is the literature
+   reattachment :math:`x_r/h = 4.95`, the gray band the acceptance range
+   and the dotted line the computed reattachment.
 
-Armaly *et al.* (1983) measured the recirculation behind a
-backward-facing step and showed that its length grows with
-:math:`Re` in the laminar range.  For expansion ratio 2 the literature
-(Armaly *et al.*; Erturk 2008) defines the Reynolds number with the mean
-inlet speed and the downstream channel height :math:`H = 2h`, which
-equals the hydraulic diameter :math:`2h` of the inlet channel.  The case
-here has :math:`Re_H = 200`, where the lower-wall reattachment lies at
-:math:`x_r/h = 4.95` (Katsoudas *et al.* 2025, Table 1).
+Negative floor velocity marks the reverse-flow region behind the
+step; the curve crosses zero at reattachment.  The horizontal
+coordinate is the distance behind the step over :math:`h`, as in
+:doc:`../turbulence/backward_step`.
 
-Method
-------
+**Checks**
+
+The computed reattachment, :math:`x_r/h \approx 4.91`, lies within
+1 % of the literature value, and residual control stops the run after
+about 300 SIMPLE iterations.  A much shorter bubble usually means
+excess numerical diffusion; a missing bubble, an incorrect inlet
+Reynolds number.
+
+Setup
+-----
 
 .. figure:: /_static/validations/flow_backward_step.svg
    :alt: Backward-facing step with recirculation, a reattachment-length marker and a separate schematic near-wall velocity sign change.
@@ -58,30 +65,23 @@ to positive velocity along that row, interpolated linearly, and
 :math:`x_r` is measured from the step.  The run fails when
 :math:`x_r/h` lies outside :math:`\pm 10\,\%` of the reference.
 
-Results
--------
+Armaly *et al.* (1983) measured the recirculation behind a
+backward-facing step and showed that its length grows with
+:math:`Re` in the laminar range.  For expansion ratio 2 the literature
+(Armaly *et al.*; Erturk 2008) defines the Reynolds number with the mean
+inlet speed and the downstream channel height :math:`H = 2h`, which
+equals the hydraulic diameter :math:`2h` of the inlet channel.  The case
+here has :math:`Re_H = 200`, where the lower-wall reattachment lies at
+:math:`x_r/h = 4.95` (Katsoudas *et al.* 2025, Table 1).
 
-.. figure:: /_static/validations/flow/backward_step/reattachment.png
-   :alt: Streamwise velocity in the floor cells behind a laminar backward-facing step, with the literature reattachment and the acceptance band
-   :align: center
-   :width: 90%
+Reproduce
+---------
 
-   Floor velocity behind the step.  The dashed line is the literature
-   reattachment :math:`x_r/h = 4.95`, the gray band the acceptance range
-   and the dotted line the computed reattachment.
+Run from the repository root.
 
-How to read the figure
-  Negative floor velocity marks the reverse-flow region behind the
-  step; the curve crosses zero at reattachment.  The horizontal
-  coordinate is the distance behind the step over :math:`h`, as in
-  :doc:`../turbulence/backward_step`.
+.. code-block:: console
 
-What good looks like
-  The computed reattachment, :math:`x_r/h \approx 4.91`, lies within
-  1 % of the literature value, and residual control stops the run after
-  about 300 SIMPLE iterations.  A much shorter bubble usually means
-  excess numerical diffusion; a missing bubble, an incorrect inlet
-  Reynolds number.
+   $ uv run python -m validations.flow.backward_step.run
 
 References
 ----------
@@ -102,7 +102,3 @@ References
   backward-facing step, Part I: High Reynolds number solutions*,
   Computers & Fluids **37**, 633–655 (2008).
   https://doi.org/10.1016/j.compfluid.2007.09.003
-
-Run::
-
-    uv run python -m validations.flow.backward_step.run

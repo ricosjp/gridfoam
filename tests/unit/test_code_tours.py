@@ -82,7 +82,7 @@ class TestCodeTours:
         guides = [
             _ROOT / "assets/README.md",
             _ROOT / "docs/source/user_guide/quickstart.rst",
-            _ROOT / "docs/source/examples/index.rst",
+            *sorted((_ROOT / "docs/source/examples").glob("*.rst")),
         ]
         documented = {
             line.strip().removeprefix("$ ")

@@ -1,34 +1,8 @@
 Field transfer on remeshing
 ===========================
 
-Path
-  ``verifications/consistency/remesh_transfer/``
-
-Purpose
--------
-
-Quantify what a remesh preserves. A moving body rebuilds the octree and
-copies every cell value from the nearest old cell
-(``CellFieldTransfer``); this case measures that copy.
-
-Method
-------
-
-.. figure:: /_static/verifications/consistency_remesh_transfer.svg
-   :alt: Old mesh with a refined box and new mesh with the box moved; each new cell copies the nearest old cell.
-   :align: center
-   :width: 85%
-
-   When the refined box moves, each new cell copies the value of the
-   nearest old cell. Values are copied, not averaged, so the total
-   :math:`\sum q V` changes where the cell sizes change.
-
-A smooth field :math:`q = \sin(\pi x)\sin(\pi y) + x/2` on the unit
-square is transferred from a mesh with the box
-:math:`[0.25, 0.5]^2` refined once to a mesh with the box moved to
-:math:`[0.5, 0.75]^2`, on 16 to 128 root cells. A constant field is
-transferred as well, and on 32 cells the box is moved back and forth 20
-times.
+A moving refinement box preserves constant fields and bounds. The
+change in the volume integral scales with the cell size.
 
 Results
 -------
@@ -63,21 +37,45 @@ Results
      - 1.10
      - 0.99
 
-How to read the figure
-  The transfer keeps constants exactly and never leaves the range of the
-  old values. It is not conservative: the total changes by an amount
-  that is first order in the cell size, and so is the field error. The
-  change does not accumulate: after the first round trip the mapping
-  returns the same values, so 20 round trips change the total by the
-  same :math:`8.3\times10^{-4}` as one. A run that remeshes often should
-  therefore expect a first-order, non-growing loss of conservation in
-  each region the refinement passes through.
+The transfer keeps constants exactly and never leaves the range of the
+old values. It is not conservative: the total changes by an amount
+that is first order in the cell size, and so is the field error. The
+change does not accumulate: after the first round trip the mapping
+returns the same values, so 20 round trips change the total by the
+same :math:`8.3\times10^{-4}` as one. A run that remeshes often should
+therefore expect a first-order, non-growing loss of conservation in
+each region the refinement passes through.
 
-What good looks like
-  The script fails if a constant changes, a value leaves the old range,
-  the order of either error drops below 0.9, or 20 round trips drift the
-  total more than twice as far as one.
+**Checks**
 
-Run::
+The script fails if a constant changes, a value leaves the old range,
+the order of either error drops below 0.9, or 20 round trips drift the
+total more than twice as far as one.
 
-    uv run python -m verifications.consistency.remesh_transfer.run
+Setup
+-----
+
+.. figure:: /_static/verifications/consistency_remesh_transfer.svg
+   :alt: Old mesh with a refined box and new mesh with the box moved; each new cell copies the nearest old cell.
+   :align: center
+   :width: 85%
+
+   When the refined box moves, each new cell copies the value of the
+   nearest old cell. Values are copied, not averaged, so the total
+   :math:`\sum q V` changes where the cell sizes change.
+
+A smooth field :math:`q = \sin(\pi x)\sin(\pi y) + x/2` on the unit
+square is transferred from a mesh with the box
+:math:`[0.25, 0.5]^2` refined once to a mesh with the box moved to
+:math:`[0.5, 0.75]^2`, on 16 to 128 root cells. A constant field is
+transferred as well, and on 32 cells the box is moved back and forth 20
+times.
+
+Reproduce
+---------
+
+Run from the repository root.
+
+.. code-block:: console
+
+   $ uv run python -m verifications.consistency.remesh_transfer.run

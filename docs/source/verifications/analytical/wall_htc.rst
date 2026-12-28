@@ -1,19 +1,47 @@
 Wall heat-transfer coefficient
 ==============================
 
-Path
-  ``verifications/analytical/wall_htc/``
+The wall temperature follows from the ambient temperature and the film coefficient.
 
-Purpose
+Results
 -------
 
-Confirm that ``externalWallHeatFluxTemperature`` in ``coefficient``
-mode exchanges the right heat through a finite heat-transfer
-coefficient, including the ``rhoCpRef`` conversion of :math:`h` into the
-kinematic temperature equation.
+.. csv-table::
+   :file: /_static/verifications/analytical/wall_htc/profile.csv
+   :header-rows: 1
 
-Benchmark origin
-----------------
+.. figure:: /_static/verifications/analytical/wall_htc/profile.png
+   :width: 100%
+   :align: center
+   :alt: HTC-wall temperature against the exact profile T = 2y/3 and signed error
+
+   The upper wall reaches two thirds of the ambient temperature. The right panel shows the signed difference.
+
+Setup
+-----
+
+Steady SIMPLE with ``properties.boussinesq`` enabled but
+:math:`\beta = 0`, so buoyancy vanishes.  The cold wall is
+:math:`T = 0`.  The hot wall is
+
+* mode ``coefficient``
+* :math:`h = 2000` with ``rhoCpRef`` :math:`= 1000`, so :math:`h_k = 2`
+* :math:`T_a = 1`
+
+and the energy equation reduces to
+
+.. math::
+
+   \frac{\mathrm{d}^2 T}{\mathrm{d} y^2} = 0
+   \quad\text{on}\quad
+   y \in [0, 1].
+
+With :math:`\kappa = \nu/Pr = 1` and :math:`L = 1` the exact solution is
+:math:`T = \tfrac23 y`.  Finite volumes reproduce a linear profile
+exactly, so the check is to round-off: a wrong :math:`h`, a wrong
+conductivity, or ``rhoCpRef`` applied the wrong way moves :math:`T_w`.
+Require residual convergence and a maximum speed of at most 1e-8.
+Pressure uses ``fixedFluxPressure``; inactive faces are ``empty``.
 
 OpenFOAM's ``externalWallHeatFluxTemperature`` boundary condition, in
 ``coefficient`` mode, sets the outward wall heat flux from the wall
@@ -46,67 +74,17 @@ that boundary condition.  It covers the single-region heat wall path.
 Axis-projected IBM has no solid-region mesh, so multi-region conjugate
 coupling is outside this case.
 
-Method
-------
+Reproduce
+---------
 
-.. figure:: /_static/verifications/analytical_wall_htc.svg
-   :alt: Cold wall and a hot wall exchanging heat with an ambient, beside the large-coefficient limiting temperature profile.
-   :align: center
-   :width: 100%
+Run from the repository root.
 
-   Left: the upper wall exchanges heat with the prescribed ambient through
-   :math:`h`. Right: the limit of a very large :math:`h`; the finite
-   :math:`h` used in Results gives a wall temperature below the ambient.
+.. code-block:: console
 
-Steady SIMPLE with ``properties.boussinesq`` enabled but
-:math:`\beta = 0`, so buoyancy vanishes.  The cold wall is
-:math:`T = 0`.  The hot wall is
-
-* mode ``coefficient``
-* :math:`h = 2000` with ``rhoCpRef`` :math:`= 1000`, so :math:`h_k = 2`
-* :math:`T_a = 1`
-
-and the energy equation reduces to
-
-.. math::
-
-   \frac{\mathrm{d}^2 T}{\mathrm{d} y^2} = 0
-   \quad\text{on}\quad
-   y \in [0, 1].
-
-With :math:`\kappa = \nu/Pr = 1` and :math:`L = 1` the exact solution is
-:math:`T = \tfrac23 y`.  Finite volumes reproduce a linear profile
-exactly, so the check is to round-off: a wrong :math:`h`, a wrong
-conductivity, or ``rhoCpRef`` applied the wrong way moves :math:`T_w`.
-Velocity should remain zero.
-Pressure uses ``fixedFluxPressure``; inactive faces are ``empty``.
-
-Results
--------
-
-.. figure:: /_static/verifications/analytical/wall_htc/profile.png
-   :alt: HTC-wall temperature against the exact profile T = 2y/3
-   :align: center
-   :width: 70%
-
-   Cell temperature against wall-normal coordinate.
-
-How to read the figure
-  Markers are :math:`T` in cells; the solid line is the exact
-  :math:`T = \tfrac23 y` and the dashed line the ambient :math:`T_a = 1`.
-
-What good looks like
-  :math:`\max|T - \tfrac23 y|` below :math:`10^{-8}` and vanishing
-  velocity.  A different slope means the mixed wall coefficients, the
-  ``rhoCpRef`` conversion or ``alphaEff`` are wrong.  Non-zero velocity with :math:`\beta = 0`
-  means an erroneous buoyancy source.
+   $ uv run python -m verifications.analytical.wall_htc.run
 
 References
 ----------
 
 * OpenFOAM ``externalWallHeatFluxTemperature``:
   https://develop.openfoam.com/Development/openfoam/-/blob/master/src/thermophysicalModels/basic/derivedFvPatchFields/externalWallHeatFluxTemperature/externalWallHeatFluxTemperatureFvPatchScalarField.H
-
-Run::
-
-    uv run python -m verifications.analytical.wall_htc.run

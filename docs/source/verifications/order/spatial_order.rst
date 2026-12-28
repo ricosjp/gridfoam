@@ -1,18 +1,59 @@
 Spatial order of accuracy
 =========================
 
-Path
-  ``verifications/order/spatial_order/``
+The Laplacian converges at second order on a uniform grid. At a 2:1
+interface the choice of face correction changes the order.
 
-Purpose
+Results
 -------
 
-Measure the observed order of the Laplacian on uniform meshes and on
-octrees with 2:1 hanging faces, and show which ``snGrad`` variant keeps
-second order where refinement levels meet.
+.. figure:: /_static/verifications/order/spatial_order/convergence.png
+   :alt: Volume-weighted L2 and maximum error against root cell size for the four series
+   :align: center
+   :width: 100%
 
-Method
-------
+   Error against root cell size. Gray lines are slope 1 and slope 2.
+
+.. list-table:: Observed order on the two finest meshes
+   :header-rows: 1
+
+   * - Series
+     - L2
+     - Maximum
+   * - uniform, orthogonal
+     - 2.00
+     - 2.00
+   * - refined, orthogonal
+     - 1.01
+     - 0.88
+   * - refined, uncorrected
+     - 0.98
+     - 0.81
+   * - refined, corrected
+     - 2.01
+     - 2.07
+   * - 2-D refined, orthogonal
+     - 0.98
+     - 0.80
+   * - 2-D refined, corrected
+     - 2.01
+     - 2.06
+
+On uniform meshes every ``snGrad`` variant is the same two-point
+difference and the error falls as :math:`h^2`. On refined meshes
+``orthogonal`` and ``uncorrected`` ignore the tangential part of
+:math:`\mathbf{d}`, which leaves an :math:`O(1)` flux error on the
+hanging faces. The global error then falls only as :math:`h`, and the
+maximum error, located next to the refined box, falls more slowly still.
+
+**Checks**
+
+``uniform`` and both ``corrected`` series follow the slope-2 guide.
+The script fails if either drops below order 1.9, or if ``orthogonal``
+or ``uncorrected`` drops below first order in L2.
+
+Setup
+-----
 
 .. figure:: /_static/verifications/order_spatial_order.svg
    :alt: A slice of the unit cube with a refined central box, and a hanging face whose owner-neighbour vector is not parallel to the face normal.
@@ -66,56 +107,8 @@ One-cell-thick 2-D meshes
    use. The 2-D series check that merged mesh. A mesh whose refinement or
    immersed surface does not span the whole thickness is rejected.
 
-Results
--------
-
-.. figure:: /_static/verifications/order/spatial_order/convergence.png
-   :alt: Volume-weighted L2 and maximum error against root cell size for the four series
-   :align: center
-   :width: 100%
-
-   Error against root cell size. Gray lines are slope 1 and slope 2.
-
-.. list-table:: Observed order on the two finest meshes
-   :header-rows: 1
-
-   * - Series
-     - L2
-     - Maximum
-   * - uniform, orthogonal
-     - 2.00
-     - 2.00
-   * - refined, orthogonal
-     - 1.01
-     - 0.88
-   * - refined, uncorrected
-     - 0.98
-     - 0.81
-   * - refined, corrected
-     - 2.01
-     - 2.07
-   * - 2-D refined, orthogonal
-     - 0.98
-     - 0.80
-   * - 2-D refined, corrected
-     - 2.01
-     - 2.06
-
-How to read the figure
-  On uniform meshes every ``snGrad`` variant is the same two-point
-  difference and the error falls as :math:`h^2`. On refined meshes
-  ``orthogonal`` and ``uncorrected`` ignore the tangential part of
-  :math:`\mathbf{d}`, which leaves an :math:`O(1)` flux error on the
-  hanging faces. The global error then falls only as :math:`h`, and the
-  maximum error, located next to the refined box, falls more slowly still.
-
-What good looks like
-  ``uniform`` and both ``corrected`` series follow the slope-2 guide.
-  The script fails if either drops below order 1.9, or if ``orthogonal``
-  or ``uncorrected`` drops below first order in L2.
-
-Notes
------
+Limitations
+-----------
 
 Consequences for case setup
   The cases in ``assets/`` use uniform meshes, where ``Gauss linear
@@ -125,6 +118,11 @@ Consequences for case setup
   ``snGradSchemes`` entries concerned; use ``Gauss linear corrected`` with
   non-orthogonal correctors for second order there.
 
-Run::
+Reproduce
+---------
 
-    uv run python -m verifications.order.spatial_order.run
+Run from the repository root.
+
+.. code-block:: console
+
+   $ uv run python -m verifications.order.spatial_order.run

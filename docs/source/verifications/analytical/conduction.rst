@@ -1,38 +1,24 @@
 Steady wall conduction
 ======================
 
-Path
-  ``verifications/analytical/conduction/``
+With buoyancy disabled, the energy equation recovers a linear temperature profile to round-off.
 
-Purpose
+Results
 -------
 
-Confirm that the Boussinesq energy equation reduces to Laplace's
-equation when expansion is switched off, and that isothermal walls
-recover the exact linear temperature.
+.. csv-table::
+   :file: /_static/verifications/analytical/conduction/profile.csv
+   :header-rows: 1
 
-Benchmark origin
-----------------
-
-Planar conduction between two isothermal walls is a standard
-*manufactured* check in commercial CFD verification manuals (Fluent,
-STAR-CCM+) and in OpenFOAM's scalar Laplacian tutorials
-(``laplacianFoam``).  The intent is not a research benchmark with a
-named author, but a minimal test that the energy (or scalar) diffusion
-operator and Dirichlet assembly cannot hide behind a coupled flow
-error.  With :math:`\beta = 0` the buoyantBoussinesq path must collapse
-to the same problem.
-
-Method
-------
-
-.. figure:: /_static/verifications/analytical_conduction.svg
-   :alt: Fixed hot and cold walls with heat-flow arrows and the separate linear reference temperature.
-   :align: center
+.. figure:: /_static/verifications/analytical/conduction/profile.png
    :width: 100%
+   :align: center
+   :alt: Steady conduction temperature against T = y and signed error
 
-   Left: heat flows from the hot wall to the cold wall. Right: the exact
-   temperature profile in the same :math:`T,y` coordinates used in Results.
+   The hot and cold wall temperatures are prescribed. The right panel shows the signed difference.
+
+Setup
+-----
 
 Steady SIMPLE with ``properties.boussinesq`` enabled but
 :math:`\beta = 0`, so buoyancy vanishes.  Solve
@@ -44,7 +30,7 @@ Steady SIMPLE with ``properties.boussinesq`` enabled but
    y \in [0, 1],
 
 with :math:`T(0) = 0` and :math:`T(1) = 1`.  The exact profile is
-:math:`T = y`.  Velocity should remain zero.  Pressure uses
+:math:`T = y`.  Require residual convergence and a maximum speed of at most 1e-8.  Pressure uses
 ``fixedFluxPressure``; inactive faces are ``empty``.
 
 Both wall temperatures are prescribed with ``fixedValue``.  The
@@ -52,34 +38,17 @@ Both wall temperatures are prescribed with ``fixedValue``.  The
 ambient temperature and a heat-transfer coefficient at the hot wall;
 that wall's temperature is then part of the solution.
 
-Results
--------
+Reproduce
+---------
 
-.. figure:: /_static/verifications/analytical/conduction/profile.png
-   :alt: Steady conduction temperature against T = y
-   :align: center
-   :width: 70%
+Run from the repository root.
 
-   Cell temperature against wall-normal coordinate.
+.. code-block:: console
 
-How to read the figure
-  Markers are :math:`T` in cells; the solid line is :math:`T = y`.
-
-What good looks like
-  Machine-precision agreement and vanishing velocity.  A curved
-  temperature means residual convection or a non-uniform ``alphaEff``;
-  a uniform error in ``alphaEff`` keeps the line straight between two
-  fixed temperatures and is not visible here (see :doc:`wall_htc`,
-  whose finite wall coefficient is sensitive to it).
-  Non-zero velocity with :math:`\beta = 0` means an erroneous buoyancy
-  source.
+   $ uv run python -m verifications.analytical.conduction.run
 
 References
 ----------
 
 * OpenFOAM ``laplacianFoam`` (same Laplace problem for a scalar):
   https://develop.openfoam.com/Development/openfoam/-/tree/master/applications/solvers/basic/laplacianFoam
-
-Run::
-
-    uv run python -m verifications.analytical.conduction.run

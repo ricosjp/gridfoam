@@ -1,31 +1,39 @@
 Divergence example
 ==================
 
-Path
-  ``verifications/schemes/divergence_example/``
+The limited schemes transport a sharper front than upwind. Compare
+the overshoots on the two sides of the jump before choosing a scheme.
 
-Purpose
+Results
 -------
 
-Check that convective discretizations of
-:math:`\partial_t \phi + \nabla\cdot(\mathbf{u}\phi) = 0` transport a
-passive scalar without destroying a sharp front for the schemes
-gridfoam implements.
+.. figure:: /_static/verifications/schemes/divergence_example/profile.png
+   :alt: Scalar profiles along the diagonal for several convection schemes
+   :align: center
+   :width: 90%
 
-Benchmark origin
-----------------
+   Diagonal sample of the transported scalar for each scheme.
 
-OpenFOAM ships
-``verificationAndValidation/schemes/divergenceExample`` so that every
-supported ``div`` scheme can be compared on one problem: a unit step
-advected diagonally across a square.  The intent is not a physical
-experiment but a controlled illustration of numerical diffusion versus
-oscillation—upwind smears, unlimited linear schemes ring, limited and
-TVD schemes stay sharper and bounded.  This case mirrors that
-tutorial for the schemes gridfoam implements.
+The horizontal axis is distance along the sample line; the vertical
+axis is the scalar.  The exact answer is a jump from 1 to 0 at the
+midpoint.
 
-Method
-------
+**Checks**
+
+The run fails when
+
+* any scheme is not finite or does not put the high value above the
+  diagonal,
+* any scheme other than upwind has a mean error of at least 0.6 times
+  the upwind error (observed at most 0.47 times, Minmod),
+* a TVD limiter (Minmod, SuperBee, vanLeer, limitedLinear 1) leaves
+  :math:`[0, 1]` by more than :math:`10^{-6}`, or limitedLinear 0.2 by
+  more than :math:`5\times 10^{-3}`.
+
+Unlimited linear schemes may overshoot.
+
+Setup
+-----
 
 .. figure:: /_static/verifications/schemes_divergence_example.svg
    :alt: Diagonally advected scalar front with a perpendicular sample line, beside the reference step along that line.
@@ -49,46 +57,17 @@ tutorial uses :math:`50\times 50`, :math:`\Delta t = 0.005`, end time
 100 and ``cellPoint`` sampling; the front is steady well before
 :math:`t = 2`, so the comparison is the same.
 
-The run fails when
+Reproduce
+---------
 
-* any scheme is not finite or does not put the high value above the
-  diagonal,
-* any scheme other than upwind has a mean error of at least 0.6 times
-  the upwind error (observed at most 0.47 times, Minmod),
-* a TVD limiter (Minmod, SuperBee, vanLeer, limitedLinear 1) leaves
-  :math:`[0, 1]` by more than :math:`10^{-6}`, or limitedLinear 0.2 by
-  more than :math:`5\times 10^{-3}`.
+Run from the repository root.
 
-Unlimited linear schemes may overshoot.
+.. code-block:: console
 
-Results
--------
-
-.. figure:: /_static/verifications/schemes/divergence_example/profile.png
-   :alt: Scalar profiles along the diagonal for several convection schemes
-   :align: center
-   :width: 90%
-
-   Diagonal sample of the transported scalar for each scheme.
-
-How to read the figure
-  The horizontal axis is distance along the sample line; the vertical
-  axis is the scalar.  The exact answer is a jump from 1 to 0 at the
-  midpoint.
-
-What good looks like
-  Upwind is the most diffusive and smears the front.  Limited and TVD
-  schemes keep a sharper jump and stay near :math:`[0, 1]`.  Pure
-  linear / linearUpwind may ring around the discontinuity; that is
-  expected and is why the OpenFOAM tutorial compares many schemes on
-  the same plot.
+   $ uv run python -m verifications.schemes.divergence_example.run
 
 References
 ----------
 
 * OpenFOAM ``verificationAndValidation/schemes/divergenceExample``:
   https://develop.openfoam.com/Development/openfoam/-/tree/master/tutorials/verificationAndValidation/schemes/divergenceExample
-
-Run::
-
-    uv run python -m verifications.schemes.divergence_example.run

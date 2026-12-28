@@ -1,25 +1,24 @@
 Poisson equation
 ================
 
-Path
-  ``verifications/analytical/poisson/``
+The manufactured sine solution peaks at the center of the square.
 
-Purpose
+Results
 -------
 
-Verify the scalar Laplacian and Dirichlet boundary assembly on a
-manufactured 2-D solution.
+.. csv-table::
+   :file: /_static/verifications/analytical/poisson/centerline.csv
+   :header-rows: 1
 
-Method
-------
-
-.. figure:: /_static/verifications/analytical_poisson.svg
-   :alt: Contours of the manufactured Poisson solution with a horizontal cut and its separate reference profile.
-   :align: center
+.. figure:: /_static/verifications/analytical/poisson/centerline.png
    :width: 100%
+   :align: center
+   :alt: Centerline Poisson solution against the sine profile and signed error
 
-   Left: contours of the manufactured solution and the cut at :math:`y=0.5`.
-   Right: the analytical profile on that cut.
+   The error shown here is sampled only on the horizontal centerline. The right panel shows the signed difference.
+
+Setup
+-----
 
 On the unit square solve
 
@@ -33,25 +32,11 @@ On the unit square solve
 The exact field is :math:`\psi = \sin(\pi x)\sin(\pi y)`.  The plot is
 the cut :math:`y = 0.5`.
 
-Results
--------
+Reproduce
+---------
 
-.. figure:: /_static/verifications/analytical/poisson/centerline.png
-   :alt: Centerline Poisson solution against the sine profile
-   :align: center
-   :width: 80%
+Run from the repository root.
 
-   Centerline :math:`y = 0.5` compared with the exact sine.
+.. code-block:: console
 
-How to read the figure
-  The analytical curve peaks at :math:`1` at :math:`x = 0.5` and is zero
-  at the walls.
-
-What good looks like
-  On a moderate Cartesian mesh the discrete solution should track the
-  sine closely.  Large phase error or a depressed peak points to a
-  wrong right-hand side scaling or Laplacian sign.
-
-Run::
-
-    uv run python -m verifications.analytical.poisson.run
+   $ uv run python -m verifications.analytical.poisson.run

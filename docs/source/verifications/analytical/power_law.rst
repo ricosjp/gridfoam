@@ -1,27 +1,24 @@
 Power-law Poiseuille flow
 =========================
 
-Path
-  ``verifications/analytical/power_law/``
+A shear-thinning fluid produces a flatter core than a Newtonian fluid.
 
-Purpose
+Results
 -------
 
-Verify the generalized-Newtonian viscosity assembly for a power-law
-fluid against the exact channel profile used in commercial rheology
-checks.
+.. csv-table::
+   :file: /_static/verifications/analytical/power_law/profile.csv
+   :header-rows: 1
 
-Method
-------
-
-.. figure:: /_static/verifications/analytical_power_law.svg
-   :alt: Power-law channel with a schematic velocity distribution and a separate analytical profile.
-   :align: center
+.. figure:: /_static/verifications/analytical/power_law/profile.png
    :width: 100%
+   :align: center
+   :alt: Power-law channel profile versus analytical solution and signed error
 
-   Left: the channel and a velocity distribution scaled to fit the sketch.
-   Right: the analytical profile using the same unnormalized :math:`u` and
-   :math:`y` as Results.
+   Check the strain-rate dependence of viscosity if the profile looks parabolic. The right panel shows the signed difference.
+
+Setup
+-----
 
 Viscosity is
 
@@ -45,26 +42,11 @@ gradient.  The case uses :math:`n = 0.5`, :math:`k = 0.2`, and
 with :math:`h = 1/2`.  The script solves the 1-D momentum balance with
 the power-law transport model.
 
-Results
--------
+Reproduce
+---------
 
-.. figure:: /_static/verifications/analytical/power_law/profile.png
-   :alt: Power-law channel profile versus analytical solution
-   :align: center
-   :width: 70%
+Run from the repository root.
 
-   Numerical velocity against the analytical power-law profile.
+.. code-block:: console
 
-How to read the figure
-  With :math:`n = 0.5` the fluid is shear-thinning, so the core is
-  flatter than a Newtonian parabola at the same wall stress.
-
-What good looks like
-  Every marker stays within :math:`0.02` of the analytical curve.  A
-  Newtonian-looking parabola means the strain-rate viscosity was not
-  updated, or the coefficients differ from :math:`n = 0.5` and
-  :math:`k = 0.2`.
-
-Run::
-
-    uv run python -m verifications.analytical.power_law.run
+   $ uv run python -m verifications.analytical.power_law.run

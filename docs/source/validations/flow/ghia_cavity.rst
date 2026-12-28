@@ -1,27 +1,38 @@
 Lid-driven cavity (Re = 100)
 ============================
 
-Path
-  ``validations/flow/ghia_cavity/``
+Both centerline velocities agree with the numerical benchmark of Ghia,
+Ghia and Shin (1982) to within 0.003 in mean absolute error.
 
-Purpose
+Results
 -------
 
-Benchmark the steady laminar incompressible solver on the classic
-lid-driven cavity against the centerline tables of Ghia, Ghia and Shin
-(1982).
+.. csv-table::
+   :file: /_static/validations/flow/ghia_cavity/centerlines.csv
+   :header-rows: 1
 
-Benchmark origin
-----------------
+MAE is the mean absolute error at the published centerline stations.
 
-Ghia, Ghia and Shin (1982) published fine-mesh centerline velocities for
-the lid-driven square cavity, including the secondary corner eddies on
-which earlier fields disagreed.  This page uses the :math:`Re = 100`
-columns of their Table I (:math:`u` on the vertical centerline) and
-Table II (:math:`v` on the horizontal centerline).
+.. figure:: /_static/validations/flow/ghia_cavity/centerlines.png
+   :alt: Ghia cavity Re 100 centerline velocities
+   :align: center
+   :width: 95%
 
-Method
-------
+   Left: :math:`u(y)` on the vertical centerline.  Right: :math:`v(x)`
+   on the horizontal centerline.  Markers are Ghia's tabulated points.
+
+The left panel shows secondary motion near the bottom wall (negative
+:math:`u`) and the lid-driven peak at the top.  The right panel shows
+the side-wall jets of vertical velocity.
+
+**Checks**
+
+Require residual convergence and check each velocity component
+independently against the limit in the table. If the peaks look too
+smooth, check the convection scheme and the resolution near the walls.
+
+Setup
+-----
 
 .. figure:: /_static/validations/flow_ghia_cavity.svg
    :alt: Lid-driven square cavity with clockwise circulation and two centerline sampling cuts.
@@ -36,34 +47,24 @@ A unit square has a moving lid of speed 1 and no-slip on the other
 walls.  With :math:`\nu = 0.01` the Reynolds number is
 :math:`Re = 100`.  Steady SIMPLE on a :math:`41\times 41` mesh compares
 the vertical and horizontal centerline samples with Tables I and II.
-Ghia's mesh for this Reynolds number is :math:`129\times 129`.  The run
-must reach its residual control (about 270 iterations), and the mean
-absolute gap to the tabulated points must stay below :math:`0.008` for
-both components.  That is about three times the converged gap; a run at
-:math:`Re = 50`, or Stokes flow, exceeds it.
+Ghia et al. used a :math:`129\times129` mesh at this Reynolds number.
+Table I samples :math:`u` on the vertical cut and Table II samples
+:math:`v` on the horizontal cut.
 
-Results
--------
+Limitations
+-----------
 
-.. figure:: /_static/validations/flow/ghia_cavity/centerlines.png
-   :alt: Ghia cavity Re 100 centerline velocities
-   :align: center
-   :width: 95%
+The :doc:`cavity example <../../examples/getting_started>` is a transient
+Re = 10 case. Use the steady setup here to compare with Ghia.
 
-   Left: :math:`u(y)` on the vertical centerline.  Right: :math:`v(x)`
-   on the horizontal centerline.  Markers are Ghia's tabulated points.
+Reproduce
+---------
 
-How to read the figure
-  The left panel shows secondary motion near the bottom wall (negative
-  :math:`u`) and the lid-driven peak at the top.  The right panel shows
-  the side-wall jets of vertical velocity.
+Run from the repository root.
 
-What good looks like
-  On :math:`41\times 41` the curves follow Ghia's points closely: the
-  mean gaps are about :math:`0.001` for :math:`u` and :math:`0.003` for
-  :math:`v`.  A missing secondary
-  recirculation or wrong peak location indicates a convection or
-  boundary-condition error.
+.. code-block:: console
+
+   $ uv run python -m validations.flow.ghia_cavity.run
 
 References
 ----------
@@ -73,7 +74,3 @@ References
   equations and a multigrid method*,
   Journal of Computational Physics **48**, 387–411 (1982).
   https://doi.org/10.1016/0021-9991(82)90058-4
-
-Run::
-
-    uv run python -m validations.flow.ghia_cavity.run

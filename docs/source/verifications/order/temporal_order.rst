@@ -1,17 +1,48 @@
 Temporal order of accuracy
 ==========================
 
-Path
-  ``verifications/order/temporal_order/``
+For a diffusing sine wave, Euler is first order in time. The backward
+and Crank–Nicolson schemes are second order.
 
-Purpose
+Results
 -------
 
-Measure the observed order of the ``Euler``, ``backward`` and
-``CrankNicolson`` time schemes with the spatial error removed.
+.. figure:: /_static/verifications/order/temporal_order/convergence.png
+   :alt: Maximum time-integration error against time step for three schemes
+   :align: center
+   :width: 80%
 
-Method
-------
+   Maximum error at :math:`t = 0.1` against :math:`\Delta t`.
+
+.. list-table:: Observed order on the finest pair
+   :header-rows: 1
+
+   * - Scheme
+     - Formal order
+     - Observed
+   * - Euler
+     - 1
+     - 1.00
+   * - backward
+     - 2
+     - 2.01
+   * - CrankNicolson
+     - 2
+     - 1.99
+
+Euler follows slope 1; ``backward`` and ``CrankNicolson`` follow slope 2
+and are about two orders of magnitude more accurate at the smallest
+step.
+
+**Checks**
+
+The script fails if the order on either of the two finest pairs drops
+below 0.95 for Euler or 1.9 for the second-order schemes. A
+``CrankNicolson`` slope near 1 would indicate that the stored
+``ddt0`` is not carried between steps.
+
+Setup
+-----
 
 .. figure:: /_static/verifications/order_temporal_order.svg
    :alt: A rod with zero-temperature ends and the analytical temperature at t = 0 and t = 0.1.
@@ -48,43 +79,11 @@ measured is the time-integration error alone. Each scheme runs to
 one old level exists then; a single first-order step does not change the
 global order.
 
-Results
--------
+Reproduce
+---------
 
-.. figure:: /_static/verifications/order/temporal_order/convergence.png
-   :alt: Maximum time-integration error against time step for three schemes
-   :align: center
-   :width: 80%
+Run from the repository root.
 
-   Maximum error at :math:`t = 0.1` against :math:`\Delta t`.
+.. code-block:: console
 
-.. list-table:: Observed order on the finest pair
-   :header-rows: 1
-
-   * - Scheme
-     - Formal order
-     - Observed
-   * - Euler
-     - 1
-     - 1.00
-   * - backward
-     - 2
-     - 2.01
-   * - CrankNicolson
-     - 2
-     - 1.99
-
-How to read the figure
-  Euler follows slope 1; ``backward`` and ``CrankNicolson`` follow slope 2
-  and are about two orders of magnitude more accurate at the smallest
-  step.
-
-What good looks like
-  The script fails if the order on either of the two finest pairs drops
-  below 0.95 for Euler or 1.9 for the second-order schemes. A
-  ``CrankNicolson`` slope near 1 would indicate that the stored
-  ``ddt0`` is not carried between steps.
-
-Run::
-
-    uv run python -m verifications.order.temporal_order.run
+   $ uv run python -m verifications.order.temporal_order.run

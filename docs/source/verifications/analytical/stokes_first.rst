@@ -1,25 +1,31 @@
 Stokes' first problem
 =====================
 
-Path
-  ``verifications/analytical/stokes_first/``
+An impulsively started wall creates a diffusion layer that grows with
+the square root of time.
 
-Purpose
+Results
 -------
 
-Check unsteady viscous diffusion for an impulsively started plate,
-a standard theory-guide case in commercial incompressible solvers.
+.. figure:: /_static/verifications/analytical/stokes_first/profiles.png
+   :alt: Stokes first problem profiles versus erfc
+   :align: center
+   :width: 80%
 
-Benchmark origin
-----------------
+   Wall-normal profiles at the sampled times.
 
-Stokes (1851) derived the velocity above an impulsively started wall
-and above an oscillating wall.  The first problem is an erfc profile;
-the second is a damped traveling wave.  Either solution checks
-unsteady viscous diffusion with no pressure–velocity coupling.
+Near the wall :math:`u \approx 1`; far away :math:`u \to 0`.  Later
+times penetrate farther into the fluid.
 
-Method
-------
+**Checks**
+
+Numerical points follow the erfc curves.  A too-thick layer means
+excess numerical diffusion or an incorrect time step treatment; a
+lag at the wall means the Dirichlet motion is not applied each step.
+The maximum sampled absolute error must be at most 0.007.
+
+Setup
+-----
 
 .. figure:: /_static/verifications/analytical_stokes_first.svg
    :alt: An impulsively started lower wall and a finite column, beside reference profiles at the sampled times.
@@ -48,24 +54,14 @@ with :math:`u=0` imposed at its upper boundary. Profiles at
 :math:`t=0.02, 0.05, 0.1` are compared to the semi-infinite reference
 on one plot.
 
-Results
--------
+Reproduce
+---------
 
-.. figure:: /_static/verifications/analytical/stokes_first/profiles.png
-   :alt: Stokes first problem profiles versus erfc
-   :align: center
-   :width: 80%
+Run from the repository root.
 
-   Wall-normal profiles at the sampled times.
+.. code-block:: console
 
-How to read the figure
-  Near the wall :math:`u \approx 1`; far away :math:`u \to 0`.  Later
-  times penetrate farther into the fluid.
-
-What good looks like
-  Numerical points follow the erfc curves.  A too-thick layer means
-  excess numerical diffusion or an incorrect time step treatment; a
-  lag at the wall means the Dirichlet motion is not applied each step.
+   $ uv run python -m verifications.analytical.stokes_first.run
 
 References
 ----------
@@ -80,7 +76,3 @@ References
   https://archive.org/details/b22464074
   (ADS bibcode ``1851TCaPS...9....8S``:
   https://ui.adsabs.harvard.edu/abs/1851TCaPS...9....8S/abstract).
-
-Run::
-
-    uv run python -m verifications.analytical.stokes_first.run

@@ -20,9 +20,9 @@ simulation results for sensitivity analysis and optimization.
    :maxdepth: 2
 
    user_guide/index
+   examples/index
    verifications/index
    validations/index
-   examples/index
    api_reference/index
    contributor_guide/index
    release_notes/index

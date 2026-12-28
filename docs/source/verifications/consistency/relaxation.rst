@@ -1,20 +1,60 @@
 Relaxation independence
 =======================
 
-Path
-  ``verifications/consistency/relaxation/``
+Changing the momentum relaxation factor shifts the converged solution
+by 6–8% of the discretization error. Changing pressure relaxation or
+switching to SIMPLEC leaves the result unchanged within solver tolerance.
 
-Purpose
+Results
 -------
 
-Check that the converged SIMPLE solution does not depend on how it was
-reached: the pressure relaxation factor and the SIMPLE/SIMPLEC choice
-must not move it, and the momentum relaxation factor, which enters the
-Rhie–Chow face flux, may move it only far below the discretization
-error.
+.. figure:: /_static/verifications/consistency/relaxation/relaxation.png
+   :alt: Discretization error and the differences caused by the relaxation factors against cell size
+   :align: center
+   :width: 100%
 
-Method
-------
+   Every curve is a velocity difference against the cell size. Blue: the
+   discretization error, for scale. Orange: how far the momentum factor
+   moves the converged solution from the reference run. Dashed: how far
+   the pressure factor and SIMPLEC move it, at round-off level.
+
+.. list-table:: Velocity differences
+   :header-rows: 1
+
+   * - Mesh
+     - Discretization error
+     - Momentum factor 0.7 → 0.9
+     - Pressure factor, SIMPLEC
+   * - 12 × 16
+     - :math:`6.3\times10^{-2}`
+     - :math:`4.8\times10^{-3}` (7.7 %)
+     - :math:`\le 6\times10^{-12}`
+   * - 24 × 32
+     - :math:`1.3\times10^{-2}`
+     - :math:`9.3\times10^{-4}` (7.1 %)
+     - :math:`\le 8\times10^{-12}`
+   * - 48 × 64
+     - :math:`3.0\times10^{-3}`
+     - :math:`1.7\times10^{-4}` (5.7 %)
+     - :math:`\le 3\times10^{-12}`
+   * - Order
+     - 2.20
+     - 2.41
+     -
+
+The pressure factor and SIMPLEC agree with the reference to the
+convergence level. The momentum factor moves the solution by 6–8 % of
+the discretization error, and that share shrinks with the mesh.
+
+**Checks**
+
+The script fails if the pressure factor or SIMPLEC moves the velocity
+by more than :math:`10^{-9}`, if the momentum factor moves it by more
+than 15 % of the discretization error on any mesh, or if that shift
+falls more slowly than the discretization error.
+
+Setup
+-----
 
 .. figure:: /_static/verifications/consistency_relaxation.svg
    :alt: Streamlines of Kovasznay flow at Re = 40 on a rectangle whose boundaries take the exact velocity.
@@ -56,56 +96,8 @@ OpenFOAM formulation that gridfoam follows. The smoothing term is of
 higher order in the mesh spacing on a smooth flow, so its effect must be
 small against the discretization error and fall at least as fast.
 
-Results
--------
-
-.. figure:: /_static/verifications/consistency/relaxation/relaxation.png
-   :alt: Discretization error and the differences caused by the relaxation factors against cell size
-   :align: center
-   :width: 100%
-
-   Every curve is a velocity difference against the cell size. Blue: the
-   discretization error, for scale. Orange: how far the momentum factor
-   moves the converged solution from the reference run. Dashed: how far
-   the pressure factor and SIMPLEC move it, at round-off level.
-
-.. list-table:: Velocity differences
-   :header-rows: 1
-
-   * - Mesh
-     - Discretization error
-     - Momentum factor 0.7 → 0.9
-     - Pressure factor, SIMPLEC
-   * - 12 × 16
-     - :math:`6.3\times10^{-2}`
-     - :math:`4.8\times10^{-3}` (7.7 %)
-     - :math:`\le 6\times10^{-12}`
-   * - 24 × 32
-     - :math:`1.3\times10^{-2}`
-     - :math:`9.3\times10^{-4}` (7.1 %)
-     - :math:`\le 8\times10^{-12}`
-   * - 48 × 64
-     - :math:`3.0\times10^{-3}`
-     - :math:`1.7\times10^{-4}` (5.7 %)
-     - :math:`\le 3\times10^{-12}`
-   * - Order
-     - 2.20
-     - 2.41
-     -
-
-How to read the figure
-  The pressure factor and SIMPLEC agree with the reference to the
-  convergence level. The momentum factor moves the solution by 6–8 % of
-  the discretization error, and that share shrinks with the mesh.
-
-What good looks like
-  The script fails if the pressure factor or SIMPLEC moves the velocity
-  by more than :math:`10^{-9}`, if the momentum factor moves it by more
-  than 15 % of the discretization error on any mesh, or if that shift
-  falls more slowly than the discretization error.
-
-Notes
------
+Limitations
+-----------
 
 Flows with singular points
   Where the pressure is singular, as at the lid corners of a driven
@@ -117,6 +109,11 @@ Flows with singular points
   :math:`1.5\times10^{-5}`. Compare results near such points with the
   momentum factor fixed.
 
-Run::
+Reproduce
+---------
 
-    uv run python -m verifications.consistency.relaxation.run
+Run from the repository root.
+
+.. code-block:: console
+
+   $ uv run python -m verifications.consistency.relaxation.run
