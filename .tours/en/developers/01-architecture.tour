@@ -35,7 +35,7 @@
     },
     {
       "title": "The shared flow step",
-      "description": "Simulation.step and FlowProblem.solve both reach FlowAdvance. Follow algorithm.step to the selected SIMPLE, PISO or PIMPLE driver.",
+      "description": "Simulation.step and the default FlowProblem.solve(mode=\"unrolled\") both reach FlowAdvance. Follow algorithm.step to the selected SIMPLE, PISO or PIMPLE driver.",
       "file": "src/gridfoam/runner/_advance.py",
       "pattern": "class FlowAdvance"
     },

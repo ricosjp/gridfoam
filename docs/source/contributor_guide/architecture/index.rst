@@ -49,12 +49,16 @@ Both solve paths use ``FlowInputs.bind`` in ``runner/_flow_inputs.py``.
 It validates the parameters, applies the boundary values and builds fresh
 velocity, pressure, flux and viscosity fields for each solve or replay.
 
-In ``runner/flow_problem.py``, ``FlowProblem.solve`` calls ``_solve`` and then
-``FlowAdvance.advance``. This path keeps the supplied viscosity, checks
-convergence and can propagate gradients to the initial fields.
-``FlowProblem.solve_fixed_point`` uses ``as_fixed_point`` to detach the
-initial guesses before binding the inputs for SIMPLE. It rebuilds viscosity
-from the parameter tensor when evaluating forces on the converged state.
+In ``runner/flow_problem.py``, ``FlowProblem.solve`` selects the differentiation
+mode and evaluates any requested forces on the returned fields.
+
+* ``unrolled`` calls ``_solve_unrolled`` and then ``FlowAdvance.advance``.
+  This path keeps the supplied viscosity, checks convergence and can
+  propagate gradients to the initial fields.
+* ``fixed_point`` calls ``_solve_fixed_point``. Its ``as_fixed_point`` adapter
+  detaches the initial guesses before binding the inputs for SIMPLE.
+  Rebuilding viscosity from the parameter tensor preserves the direct
+  dependence of forces on viscosity.
 
 For a Python entry point, see :doc:`../../api_reference/runner`. To change
 an implementation, first find its owning package, then check the shared data

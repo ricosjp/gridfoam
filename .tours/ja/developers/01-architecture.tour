@@ -35,7 +35,7 @@
     },
     {
       "title": "共通の流れ計算",
-      "description": "Simulation.step と FlowProblem.solve は FlowAdvance で合流します。algorithm.step の実装は SIMPLE、PISO、PIMPLE の選択で決まります。",
+      "description": "Simulation.step と既定の FlowProblem.solve(mode=\"unrolled\") は FlowAdvance で合流します。algorithm.step の実装は SIMPLE、PISO、PIMPLE の選択で決まります。",
       "file": "src/gridfoam/runner/_advance.py",
       "pattern": "class FlowAdvance"
     },

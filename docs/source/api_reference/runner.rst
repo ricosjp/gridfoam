@@ -75,6 +75,30 @@ Differentiable flow problems
 
 .. currentmodule:: gridfoam.runner
 
+Use ``FlowProblem.solve`` for both differentiation modes. On a fixed-grid
+laminar SIMPLE case, the same inputs can drive either solve:
+
+.. code-block:: python
+
+   from gridfoam.adjoint import IterationControl
+   from gridfoam.runner import prepare_flow_problem
+
+   problem = prepare_flow_problem(config)
+   control = IterationControl(atol=1e-10, rtol=1e-8)
+   trajectory = problem.solve(steps=10)
+   steady = problem.solve(mode="fixed_point", convergence=control)
+
+* ``mode="unrolled"`` is the default. Pass ``steps`` for a fixed number of
+  SIMPLE, PISO or PIMPLE updates, or ``convergence`` for SIMPLE. Gradients
+  can reach the initial fields and the supplied ``parameters``.
+* ``mode="fixed_point"`` converges SIMPLE and differentiates its steady
+  solution with respect to ``parameters``. Initial fields are detached
+  guesses. Set ``convergence`` for the forward solve and ``backward`` for
+  the adjoint. Both default to ``IterationControl()``. Omit ``steps``.
+
+For example, migrate ``solve_fixed_point(params, forward=control)`` to
+``solve(mode="fixed_point", parameters=params, convergence=control)``.
+
 .. autosummary::
    :toctree: generated
    :template: autosummary/function.rst

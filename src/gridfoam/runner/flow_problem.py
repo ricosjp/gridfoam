@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Literal
 
 import torch
 from torch import Tensor
@@ -108,8 +109,7 @@ class FlowProblem:
     fields and an algorithm; no input, output, history or graph is cached.
     Initial velocity is a tensor in this grid's cell order, in L/T units.
     :class:`FlowParameters` bind viscosity and ``fixedValue`` boundary
-    values the same way for :meth:`solve` (unrolled updates) and
-    :meth:`solve_fixed_point` (stationary adjoint).
+    values the same way in both modes of :meth:`solve`.
     """
 
     grid: IGrid
@@ -122,51 +122,54 @@ class FlowProblem:
         self,
         initial_velocity: Tensor | None = None,
         *,
+        mode: Literal["unrolled", "fixed_point"] = "unrolled",
         initial_pressure: Tensor | None = None,
         parameters: FlowParameters | None = None,
         steps: int | None = None,
         convergence: IterationControl | None = None,
+        backward: IterationControl | None = None,
         evaluate_forces: bool = False,
     ) -> FlowResult:
-        """Differentiate the executed updates from the inputs to final fields.
+        """Solve the flow and choose how to differentiate the final fields.
 
-        Specify exactly one of ``steps`` or ``convergence``. ``steps``
-        performs exactly that many updates, including for an already
-        steady field. ``convergence`` is SIMPLE-only and differentiates
-        the updates executed before stopping, not the stopping decision.
-        YAML endTime and residualControl do not stop this loop.
+        In ``"unrolled"`` mode, differentiate the updates actually executed.
+        Specify exactly one of ``steps`` or ``convergence``. Gradients reach
+        the initial fields and parameters through boundary correction,
+        initial flux construction and every update. The stopping decision
+        itself is independent of the graph.
 
-        ``initial_velocity`` has shape (cells, 3), on the grid device.
-        Conversion to the grid dtype preserves its gradient. If omitted,
-        use the case's initial U. ``initial_pressure`` (cells,) likewise
-        replaces the case's initial p; its boundary values are then
-        evaluated from it. Boundary correction and initial flux
-        construction remain in the graph.
-        Inputs are not modified. Viscosity and ``fixedValue`` boundary
-        values come from the case unless ``parameters`` replace them;
-        gradients reach both the initial velocity and the parameters.
+        In ``"fixed_point"`` mode, converge SIMPLE without recording the
+        trajectory. Backward replays one update at the converged state
+        and solves the fixed-point adjoint. Only the parameters receive
+        gradients. Both initial fields are detached starting guesses.
 
         PISO/PIMPLE start at time zero with fixed deltaT and Euler history.
-        ``evaluate_forces`` requires forceCoeff and evaluates the final
-        fields with the same viscosity. No fields, CSV or VTK are written.
-        The caller's no_grad/inference context is respected.
+        YAML endTime and residualControl do not stop these solves. No fields,
+        CSV or VTK are written. Inputs are left unchanged and the caller's
+        no_grad/inference context is respected.
 
         Parameters
         ----------
         initial_velocity : Tensor, optional
             Cell velocity ``(cells, 3)`` on the grid device, or the case
-            initial ``U`` when omitted.
+            initial ``U``. Conversion to the grid dtype preserves gradients.
+        mode : {"unrolled", "fixed_point"}, optional
+            Differentiate the executed updates (default) or the steady
+            SIMPLE solution using a first-order adjoint.
         initial_pressure : Tensor, optional
             Cell pressure ``(cells,)`` on the grid device, or the case
-            initial ``p`` when omitted.
+            initial ``p``.
         parameters : FlowParameters, optional
             Viscosity and ``fixedValue`` boundary values replacing the
             case values.
         steps : int, optional
-            Exact number of updates to differentiate, including a field
-            that is already steady.
+            Exact number of unrolled updates, even for a steady field.
         convergence : IterationControl, optional
-            SIMPLE stopping rule for the updates that were executed.
+            Forward stopping rule for SIMPLE. Fixed-point solves default
+            to :class:`IterationControl` when omitted.
+        backward : IterationControl, optional
+            Adjoint stopping rule for fixed-point solves only. Defaults
+            to :class:`IterationControl`.
         evaluate_forces : bool, optional
             Evaluate the final forces when forceCoeff is configured.
 
@@ -178,24 +181,43 @@ class FlowProblem:
         Raises
         ------
         ValueError
-            Stopping is not one valid ``steps`` or SIMPLE convergence
-            choice, forces lack forceCoeff, an initial field is not a
-            finite tensor of its cell shape on the grid device, or
-            ``parameters`` are invalid for this case.
+            The mode, stopping rules, initial fields or parameters are
+            invalid for this case, or forces lack forceCoeff.
+        FlowConvergenceError
+            An unrolled SIMPLE solve fails to meet its tolerance.
+        AdjointConvergenceError
+            The fixed-point solve or its backward adjoint fails to converge.
         """
-        limit = self._iteration_limit(steps, convergence)
+        initial = initial_velocity, initial_pressure
+        parameters = parameters or FlowParameters()
         evaluator = self._force_evaluator(evaluate_forces)
-        # Lazy geometry caches created by an evaluation must remain usable
-        # in a later training call. Keep the caller's gradient policy.
+        # Geometry cached during inference must work in later training calls.
         grad_enabled = torch.is_grad_enabled()
         with torch.inference_mode(False), torch.set_grad_enabled(grad_enabled):
-            return self._solve(
-                (initial_velocity, initial_pressure),
-                parameters or FlowParameters(),
-                limit,
-                convergence,
-                evaluator,
+            if mode == "unrolled":
+                if backward is not None:
+                    raise ValueError("backward requires mode='fixed_point'")
+                limit = self._iteration_limit(steps, convergence)
+                result = self._solve_unrolled(
+                    initial, parameters, limit, convergence
+                )
+            elif mode == "fixed_point":
+                if steps is not None:
+                    raise ValueError("steps is only valid in mode='unrolled'")
+                result = self._solve_fixed_point(
+                    initial, parameters, convergence, backward
+                )
+            else:
+                raise ValueError("mode must be 'unrolled' or 'fixed_point'")
+            if evaluator is None:
+                return result
+            forces = evaluator.evaluate(
+                result.pressure,
+                result.velocity,
+                result.nu_eff,
+                time=result.time,
             )
+            return replace(result, forces=forces)
 
     def solve_fixed_point(
         self,
@@ -207,83 +229,18 @@ class FlowProblem:
         backward: IterationControl | None = None,
         evaluate_forces: bool = False,
     ) -> FlowResult:
-        """Converge SIMPLE and differentiate the steady state by its adjoint.
+        """Compatibility wrapper for ``solve(mode="fixed_point")``.
 
-        Forward iterates without recording a graph until ``forward`` is
-        met; backward solves the fixed-point adjoint to ``backward`` with
-        one replayed update (:class:`~gridfoam.adjoint.FixedPointAdjoint`).
-        Gradients reach ``parameters`` only. ``initial_velocity`` and
-        ``initial_pressure`` are only the starting guess: they are
-        detached and get no gradient. Forces
-        use the viscosity rebuilt from ``parameters``, so their direct
-        dependence on ``nu`` is kept. The caller's no_grad/inference
-        context is respected.
-
-        Parameters
-        ----------
-        parameters : FlowParameters
-            Viscosity and ``fixedValue`` boundary values to differentiate.
-        initial_velocity : Tensor, optional
-            Starting guess ``(cells, 3)`` on the grid device, or the case
-            initial ``U`` when omitted.
-        initial_pressure : Tensor, optional
-            Starting guess ``(cells,)`` on the grid device, or the case
-            initial ``p`` when omitted.
-        forward : IterationControl, optional
-            Stopping rule of the primal iteration.
-        backward : IterationControl, optional
-            Stopping rule of the adjoint iteration.
-        evaluate_forces : bool, optional
-            Evaluate the final forces when forceCoeff is configured.
-
-        Returns
-        -------
-        FlowResult
-            Converged fields, optional forces and the adjoint diagnostics.
-
-        Raises
-        ------
-        ValueError
-            The case is not SIMPLE, forces lack forceCoeff, or the
-            initial fields or parameters are invalid.
-        AdjointConvergenceError
-            The primal or adjoint iteration does not converge.
+        Pass ``forward`` as ``convergence`` when calling :meth:`solve` directly.
         """
-        evaluator = self._force_evaluator(evaluate_forces)
-        layout = parameters.layout()
-        values = layout.pack(parameters)
-        problem = self.as_fixed_point(
-            layout,
-            initial_velocity=initial_velocity,
+        return self.solve(
+            initial_velocity,
+            mode="fixed_point",
             initial_pressure=initial_pressure,
-        )
-        method = FixedPointAdjoint(forward=forward, backward=backward)
-        grad_enabled = torch.is_grad_enabled()
-        with torch.inference_mode(False), torch.set_grad_enabled(grad_enabled):
-            result = method.solve(problem, values)
-            # Only nu_eff needs a direct graph to parameters; state templates
-            # are overwritten by result.state immediately below.
-            with torch.no_grad():
-                template = problem.setup(values).state
-            flow = template.with_tensors(result.state)
-            nu_eff = self._inputs.viscosity(flow.velocity, parameters.nu)
-            report = result.diagnostics.forward
-            forces = None
-            if evaluator is not None:
-                forces = evaluator.evaluate(
-                    flow.pressure, flow.velocity, nu_eff, time=0.0
-                )
-        return FlowResult(
-            flow.velocity,
-            flow.pressure,
-            flow.phi,
-            nu_eff,
-            report.iterations,
-            0.0,
-            (),
-            report,
-            forces,
-            result.diagnostics,
+            parameters=parameters,
+            convergence=forward,
+            backward=backward,
+            evaluate_forces=evaluate_forces,
         )
 
     def fixed_value_patches(self, field: str) -> tuple[PatchName, ...]:
@@ -375,13 +332,12 @@ class FlowProblem:
             raise ValueError("evaluate_forces requires forceCoeff")
         return self._forces
 
-    def _solve(
+    def _solve_unrolled(
         self,
         initial: tuple[Tensor | None, Tensor | None],
         parameters: FlowParameters,
         limit: int,
         convergence: IterationControl | None,
-        evaluator: ForceEvaluator | None,
     ) -> FlowResult:
         start, viscosity = self._inputs.bind(initial, parameters)
         algorithm = make_flow_algorithm(
@@ -419,11 +375,6 @@ class FlowProblem:
         velocity, pressure = state.fields[VELOCITY], state.fields[PRESSURE]
         phi = state.fluxes[PHI]
         time = iteration * step_time.dt if step_time.dt is not None else 0.0
-        forces = None
-        if evaluator is not None:
-            forces = evaluator.evaluate(
-                pressure, velocity, viscosity, time=time
-            )
         return FlowResult(
             velocity,
             pressure,
@@ -433,7 +384,40 @@ class FlowProblem:
             time,
             records,
             report,
-            forces,
+        )
+
+    def _solve_fixed_point(
+        self,
+        initial: tuple[Tensor | None, Tensor | None],
+        parameters: FlowParameters,
+        convergence: IterationControl | None,
+        backward: IterationControl | None,
+    ) -> FlowResult:
+        layout = parameters.layout()
+        values = layout.pack(parameters)
+        velocity, pressure = initial
+        problem = self.as_fixed_point(
+            layout, initial_velocity=velocity, initial_pressure=pressure
+        )
+        method = FixedPointAdjoint(forward=convergence, backward=backward)
+        result = method.solve(problem, values)
+        # The converged state replaces the template. Viscosity must retain
+        # its direct dependence on nu for force gradients.
+        with torch.no_grad():
+            template = problem.setup(values).state
+        flow = template.with_tensors(result.state)
+        nu_eff = self._inputs.viscosity(flow.velocity, parameters.nu)
+        report = result.diagnostics.forward
+        return FlowResult(
+            flow.velocity,
+            flow.pressure,
+            flow.phi,
+            nu_eff,
+            report.iterations,
+            0.0,
+            (),
+            report,
+            adjoint=result.diagnostics,
         )
 
     def as_fixed_point(
@@ -450,7 +434,7 @@ class FlowProblem:
         ``initial_velocity`` and ``initial_pressure`` are the starting
         guess of the primal iteration; a fixed-point adjoint gives them
         no gradient.
-        :meth:`solve_fixed_point` wraps this adapter.
+        ``solve(mode="fixed_point")`` uses this adapter.
 
         Parameters
         ----------
