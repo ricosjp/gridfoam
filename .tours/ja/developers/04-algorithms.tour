@@ -1,68 +1,74 @@
 {
   "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
-  "title": "07 JA: 圧力速度アルゴリズムを追加する",
-  "description": "SIMPLE、PISO、PIMPLE が共有する段と、ドライバだけが持つ反復回数。更新順序を変える人向け。",
+  "title": "07 JA: 流れの計算アルゴリズムを変更する",
+  "description": "標準の圧力補正ループを比較し、流れを固定したままトレーサーだけを運ぶアルゴリズムを組み込みます。",
   "steps": [
     {
-      "title": "順序と計算を分ける",
-      "description": "流れアルゴリズムが決めるのは、運動量、熱、圧力、乱流をどの順で何回更新するかです。対流スキームと粘性式は、既存の `fv` と `physics` に残します。\n\n新しいドライバには次が必要です。\n\n1. `meta/config/fvsolution.py` の設定\n2. `IFlowAlgorithm` の実装\n3. `algorithm/factory.py` の分岐\n4. `Simulation` が収束を判定する場所\n5. 設定、段の順序、小さい完走ケースのテスト",
-      "file": "docs/source/contributor_guide/extending/adding_algorithm.rst",
-      "pattern": "A flow algorithm defines the order"
+      "title": "流れを固定してトレーサーだけを運ぶ",
+      "description": "流路の初期速度と面流束を使い続けて、濃度 `c` だけを時間発展させます。`FrozenFlow` は、速度や圧力を解き直さずに、標準の流れ計算と同じインターフェースでこの処理を実現します。",
+      "file": "examples/extending/flow_algorithm/run.py",
+      "pattern": "class FrozenFlow\\("
     },
     {
-      "title": "1 ステップの入出力",
-      "description": "`step` は `CouplingState` と `StepTime` を受けます。更新後の状態、求解記録、収束情報を `AlgorithmResult` で返します。状態は速度、圧力、フラックス、粘性、乱流を持ちます。`T` や `G` などそれ以外の場は、読み取り専用の `fields` / `fluxes` マップに OpenFOAM 名で入ります。",
+      "title": "1ステップで何を受け取り、何を返すか",
+      "description": "`step` は場をまとめた `CouplingState` と時間刻みを表す `StepTime` を受け取ります。戻り値の `AlgorithmResult` には更新後の状態、計算記録、収束情報が入ります。省略可能な引数 `after_pressure` に注目してください。",
       "file": "src/gridfoam/algorithm/interfaces.py",
-      "pattern": "class IFlowAlgorithm"
+      "pattern": "class IFlowAlgorithm\\("
     },
     {
-      "title": "ユーザが選ぶドライバ",
-      "description": "`SIMPLE`、`PISO`、`PIMPLE` のうちちょうど 1 つが結合アルゴリズムです。複数を書くと検証で失敗します。反復回数、非直交補正、圧力参照セルは、対応する設定クラスにあります。",
-      "file": "src/gridfoam/meta/config/fvsolution.py",
-      "pattern": "class FvSolutionConfig"
-    },
-    {
-      "title": "ランナーは具象クラスで分岐しない",
-      "description": "SIMPLE の設定があれば `Simple`、PISO なら `Piso`、PIMPLE なら `Pimple` を返します。乱流設定が空のとき、ドライバは状態として渡された粘性を使います。",
-      "file": "src/gridfoam/algorithm/factory.py",
-      "pattern": "if config\\.SIMPLE is not None"
-    },
-    {
-      "title": "共有する段の順序",
-      "description": "3 つのドライバは、同じ段をこの順で呼びます。\n\n粘性 → 運動量予測 → 結合段（温度、輻射など） → 圧力補正 → after-pressure フック → 乱流\n\n1 つの段を差し替えるときは `dataclasses.replace` を使います。繰り返し回数、最終反復の判定、収束方針はドライバが持ちます。過渡ドライバは、補正ループの前に旧時刻を 1 回だけ保存します。結合段は自分の場を自分で保存します。",
+      "title": "圧力補正の後に別の方程式を解く",
+      "description": "標準の反復では、この直前に速度・圧力・面流束を補正しています。乱流を更新する前に、その面流束で追加方程式を解けるのが `after_pressure` です。呼び出すタイミングはアルゴリズムが決めます。",
       "file": "src/gridfoam/algorithm/coupling/iteration.py",
-      "pattern": "class CouplingIteration"
+      "pattern": "hooked = after_pressure\\.apply"
     },
     {
-      "title": "圧力補正の内側",
-      "description": "凍結した運動量行列に対し、この段は OpenFOAM の `pEqn.H` に対応する 3 つの手順を `nCorrectors` 回繰り返します。`_predict_flux`（HbyA、ddtCorr、adjustPhi、SIMPLEC、浮力）、`_solve_pressure`（非直交補正を含む Poisson 方程式とフラックスの補正）、`_correct_velocity` です。SIMPLE・PISO・PIMPLE の違いは 1 つの `PressureOptions` の値だけで、`PressureOptions.for_simple` / `for_piso` / `for_pimple` が作ります。`constrainHbyA` などの境界制約は `algorithm/support` にあります。",
-      "file": "src/gridfoam/algorithm/coupling/corrector.py",
-      "pattern": "class PressureCorrector"
-    },
-    {
-      "title": "SIMPLE は時間項なしの 1 周",
-      "description": "定常反復は共有順序を 1 回実行します。`StepTime` は無視されるので、運動量、熱、乱流は `ddt` を組みません。`grad_mode` は線形ソルバへ渡り、既定は陰的随伴です。このドライバが絶対残差を判定します。相対残差の初回基準は、呼び出し側がステップをまたいで保持します。",
+      "title": "SIMPLEは定常反復を1回進める",
+      "description": "`StepTime.steady()` を渡すため時間微分項は入りません。SIMPLEは共通の反復を1回実行し、コールバックも渡します。ステップをまたぐ相対収束判定のために、`Simulation` が初回の残差を保持します。",
       "file": "src/gridfoam/algorithm/simple.py",
-      "pattern": "def step"
+      "pattern": "def step\\("
     },
     {
-      "title": "PISO は時刻を 1 回保存する",
-      "description": "1 時間ステップは旧時刻を 1 回保存し、予測子のあと圧力補正を `nCorrectors` 回実行します。圧力は緩和しません。フラックスは時間補正 `ddtCorr` を使います。乱流補正は圧力ループのあとです。",
+      "title": "PISOは旧時刻の場を一度保存する",
+      "description": "PISOは旧時刻の場を保存し、`iteration.run` を1回呼びます。その中で圧力を複数回補正できます。コールバックには最後の補正を終えた流れが渡ります。",
       "file": "src/gridfoam/algorithm/piso.py",
-      "pattern": "One time step archives"
+      "pattern": "def step\\("
     },
     {
-      "title": "PIMPLE は外側補正を繰り返す",
-      "description": "旧時刻の保存は、時間ステップにつき 1 回のままです。そのあと共有順序を外側補正の回数だけ繰り返します。after-pressure フックは最終外側反復だけで走ります。`TurbulencePolicy` が、乱流を毎回行うか最終外側だけかを選びます。",
+      "title": "内側の圧力補正を追う",
+      "description": "面流束の予測、圧力方程式の計算、速度の補正の順に進みます。この間、運動量方程式の行列は変わりません。PISOやPIMPLEでこの処理を繰り返す回数が `nCorrectors` です。",
+      "file": "src/gridfoam/algorithm/coupling/corrector.py",
+      "pattern": "for corrector in range\\(options\\.n_correctors\\)"
+    },
+    {
+      "title": "PIMPLEは外側でも反復する",
+      "description": "旧時刻の場は時間ステップごとに一度だけ保存します。外側の反復ごとに運動量の予測から圧力補正までを繰り返します。`if final else None` により、トレーサーを進めるのは最後の外側反復だけです。",
       "file": "src/gridfoam/algorithm/pimple.py",
-      "pattern": "Archive fields and run outer correctors"
+      "pattern": "for outer in range\\(config\\.n_outer_correctors\\)"
     },
     {
-      "title": "停止はランナーが見る",
-      "description": "CaseAdvance がユーザー方程式の順序を管理し、FlowAdvance が FlowProblem と共通の流れ計算を呼びます。ここで Simulation が SIMPLE の残差を判定し、Runner.iterate が収束フラグを読み取ります。",
-      "file": "src/gridfoam/runner/simulation.py",
-      "pattern": "def _check_convergence\\("
+      "title": "濃度の方程式を登録する",
+      "description": "`c` の輸送方程式を `afterPressure` に登録します。流入口の濃度は1、初期濃度は0です。この設定を基に、ランナーが濃度の方程式を解くコールバックを用意します。",
+      "file": "examples/extending/flow_algorithm/run.py",
+      "pattern": "\"stage\": \"afterPressure\""
+    },
+    {
+      "title": "固定した面流束で濃度を1回更新する",
+      "description": "`FrozenFlow.step` は受け取った流れをそのままコールバックに渡します。計算は1回なので `final=True` です。更新した状態と記録を返し、コールバックがなければ元の状態と空の記録を返します。",
+      "file": "examples/extending/flow_algorithm/run.py",
+      "pattern": "result = after_pressure\\.apply"
+    },
+    {
+      "title": "このケースのアルゴリズムを差し替える",
+      "description": "`algorithm_factory` が準備時に `FrozenFlow` を返します。準備した `case` を `run(case)` に渡してください。その下で開始時と終了時の `U`、`p`、`phi` を比較しています。",
+      "file": "examples/extending/flow_algorithm/run.py",
+      "pattern": "case = runner\\.prepare\\(algorithm_factory="
+    },
+    {
+      "title": "解いた方程式と流入量を検査する",
+      "description": "計算記録が `(\"c\",)` だけで、流れが変化していないことを確認します。濃度の先端が出口に届く前は、濃度の体積積分が「流入流量 × 経過時間」に近くなることも検査します。\n\n```sh\nuv run pytest -q tests/integration/examples/test_flow_algorithm.py\n```",
+      "file": "tests/integration/examples/test_flow_algorithm.py",
+      "pattern": "def test_tracer_is_carried"
     }
   ],
-  "nextTour": "08 JA: 微分と随伴を実装する"
+  "nextTour": "08 JA: 自動微分と随伴法の実装を理解する"
 }

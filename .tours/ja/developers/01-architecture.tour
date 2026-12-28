@@ -1,80 +1,62 @@
 {
   "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
-  "title": "04 JA: パッケージの歩き方",
-  "description": "変更をどのパッケージに置くかを決める地図。スキーム、モデル、アルゴリズム、随伴の各ツアーへの入口です。",
+  "title": "04 JA: 1ステップの計算が進む仕組み",
+  "description": "キャビティの1ステップを、時刻の更新から場の計算、診断、保存まで追い、変更する場所を見つけます。",
   "steps": [
     {
-      "title": "変更を所有するパッケージ",
-      "description": "シミュレーションは、保持するデータと、それを更新する操作に分かれます。\n\n- `meta` — YAML の検証、列挙、場名、項名\n- `core` — 格子と、セル・面・境界の場\n- `boundary` — 境界条件の構築と評価\n- `fv` — 有限体積演算子、補間、`FvMatrix`\n- `linalg` — 線形ソルバと、線形求解の陰的随伴\n- `equation` — 項の合成、緩和、求解\n- `physics` — 粘性、乱流、熱\n- `algorithm` — SIMPLE、PISO、PIMPLE の更新順序\n- `adjoint` — 固定点随伴。線形求解の随伴とは別\n- `runner` / `post` / `io` — ケースの進行、観測、スナップショット、VTK",
-      "file": "docs/source/contributor_guide/architecture/packages.rst",
-      "pattern": "Use this map"
-    },
-    {
-      "title": "依存の向き",
-      "description": "下の数値層は `algorithm` も `runner` も import しません。`physics` は、自分を呼ぶ結合アルゴリズムに依存しません。計算に必要な場とインターフェースを引数で渡します。\n\n設定モデルは数値実装から独立しています。ユーザが選ぶ実装は、ファクトリか設定の境界で解決します。",
-      "file": "docs/source/contributor_guide/architecture/guidelines.rst",
-      "pattern": "Lower numerical layers"
-    },
-    {
-      "title": "実行が始まる場所",
-      "description": "`Runner.prepare` は、検証済みの設定から格子、場、`Simulation` を作ります。そのあとの時間ループは `iterate` が持ちます。",
+      "title": "誰が時刻を進めるか",
+      "description": "ツアー01のPISOキャビティを例にします。`Runner.iterate` は必要に応じてケースを準備し、`before_step` の後で時刻を進めます。`case.step` に渡す時刻と、今回・前回の時間刻みに注目してください。",
       "file": "src/gridfoam/runner/runner.py",
-      "pattern": "def prepare"
+      "pattern": "def iterate\\("
     },
     {
-      "title": "1 ステップの中身",
-      "description": "ユーザ定義スカラーを保存し、流れアルゴリズムを進め、乱流のあとに予定された方程式を解きます。各段階は `SimulationState` を受け取って新しい `SimulationState` を返し、ステップの最後に一度だけケースへ保存します。残差制御から `converged` を立てるのは SIMPLE だけです。PISO と PIMPLE は `endTime` まで続きます。",
+      "title": "更新前の状態を追う",
+      "description": "`Simulation.step` は現在の `SimulationState` を計算に渡します。数行下の `self.state` への代入が、更新後の状態を受け取る場所です。まず `advance` の中を追います。",
       "file": "src/gridfoam/runner/simulation.py",
-      "pattern": "def step"
+      "pattern": "result = self\\._stepper\\(\\)\\.advance"
     },
     {
-      "title": "方程式の実行順序",
-      "description": "CaseAdvance が履歴を保存し、運動量式の前後にユーザー方程式を配置します。流れを解かない場合は、圧力補正後の方程式もここで実行します。",
+      "title": "追加方程式をいつ解くか",
+      "description": "`CaseAdvance` はスカラー場の履歴を一度保存し、追加方程式を運動量計算の前、圧力補正の後、乱流補正の後に振り分けます。追加方程式がないキャビティでは `self.flow.advance` を追います。流れを解かないケースではここで全段階を実行します。",
       "file": "src/gridfoam/runner/_advance.py",
-      "pattern": "class CaseAdvance"
+      "pattern": "class CaseAdvance\\b"
     },
     {
-      "title": "共通の流れ計算",
-      "description": "Simulation.step と既定の FlowProblem.solve(mode=\"unrolled\") は FlowAdvance で合流します。algorithm.step の実装は SIMPLE、PISO、PIMPLE の選択で決まります。",
+      "title": "流れの計算に必要な場を渡す",
+      "description": "`FlowAdvance` は場を `CouplingState` にまとめ、選択したアルゴリズムに渡します。結果は `with_coupling` で元の状態に反映します。`FlowProblem.solve` の展開計算もここを通るので、変更時は両方の入口を確認します。",
       "file": "src/gridfoam/runner/_advance.py",
-      "pattern": "class FlowAdvance"
+      "pattern": "result = self\\.algorithm\\.step"
     },
     {
-      "title": "セル場の形",
-      "description": "`CellField.data` の形状は `(セル数, *成分形状)` です。スカラーは `(C,)`、速度は `(C, 3)`、2 階テンソルは `(C, 3, 3)` です。先頭軸は常に実体、つまりセルか面です。\n\n`with_data` は新しい場を返します。境界条件オブジェクトは残りますが、評価済みの値は落ちるので、演算子が使う前に再評価します。時間履歴は `store_old_time`、緩和に使う前反復は `prev_iter` です。",
-      "file": "src/gridfoam/core/fields/cell.py",
-      "pattern": "class CellField"
+      "title": "PISOで旧時刻の場を保存する",
+      "description": "PISOは `iteration.run` を呼ぶ前に旧時刻の場を一度保存します。1回の時間ステップで圧力補正を複数回行っても、保存した場は同じです。次に圧力補正を呼ぶ位置を確認します。",
+      "file": "src/gridfoam/algorithm/piso.py",
+      "pattern": "def step\\("
     },
     {
-      "title": "面は 4 ブロック",
-      "description": "通常の内部面は `single`、領域境界は `domain`、埋め込み面は owner 側と neighbour 側です。`pack` はこの順で連結します。埋め込み側は通常の内部面ではないので、その係数は境界ブロックに置きます。",
-      "file": "src/gridfoam/core/fields/face.py",
-      "pattern": "class FaceField"
+      "title": "運動量の予測から圧力補正へ",
+      "description": "予測処理は速度と運動量方程式の行列を返します。温度計算などがあれば予測した流れを使います。続く `pressure.correct` が速度・圧力・面流束をまとめて補正し、各方程式の計算記録は実行順に集まります。",
+      "file": "src/gridfoam/algorithm/coupling/iteration.py",
+      "pattern": "prediction = self\\.predictor\\.predict"
     },
     {
-      "title": "項は FvMatrix",
-      "description": "陰的演算子は、LDU 係数、境界寄与、ソース、必要なときは明示的な面フラックス補正を返します。項は行列演算で合成します。固定セルの制約は、すべての項を合成して緩和したあとに、求解ヘルパが課します。物理フラックスは、その結合が残っている行列から再構成します。",
-      "file": "src/gridfoam/fv/matrix.py",
-      "pattern": "class FvMatrix"
+      "title": "次の計算に使う状態と観察する結果を分ける",
+      "description": "更新後の `SimulationState` は次の計算のために保持されます。呼び出し側は `StepResult` で場と計算記録を確認します。テンソルは共有されるので、場を変更するときは `case.state.with_fields(...)` の戻り値を `case.state` に代入します。",
+      "file": "src/gridfoam/runner/simulation.py",
+      "pattern": "self\\.state = result\\.state"
     },
     {
-      "title": "物理は演算子を呼ぶ",
-      "description": "運動量は `ddt(U) + div(phi,U) - laplacian(nuEff,U) - div(応力)` を、項名から `FvMatrix` への辞書で返します。予測子が圧力勾配と浮力を右辺へ足します。このクラスは圧力速度アルゴリズムを import しません。",
-      "file": "src/gridfoam/physics/flow/momentum.py",
-      "pattern": "stress_divergence_name\\(VELOCITY\\)"
+      "title": "診断・保存・結果の受け渡しを確認する",
+      "description": "`PostProcessor.record` が設定された診断値を加えます。保存するステップでは `yield` の前に出力処理が走ります。保存形式を変えるには `Runner.from_config` に `writer` を渡します。標準の出力処理に代わって、指定した処理が実行されます。",
+      "file": "src/gridfoam/runner/runner.py",
+      "pattern": "state = observer\\.record"
     },
     {
-      "title": "アルゴリズムは順序だけを選ぶ",
-      "description": "`fvSolution` の SIMPLE、PISO、PIMPLE のいずれか 1 つがドライバを選びます。方程式と乱流モデルは、どのドライバから呼ばれたかを知りません。",
-      "file": "src/gridfoam/algorithm/factory.py",
-      "pattern": "def make_flow_algorithm"
-    },
-    {
-      "title": "テンソルの置き場所",
-      "description": "テンソルは `grid.dtype` と `grid.device` で確保します。場の更新は `with_data` と `store_old_time` の戻り値を使います。格子から導いた量はその格子と一緒に保持します。モジュール大域のキャッシュは、別のシミュレーションのデータを混ぜることがあります。格子を差し替えたら、その格子のキャッシュも差し替えます。",
-      "file": "docs/source/contributor_guide/architecture/guidelines.rst",
-      "pattern": "Keep the entity axis"
+      "title": "変更する場所を選ぶ",
+      "description": "表の各行から動く実装例へ移れます。勾配の離散化を変えるなら05、粘性モデルなら06、どの方程式を解くかを変えるなら07へ進みます。計算結果から入力まで微分をたどるのは08です。",
+      "file": "examples/extending/README.md",
+      "pattern": "^\\| Example \\| Interface"
     }
   ],
-  "nextTour": "05 JA: 有限体積スキームを追加する"
+  "nextTour": "05 JA: 独自の有限体積スキームを追加する"
 }

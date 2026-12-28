@@ -1,55 +1,50 @@
 {
   "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
-  "title": "06 EN: Add a physical model",
-  "description": "How viscosity, turbulence, and heat reach the momentum and energy equations. For constitutive relations and transport equations. The discretization itself is \"05 EN: Add a finite-volume scheme\".",
+  "title": "06 EN: Add a custom physical model",
+  "description": "Implement a mixing-length model, follow its viscosity into momentum and compare channel pressure drops.",
   "steps": [
     {
-      "title": "The domain chooses the package",
-      "description": "A physical model uses the numerical layers to evaluate a constitutive relation or to solve a transport equation. Leave the discretization in `fv`.\n\n- Laminar viscosity — `physics/flow/viscosity.py`\n- Turbulence closures — `physics/turbulence/eddy_viscosity.py` and `models.py`\n- Transported turbulence — `physics/turbulence/`\n- Temperature, buoyancy, and radiation — `physics/heat/`\n\nCoefficients and serialized names belong in `meta/config/property.py` and `meta/enums.py`. Keep the calculation in PyTorch so a material property can be an optimization input.",
-      "file": "docs/source/contributor_guide/extending/adding_model.rst",
-      "pattern": "Physical models live under"
+      "title": "Model how the wall affects viscosity",
+      "description": "`MixingLength` implements `IEddyViscosity`. Close to a wall, mixing length grows with wall distance. The clamp limits it in the channel core. Follow `self.length` into `evaluate`.",
+      "file": "examples/extending/turbulence_model/run.py",
+      "pattern": "class MixingLength\\("
     },
     {
-      "title": "Names and coefficients the user selects",
-      "description": "`properties` holds transport, turbulence, optional Boussinesq, and radiation. Add a new model name as a configuration class and an enum in this area first. The numerical formula stays out of the configuration model.",
-      "file": "src/gridfoam/meta/config/property.py",
-      "pattern": "class PropertiesConfig"
+      "title": "Compute one viscosity per cell",
+      "description": "The symmetric part of the velocity gradient gives the strain rate. Multiplying its magnitude by the squared mixing length gives `nut`, a tensor of shape `[C]`. The model needs the velocity gradient on every update.",
+      "file": "examples/extending/turbulence_model/run.py",
+      "pattern": "gradient = inputs\\.require_gradient"
     },
     {
-      "title": "Laminar viscosity",
-      "description": "This is the cell-centered kinematic viscosity, following OpenFOAM's viscosityModel. The strain rate comes from the velocity gradient. The return value stays a tensor, so gradients of `nu` and of non-Newtonian coefficients reach the momentum equation.",
-      "file": "src/gridfoam/physics/flow/viscosity.py",
-      "pattern": "def kinematic_viscosity"
+      "title": "Supply the inputs the model reads",
+      "description": "The factory computes wall distance for this grid. `needs_gradient=True` asks `EddyViscosityUpdater` for the velocity gradient. `AlgebraicTurbulence` updates viscosity directly from the flow without an extra transport equation.",
+      "file": "examples/extending/turbulence_model/run.py",
+      "pattern": "model = AlgebraicTurbulence\\("
     },
     {
-      "title": "Momentum only sees nuEff",
-      "description": "The momentum equation does not know which turbulence model produced the viscosity. It passes `nuEff` to the Laplacian and to the stress divergence. Term signs are applied here. Pressure and buoyancy stay out of this dictionary; the predictor adds them to the right-hand side.",
+      "title": "Keep the existing flow algorithm",
+      "description": "`with_turbulence(model)` returns a driver with the new model. Find `runner.prepare(algorithm_factory=factory)` below. Only the mixing-length run supplies this factory. Both runs use the same channel and step count.",
+      "file": "examples/extending/turbulence_model/run.py",
+      "pattern": "return algorithm\\.with_turbulence\\("
+    },
+    {
+      "title": "Form the effective viscosity",
+      "description": "The updater adds `nut` to molecular kinematic viscosity. It stores both `nut` and `nu_eff` in the turbulence state. Inspect these separately if a change to the formula has no visible effect on the flow.",
+      "file": "src/gridfoam/physics/turbulence/updater.py",
+      "pattern": "nu_eff = \\(molecular \\+ nut\\)"
+    },
+    {
+      "title": "Find both uses of viscosity",
+      "description": "Look for `nu_eff` in the Laplacian and the explicit stress divergence. The equation uses the same two terms for different viscosity models. Tour 05 covers changes to how these operators are discretized.",
       "file": "src/gridfoam/physics/flow/momentum.py",
       "pattern": "laplacian_name\\(VELOCITY, NU_EFF\\)"
     },
     {
-      "title": "Contract for transported turbulence",
-      "description": "A transported model implements two methods:\n\n- `momentum_viscosity` — effective viscosity for momentum. A state that already carries `nu_eff` is returned unchanged, keeping the previous correction.\n- `correct` — update the turbulence fields after the pressure equation.\n\nThe model keeps the discretization, linear solvers, term weights, and Crank–Nicolson history. The methods receive the evolving velocity, flux, and time step.",
-      "file": "src/gridfoam/physics/turbulence/interfaces.py",
-      "pattern": "def momentum_viscosity"
-    },
-    {
-      "title": "Select an implementation from configuration",
-      "description": "This table maps each configuration class to its closure. A closure is a `TurbulenceClosure` value that wires objects together: an `IEddyViscosity` (the `nut` formula), an `ITurbulenceModel` (`AlgebraicTurbulence`, or a transported model that holds an `EddyViscosityUpdater` and solves `TurbulenceTransportEquation`s), and the `TurbulenceModelInfo`. Nothing is subclassed. A new model needs a configuration class, its closure module, and one entry here. `K_EPSILON` is the transported example; `SMAGORINSKY` is the algebraic one.",
-      "file": "src/gridfoam/physics/turbulence/registry.py",
-      "pattern": "TURBULENCE_MODELS: Mapping"
-    },
-    {
-      "title": "Temperature and buoyancy",
-      "description": "The energy equation is `TemperatureEquation`. Density ratio, the buoyancy source, and the hydrostatic flux are functions in `physics/heat/buoyancy.py`. `HeatModule` hands the flow algorithm both heat parts: the `BoussinesqEnergy` stage and the `BoussinesqBuoyancy` force, one `IBodyForce` that the momentum predictor and the pressure corrector add with any other body forces. YAML enables heat with both `boussinesq` and a field named `T`. The conduction starter sets `beta: 0` to disable buoyancy.",
-      "file": "src/gridfoam/physics/heat/temperature.py",
-      "pattern": "class TemperatureEquation"
-    },
-    {
-      "title": "Check that the coefficient reaches the equation",
-      "description": "Unit tests for viscosity, stress, turbulence transport, and Boussinesq live in this directory. After adding a model, check that its coefficient enters the momentum or energy terms, in addition to checking that the configuration parses.",
-      "directory": "tests/unit/physics"
+      "title": "Compare the outlet profile and pressure drop",
+      "description": "At the outlet, `nut` should be positive and symmetric about the channel centerline. This test also requires the pressure drop to exceed the laminar value by more than 5% for this case.\n\n```sh\nuv run pytest -q tests/integration/examples/test_turbulence_model.py\n```",
+      "file": "tests/integration/examples/test_turbulence_model.py",
+      "pattern": "def test_mixing_length_nut"
     }
   ],
-  "nextTour": "07 EN: Add a pressure–velocity algorithm"
+  "nextTour": "07 EN: Change the flow algorithm"
 }
