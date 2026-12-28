@@ -82,6 +82,28 @@ def aggregate_performances(
     return grouped
 
 
+def _solver_columns(
+    config: PostProcessingConfig, field_components: Mapping[FieldName, int]
+) -> dict[tuple[FieldName, int], str]:
+    """Resolve field selection once for both solver reports."""
+    if config.solver_info is None:
+        return {}
+    configured = config.solver_info.fields
+    selected = (
+        list(field_components)
+        if configured is None
+        else [field_name(name) for name in configured]
+    )
+    columns = {}
+    for name in dict.fromkeys(selected):
+        if name not in field_components:
+            raise ValueError(f"solverInfo: unknown field {name!r}")
+        labels = component_field_names(name, field_components[name])
+        for index, label in enumerate(labels):
+            columns[name, index] = label
+    return columns
+
+
 class DiagnosticsCollector:
     """Stream continuity and solver reports at their own intervals.
 
@@ -100,31 +122,14 @@ class DiagnosticsCollector:
         self.cumulative = 0.0
         self.last_continuity: ContinuityError | None = None
         self._last_step = 0
-        self._columns: dict[tuple[FieldName, int], str] = {}
+        self._columns = _solver_columns(config, field_components)
+        suffixes = ("solver", "initial", "final", "iters", "converged")
         header = ["time"]
-        if config.solver_info is not None:
-            configured = config.solver_info.fields
-            selected = (
-                list(field_components)
-                if configured is None
-                else [field_name(name) for name in configured]
-            )
-            for name in dict.fromkeys(selected):
-                if name not in field_components:
-                    raise ValueError(f"solverInfo: unknown field {name!r}")
-                labels = component_field_names(name, field_components[name])
-                for index, label in enumerate(labels):
-                    self._columns[name, index] = label
-                    header.extend(
-                        f"{label}_{suffix}"
-                        for suffix in (
-                            "solver",
-                            "initial",
-                            "final",
-                            "iters",
-                            "converged",
-                        )
-                    )
+        header.extend(
+            f"{label}_{suffix}"
+            for label in self._columns.values()
+            for suffix in suffixes
+        )
         self._continuity = (
             None
             if config.continuity_error is None
@@ -206,17 +211,11 @@ class DiagnosticsCollector:
         self._last_step = step
         continuity = self.config.continuity_error
         if continuity is not None:
-            if phi is None:
-                raise ValueError("continuityError requires a flow flux")
-            local, global_error = compute_continuity_error(phi, delta_t)
-            self.cumulative += global_error
-            self.last_continuity = ContinuityError(
-                local, global_error, self.cumulative
-            )
+            error = self._accumulate_continuity(phi, delta_t)
             if final or step % continuity.write_interval == 0:
                 assert self._continuity is not None
                 self._continuity.append(
-                    [time, local, global_error, self.cumulative]
+                    [time, error.local, error.global_error, error.cumulative]
                 )
         solvers = self.config.solver_info
         if solvers is not None and (
@@ -228,6 +227,19 @@ class DiagnosticsCollector:
                 self._regional.extend(
                     self._region_rows(step, time, grid_id, records)
                 )
+
+    def _accumulate_continuity(
+        self, phi: FaceField | None, delta_t: float
+    ) -> ContinuityError:
+        """Include steps between writes in the running continuity error."""
+        if phi is None:
+            raise ValueError("continuityError requires a flow flux")
+        local, global_error = compute_continuity_error(phi, delta_t)
+        self.cumulative += global_error
+        self.last_continuity = ContinuityError(
+            local, global_error, self.cumulative
+        )
+        return self.last_continuity
 
     def _region_rows(
         self,

@@ -132,25 +132,13 @@ class PressureRegions:
         missing = self.unanchored
         if not missing.any():
             return None
-        if (cell is None) != (value is None):
-            raise ValueError(
-                f"{label}RefCell and {label}RefValue are set together"
-            )
+        configured = self._configured_reference(cell, value, label)
         components = self.grid.components
-        if cell is None and missing.all():
-            raise ValueError(
-                f"{label} has no fixed value; "
-                + f"set {label}RefCell and {label}RefValue"
-            )
         first = components.first
         levels = self.grid.cell_volumes.new_zeros(first.shape)
         automatic = missing.clone()
-        if cell is not None and value is not None:
-            if not 0 <= cell < self.grid.num_cells:
-                raise ValueError(
-                    f"{label} reference cell {cell} is outside the grid "
-                    + f"0..{self.grid.num_cells - 1}"
-                )
+        if configured is not None:
+            cell, value = configured
             region = components.labels[cell]
             first = first.clone()
             first[region] = cell
@@ -165,3 +153,25 @@ class PressureRegions:
         return PressureReference(
             first[missing], levels[missing], self.absolute_flux_tolerance
         )
+
+    def _configured_reference(
+        self, cell: int | None, value: float | None, label: str
+    ) -> tuple[int, float] | None:
+        """Validate the user-specified gauge before assigning automatic ones."""
+        if (cell is None) != (value is None):
+            raise ValueError(
+                f"{label}RefCell and {label}RefValue are set together"
+            )
+        if cell is None or value is None:
+            if self.unanchored.all():
+                raise ValueError(
+                    f"{label} has no fixed value; "
+                    f"set {label}RefCell and {label}RefValue"
+                )
+            return None
+        if not 0 <= cell < self.grid.num_cells:
+            raise ValueError(
+                f"{label} reference cell {cell} is outside the grid "
+                f"0..{self.grid.num_cells - 1}"
+            )
+        return cell, value

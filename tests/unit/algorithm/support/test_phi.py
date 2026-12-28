@@ -248,6 +248,18 @@ class TestErrorHandling:
                 phi, velocity, PressureRegions.from_field(_pressure(grid))
             )
 
+    def test_calculated_velocity_has_no_outlet_condition(self) -> None:
+        grid = make_grid()
+        velocity = _velocity(grid)
+        calculated = velocity.as_calculated(
+            velocity.data, FaceField.zeros(grid, dimVelocity, (3,)), dimVelocity
+        )
+        phi = _flux(grid, _INFLOW, [0.0125] * 4)
+        with pytest.raises(ValueError, match="no boundary condition for patch"):
+            adjust_phi(
+                phi, calculated, PressureRegions.from_field(_pressure(grid))
+            )
+
     def test_imbalance_on_fixed_flux_patches_is_rejected(self) -> None:
         grid = make_grid()
         velocity = _velocity(

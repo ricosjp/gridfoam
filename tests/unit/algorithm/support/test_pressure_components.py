@@ -1,5 +1,6 @@
 """Pressure null spaces and flux balance on either side of an IBM wall."""
 
+import logging
 from dataclasses import replace
 from pathlib import Path
 
@@ -23,7 +24,7 @@ from gridfoam.linalg.ldu import LduSystem
 from gridfoam.linalg.solve import solve
 from gridfoam.meta.config.fvsolution import parse_solver_config
 from gridfoam.meta.enums import DomainBoundaryPatch as Patch
-from gridfoam.meta.enums import LaplacianScheme
+from gridfoam.meta.enums import LaplacianScheme, SolverType
 from gridfoam.utils.dimensions import (
     dimKinematicPressure,
     dimVelocity,
@@ -47,7 +48,10 @@ def _pressure(grid: AxisProjectedGrid, *, outlet: bool = False) -> CellField:
 
 
 @pytest.mark.parametrize("outlet", [False, True])
-def test_reference_per_unanchored_region(tmp_path: Path, outlet: bool) -> None:
+def test_reference_per_unanchored_region(
+    tmp_path: Path, outlet: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="gridfoam.algorithm.support.regions")
     grid = immersed_plane_grid(tmp_path, 8, 0.30)
     pressure = _pressure(grid, outlet=outlet)
     matrix = laplacian(1.0, pressure, LaplacianScheme.GAUSS_LINEAR_ORTHOGONAL)
@@ -66,6 +70,8 @@ def test_reference_per_unanchored_region(tmp_path: Path, outlet: bool) -> None:
         else PressureRegions.from_field(pressure).reference(chosen, 3.0, "p")
     )
     assert ref is not None
+    automatic = ref.cells[ref.values == 0.0].tolist()
+    assert f"Automatic p reference = 0 at cells {automatic}" in caplog.text
     pinned = matrix.with_reference(ref.cells, ref.values)
     assert (
         torch.linalg.matrix_rank(dense_ldu(LduSystem.from_matrix(pinned))) == 8
@@ -150,9 +156,9 @@ def test_flux_and_derivatives_stay_in_their_region(tmp_path: Path) -> None:
     assert torch.autograd.gradcheck(outflow, (rates,))
 
 
-@pytest.mark.parametrize("method", ["PCG", "PBiCG", "PBiCGStab"])
+@pytest.mark.parametrize("method", list(SolverType))
 def test_large_region_cannot_hide_an_unsolved_pocket(
-    tmp_path: Path, method: str
+    tmp_path: Path, method: SolverType
 ) -> None:
     grid = immersed_plane_grid(tmp_path, 8, 0.30)
     pressure = _pressure(grid)
@@ -169,16 +175,17 @@ def test_large_region_cannot_hide_an_unsolved_pocket(
     cells = torch.arange(grid.num_cells)
     side = grid.components.labels == 0
     profile = torch.where(cells % 2 == 0, 1.0, -1.0).to(grid.dtype)
-    guess = torch.where(side, 1e8 * profile, 0.0)
+    guess = torch.where(side, 1e10 * profile, 0.0)
     target = torch.where(side, guess, profile)
     matrix = replace(matrix, source=system.amul(target))
-    config = parse_solver_config({"solver": method, "tolerance": 1e-6})
+    config = parse_solver_config({"solver": method, "tolerance": 1e-8})
     _, global_result = solve(
         replace(matrix, residual_regions=None), config, guess
     )
     assert global_result.components[0].n_iterations == 0
     solution, result = solve(matrix, config, guess)
     assert result.converged and result.components[0].n_iterations > 0
+    assert len(result.components[0].regions) == 2
     torch.testing.assert_close(solution, target, atol=1e-6, rtol=1e-12)
 
 

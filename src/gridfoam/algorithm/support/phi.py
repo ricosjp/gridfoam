@@ -106,8 +106,6 @@ class _FluxBalance:
             fixes = boundary.patches[name].fixes_value
             for patch in blocks:
                 face_flux = phi.on_patch(patch)
-                if face_flux.numel() == 0:
-                    continue
                 region = labels[patch.adj_cells]
                 total = total.index_add(0, region, face_flux.detach().abs())
                 face_flux = face_flux.double()

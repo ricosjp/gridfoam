@@ -89,6 +89,7 @@ class TestNumerics:
             (1e-7, 1.0, 1e-6, 0.0, True),
             (1e-5, 1.0, 1e-6, 0.0, False),
             (1e-3, 1.0, 1e-6, 1e-2, True),
+            (1e-2, 1.0, 1e-6, 1e-2, False),
             (2e-2, 1.0, 1e-6, 1e-2, False),
             (1e-6, 1.0, 1e-6, 0.0, False),
             (1e-3, 1.0, 1e-6, 1e-21, False),
