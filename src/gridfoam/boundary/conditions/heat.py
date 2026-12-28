@@ -15,6 +15,7 @@ from gridfoam.boundary.conditions.interfaces import (
     CoupledBoundaryCondition,
     Evaluation,
     MixedHistory,
+    RelaxedBoundaryCondition,
     require_input,
 )
 from gridfoam.core.fields.cell import CellField
@@ -36,7 +37,7 @@ def _check_fraction(name: str, value: float) -> None:
 
 @final
 @dataclass(frozen=True)
-class ExternalWallHeatFluxTemperatureBC(CoupledBoundaryCondition):
+class ExternalWallHeatFluxTemperatureBC(RelaxedBoundaryCondition):
     """Set wall temperature from a heat input or an ambient temperature.
 
     Supply ``Q`` for total power, ``q`` for a heat flux, or both ``h``

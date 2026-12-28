@@ -70,11 +70,6 @@ class BoundaryCondition:
     implicit: ClassVar[bool] = True
     binds_value: ClassVar[bool] = False
 
-    @property
-    def adjustable_outflow(self) -> bool:
-        """Whether adjustPhi may rescale positive fluxes on this patch."""
-        return not self.fixes_value
-
 
 class LocalBoundaryCondition(BoundaryCondition, ABC):
     """A condition evaluated from its own field, without other fields."""
@@ -210,11 +205,15 @@ class CoupledBoundaryCondition(BoundaryCondition, ABC):
             An input the condition needs is missing from ``inputs``.
         """
 
+
+class RelaxedBoundaryCondition(CoupledBoundaryCondition):
+    """A coupled patch whose next correction reads its previous state."""
+
+    @abstractmethod
     def evaluate_update(
         self, field: CellField, patch: PatchFaces, inputs: BoundaryInputs
     ) -> tuple[Evaluation, MixedHistory | None]:
         """Return coefficients and any history for the corrected field."""
-        return self.evaluate_with(field, patch, inputs), None
 
 
 def require_input[V](

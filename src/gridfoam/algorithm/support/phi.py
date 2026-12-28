@@ -17,6 +17,7 @@ from gridfoam.algorithm.support.regions import (
     PressureRegions,
     continuity_tolerance,
 )
+from gridfoam.boundary.conditions.flow import InletOutletBC
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.utils.safe import small_like, vsmall_like
@@ -103,7 +104,12 @@ class _FluxBalance:
                 raise ValueError(
                     f"velocity has no boundary condition for patch {name}"
                 )
-            can_adjust = boundary.patches[name].adjustable_outflow
+            condition = boundary.patches[name]
+            # adjustPhi makes an exception for inletOutlet. Its positive
+            # fluxes can be scaled despite its static mixed classification.
+            can_adjust = not condition.fixes_value or isinstance(
+                condition, InletOutletBC
+            )
             for patch in blocks:
                 face_flux = phi.on_patch(patch)
                 region = labels[patch.adj_cells]

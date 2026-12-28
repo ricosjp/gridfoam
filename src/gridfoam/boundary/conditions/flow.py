@@ -48,12 +48,6 @@ class InletOutletBC(CoupledBoundaryCondition):
 
     inlet_value: Tensor
 
-    @property
-    @override
-    def adjustable_outflow(self) -> bool:
-        """Only the inflowing part of an inletOutlet patch is prescribed."""
-        return True
-
     @staticmethod
     def inflow(phi: FaceField, patch: PatchFaces) -> Tensor:
         """Select the same faces for prescribed values and pressure gauges."""

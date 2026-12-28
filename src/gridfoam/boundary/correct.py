@@ -29,6 +29,7 @@ from gridfoam.boundary.conditions.interfaces import (
     EvaluationKey,
     LocalBoundaryCondition,
     MixedHistory,
+    RelaxedBoundaryCondition,
 )
 from gridfoam.core.fields.boundary import (
     NO_CONDITIONS,
@@ -151,12 +152,16 @@ def _evaluate(
             key = (name, patch_side.kind, patch_side.side)
             if substitute is not None:
                 evaluated[key] = substitute.evaluate(field, patch_side)
-            else:
+            elif isinstance(condition, RelaxedBoundaryCondition):
                 evaluated[key], state = condition.evaluate_update(
                     field, patch_side, inputs
                 )
                 if state is not None:
                     history[key] = state
+            else:
+                evaluated[key] = condition.evaluate_with(
+                    field, patch_side, inputs
+                )
     return evaluated, history
 
 
