@@ -4,18 +4,15 @@ from __future__ import annotations
 
 import pytest
 import torch
+from tests.helpers.post import vector3
 
 from gridfoam.post.forces._coord import OrthonormalCoord
 from gridfoam.post.forces.coeffs import ForceCoeffs
 
 
-def _tensor(*values: float) -> torch.Tensor:
-    return torch.tensor(values, dtype=torch.float64)
-
-
 def _identity() -> OrthonormalCoord:
     return OrthonormalCoord(
-        _tensor(1.0, 0.0, 0.0), _tensor(0.0, 1.0, 0.0), _tensor(0.0, 0.0, 1.0)
+        vector3(1.0, 0.0, 0.0), vector3(0.0, 1.0, 0.0), vector3(0.0, 0.0, 1.0)
     )
 
 
@@ -43,7 +40,7 @@ class TestNumerics:
 
     def test_force_coefficients_are_projection_over_force_scale(self) -> None:
         result = _coefficients(
-            _tensor(2.0, 4.0, 6.0), _tensor(0.0, 0.0, 0.0), force_scale=2.0
+            vector3(2.0, 4.0, 6.0), vector3(0.0, 0.0, 0.0), force_scale=2.0
         )
         assert float(result.Cd) == pytest.approx(1.0)
         assert float(result.Cs) == pytest.approx(2.0)
@@ -51,7 +48,7 @@ class TestNumerics:
 
     def test_moment_coefficients_are_projection_over_moment_scale(self) -> None:
         result = _coefficients(
-            _tensor(0.0, 0.0, 0.0), _tensor(3.0, 6.0, 9.0), moment_scale=3.0
+            vector3(0.0, 0.0, 0.0), vector3(3.0, 6.0, 9.0), moment_scale=3.0
         )
         assert float(result.CmRoll) == pytest.approx(1.0)
         assert float(result.CmPitch) == pytest.approx(2.0)
@@ -61,7 +58,7 @@ class TestNumerics:
     def test_force_scale_does_not_affect_moment_coefficients(
         self, scale: float
     ) -> None:
-        force, moment = _tensor(1.0, 1.0, 1.0), _tensor(1.0, 1.0, 1.0)
+        force, moment = vector3(1.0, 1.0, 1.0), vector3(1.0, 1.0, 1.0)
         result = _coefficients(
             force, moment, force_scale=scale, moment_scale=1.0
         )
@@ -69,7 +66,7 @@ class TestNumerics:
         assert float(result.CmRoll) == pytest.approx(1.0)
 
     def test_axle_split_is_half_force_plus_minus_moment(self) -> None:
-        result = _coefficients(_tensor(2.0, 4.0, 6.0), _tensor(0.5, 1.0, 1.5))
+        result = _coefficients(vector3(2.0, 4.0, 6.0), vector3(0.5, 1.0, 1.5))
         assert float(result.Cd_f) == pytest.approx(0.5 * 2.0 + 0.5)
         assert float(result.Cd_r) == pytest.approx(0.5 * 2.0 - 0.5)
         assert float(result.Cs_f) == pytest.approx(0.5 * 4.0 + 1.5)
@@ -79,12 +76,12 @@ class TestNumerics:
 
     def test_rotated_basis_selects_components(self) -> None:
         coord = OrthonormalCoord(
-            _tensor(0.0, 1.0, 0.0),
-            _tensor(0.0, 0.0, 1.0),
-            _tensor(1.0, 0.0, 0.0),
+            vector3(0.0, 1.0, 0.0),
+            vector3(0.0, 0.0, 1.0),
+            vector3(1.0, 0.0, 0.0),
         )
         result = _coefficients(
-            _tensor(1.0, 2.0, 3.0), _tensor(4.0, 5.0, 6.0), coord
+            vector3(1.0, 2.0, 3.0), vector3(4.0, 5.0, 6.0), coord
         )
         assert float(result.Cd) == pytest.approx(2.0)
         assert float(result.Cs) == pytest.approx(3.0)
@@ -95,14 +92,14 @@ class TestNumerics:
 
     def test_time_is_stored_unchanged(self) -> None:
         result = _coefficients(
-            _tensor(0.0, 0.0, 0.0), _tensor(0.0, 0.0, 0.0), time=1.25
+            vector3(0.0, 0.0, 0.0), vector3(0.0, 0.0, 0.0), time=1.25
         )
         assert result.time == 1.25
 
     def test_gradient_with_respect_to_loads_matches_analytic(self) -> None:
-        force = _tensor(1.0, 2.0, 3.0).requires_grad_()
-        moment = _tensor(0.0, 0.0, 0.0).requires_grad_()
+        force = vector3(1.0, 2.0, 3.0).requires_grad_()
+        moment = vector3(0.0, 0.0, 0.0).requires_grad_()
         result = _coefficients(force, moment, force_scale=2.0)
         (result.Cd + 2.0 * result.Cl_f).backward()
-        torch.testing.assert_close(force.grad, _tensor(0.5, 0.0, 0.5))
-        torch.testing.assert_close(moment.grad, _tensor(0.0, 2.0, 0.0))
+        torch.testing.assert_close(force.grad, vector3(0.5, 0.0, 0.5))
+        torch.testing.assert_close(moment.grad, vector3(0.0, 2.0, 0.0))

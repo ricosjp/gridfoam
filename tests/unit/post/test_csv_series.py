@@ -2,17 +2,12 @@
 
 from __future__ import annotations
 
-import csv
 from pathlib import Path
 
 import pytest
+from tests.helpers.post import read_csv
 
 from gridfoam.post.csv_series import CsvSeries
-
-
-def _read(path: Path) -> list[list[str]]:
-    with path.open(newline="", encoding="utf-8") as stream:
-        return list(csv.reader(stream))
 
 
 class TestErrorHandling:
@@ -40,13 +35,13 @@ class TestNumerics:
 
     def test_header_is_written_on_creation(self, tmp_path: Path) -> None:
         series = CsvSeries(tmp_path / "series.csv", ["time", "value"])
-        assert _read(series.path) == [["time", "value"]]
+        assert read_csv(series.path) == [["time", "value"]]
 
     def test_rows_are_appended_in_order(self, tmp_path: Path) -> None:
         series = CsvSeries(tmp_path / "series.csv", ["time", "value"])
         series.append([0.5, 1])
         series.append([1.0, "x"])
-        assert _read(series.path) == [
+        assert read_csv(series.path) == [
             ["time", "value"],
             ["0.5", "1"],
             ["1.0", "x"],
@@ -61,16 +56,16 @@ class TestNumerics:
         path = tmp_path / "series.csv"
         CsvSeries(path, ["a"]).append([1])
         CsvSeries(path, ["a"], overwrite=True)
-        assert _read(path) == [["a"]]
+        assert read_csv(path) == [["a"]]
 
     def test_new_file_is_allowed_without_overwrite(
         self, tmp_path: Path
     ) -> None:
         series = CsvSeries(tmp_path / "series.csv", ["a"], overwrite=False)
         series.append([2])
-        assert _read(series.path) == [["a"], ["2"]]
+        assert read_csv(series.path) == [["a"], ["2"]]
 
     def test_fields_with_delimiters_are_quoted(self, tmp_path: Path) -> None:
         series = CsvSeries(tmp_path / "series.csv", ["name"])
         series.append(["a,b"])
-        assert _read(series.path)[1] == ["a,b"]
+        assert read_csv(series.path)[1] == ["a,b"]

@@ -11,6 +11,7 @@ import torch
 from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.fields import is_empty_patch, uniform_patches
 from tests.helpers.grids import immersed_plane_grid, make_grid
+from tests.helpers.post import vector3
 from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import (
@@ -115,10 +116,6 @@ def _integrate(
     )
 
 
-def _vector(*values: float) -> Tensor:
-    return torch.tensor(values, dtype=torch.float64)
-
-
 def _immersed_sides(grid: IGrid) -> list[PatchFaces]:
     return [
         side
@@ -161,7 +158,7 @@ class TestNumerics:
         )
         # rho * (p_outlet - p_inlet) * outlet area = 2 * 0.75 * 0.1
         torch.testing.assert_close(
-            loads.pressure_force, _vector(0.15, 0.0, 0.0)
+            loads.pressure_force, vector3(0.15, 0.0, 0.0)
         )
         torch.testing.assert_close(loads.viscous_force, torch.zeros(3).double())
 
@@ -212,10 +209,10 @@ class TestNumerics:
         )
         # Pressure sum over the top faces: 0.1 * rho; wall shear: rho*nu*g*A.
         torch.testing.assert_close(
-            loads.pressure_force, _vector(0.0, 0.05 * rho, 0.0)
+            loads.pressure_force, vector3(0.0, 0.05 * rho, 0.0)
         )
         torch.testing.assert_close(
-            loads.viscous_force, _vector(-rho * NU * SHEAR * 0.1, 0.0, 0.0)
+            loads.viscous_force, vector3(-rho * NU * SHEAR * 0.1, 0.0, 0.0)
         )
 
     @pytest.mark.parametrize(
@@ -234,7 +231,7 @@ class TestNumerics:
         )
         expected = sign * RHO * NU * SHEAR * 0.1
         torch.testing.assert_close(
-            loads.viscous_force, _vector(expected, 0.0, 0.0)
+            loads.viscous_force, vector3(expected, 0.0, 0.0)
         )
 
     def test_empty_patches_carry_no_load(self, grid: AxisProjectedGrid) -> None:
@@ -274,7 +271,7 @@ class TestNumerics:
         )
         torch.testing.assert_close(
             origin.moment,
-            torch.linalg.cross(_vector(0.5, 0.5, 0.05), origin.force),
+            torch.linalg.cross(vector3(0.5, 0.5, 0.05), origin.force),
         )
 
     @pytest.mark.parametrize("surface_integration", [True, False])
@@ -295,7 +292,7 @@ class TestNumerics:
         # push on opposite sides of a 0.1 x 0.1 sheet.
         torch.testing.assert_close(
             loads.pressure_force,
-            _vector(RHO * (0.375 - 0.625) * 0.01, 0.0, 0.0),
+            vector3(RHO * (0.375 - 0.625) * 0.01, 0.0, 0.0),
         )
 
     def test_uniform_pressure_cancels_across_an_immersed_sheet(

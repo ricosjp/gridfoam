@@ -6,6 +6,7 @@ import math
 
 import pytest
 import torch
+from tests.helpers.post import vector3
 
 from gridfoam.meta.config import DragLiftCoord, DragPitchCoord
 from gridfoam.meta.enums import ForceCoordMode
@@ -36,10 +37,6 @@ def _drag_pitch(
     )
 
 
-def _tensor(*values: float) -> torch.Tensor:
-    return torch.tensor(values, dtype=torch.float64)
-
-
 def _assert_right_handed(coord: OrthonormalCoord) -> None:
     axes = (coord.e1, coord.e2, coord.e3)
     gram = torch.stack([a @ b for a in axes for b in axes]).reshape(3, 3)
@@ -63,7 +60,7 @@ class TestErrorHandling:
         self, vector: tuple[float, float, float]
     ) -> None:
         with pytest.raises(ValueError, match="finite and independent"):
-            normalize_vector(_tensor(*vector))
+            normalize_vector(vector3(*vector))
 
     @pytest.mark.parametrize(
         "coord",
@@ -91,7 +88,7 @@ class TestNumerics:
     def test_normalize_gives_unit_vector_along_input(
         self, vector: tuple[float, float, float]
     ) -> None:
-        value = _tensor(*vector)
+        value = vector3(*vector)
         unit = normalize_vector(value)
         assert float(torch.linalg.vector_norm(unit)) == pytest.approx(1.0)
         torch.testing.assert_close(
@@ -103,17 +100,17 @@ class TestNumerics:
             _drag_lift((2.0, 0.0, 0.0), (1.0, 0.0, 3.0))
         )
         _assert_right_handed(coord)
-        torch.testing.assert_close(coord.e1, _tensor(1.0, 0.0, 0.0))
-        torch.testing.assert_close(coord.e3, _tensor(0.0, 0.0, 1.0))
-        torch.testing.assert_close(coord.e2, _tensor(0.0, 1.0, 0.0))
+        torch.testing.assert_close(coord.e1, vector3(1.0, 0.0, 0.0))
+        torch.testing.assert_close(coord.e3, vector3(0.0, 0.0, 1.0))
+        torch.testing.assert_close(coord.e2, vector3(0.0, 1.0, 0.0))
 
     def test_drag_pitch_removes_drag_component_from_pitch(self) -> None:
         coord = OrthonormalCoord.from_local_coord(
             _drag_pitch((1.0, 0.0, 0.0), (0.5, 1.0, 0.0))
         )
         _assert_right_handed(coord)
-        torch.testing.assert_close(coord.e2, _tensor(0.0, 1.0, 0.0))
-        torch.testing.assert_close(coord.e3, _tensor(0.0, 0.0, 1.0))
+        torch.testing.assert_close(coord.e2, vector3(0.0, 1.0, 0.0))
+        torch.testing.assert_close(coord.e3, vector3(0.0, 0.0, 1.0))
 
     @pytest.mark.parametrize("angle", [0.3, 1.2, 2.5])
     def test_rotated_frame_is_orthonormal_and_follows_drag(
@@ -124,8 +121,8 @@ class TestNumerics:
             _drag_lift(drag, (0.0, 0.0, 1.0))
         )
         _assert_right_handed(coord)
-        torch.testing.assert_close(coord.e1, _tensor(*drag))
-        torch.testing.assert_close(coord.e3, _tensor(0.0, 0.0, 1.0))
+        torch.testing.assert_close(coord.e1, vector3(*drag))
+        torch.testing.assert_close(coord.e3, vector3(0.0, 0.0, 1.0))
 
     def test_pitch_and_lift_modes_agree_for_equivalent_axes(self) -> None:
         lift = OrthonormalCoord.from_local_coord(

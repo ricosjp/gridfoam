@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import csv
 from pathlib import Path
 
 import pytest
 import torch
 from tests.helpers.grids import make_grid
+from tests.helpers.post import read_csv
 
 from gridfoam.core.fields import FaceField
 from gridfoam.linalg.performance import (
@@ -36,11 +36,6 @@ COMPONENTS = {PRESSURE: 1, VELOCITY: 3}
 @pytest.fixture
 def output(tmp_path: Path) -> OutputConfig:
     return OutputConfig(output_dir=tmp_path / "out", base_name="case")
-
-
-def _read(path: Path) -> list[list[str]]:
-    with path.open(newline="", encoding="utf-8") as stream:
-        return list(csv.reader(stream))
 
 
 def _scalar(
@@ -235,7 +230,7 @@ class TestNumerics:
         collector = DiagnosticsCollector(config, output, COMPONENTS)
         for step in range(1, 5):
             _step(collector, step, phi=_source_flux())
-        rows = _read(output.output_dir / "continuity_error.csv")
+        rows = read_csv(output.output_dir / "continuity_error.csv")
         assert rows[0] == ["time", "local", "global", "cumulative"]
         assert [row[0] for row in rows[1:]] == ["2.0", "4.0"]
 
@@ -248,7 +243,7 @@ class TestNumerics:
         collector = DiagnosticsCollector(config, output, COMPONENTS)
         _step(collector, 1, phi=_source_flux())
         _step(collector, 2, phi=_source_flux(), final=True)
-        rows = _read(output.output_dir / "continuity_error.csv")
+        rows = read_csv(output.output_dir / "continuity_error.csv")
         assert [row[0] for row in rows[1:]] == ["2.0"]
 
     def test_cumulative_error_includes_unwritten_steps(
@@ -263,7 +258,7 @@ class TestNumerics:
         last = collector.last_continuity
         assert isinstance(last, ContinuityError)
         assert last.cumulative == pytest.approx(3 * last.global_error)
-        row = _read(output.output_dir / "continuity_error.csv")[1]
+        row = read_csv(output.output_dir / "continuity_error.csv")[1]
         assert float(row[3]) == pytest.approx(last.cumulative)
         assert float(row[2]) == pytest.approx(last.global_error)
 
@@ -273,7 +268,7 @@ class TestNumerics:
         config = PostProcessingConfig(solverInfo=SolverInfoConfig(fields=["p"]))
         collector = DiagnosticsCollector(config, output, COMPONENTS)
         _step(collector, 1, records=[SolveRecord(PRESSURE, _scalar())])
-        header, row = _read(output.output_dir / "solver_info.csv")
+        header, row = read_csv(output.output_dir / "solver_info.csv")
         assert header == [
             "time",
             "p_solver",
@@ -302,7 +297,7 @@ class TestNumerics:
         )
         collector = DiagnosticsCollector(config, output, COMPONENTS)
         _step(collector, 1, records=[SolveRecord(VELOCITY, performance)])
-        header, row = _read(output.output_dir / "solver_info.csv")
+        header, row = read_csv(output.output_dir / "solver_info.csv")
         assert header[1::5] == ["Ux_solver", "Uy_solver", "Uz_solver"]
         assert row[4::5] == ["2", "3", "4"]
         assert row[5::5] == ["0", "0", "0"]
@@ -312,7 +307,7 @@ class TestNumerics:
     ) -> None:
         config = PostProcessingConfig(solverInfo=SolverInfoConfig())
         DiagnosticsCollector(config, output, COMPONENTS)
-        header = _read(output.output_dir / "solver_info.csv")[0]
+        header = read_csv(output.output_dir / "solver_info.csv")[0]
         assert header[1::5] == [
             "p_solver",
             "Ux_solver",
@@ -327,7 +322,7 @@ class TestNumerics:
             solverInfo=SolverInfoConfig(fields=["p", "p"])
         )
         DiagnosticsCollector(config, output, COMPONENTS)
-        header = _read(output.output_dir / "solver_info.csv")[0]
+        header = read_csv(output.output_dir / "solver_info.csv")[0]
         assert header.count("p_solver") == 1
 
     def test_solver_info_absent_solve_leaves_empty_cells(
@@ -336,7 +331,7 @@ class TestNumerics:
         config = PostProcessingConfig(solverInfo=SolverInfoConfig())
         collector = DiagnosticsCollector(config, output, COMPONENTS)
         _step(collector, 1, records=[SolveRecord(PRESSURE, _scalar())])
-        row = _read(output.output_dir / "solver_info.csv")[1]
+        row = read_csv(output.output_dir / "solver_info.csv")[1]
         assert row[1] == "PCG"
         assert row[6:] == [""] * 15
 
@@ -350,7 +345,7 @@ class TestNumerics:
             SolveRecord(PRESSURE, _scalar(iterations=5)),
         ]
         _step(collector, 1, records=records)
-        rows = _read(output.output_dir / "solver_info.csv")
+        rows = read_csv(output.output_dir / "solver_info.csv")
         assert len(rows) == 2
         assert rows[1][4] == "7"
 
@@ -364,7 +359,7 @@ class TestNumerics:
         records = [SolveRecord(PRESSURE, _scalar())]
         for step in range(1, 4):
             _step(collector, step, records=records, final=step == 3)
-        rows = _read(output.output_dir / "solver_info.csv")
+        rows = read_csv(output.output_dir / "solver_info.csv")
         assert [row[0] for row in rows[1:]] == ["2.0", "3.0"]
 
     def test_empty_configuration_writes_and_records_nothing(

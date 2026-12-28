@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import csv
 from pathlib import Path
 
 import torch
 from examples.extending.snapshot_writer.run import PROBES, run
+from tests.helpers.post import read_csv
 
 
 class TestNumerics:
@@ -14,8 +14,7 @@ class TestNumerics:
         self, tmp_path: Path
     ) -> None:
         summary = run(tmp_path, resolution=8, steps=3)
-        with summary.csv.open(newline="", encoding="utf-8") as stream:
-            header, *rows = list(csv.reader(stream))
+        header, *rows = read_csv(summary.csv)
         assert header[0] == "time"
         assert len(header) == 1 + 3 * len(PROBES)
         assert len(rows) == len(summary.states) == 3
