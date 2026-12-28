@@ -35,7 +35,7 @@
     },
     {
       "title": "ライブラリとしての入口",
-      "description": "`prepare_flow_problem` は格子とスキームを一度組みます。`solve` のたびに場とアルゴリズムを作り直します。スナップショットは書きません。\n\n既定の `mode=\"unrolled\"` では、`steps` で指定した回数だけ更新するか、`convergence` で SIMPLE の収束条件を指定します。実行した更新を微分するため、初期速度と初期圧力にも勾配が戻ります。停止判定は微分しません。YAML の `endTime` と `residualControl` は、このループを止めません。\n\n初期速度の形状は `(セル数, 3)` です。格子の dtype への変換は勾配を保持します。対応範囲は固定格子、層流 Stokes、Newton 流体、場は `U` と `p` です。熱と移動格子は `examples/_differentiable.py` を使います。\n\n`solve(mode=\"fixed_point\", parameters=params)` は SIMPLE を収束させて定常解を固定点随伴法で微分します。順計算の収束条件は `convergence`、随伴計算の収束条件は `backward` で指定します。`steps` は使えません。初期速度と初期圧力は初期推定値として使い、勾配は戻りません。\n\nどちらのモードでも `parameters=FlowParameters(nu=..., dirichlet=...)` で動粘性係数と `fixedValue` の境界値を指定できます。`dirichlet_from_cells(\"U\", values)` は境界面に隣接するセルの値から面ごとの境界値を作ります。それ以外のセルは NaN で構いません。",
+      "description": "`prepare_flow_problem` は格子とスキームを一度組みます。`solve` のたびに場とアルゴリズムを作り直します。スナップショットは書きません。\n\n既定の `mode=\"unrolled\"` では、`steps` で指定した回数だけ更新するか、`convergence` で SIMPLE の収束条件を指定します。実行した更新を微分するため、初期速度と初期圧力にも勾配が戻ります。停止判定は微分しません。YAML の `endTime` と `residualControl` は、このループを止めません。\n\n初期速度の形状は `(セル数, 3)` です。格子の dtype への変換は勾配を保持します。対応範囲は固定格子、層流 Stokes、Newton 流体、場は `U` と `p` です。熱と移動格子は `examples/_differentiable.py` を使います。\n\n`solve(mode=\"adjoint\", parameters=params)` は SIMPLE を収束させて定常解を固定点随伴法で微分します。順計算の収束条件は `convergence`、随伴計算の収束条件は `backward` で指定します。`steps` は使えません。初期速度と初期圧力は初期推定値として使い、勾配は戻りません。\n\nどちらのモードでも `parameters=FlowParameters(nu=..., dirichlet=...)` で動粘性係数と `fixedValue` の境界値を指定できます。`dirichlet_from_cells(\"U\", values)` は境界面に隣接するセルの値から面ごとの境界値を作ります。それ以外のセルは NaN で構いません。",
       "file": "src/gridfoam/runner/flow_problem.py",
       "pattern": "Solve the flow and choose how to differentiate"
     }

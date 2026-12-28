@@ -122,7 +122,7 @@ class FlowProblem:
         self,
         initial_velocity: Tensor | None = None,
         *,
-        mode: Literal["unrolled", "fixed_point"] = "unrolled",
+        mode: Literal["unrolled", "adjoint"] = "unrolled",
         initial_pressure: Tensor | None = None,
         parameters: FlowParameters | None = None,
         steps: int | None = None,
@@ -138,10 +138,10 @@ class FlowProblem:
         initial flux construction and every update. The stopping decision
         itself is independent of the graph.
 
-        In ``"fixed_point"`` mode, converge SIMPLE without recording the
-        trajectory. Backward replays one update at the converged state
-        and solves the fixed-point adjoint. Only the parameters receive
-        gradients. Both initial fields are detached starting guesses.
+        In ``"adjoint"`` mode, converge SIMPLE without recording the trajectory.
+        Backward replays one update at the converged state and solves the
+        fixed-point adjoint. Only the parameters receive gradients. Both
+        initial fields are detached starting guesses.
 
         PISO/PIMPLE start at time zero with fixed deltaT and Euler history.
         YAML endTime and residualControl do not stop these solves. No fields,
@@ -153,7 +153,7 @@ class FlowProblem:
         initial_velocity : Tensor, optional
             Cell velocity ``(cells, 3)`` on the grid device, or the case
             initial ``U``. Conversion to the grid dtype preserves gradients.
-        mode : {"unrolled", "fixed_point"}, optional
+        mode : {"unrolled", "adjoint"}, optional
             Differentiate the executed updates (default) or the steady
             SIMPLE solution using a first-order adjoint.
         initial_pressure : Tensor, optional
@@ -196,19 +196,19 @@ class FlowProblem:
         with torch.inference_mode(False), torch.set_grad_enabled(grad_enabled):
             if mode == "unrolled":
                 if backward is not None:
-                    raise ValueError("backward requires mode='fixed_point'")
+                    raise ValueError("backward requires mode='adjoint'")
                 limit = self._iteration_limit(steps, convergence)
                 result = self._solve_unrolled(
                     initial, parameters, limit, convergence
                 )
-            elif mode == "fixed_point":
+            elif mode == "adjoint":
                 if steps is not None:
                     raise ValueError("steps is only valid in mode='unrolled'")
                 result = self._solve_fixed_point(
                     initial, parameters, convergence, backward
                 )
             else:
-                raise ValueError("mode must be 'unrolled' or 'fixed_point'")
+                raise ValueError("mode must be 'unrolled' or 'adjoint'")
             if evaluator is None:
                 return result
             forces = evaluator.evaluate(
@@ -410,7 +410,7 @@ class FlowProblem:
         ``initial_velocity`` and ``initial_pressure`` are the starting
         guess of the primal iteration; a fixed-point adjoint gives them
         no gradient.
-        ``solve(mode="fixed_point")`` uses this adapter.
+        ``solve(mode="adjoint")`` uses this adapter.
 
         Parameters
         ----------

@@ -55,7 +55,7 @@ mode and evaluates any requested forces on the returned fields.
 * ``unrolled`` calls ``_solve_unrolled`` and then ``FlowAdvance.advance``.
   This path keeps the supplied viscosity, checks convergence and can
   propagate gradients to the initial fields.
-* ``fixed_point`` calls ``_solve_fixed_point``. Its ``as_fixed_point`` adapter
+* ``adjoint`` calls ``_solve_fixed_point``. Its ``as_fixed_point`` adapter
   detaches the initial guesses before binding the inputs for SIMPLE.
   Rebuilding viscosity from the parameter tensor preserves the direct
   dependence of forces on viscosity.

@@ -86,15 +86,16 @@ laminar SIMPLE case, the same inputs can drive either solve:
    problem = prepare_flow_problem(config)
    control = IterationControl(atol=1e-10, rtol=1e-8)
    trajectory = problem.solve(steps=10)
-   steady = problem.solve(mode="fixed_point", convergence=control)
+   steady = problem.solve(mode="adjoint", convergence=control)
 
 * ``mode="unrolled"`` is the default. Pass ``steps`` for a fixed number of
   SIMPLE, PISO or PIMPLE updates, or ``convergence`` for SIMPLE. Gradients
   can reach the initial fields and the supplied ``parameters``.
-* ``mode="fixed_point"`` converges SIMPLE and differentiates its steady
-  solution with respect to ``parameters``. Initial fields are detached
-  guesses. Set ``convergence`` for the forward solve and ``backward`` for
-  the adjoint. Both default to ``IterationControl()``. Omit ``steps``.
+* ``mode="adjoint"`` converges SIMPLE and uses the fixed-point adjoint to
+  differentiate the steady solution with respect to ``parameters``. Initial
+  fields are detached guesses. Set ``convergence`` for the forward solve and
+  ``backward`` for the adjoint. Both default to ``IterationControl()``.
+  Omit ``steps``.
 
 .. autosummary::
    :toctree: generated

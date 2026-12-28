@@ -322,19 +322,19 @@ class TestErrorHandling:
             ),
             pytest.param({"steps": 0}, "positive integer", id="zero-steps"),
             pytest.param(
-                {"mode": "unknown", "steps": 1},
-                "mode",
-                id="unknown-mode",
+                {"mode": "fixed_point"},
+                "mode must be 'unrolled' or 'adjoint'",
+                id="removed-mode",
                 marks=pytest.mark.untyped_input,
             ),
             pytest.param(
-                {"mode": "fixed_point", "steps": 1},
+                {"mode": "adjoint", "steps": 1},
                 "steps",
-                id="fixed-point-with-steps",
+                id="adjoint-with-steps",
             ),
             pytest.param(
                 {"steps": 1, "backward": IterationControl()},
-                "backward",
+                "backward requires mode='adjoint'",
                 id="unrolled-with-backward",
             ),
             pytest.param(
@@ -394,7 +394,7 @@ class TestErrorHandling:
         with pytest.raises(FlowConvergenceError, match="did not converge"):
             problem.solve(_perturbed_velocity(problem), convergence=control)
 
-    def test_fixed_point_uses_separate_forward_and_backward_limits(
+    def test_adjoint_uses_separate_forward_and_backward_limits(
         self, problem: FlowProblem
     ) -> None:
         limit = IterationControl(max_iterations=1, atol=1e-14, rtol=0.0)
@@ -403,13 +403,13 @@ class TestErrorHandling:
         ):
             problem.solve(
                 _perturbed_velocity(problem),
-                mode="fixed_point",
+                mode="adjoint",
                 convergence=limit,
             )
 
         nu = torch.tensor(0.01, dtype=torch.float64, requires_grad=True)
         result = problem.solve(
-            mode="fixed_point", parameters=FlowParameters(nu=nu), backward=limit
+            mode="adjoint", parameters=FlowParameters(nu=nu), backward=limit
         )
         with pytest.raises(
             AdjointConvergenceError, match="adjoint fixed point"
@@ -533,7 +533,7 @@ class TestParameters:
         assert abs(central) > 1e-6
         assert abs(float(value.grad) - central) < _FD_TOLERANCE * abs(central)
 
-    def test_fixed_point_forward_matches_converged_unroll(
+    def test_adjoint_forward_matches_converged_unroll(
         self, tmp_path: Path
     ) -> None:
         problem = _wall_problem(tmp_path)
@@ -546,7 +546,7 @@ class TestParameters:
                 mode="unrolled", parameters=parameters, convergence=_FORWARD
             )
             fixed = problem.solve(
-                mode="fixed_point", parameters=parameters, convergence=_FORWARD
+                mode="adjoint", parameters=parameters, convergence=_FORWARD
             )
         assert unrolled.adjoint is None
         assert fixed.convergence is not None and fixed.convergence.converged
@@ -555,14 +555,14 @@ class TestParameters:
         torch.testing.assert_close(fixed.velocity.data, unrolled.velocity.data)
         torch.testing.assert_close(fixed.pressure.data, unrolled.pressure.data)
 
-    def test_fixed_point_gradient_matches_finite_differences(
+    def test_adjoint_gradient_matches_finite_differences(
         self, tmp_path: Path
     ) -> None:
         problem = _wall_problem(tmp_path)
 
         def objective(nu: Tensor, speed: Tensor) -> Tensor:
             result = problem.solve(
-                mode="fixed_point",
+                mode="adjoint",
                 parameters=_parameters(nu, speed),
                 convergence=_FORWARD,
                 backward=_BACKWARD,
@@ -584,7 +584,7 @@ class TestParameters:
             assert abs(central) > 1e-6
             assert abs(float(grad) - central) < 1e-5 * abs(central)
 
-    def test_fixed_point_excludes_both_initial_guesses_from_gradients(
+    def test_adjoint_excludes_both_initial_guesses_from_gradients(
         self, tmp_path: Path
     ) -> None:
         problem = _wall_problem(tmp_path)
@@ -596,7 +596,7 @@ class TestParameters:
         )
         nu = torch.tensor(0.1, dtype=torch.float64, requires_grad=True)
         result = problem.solve(
-            mode="fixed_point",
+            mode="adjoint",
             parameters=_parameters(nu, torch.ones((), dtype=torch.float64)),
             initial_velocity=velocity,
             initial_pressure=pressure,
@@ -635,7 +635,7 @@ class TestParameters:
         with pytest.raises(ValueError, match="fixedValue"):
             problem.solve(parameters=parameters, steps=1)
 
-    def test_fixed_point_on_transient_case_is_rejected(
+    def test_adjoint_on_transient_case_is_rejected(
         self, tmp_path: Path
     ) -> None:
         config = build_flow_case(
@@ -643,7 +643,7 @@ class TestParameters:
         )
         problem = prepare_flow_problem(config)
         with pytest.raises(ValueError, match="require SIMPLE"):
-            problem.solve(mode="fixed_point")
+            problem.solve(mode="adjoint")
 
     def test_parameters_equality_handles_vector_dirichlet(self) -> None:
         direction = torch.tensor([1.0, 0.0, 0.0], dtype=torch.float64)
@@ -658,7 +658,7 @@ class TestParameters:
         with pytest.raises(ValueError, match="has no patches"):
             FlowParameters(dirichlet={VELOCITY: {}})
 
-    def test_fixed_point_force_gradient_includes_direct_nu_dependence(
+    def test_adjoint_force_gradient_includes_direct_nu_dependence(
         self, tmp_path: Path
     ) -> None:
         config = _tight(
@@ -677,7 +677,7 @@ class TestParameters:
 
         def drag(nu: Tensor) -> Tensor:
             result = problem.solve(
-                mode="fixed_point",
+                mode="adjoint",
                 parameters=_parameters(nu, one),
                 convergence=_FORWARD,
                 backward=_BACKWARD,
