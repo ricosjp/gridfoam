@@ -59,9 +59,10 @@ Writing conventions
 * Introduce a term before using its abbreviation, and keep implementation
   details close to the task that needs them.
 * Use NumPy-style Python docstrings.
-* Document public attributes with an ``Attributes`` section and, for
-  properties or class-level fields, a one-line attribute docstring so
-  autosummary pages are not empty.
+* Describe stored fields in the class's ``Attributes`` section and give
+  each property a docstring. The class template combines those descriptions
+  with the attribute types. Link to a field with a role such as
+  ``:attr:`~gridfoam.runner.StepResult.index```. Methods have separate pages.
 * State tensor shapes using the names used by the implementation, such as
   ``[C, *component_shape]`` and ``[F_patch, *component_shape]``.
 * Distinguish current behavior from planned behavior explicitly.

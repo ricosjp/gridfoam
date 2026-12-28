@@ -27,15 +27,19 @@ from gridfoam.runner.fields import create_fields, initialize_flow
 
 @dataclass(frozen=True, eq=False)
 class FlowParameters:
-    """Physical inputs bound into one solve, distinct from the initial field.
+    """Physical inputs for one flow solve.
 
-    ``nu`` replaces the case's laminar kinematic viscosity with a uniform
-    value of shape ``()``. ``dirichlet`` replaces values on configured
-    ``fixedValue`` patches, keyed by field and exact patch name, as in
-    :func:`~gridfoam.runner.fields.create_fields`: each value has the
-    field's component shape or ``(patch_faces, *component_shape)``.
-    Boundary types always come from the case. Tensors keep their
-    autograd history; omitted entries keep the case values.
+    Tensors retain their autograd history. Omitted values and all
+    boundary types come from the case.
+
+    Attributes
+    ----------
+    nu : Tensor or None
+        Uniform laminar kinematic viscosity, a positive scalar of shape ``()``.
+    dirichlet : mapping
+        Values for existing ``fixedValue`` patches, keyed by field and
+        exact patch name. Each tensor has the field's component shape
+        or shape ``(patch_faces, *component_shape)`` for per-face values.
     """
 
     nu: Tensor | None = None
@@ -71,9 +75,13 @@ class FlowParameters:
 class FlowParameterLayout:
     """Order of :class:`FlowParameters` entries in a ``TensorState``.
 
-    A fixed-point adjoint differentiates a tuple of tensors; this layout
-    names each position. ``viscosity`` comes first when present,
-    followed by the ``(field, patch)`` Dirichlet values.
+    Attributes
+    ----------
+    viscosity : bool
+        Whether the first tensor holds the uniform kinematic viscosity.
+    dirichlet : tuple
+        Ordered ``(field, patch)`` pairs for the boundary tensors that
+        follow the optional viscosity.
     """
 
     viscosity: bool = False

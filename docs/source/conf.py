@@ -26,6 +26,8 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
 from importlib.metadata import version as _version
 
+from class_attributes import FieldDescriptions
+
 project = "gridfoam"
 author = "RICOS"
 copyright = "2026, RICOS"
@@ -40,6 +42,7 @@ extensions = [
     "sphinx.ext.mathjax",
     # Docstring style
     "numpydoc",
+    "class_attributes",
     # UX
     "sphinx_copybutton",
     "sphinx_codeautolink",
@@ -58,6 +61,7 @@ source_suffix = {
 
 # Autosummary / Numpydoc -----------------------------------------------------
 autosummary_generate = True
+autosummary_context = {"field_descriptions": FieldDescriptions()}
 autosummary_imported_members = False
 numpydoc_show_class_members = False
 autodoc_default_options = {

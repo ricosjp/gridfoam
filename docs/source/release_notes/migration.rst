@@ -54,3 +54,10 @@ has transferred the fields and rebuilt its models.
 :class:`~gridfoam.runner.RemeshRequest` carries absolute settings.
 Omitted values retain the last accepted settings, an empty tuple clears
 the refinement boxes, and rotations arrive as quaternions.
+
+Links to API attributes
+-----------------------
+
+Attribute descriptions now appear on each class page. Update links to
+standalone attribute pages to point to the matching section, for example
+:attr:`gridfoam.runner.StepResult.index`. Method pages keep their own URLs.

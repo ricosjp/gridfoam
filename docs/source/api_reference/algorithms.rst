@@ -5,7 +5,7 @@ Flow algorithms
 
 Flow algorithms coordinate momentum, pressure, heat, and turbulence updates.
 Each driver accepts a ``CouplingState`` and ``StepTime`` and returns an
-``AlgorithmResult``. SIMPLE advances a steady iteration; PISO and PIMPLE
+``AlgorithmResult``. SIMPLE advances a steady iteration. PISO and PIMPLE
 advance a transient time step.
 
 Drivers and state
@@ -98,19 +98,3 @@ Initialize velocity and flux
    :template: autosummary/function.rst
 
    potential_flow
-
-Fixed-point adjoints
---------------------
-
-.. currentmodule:: gridfoam.adjoint
-
-.. autosummary::
-   :toctree: generated
-   :template: autosummary/class.rst
-
-   FixedPointAdjoint
-   SimpleProblem
-   SimpleInputs
-   FlowState
-   IterationControl
-   AdjointResult

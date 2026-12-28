@@ -166,3 +166,4 @@ one part of a run.
   :class:`~gridfoam.runner.FlowParameterLayout` maps named inputs to
   the ordered tensors a method receives.
   ``solve(mode="adjoint")`` handles both operations for you.
+  See the :doc:`adjoint API reference <../api_reference/differentiation>`.

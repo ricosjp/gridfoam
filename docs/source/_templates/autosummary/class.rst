@@ -5,30 +5,29 @@
 
 .. autoclass:: {{ objname }}
 
-{% if attributes %}
+{% set fields = attributes | reject("in", inherited_members) | list %}
+{% if fields %}
+{% set descriptions = field_descriptions[fullname] %}
 .. rubric:: Attributes
 
-.. autosummary::
-   :toctree: .
-   :template: autosummary/attribute.rst
+{% for item in fields %}
+.. autoattribute:: {{ objname }}.{{ item }}
 
-{% for item in attributes %}
-{% if item not in inherited_members %}
-   ~{{ objname }}.{{ item }}
-{% endif %}
-{%- endfor %}
+{% if item in descriptions %}
+{{ descriptions[item] | indent(3, true) }}
 {% endif %}
 
-{% if methods %}
+{% endfor %}
+{% endif %}
+{% set operations = methods | reject("in", inherited_members) | reject("equalto", "__init__") | list %}
+{% if operations %}
 .. rubric:: Methods
 
 .. autosummary::
    :toctree: .
    :template: autosummary/method.rst
 
-{% for item in methods %}
-{% if item not in inherited_members and item != "__init__" %}
+{% for item in operations %}
    ~{{ objname }}.{{ item }}
-{% endif %}
 {%- endfor %}
 {% endif %}

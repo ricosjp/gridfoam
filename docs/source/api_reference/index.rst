@@ -3,21 +3,30 @@
 API reference
 =============
 
-Public Python API for gridfoam. Pages list symbols explicitly; internal
-implementation modules are omitted.
+For a worked example, start with :doc:`../user_guide/usage`. The pages
+below list public classes and functions. Each class page includes its
+attributes and links to the full method signatures.
 
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
+   :caption: Running and inspecting a case
 
    runner
-   core
+   differentiation
    meta
-   fv
-   boundaries
-   solvers
-   algorithms
-   models
    pre_post_io
 
-Package layout and runtime concepts are documented in
-:doc:`../contributor_guide/architecture/index`.
+.. toctree::
+   :maxdepth: 1
+   :caption: Implementing numerical methods
+
+   core
+   boundaries
+   fv
+   solvers
+   models
+   algorithms
+
+See :doc:`../contributor_guide/architecture/index` for the dependencies
+between packages and :doc:`../contributor_guide/extending/index` for
+examples of custom implementations.

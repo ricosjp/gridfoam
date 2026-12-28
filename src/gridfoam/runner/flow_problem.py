@@ -68,14 +68,32 @@ __all__ = [
 class FlowResult:
     """Final fields, optional forces and execution diagnostics.
 
-    Fields retain their graphs and time histories. ``iterations`` counts
-    SIMPLE updates or PISO/PIMPLE time steps, not inner correctors.
-    ``convergence`` is present for a convergence-controlled solve and a
-    fixed-point solve. ``adjoint`` is present only for a fixed-point
-    solve; its ``backward`` report is filled by each backward call.
-    ``records`` are the linear solves of the last recorded update and
-    are empty for a fixed-point solve, whose forward records no graph.
-    The result is an observation, not a complete transient restart API.
+    Fields retain their graphs and time histories. The result omits
+    some of the state needed to restart a transient simulation.
+
+    Attributes
+    ----------
+    velocity : CellField
+        Final cell velocities.
+    pressure : CellField
+        Final cell pressures.
+    phi : FaceField
+        Final volume flux through each face.
+    nu_eff : CellField
+        Effective kinematic viscosity used by the flow.
+    iterations : int
+        Number of SIMPLE updates or PISO/PIMPLE time steps, excluding
+        inner correctors.
+    time : float
+        Elapsed time for a transient solve, zero for SIMPLE.
+    records : SolveRecords
+        Linear solves of the last unrolled update. Empty in adjoint mode.
+    convergence : IterationReport or None
+        Forward convergence report. Absent for a fixed step count.
+    forces : ForceResult or None
+        Final forces when requested with ``evaluate_forces=True``.
+    adjoint : AdjointDiagnostics or None
+        Reports for adjoint mode. Each backward call updates ``backward``.
     """
 
     velocity: CellField
