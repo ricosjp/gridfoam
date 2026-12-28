@@ -30,6 +30,6 @@ snapshot to the corresponding grid file when reading a remeshed case.
 Compare cell sizes near the starting and ending positions.
 
 The prism moves at 1.5 while the incoming stream travels at 1.0.
-To isolate field transfer, the :doc:`moving wall check
-<../verifications/consistency/moving_wall>` matches the two speeds and
-measures fluxes and loads immediately after a grid update.
+The :doc:`moving wall check <../verifications/consistency/moving_wall>`
+matches the two speeds so that any net load indicates a numerical error.
+It measures fluxes and loads after each grid update and again after PISO.

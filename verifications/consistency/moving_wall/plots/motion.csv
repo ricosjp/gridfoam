@@ -1,3 +1,5 @@
-Grid update,Velocity error,Max divergence,Peak load,Max jump
-update_ib,0,4.4e-15,0,0
-remesh,0,2.7e-14,0,0
+Grid update,Stage,Velocity error,Max divergence,Peak load,Max jump
+update_ib,After transfer,1.3e-15,1.8e-14,3.4e-16,6e-16
+update_ib,After PISO,1.3e-15,8.9e-15,2e-16,1.3e-16
+remesh,After transfer,2.4e-15,8e-14,8.2e-16,8.5e-16
+remesh,After PISO,2.4e-15,2.4e-14,4.2e-16,5.2e-16

@@ -67,7 +67,7 @@ preserves constants and bounds. The total changes by an amount first
 order in cell size. Repeating the same round trip produced no additional
 drift in that test. A moving grid also restarts time histories.
 The :doc:`moving wall check <../verifications/consistency/moving_wall>`
-measures fluxes and forces before the next pressure correction.
+measures fluxes and forces after each transfer and again after PISO.
 
 Check gradients
 ---------------

@@ -183,8 +183,8 @@ property when the mesh changes.
      - Wall functions where an immersed wall cuts the first cell
      - Centerline :math:`u^+`, :math:`T^+` move by less than 2
    * - :doc:`consistency/moving_wall`
-     - Uniform flow immediately after 20 wall translations
-     - Zero load and no jumps before pressure correction
+     - Uniform flow through 20 wall translations and PISO steps
+     - Pressure converges and loads stay below 1e-7 at both stages
 
 .. toctree::
    :caption: Consistency

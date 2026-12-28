@@ -31,67 +31,90 @@ def prepare(mode: str, output: Path) -> Simulation:
     return Runner.from_config(GridfoamConfig.model_validate(data)).prepare()
 
 
-def measure(mode: str) -> np.ndarray:
-    """Measure continuity and spurious load immediately after each move."""
+def _sample(case: Simulation) -> tuple[float, float, float, float]:
+    """Measure velocity error, flux divergence and both force components."""
+    velocity = case.fields[VELOCITY]
+    grid = velocity.grid
+    u = velocity.data
+    loads = integrate_forces(
+        list(grid.patches["_default"]),
+        case.fields[case.pressure_name],
+        velocity,
+        case.fields[NU_EFF],
+        grad(velocity, GradScheme.GAUSS_LINEAR),
+        rho=1.0,
+        center=torch.zeros(3, dtype=grid.dtype),
+        surface_integration=True,
+    )
+    continuity = gauss_div(grid, case.fluxes[PHI])
+    return (
+        float((u - u.new_tensor([1.0, 0.0, 0.0])).abs().max()),
+        float(continuity.abs().max()),
+        float(loads.force[0]),
+        float(loads.force[1]),
+    )
+
+
+def measure(mode: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Sample the same moving prism before and after each PISO step."""
     case = prepare(mode, _FIGURE.parents[1] / "outputs" / mode)
-    values = []
-    for step in range(1, 21):
-        displacement = step * 0.01
-        grid = case.remesh(translation=(displacement, 0.0, 0.0))
-        velocity = case.fields[VELOCITY]
-        u = velocity.data
-        loads = integrate_forces(
-            list(grid.patches["_default"]),
-            case.fields[case.pressure_name],
-            velocity,
-            case.fields[NU_EFF],
-            grad(velocity, GradScheme.GAUSS_LINEAR),
-            rho=1.0,
-            center=torch.zeros(3, dtype=grid.dtype),
-            surface_integration=True,
-        )
-        continuity = gauss_div(grid, case.state.fluxes[PHI])
-        values.append(
-            (
-                displacement,
-                float((u - u.new_tensor([1.0, 0.0, 0.0])).abs().max()),
-                float(continuity.abs().max()),
-                float(loads.force[0]),
-                float(loads.force[1]),
-            )
-        )
-    return np.array(values)
+    dt = case.config.simulator.control.delta_t
+    positions = np.arange(1, 21) * dt
+    transferred, corrected = [], []
+    for index, position in enumerate(positions, start=1):
+        time = float(position)
+        case.remesh(translation=(time, 0.0, 0.0))
+        transferred.append(_sample(case))
+        step = case.step(index, time, dt, dt)
+        solves = [r for r in step.records if r.name == case.pressure_name]
+        if not solves or not all(r.performance.converged for r in solves):
+            raise RuntimeError(f"{mode} pressure failed at step {index}")
+        corrected.append(_sample(case))
+    return positions, np.array(transferred), np.array(corrected)
 
 
 def main() -> None:
     """Check uniform transport, local conservation, loads and load jumps."""
-    figure, axes = plt.subplots(2, 1, figsize=(7, 5), sharex=True)
+    figure, axes = plt.subplots(
+        2, 2, figsize=(8, 5), sharex=True, sharey="row", layout="constrained"
+    )
     rows = []
     for mode, marker in (("update_ib", "o"), ("remesh", "s")):
-        samples = measure(mode)
-        peak = np.abs(samples[:, 1:]).max(axis=0)
-        jump = np.abs(np.diff(samples[:, 3:], axis=0)).max()
-        values = (peak[0], peak[1], max(peak[2:]), jump)
-        print(mode, values)
-        if not np.all(np.array(values) < 1e-7):
-            raise SystemExit(f"{mode} disturbed uniform flow")
-        rows.append([mode, *(f"{v:.2g}" for v in values)])
-        for axis, index in zip(axes, (2, 3), strict=True):
-            axis.plot(
-                samples[:, 0],
-                samples[:, index],
-                label=mode,
-                marker=marker,
-                fillstyle="none",
-            )
-    axes[0].set_ylabel("Max |div U|")
-    axes[0].legend()
-    axes[1].set(xlabel="Displacement", ylabel="Streamwise force")
+        positions, transferred, corrected = measure(mode)
+        for column, (stage, samples) in enumerate(
+            (("After transfer", transferred), ("After PISO", corrected))
+        ):
+            peak = np.abs(samples).max(axis=0)
+            jump = np.abs(np.diff(samples[:, 2:], axis=0)).max()
+            values = (peak[0], peak[1], max(peak[2:]), jump)
+            print(mode, stage, values)
+            if not np.all(np.array(values) < 1e-7):
+                raise SystemExit(f"{mode} disturbed uniform flow ({stage})")
+            rows.append([mode, stage, *(f"{v:.2g}" for v in values)])
+            axes[0, column].set_title(stage)
+            for axis, index in zip(axes[:, column], (1, 2), strict=True):
+                axis.plot(
+                    positions,
+                    samples[:, index],
+                    label=mode,
+                    marker=marker,
+                    markersize=4,
+                    linewidth=1.2,
+                    fillstyle="none",
+                )
+                axis.grid(alpha=0.25)
+    axes[0, 0].set_ylabel("Max |div U|")
+    axes[1, 0].set_ylabel("Streamwise force")
+    axes[0, 1].legend(loc="upper right")
+    for axis in axes[1]:
+        axis.set_xlabel("Displacement")
+        axis.set_xticks([0.01, 0.05, 0.10, 0.15, 0.20])
     save_figure(figure, _FIGURE)
     write_table(
         _FIGURE,
         [
             "Grid update",
+            "Stage",
             "Velocity error",
             "Max divergence",
             "Peak load",
