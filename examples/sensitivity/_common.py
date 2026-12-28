@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
@@ -9,6 +10,8 @@ import matplotlib.pyplot as plt
 import torch
 from examples._differentiable import probe as probe
 from examples._differentiable import solve as solve
+from matplotlib.axes import Axes
+from matplotlib.ticker import LogFormatterMathtext, NullLocator
 from torch import Tensor
 
 
@@ -45,6 +48,11 @@ def central_fd[K: str](
     return tuple(grads)
 
 
+def _relative_gap(adj: float, fd: float) -> float:
+    """Compare unrounded derivatives, including near-zero sensitivities."""
+    return abs(adj - fd) / max(abs(fd), abs(adj), 1.0e-12)
+
+
 def report(
     labels: Sequence[str],
     autograd: Sequence[float],
@@ -58,8 +66,7 @@ def report(
     print(f"{'term':>28}  {'autograd':>12}  {'FD':>12}  {'rel.err':>10}")
     rows: list[tuple[str, float, float]] = []
     for label, adj, fd in zip(labels, autograd, finite, strict=True):
-        scale = max(abs(fd), abs(adj), 1.0e-12)
-        rel_err = abs(adj - fd) / scale
+        rel_err = _relative_gap(adj, fd)
         rows.append((label, adj, fd))
         print(f"{label:>28}  {adj:12.5e}  {fd:12.5e}  {rel_err:10.3e}")
         if rel_err > max_rel_err:
@@ -75,34 +82,112 @@ def plot_comparison(
     *,
     ylabel: str,
 ) -> None:
-    """Grouped bar chart of autograd and central-FD sensitivities."""
-    labels = [row[0] for row in rows]
-    autograd = [row[1] for row in rows]
-    finite = [row[2] for row in rows]
-    index = list(range(len(labels)))
-    width = 0.36
-    figure, axis = plt.subplots(figsize=(max(6.0, 1.8 * len(labels)), 3.4))
-    axis.bar(
-        [i - width / 2 for i in index],
-        autograd,
-        width=width,
-        label="autograd",
+    """Show magnitude on a log axis and retain signed derivatives in a table."""
+    n = len(rows)
+    figure, (dots, table) = plt.subplots(
+        2,
+        1,
+        figsize=(8.2, 1.9 + 1.05 * n),
+        height_ratios=(n, n + 1),
+        layout="constrained",
     )
-    axis.bar(
-        [i + width / 2 for i in index],
-        finite,
-        width=width,
-        label="central FD",
-    )
-    axis.axhline(0.0, color="0.5", linewidth=0.8)
-    axis.set_xticks(index, labels, rotation=15, ha="right")
-    axis.set_ylabel(ylabel)
-    axis.legend(frameon=False)
-    figure.tight_layout()
+    _magnitudes(dots, rows, ylabel)
+    _comparison_table(table, rows)
     path.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(path, dpi=120)
+    figure.savefig(path, dpi=160)
     plt.close(figure)
     print(path)
+
+
+def _magnitudes(
+    dots: Axes, rows: Sequence[tuple[str, float, float]], ylabel: str
+) -> None:
+    """Draw magnitudes with a sign in each marker. Zero has no log position."""
+    names = {
+        "laplacian(nuEff,U)": "Diffusion",
+        "laplacian(alphaEff,T)": "Diffusion",
+        "div(phi,U)": "Convection",
+        "div(phi,T)": "Convection",
+        "div(dev2)": "Stress divergence",
+    }
+    n = len(rows)
+    nonzero = [abs(adj) for _, adj, _ in rows if adj]
+    low = math.floor(math.log10(min(nonzero, default=1.0)))
+    high = max(low + 1, math.ceil(math.log10(max(nonzero, default=1.0))))
+    ticks = range(low, high + 1, math.ceil((high - low) / 7))
+    dots.set_xscale("log")
+    dots.set_xticks([10.0**i for i in ticks])
+    dots.xaxis.set_major_formatter(LogFormatterMathtext())
+    dots.xaxis.set_minor_locator(NullLocator())
+    dots.set_xlim(10.0**low / 1.6, 10.0**high * 1.6)
+    dots.set_ylim(n - 0.5, -0.5)
+    dots.set_yticks(range(n), [names.get(k, k) for k, _, _ in rows])
+    dots.set_title(
+        f"Sensitivity magnitude   ·   {ylabel}   ·   log scale", loc="left"
+    )
+    dots.grid(axis="x", color="#d7e2ed")
+    dots.spines[:].set_visible(False)
+    dots.tick_params(length=0, pad=7)
+    for i, (_, adj, _) in enumerate(rows):
+        color = _color(adj)
+        if adj:
+            dots.hlines(i, 10.0**low, abs(adj), color=color, linewidth=2)
+            dots.plot(abs(adj), i, "o", color=color, markersize=14)
+            dots.text(
+                abs(adj),
+                i,
+                "−" if adj < 0 else "+",
+                ha="center",
+                va="center",
+                color="white",
+                weight="bold",
+            )
+        else:
+            dots.text(10.0**low, i, "Zero", va="center", color="#556270")
+
+
+def _color(value: float) -> str:
+    return "#1063a5" if value < 0 else "#007766"
+
+
+def _comparison_table(
+    table: Axes, rows: Sequence[tuple[str, float, float]]
+) -> None:
+    """Keep signed values and relative discrepancies in the same row order."""
+    n = len(rows)
+    table.set(xlim=(0, 1), ylim=(n + 0.5, -0.5))
+    table.axis("off")
+    columns = [
+        (0.01, "Term"),
+        (0.50, "Autograd"),
+        (0.77, "Central FD"),
+        (0.99, "Relative gap"),
+    ]
+    for x, title in columns:
+        table.text(
+            x,
+            0,
+            title,
+            ha="left" if title == "Term" else "right",
+            va="center",
+            weight="bold",
+            color="#183753",
+        )
+    for i, (label, adj, fd) in enumerate(rows):
+        color = _color(adj)
+        table.axhline(i + 0.5, color="#d7e2ed", lw=0.8)
+        table.text(0.01, i + 1, label, va="center")
+        values = (f"{adj:+.5e}", f"{fd:+.5e}", f"{_relative_gap(adj, fd):.2e}")
+        for (x, _), value in zip(columns[1:], values, strict=True):
+            table.text(
+                x,
+                i + 1,
+                value,
+                ha="right",
+                va="center",
+                family="monospace",
+                color=color,
+            )
 
 
 def scalar(value: float, *, requires_grad: bool = False) -> Tensor:
