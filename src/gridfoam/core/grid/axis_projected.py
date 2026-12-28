@@ -37,7 +37,13 @@ from gridfoam.utils.safe import safe_unit_vector
 
 @final
 class AxisProjectedGrid(IGrid):
-    """Axis-projected grid with immersed owner and neighbour boundary sides."""
+    """Represent a grid with immersed walls projected along the grid axes.
+
+    Use ``intersections`` to inspect which faces are cut. Use
+    ``with_wall_geometry`` to update distances and normals while keeping
+    the same cut faces. The boundary methods follow the side and shape
+    conventions of :class:`~gridfoam.core.grid.interfaces.IGrid`.
+    """
 
     def __init__(
         self,
@@ -343,20 +349,6 @@ class AxisProjectedGrid(IGrid):
     def boundary_cells(
         self, kind: BoundaryKind, side: FaceSide
     ) -> Int[Tensor, " Fb"]:
-        """Return adjacent cell indices for a boundary side.
-
-        Parameters
-        ----------
-        kind : BoundaryKind
-            Domain or immersed boundary.
-        side : FaceSide
-            Owner or neighbour side of that boundary.
-
-        Returns
-        -------
-        torch.Tensor
-            Adjacent cell indices of that side, with shape ``[Fb]``.
-        """
         match kind:
             case BoundaryKind.DOMAIN:
                 return self.background.domain_bnd_owner
@@ -374,20 +366,6 @@ class AxisProjectedGrid(IGrid):
     def boundary_Sf(
         self, kind: BoundaryKind, side: FaceSide
     ) -> Float[Tensor, " Fb 3"]:
-        """Return outward area vectors for a boundary side.
-
-        Parameters
-        ----------
-        kind : BoundaryKind
-            Domain or immersed boundary.
-        side : FaceSide
-            Owner or neighbour side of that boundary.
-
-        Returns
-        -------
-        torch.Tensor
-            Outward area vectors of that side, with shape ``[Fb, 3]``.
-        """
         match kind:
             case BoundaryKind.DOMAIN:
                 return self._domain_bnd_Sf
@@ -404,18 +382,6 @@ class AxisProjectedGrid(IGrid):
                 assert_never(kind)
 
     def boundary_side_size(self, kind: BoundaryKind) -> int:
-        """Return the number of faces in a boundary side.
-
-        Parameters
-        ----------
-        kind : BoundaryKind
-            Boundary whose faces are counted.
-
-        Returns
-        -------
-        int
-            Number of faces belonging to ``kind``.
-        """
         match kind:
             case BoundaryKind.DOMAIN:
                 return self.background.num_domain_bnd_faces
@@ -427,20 +393,6 @@ class AxisProjectedGrid(IGrid):
     def boundary_delta(
         self, kind: BoundaryKind, side: FaceSide
     ) -> Float[Tensor, " Fb 3"]:
-        """Return cell-center-to-boundary vectors for a boundary side.
-
-        Parameters
-        ----------
-        kind : BoundaryKind
-            Domain or immersed boundary.
-        side : FaceSide
-            Owner or neighbour side of that boundary.
-
-        Returns
-        -------
-        torch.Tensor
-            Vectors from the cell centers to that side, shape ``[Fb, 3]``.
-        """
         if kind is BoundaryKind.DOMAIN:
             return (
                 self.background.domain_bnd_face_centers
@@ -453,20 +405,6 @@ class AxisProjectedGrid(IGrid):
     def boundary_centers(
         self, kind: BoundaryKind, side: FaceSide
     ) -> Float[Tensor, " Fb 3"]:
-        """Return boundary points for a boundary side.
-
-        Parameters
-        ----------
-        kind : BoundaryKind
-            Domain or immersed boundary.
-        side : FaceSide
-            Owner or neighbour side of that boundary.
-
-        Returns
-        -------
-        torch.Tensor
-            Boundary points of that side, with shape ``[Fb, 3]``.
-        """
         if kind is BoundaryKind.DOMAIN:
             return self.background.domain_bnd_face_centers
         return self.cell_centers[
@@ -476,20 +414,6 @@ class AxisProjectedGrid(IGrid):
     def boundary_distance(
         self, kind: BoundaryKind, side: FaceSide
     ) -> Float[Tensor, " Fb"]:
-        """Return cell-center distances to the faces of a boundary side.
-
-        Parameters
-        ----------
-        kind : BoundaryKind
-            Domain or immersed boundary.
-        side : FaceSide
-            Owner or neighbour side of that boundary.
-
-        Returns
-        -------
-        torch.Tensor
-            Distances from the cell centers to that side, shape ``[Fb]``.
-        """
         match kind:
             case BoundaryKind.DOMAIN:
                 return torch.linalg.vector_norm(

@@ -167,7 +167,7 @@ class ISolverProvider(ABC):
     @property
     @abstractmethod
     def adjust_phi(self) -> bool:
-        """Whether the continuity flux is corrected after the pressure solve."""
+        """Whether to balance adjustable outflow before solving for pressure."""
 
     @abstractmethod
     def solver(self, name: str, *, final: bool = False) -> ILinearSolver:

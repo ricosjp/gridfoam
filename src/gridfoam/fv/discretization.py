@@ -40,7 +40,19 @@ from gridfoam.meta.config.scheme_lines import (
 
 @final
 class FvDiscretization(IDiscretization):
-    """Discretization bound to one ``fvSchemes`` configuration."""
+    """Apply the schemes from one ``fvSchemes`` configuration.
+
+    Use ``fvm`` to assemble a matrix for an unknown field and ``fvc``
+    to evaluate an operator on known field values.
+
+    Parameters
+    ----------
+    config : FvSchemesConfig
+        Scheme selections by operator and field name.
+    operators : IOperatorFactory, optional
+        Factory for the selected schemes. Defaults to
+        ``FiniteVolumeOperatorFactory``.
+    """
 
     def __init__(
         self,

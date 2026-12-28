@@ -350,7 +350,15 @@ def _solve_preconditioned(
 @final
 @dataclass(eq=False, repr=False)
 class PcgSolver(ILinearSolver):
-    """Preconditioned conjugate-gradient solver for symmetric systems."""
+    """Preconditioned conjugate-gradient solver for symmetric systems.
+
+    Attributes
+    ----------
+    config : KrylovConfig
+        PCG tolerances, iteration limits and preconditioner settings.
+    preconditioner_factory : IPreconditionerFactory
+        Build the preconditioner for the symmetric system.
+    """
 
     config: KrylovConfig
     preconditioner_factory: IPreconditionerFactory = field(kw_only=True)
@@ -364,7 +372,15 @@ class PcgSolver(ILinearSolver):
 @final
 @dataclass(eq=False, repr=False)
 class PBiCgSolver(ILinearSolver):
-    """Preconditioned bi-conjugate-gradient solver for asymmetric systems."""
+    """Preconditioned bi-conjugate-gradient solver for asymmetric systems.
+
+    Attributes
+    ----------
+    config : KrylovConfig
+        PBiCG tolerances, iteration limits and preconditioner settings.
+    preconditioner_factory : IPreconditionerFactory
+        Build a preconditioner for both direct and transpose products.
+    """
 
     config: KrylovConfig
     preconditioner_factory: IPreconditionerFactory = field(kw_only=True)
@@ -378,7 +394,15 @@ class PBiCgSolver(ILinearSolver):
 @final
 @dataclass(eq=False, repr=False)
 class PBiCgStabSolver(ILinearSolver):
-    """Stabilized bi-conjugate-gradient solver for asymmetric systems."""
+    """Stabilized bi-conjugate-gradient solver for asymmetric systems.
+
+    Attributes
+    ----------
+    config : KrylovConfig
+        PBiCGStab tolerances, iteration limits and preconditioner settings.
+    preconditioner_factory : IPreconditionerFactory
+        Build the preconditioner used in both stages of each iteration.
+    """
 
     config: KrylovConfig
     preconditioner_factory: IPreconditionerFactory = field(kw_only=True)

@@ -35,8 +35,12 @@ class PatchFaces:
         Adjacent cell of each selected face, ``[Fp]``.
     d_vec : torch.Tensor
         Cell center to boundary point, ``[Fp, 3]``.
+    mag_d : torch.Tensor
+        Distance from the cell center to the boundary point, ``[Fp]``.
     Sf : torch.Tensor
         Outward area vector, ``[Fp, 3]``.
+    mag_Sf : torch.Tensor
+        Face area given by the norm of ``Sf``, ``[Fp]``.
     near_boundary : torch.Tensor
         Immersed faces whose cell center lies (numerically) on the boundary;
         their Dirichlet value is imposed on the cell (Gibou snapping).
@@ -45,9 +49,9 @@ class PatchFaces:
         Surface-mesh face anchoring each immersed face, ``[Fp]``;
         ``-1`` for domain faces.
     wall_normal : torch.Tensor
-        Unit normal from the surface, ``[Fp, 3]``.
-        Note that this normal is the normal of the surface-mesh
-        boundary that crosses the grid faces.
+        Unit normal, ``[Fp, 3]``. Domain faces use the direction of ``Sf``.
+        Immersed faces use the surface mesh normal, which may be oblique
+        to the grid face.
     half_width : torch.Tensor
         Distance along the face axis from the adjacent cell center to
         that cell's own face plane, ``[Fp]``.

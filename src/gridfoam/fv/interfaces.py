@@ -522,13 +522,13 @@ class IDiscretization(ABC):
     @property
     @abstractmethod
     def fvm(self) -> IImplicitOperators:
-        """Implicit assembly facade."""
+        """Assemble implicit terms of a cell equation as an ``FvMatrix``."""
         ...
 
     @property
     @abstractmethod
     def fvc(self) -> IExplicitOperators:
-        """Explicit evaluation facade."""
+        """Evaluate operators on known fields to obtain explicit values."""
         ...
 
     @property

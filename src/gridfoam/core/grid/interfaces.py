@@ -23,10 +23,16 @@ from gridfoam.meta.enums import BoundaryKind, FaceSide
 # Grid interface
 # -------------------------------------------------------------------
 class IGrid(ABC):
-    """Computational grid shared by every grid backend.
+    """Provide cell geometry, face connectivity and boundary sides.
 
-    Internal faces are the background mesh, including faces cut by an
-    immersed surface. Boundary geometry is addressed by boundary side.
+    ``C`` counts cells. ``F`` counts all internal faces, including faces
+    cut by an immersed surface. ``Fs`` counts only uncut internal faces.
+
+    Use ``boundary_keys`` to iterate over valid pairs of boundary kind
+    and side. A domain boundary has an owner side. An immersed cut can
+    have both an owner and a neighbour side, each with its own adjacent
+    cell and outward normal. ``Fb`` counts faces on one such side and
+    ``Fp`` counts the faces selected by one patch on that side.
     """
 
     @classmethod

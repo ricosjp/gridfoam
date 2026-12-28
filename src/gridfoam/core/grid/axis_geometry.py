@@ -182,7 +182,17 @@ class ImmersedFaces:
 
 @dataclass(frozen=True, eq=False)
 class AxisSide:
-    """Discrete data in the order of the cut background faces."""
+    """Discrete data in the order of the cut background faces.
+
+    Attributes
+    ----------
+    patch_id : torch.Tensor
+        Surface patch identifier for each of the ``Fi`` cut faces, ``[Fi]``.
+    anchor_id : torch.Tensor
+        Surface mesh face that anchors each intersection, ``[Fi]``.
+    is_near : torch.Tensor
+        Mask of cell centers treated as lying on the wall, ``[Fi]``.
+    """
 
     patch_id: Int[Tensor, " Fi"]
     anchor_id: Int[Tensor, " Fi"]
@@ -191,7 +201,25 @@ class AxisSide:
 
 @dataclass(frozen=True, eq=False)
 class AxisIntersections:
-    """Cut topology tied to a particular background and face order."""
+    """Cut topology tied to a particular background and face order.
+
+    Attributes
+    ----------
+    background : FluxelGeometry
+        Grid geometry before applying the cut mask.
+    is_immersed : torch.Tensor
+        Mask of cut faces among all internal faces, ``[F]``.
+    owner : AxisSide
+        Patch and anchor identifiers on the owner side of each cut.
+    neighbour : AxisSide
+        Corresponding data on the neighbour side, in the same cut order.
+    patch_name_to_id : Mapping[str, int]
+        Lookup from a surface patch name to its integer identifier.
+    transformation : Transformation
+        Rigid motion applied to the immersed surface.
+    collapse_map : CollapseMap or None
+        Mapping from the original mesh when cell stacks have been merged.
+    """
 
     background: FluxelGeometry
     is_immersed: Bool[Tensor, " F"]
@@ -204,7 +232,15 @@ class AxisIntersections:
 
 @dataclass(frozen=True, eq=False)
 class AxisWallSide:
-    """Continuous wall inputs for one side of a cut."""
+    """Continuous wall inputs for one side of a cut.
+
+    Attributes
+    ----------
+    dist : torch.Tensor
+        Axial distance from the cell center to the wall, ``[Fi]``.
+    wall_normal : torch.Tensor
+        Surface normal at each cut, ``[Fi, 3]``.
+    """
 
     dist: Float[Tensor, " Fi"]
     wall_normal: Float[Tensor, " Fi 3"]
@@ -212,7 +248,17 @@ class AxisWallSide:
 
 @dataclass(frozen=True, eq=False)
 class AxisWallGeometry:
-    """Wall tensors valid only for the associated intersection snapshot."""
+    """Pair wall distances and normals with the cuts they describe.
+
+    Attributes
+    ----------
+    intersections : AxisIntersections
+        Defines the cut faces and their order in both sets of wall tensors.
+    owner : AxisWallSide
+        Wall geometry as seen from the owner cells.
+    neighbour : AxisWallSide
+        Wall geometry as seen from the neighbour cells.
+    """
 
     intersections: AxisIntersections
     owner: AxisWallSide

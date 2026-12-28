@@ -1,9 +1,8 @@
 """Residual records and the tests that update them.
 
 One segregated component is a :class:`ScalarPerformance`. A field solve
-stores those components on :class:`SolverPerformance`. The scalar
-properties are the maximum across components, which is the value residual
-control reads.
+stores those components on :class:`SolverPerformance`. Residual control
+reads the maximum residual across components.
 
 The normalized residual is ``||r|| / norm_factor``. ``norm_factor``
 follows OpenFOAM ``lduMatrix::solver::normFactor``: compare ``A psi`` and
@@ -36,10 +35,24 @@ _VECTOR_SUFFIXES = ("x", "y", "z")
 
 @dataclass(frozen=True)
 class ScalarPerformance:
-    """Residual record of one scalar unknown.
+    """Convergence of one scalar component of a linear system.
 
-    An iteration loop replaces the record through
-    :class:`ResidualMonitor`; the initial residual stays fixed.
+    Attributes
+    ----------
+    initial_residual : float
+        Normalized residual at the initial guess.
+    final_residual : float
+        Latest normalized residual, equal to ``initial_residual`` before
+        the first iteration.
+    n_iterations : int
+        Number of iterations completed for this component.
+    converged : bool
+        The final residual meets the absolute or relative tolerance.
+    singular : bool
+        The solver encountered a singular pivot.
+    stopped_by_rel_tol : bool
+        Only the relative tolerance was met. A differentiated adjoint
+        solve requires the absolute tolerance as well.
     """
 
     initial_residual: float

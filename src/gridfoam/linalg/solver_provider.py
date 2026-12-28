@@ -14,10 +14,15 @@ from gridfoam.meta.config.fvsolution import (
 
 @final
 class SolverProvider(ISolverProvider):
-    """fvSolution lookup with an injectable solver factory.
+    """Select a linear solver by field name and iteration stage.
 
-    A factory can provide a user solver for any selected configuration.
-    Equations only depend on ISolverProvider and ILinearSolver.
+    Parameters
+    ----------
+    config : FvSolutionConfig
+        Solver entries, relaxation factors and flux adjustment settings.
+    factory : callable, optional
+        Build a solver from the selected entry. Supply a factory to use
+        custom solvers. The default is ``make_solver``.
     """
 
     def __init__(

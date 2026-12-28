@@ -37,16 +37,53 @@ class InternalCoeffs:
 
 @dataclass(frozen=True)
 class FvMatrix:
-    """Discretized linear operator ``A psi = b`` on a grid.
+    """Finite-volume system ``A psi = source`` for a cell field.
 
-    ``diag``, ``upper`` and ``lower`` are component-independent.
-    Boundary diagonals stay in ``internal_coeffs`` as shared ``[Fp]``
-    or per-component ``[Fp, *s]`` coefficients.
+    Use ``multiply`` to apply the operator and ``residual`` to evaluate
+    ``source - A psi``. Each operation includes the boundary diagonal.
 
-    Coefficients and sources are volume-integrated raw tensors without
-    dimension metadata. For a transport equation, coefficients have units
-    ``volume/time`` and the source has units ``[psi]*volume/time``.
-    Matrix addition itself does not validate physical dimensions.
+    Attributes
+    ----------
+    grid : IGrid
+        Defines the cell order and the owner and neighbour of each face.
+    diag : torch.Tensor
+        Cell diagonal shared by all components, ``[C]``, excluding the
+        contributions in ``internal_coeffs``.
+    upper : torch.Tensor
+        Coefficient of the neighbour value in the owner row, ``[F]``.
+    lower : torch.Tensor
+        Coefficient of the owner value in the neighbour row, ``[F]``.
+    source : torch.Tensor
+        Right-hand side including explicit boundary terms, ``[C, *s]``.
+    face_flux_correction : torch.Tensor or None
+        Explicit flux correction on uncut internal faces, ``[Fs, *s]``.
+    internal_coeffs : tuple of InternalCoeffs
+        Contributions to the diagonal by patch side. Each side stores
+        shared ``[Fp]`` or component-specific ``[Fp, *s]`` coefficients.
+
+    Notes
+    -----
+    Coefficients and sources are volume-integrated. For a transport
+    equation their units are ``volume/time`` and ``[psi]*volume/time``,
+    respectively. Matrix arithmetic assumes compatible units because the
+    tensors carry no dimension metadata.
+
+    Examples
+    --------
+    Add a unit source to a scalar equation and check its residual at zero.
+
+    >>> import torch
+    >>> from gridfoam.fv import FvMatrix
+    >>> from gridfoam.runner import prepare_flow_problem
+    >>> path = "examples/optimize/lid_velocity/case.yaml"
+    >>> grid = prepare_flow_problem(path).grid
+    >>> matrix = FvMatrix.zeros(grid, ())
+    >>> rhs = torch.ones_like(matrix.source)
+    >>> loaded = matrix.add_source(rhs)
+    >>> loaded.residual(torch.zeros_like(rhs)).equal(rhs)
+    True
+    >>> matrix.source.count_nonzero().item()
+    0
     """
 
     grid: IGrid
@@ -119,10 +156,8 @@ class FvMatrix:
     ) -> FvMatrix:
         """Add one boundary side of a linearized boundary condition.
 
-        ``scale * internal`` goes to ``internalCoeffs`` and
-        ``scale * boundary`` leaves the source, the OpenFOAM
-        ``fvm.internalCoeffs() = patchFlux * valueInternalCoeffs`` /
-        ``fvm.boundaryCoeffs() = -patchFlux * valueBoundaryCoeffs`` pair.
+        Add ``scale * internal`` to the boundary diagonal and subtract
+        ``scale * boundary`` from the source.
         ``scale`` is the face flux of a convection matrix or
         ``gamma |Sf|`` of a Laplacian.  An empty side is a no-op.
 
@@ -273,7 +308,7 @@ class FvMatrix:
         Parameters
         ----------
         source : Tensor
-            Volume-integrated source, shape ``(n_cells, *component_shape)``.
+            Volume-integrated source, shape ``[C, *s]``.
 
         Returns
         -------
@@ -283,15 +318,22 @@ class FvMatrix:
         return replace(self, source=self.source + source)
 
     def sp(self, coeff: Float[Tensor, " C"]) -> FvMatrix:
-        """Add an implicit linear source ``V * coeff`` to the diagonal.
-
-        Matches OpenFOAM ``fvm::Sp``. Positive ``coeff`` damps the unknown;
-        negative amplifies it.
+        """Add an implicit linear source to the diagonal (OpenFOAM ``Sp``).
 
         Parameters
         ----------
-        coeff : Tensor
-            Implicit coefficient, one value per cell.
+        coeff : torch.Tensor
+            Coefficient per cell, ``[C]``. Positive values damp the unknown.
+
+        Returns
+        -------
+        FvMatrix
+            System with ``cell_volumes * coeff`` added to the diagonal.
+
+        Raises
+        ------
+        ValueError
+            The coefficient shape differs from ``[C]``.
         """
         if coeff.shape != (self.grid.num_cells,):
             raise ValueError(
@@ -303,18 +345,27 @@ class FvMatrix:
     def susp(
         self, coeff: Float[Tensor, " C"], psi: Float[Tensor, " C *s"]
     ) -> FvMatrix:
-        """Add a source that is implicit only when ``coeff`` is non-negative.
-
-        Non-negative ``coeff`` goes on the diagonal; negative ``coeff``
-        stays explicit as ``source -= V * coeff * psi`` (OpenFOAM
-        ``fvm::SuSp``).
+        """Treat a linear source implicitly where it damps the solution.
 
         Parameters
         ----------
-        coeff : Tensor
-            Coefficient, one value per cell.
-        psi : Tensor
-            Current unknown, the same shape as ``source``.
+        coeff : torch.Tensor
+            Coefficient per cell, ``[C]``.
+        psi : torch.Tensor
+            Current field of shape ``[C, *s]`` for the explicit part.
+
+        Returns
+        -------
+        FvMatrix
+            System with ``V * coeff`` added to the diagonal for non-negative
+            coefficients and ``V * coeff * psi`` subtracted from the source
+            for negative coefficients (OpenFOAM ``SuSp``).
+
+        Raises
+        ------
+        ValueError
+            ``coeff`` has the wrong shape or ``psi`` differs in shape from
+            ``source``.
         """
         if coeff.shape != (self.grid.num_cells,):
             raise ValueError(
@@ -344,22 +395,28 @@ class FvMatrix:
         alpha: float,
         psi: Float[Tensor, " C *s"],
     ) -> FvMatrix:
-        """Under-relax the matrix toward the previous solution.
-
-        Follows OpenFOAM ``fvMatrix::relax``: one scalar diagonal is made
-        dominant, includes ``cmptMax(cmptMag(internalCoeffs))``, is
-        divided by ``alpha``, then has ``cmptMin(internalCoeffs)``
-        removed so the stored boundary coefficients stay unscaled.  The
-        source gains ``(D_new - D_old) psi`` on every component.
-        Dominance is applied even when ``alpha`` is one.
-        ``alpha <= 0`` leaves the matrix unchanged.
+        """Under-relax the equation toward the previous solution.
 
         Parameters
         ----------
         alpha : float
-            Relaxation factor.
+            Relaxation factor. At one, diagonal dominance is still enforced.
+            A non-positive value returns the original matrix.
         psi : torch.Tensor
-            Current field, ``[C, *s]``.
+            Previous solution, ``[C, *s]``.
+
+        Returns
+        -------
+        FvMatrix
+            System with the adjusted diagonal and a source increment of
+            ``(D_new - D_old) * psi``. Boundary coefficients stay unchanged.
+
+        Notes
+        -----
+        Following OpenFOAM ``fvMatrix::relax``, the shared diagonal includes
+        the largest absolute boundary coefficient across components before
+        enforcing dominance. After division by ``alpha``, the smallest signed
+        boundary coefficient is subtracted for each face.
         """
         if alpha <= 0.0:
             return self
@@ -388,7 +445,7 @@ class FvMatrix:
         Parameters
         ----------
         x : Tensor
-            Cell unknown, shape ``(n_cells, *component_shape)``.
+            Cell unknown, shape ``[C, *s]``.
 
         Returns
         -------
@@ -410,7 +467,7 @@ class FvMatrix:
         Parameters
         ----------
         x : Tensor
-            Cell unknown, shape ``(n_cells, *component_shape)``.
+            Cell unknown, shape ``[C, *s]``.
 
         Returns
         -------
@@ -451,7 +508,7 @@ class FvMatrix:
         Parameters
         ----------
         x : Tensor
-            Cell values, shape ``(n_cells, *component_shape)``.
+            Cell values, shape ``[C, *s]``.
 
         Returns
         -------
@@ -486,7 +543,7 @@ class FvMatrix:
         Parameters
         ----------
         psi : Tensor
-            Cell values, shape ``(n_cells, *component_shape)``.
+            Cell values, shape ``[C, *s]``.
 
         Returns
         -------

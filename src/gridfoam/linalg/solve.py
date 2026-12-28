@@ -38,34 +38,50 @@ def solve(
     *,
     grad_mode: SolverGradMode = SolverGradMode.ADJOINT,
 ) -> tuple[Float[Tensor, " C *s"], SolverPerformance]:
-    """Solve ``A psi = source`` and return the field and the performance.
+    """Solve ``A psi = source`` and report how each component converged.
 
     Parameters
     ----------
     matrix : FvMatrix
-        Volume-integrated operator.  Boundary diagonals stay in
-        ``internal_coeffs`` and are added per component.
-    config : SolverConfig
-        Typed ``fvSolution`` solver entry (Krylov / GAMG / smooth / ...).
+        Volume-integrated system with one row per cell.
+    config : SolverConfig or ILinearSolver
+        An ``fvSolution`` entry to build a solver from, or an existing
+        solver to call directly.
     psi : torch.Tensor, optional
-        Initial guess, same shape as ``matrix.source``.  The guess is
-        not differentiated.
+        Initial guess with the same shape as ``matrix.source``. Built-in
+        solvers start from zero by default and detach the initial guess.
     grad_mode : SolverGradMode, optional
-        ``adjoint`` differentiates with one transposed solve and requires
-        each differentiated component to converge to absolute
-        ``tolerance`` (set ``relTol: 0``) with finite values.
-        ``unrolled`` records a Krylov iteration to differentiate a
-        truncated solve; the initial guess ``psi`` and preconditioner
-        factors stay detached in both modes. GAMG, smoothSolver, and
-        PyAMG reject ``unrolled``.
+        ``ADJOINT`` (default) differentiates the converged solution with
+        a transposed solve. Set ``relTol: 0`` to avoid stopping before
+        the absolute tolerance is met. ``UNROLLED`` differentiates the
+        iterations actually run by a Krylov solver.
 
     Returns
     -------
     psi : torch.Tensor
-        Solution, same shape as the source.
+        Solution of shape ``[C, *s]``, matching ``matrix.source``.
     performance : SolverPerformance
-        Per-component residuals assembled like OpenFOAM's segregated
-        ``replace`` loop.  Scalar accessors apply the ``max`` reduce.
+        Residuals and iteration counts report the maximum over components.
+        ``converged`` requires every component to converge. ``singular`` and
+        ``stopped_by_rel_tol`` are set if any component reports them.
+
+    Raises
+    ------
+    ValueError
+        The initial guess and source have different shapes.
+    RuntimeError
+        GAMG, smoothSolver or PyAMG receives ``UNROLLED``. In ``ADJOINT``
+        mode, a differentiated forward or transposed solve also raises if
+        it encounters a singular pivot, produces non-finite values or
+        fails to meet the absolute tolerance.
+    NotImplementedError
+        Backpropagation through an adjoint solve requests higher derivatives.
+
+    Notes
+    -----
+    Built-in solvers add the boundary diagonal for each component and
+    treat preconditioner factors as constants. An injected solver handles
+    the initial guess, differentiation and error checks itself.
     """
     if isinstance(config, ILinearSolver):
         return config.solve(matrix, psi, grad_mode=grad_mode)
@@ -77,20 +93,21 @@ def make_solver(
     *,
     preconditioner_factory: IPreconditionerFactory | None = None,
 ) -> ILinearSolver:
-    """Resolve configuration once, at the solver construction boundary.
+    """Create a reusable linear solver from an ``fvSolution`` entry.
 
     Parameters
     ----------
     config : SolverConfig
-        Typed ``fvSolution`` entry for one linear solver.
+        Settings for a single field or equation.
     preconditioner_factory : IPreconditionerFactory, optional
-        Preconditioners of a Krylov solver in place of the configured
-        ones; :class:`PreconditionerFactory` reads ``preconditioner``.
+        Override how Krylov solvers build preconditioners. By default
+        ``PreconditionerFactory`` uses the configured ``preconditioner``.
+        Other solvers ignore this argument.
 
     Returns
     -------
     ILinearSolver
-        Solver built for ``config``.
+        Solver ready to pass to ``solve`` in place of a configuration.
     """
     match config:
         case GamgSolverConfig():

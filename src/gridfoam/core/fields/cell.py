@@ -45,15 +45,11 @@ class CellField:
     name : FieldName
         Label used for solver settings, logging and output.
     boundary : BoundaryField or None
-        OpenFOAM ``boundaryField``.  ``patches`` holds the conditions;
-        ``correct_boundary`` writes the evaluated face data into
-        ``values``.  That call needs a condition for every grid patch.
-        ``with_data`` keeps the conditions and drops ``values``.
-        Arithmetic replaces the boundary with a calculated one.
+        Patch conditions and any face values evaluated by
+        ``correct_boundary``. Arithmetic produces a calculated boundary.
     old_time : CellField or None
-        OpenFOAM ``oldTime()``, including the boundary at that time.
-        Older levels hang off this field; ``store_old_time`` trims
-        them to the requested depth.
+        Field and boundary values from the previous time step.
+        ``store_old_time`` limits the number of linked time levels.
     delta_t0 : float or None
         Step that produced the archived ``old_time`` values.  This is
         ``Time::deltaT0`` on the following step.
@@ -61,8 +57,8 @@ class CellField:
         Arithmetic result, like a ``calculated`` patch.  Stored boundary
         values are kept and are not recomputed by ``correct_boundary``.
     prev_iter : CellField or None
-        Copy kept by ``store_prev_iter`` for ``relax``.  It is
-        not ``old_time``.
+        Previous iteration within the current time step, saved by
+        ``store_prev_iter`` for field relaxation.
     """
 
     grid: IGrid
@@ -181,26 +177,37 @@ class CellField:
         return self.component_shape == ()
 
     def with_data(self, data: Float[Tensor, " C *s"]) -> CellField:
-        """Replace cell values and drop the evaluated boundary.
+        """Return a field with new cell values and the same patch conditions.
 
-            Patch conditions stay, as assigning the internal field in
-            OpenFOAM leaves each ``fvPatchField`` in place.  ``old_time`` and
-            ``prev_iter`` are kept.  ``calculated`` is cleared.
+        The copy keeps ``old_time`` and ``prev_iter``. It clears ``calculated``
+        and discards evaluated face values. Call ``correct_boundary`` when
+        you need face values for the new data.
 
         Parameters
         ----------
         data : torch.Tensor
-            Replacement cell values, with shape ``[C, *s]``.
+            Replacement values of shape ``[C, *s]`` in grid order.
 
         Returns
         -------
-            CellField
-                Copy with the new cell values and no evaluated boundary.
+        CellField
+            Field backed by ``data``. The original field is unchanged.
 
         Raises
         ------
-            ValueError
-                ``data`` does not have one row for every cell.
+        ValueError
+            The number of rows in ``data`` differs from the cell count.
+
+        Examples
+        --------
+        >>> from gridfoam.runner import Runner
+        >>> path = "examples/optimize/lid_velocity/case.yaml"
+        >>> u = Runner.from_config(path).prepare().fields["U"]
+        >>> shifted = u.with_data(u.data + 1.0)
+        >>> u.data[0].tolist(), shifted.data[0].tolist()
+        ([0.0, 0.0, 0.0], [1.0, 1.0, 1.0])
+        >>> shifted.boundary.values is None
+        True
         """
         boundary = (
             None
