@@ -150,19 +150,27 @@ def _evaluate(
             if not patch_side.num_faces:
                 continue
             key = (name, patch_side.kind, patch_side.side)
-            if substitute is not None:
-                evaluated[key] = substitute.evaluate(field, patch_side)
-            elif isinstance(condition, RelaxedBoundaryCondition):
-                evaluated[key], state = condition.evaluate_update(
-                    field, patch_side, inputs
-                )
-                if state is not None:
-                    history[key] = state
-            else:
-                evaluated[key] = condition.evaluate_with(
-                    field, patch_side, inputs
-                )
+            evaluated[key], state = _evaluate_side(
+                field, patch_side, inputs, condition, substitute
+            )
+            if state is not None:
+                history[key] = state
     return evaluated, history
+
+
+def _evaluate_side(
+    field: CellField,
+    patch: PatchFaces,
+    inputs: BoundaryInputs,
+    condition: CoupledBoundaryCondition,
+    substitute: LocalBoundaryCondition | None,
+) -> tuple[Evaluation, MixedHistory | None]:
+    """Substitutes supply local coefficients and start no history."""
+    if substitute is not None:
+        return substitute.evaluate(field, patch), None
+    if isinstance(condition, RelaxedBoundaryCondition):
+        return condition.evaluate_update(field, patch, inputs)
+    return condition.evaluate_with(field, patch, inputs), None
 
 
 def correct_coupled_boundary(

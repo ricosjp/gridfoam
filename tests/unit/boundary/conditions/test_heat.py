@@ -231,6 +231,14 @@ class TestNumerics:
         )
         torch.testing.assert_close(flux, torch.full_like(flux, 50.0))
 
+    def test_zero_mixed_relaxation_holds_the_initial_temperature(self) -> None:
+        condition = ExternalWallHeatFluxTemperatureBC(
+            mode=_COEFFICIENT, h=1.0, Ta=280.0, relaxation=0.0
+        )
+        fraction, ref_v, _ = _evaluate(condition, temperature=310.0)
+        torch.testing.assert_close(fraction, torch.ones_like(fraction))
+        torch.testing.assert_close(ref_v, torch.full_like(ref_v, 310.0))
+
     @pytest.mark.parametrize("h", [1.0, 25.0])
     def test_coefficient_mode_mixes_towards_ambient(self, h: float) -> None:
         condition = ExternalWallHeatFluxTemperatureBC(

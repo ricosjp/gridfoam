@@ -14,6 +14,7 @@ from gridfoam.boundary.conditions.helpers import (
     ref_for_face,
     unit_area_normal,
     validate_boundary_shape,
+    zero_gradient_coefficients,
 )
 from gridfoam.boundary.conditions.interfaces import (
     BoundaryInputs,
@@ -89,11 +90,7 @@ class InletOutletBC(CoupledBoundaryCondition):
         )
         validate_boundary_shape(value, field, patch, "inlet value")
         if patch.num_faces == 0:
-            return (
-                patch_fraction(field, patch, 0.0),
-                patch_zero(field, patch),
-                patch_zero(field, patch),
-            )
+            return zero_gradient_coefficients(field, patch)
         inflow = self.inflow(phi, patch)
         expand = inflow.reshape(-1, *([1] * len(field.component_shape)))
         return (
@@ -168,11 +165,7 @@ class PressureInletOutletVelocityBC(CoupledBoundaryCondition):
                 "pressureInletOutletVelocity requires a vector field"
             )
         if patch.num_faces == 0:
-            return (
-                patch_fraction(field, patch, 0.0),
-                patch_zero(field, patch),
-                patch_zero(field, patch),
-            )
+            return zero_gradient_coefficients(field, patch)
         normal = unit_area_normal(patch.Sf, patch.mag_Sf)
         internal = field.data[patch.adj_cells]
         phi_b = phi.on_patch(patch)
@@ -363,11 +356,7 @@ class FixedFluxPressureBC(CoupledBoundaryCondition):
         if not field.is_scalar:
             raise ValueError("fixedFluxPressure requires a scalar field")
         if patch.num_faces == 0:
-            return (
-                patch_fraction(field, patch, 0.0),
-                patch_zero(field, patch),
-                patch_zero(field, patch),
-            )
+            return zero_gradient_coefficients(field, patch)
         if velocity.component_shape != (3,):
             raise ValueError("fixedFluxPressure velocity must be a vector")
         predicted = phi_hby_a.on_patch(patch)

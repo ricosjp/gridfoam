@@ -172,6 +172,17 @@ def patch_zero(field: CellField, patch: PatchFaces) -> Float[Tensor, " Fp *s"]:
     )
 
 
+def zero_gradient_coefficients(
+    field: CellField, patch: PatchFaces
+) -> tuple[Tensor, Tensor, Tensor]:
+    """Return zero mixed coefficients with the field's component shape."""
+    return (
+        patch_fraction(field, patch, 0.0),
+        patch_zero(field, patch),
+        patch_zero(field, patch),
+    )
+
+
 def patch_value(
     field: CellField,
     patch: PatchFaces,

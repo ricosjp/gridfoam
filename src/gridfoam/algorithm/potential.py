@@ -172,32 +172,7 @@ class PotentialFlowSolver:
         )
         if not phi_field.name:
             phi_field = phi_field.with_name(VELOCITY_POTENTIAL)
-        tolerance = config.absolute_flux_tolerance
-        regions = PressureRegions.from_field(
-            phi_field, phi=phi, absolute_flux_tolerance=tolerance
-        )
-        adjusted, _closed = adjust_phi(phi, flow, regions)
-        if adjusted is not phi:
-            phi = adjusted
-            regions = PressureRegions.from_field(
-                phi_field, phi=phi, absolute_flux_tolerance=tolerance
-            )
-        # laplacian(Phi) = div(phi). The last pass does phi -= flux(Phi).
-        solved = solve_poisson(
-            phi_field,
-            scheme,
-            solver,
-            n_non_orthogonal=config.n_non_orthogonal_correctors,
-            rhs=gauss_div(flow.grid, phi),
-            reference=regions.reference(
-                config.phi_ref_cell,
-                config.phi_ref_value,
-                "Phi",
-            ),
-            source_flux=phi,
-            boundary_inputs=BoundaryInputs(phi=phi, velocity=flow),
-            phi=phi,
-        )
+        solved = _solve_potential(flow, phi, phi_field, scheme, solver, config)
         if solved.phi is None:
             raise RuntimeError("the potential equation did not return a flux")
         phi = solved.phi
@@ -377,6 +352,43 @@ def _by_fixed_value(
         else:
             conditions[name] = other
     return conditions
+
+
+def _solve_potential(
+    flow: CellField,
+    phi: FaceField,
+    phi_field: CellField,
+    scheme: IDiscretization,
+    solver: SolverConfig | ILinearSolver,
+    config: PotentialFlowConfig,
+) -> PoissonSolution:
+    """Balance the initial flux, then choose gauges for its new direction."""
+    tolerance = config.absolute_flux_tolerance
+    regions = PressureRegions.from_field(
+        phi_field, phi=phi, absolute_flux_tolerance=tolerance
+    )
+    adjusted, _closed = adjust_phi(phi, flow, regions)
+    if adjusted is not phi:
+        phi = adjusted
+        regions = PressureRegions.from_field(
+            phi_field, phi=phi, absolute_flux_tolerance=tolerance
+        )
+    # laplacian(Phi) = div(phi). The last pass does phi -= flux(Phi).
+    return solve_poisson(
+        phi_field,
+        scheme,
+        solver,
+        n_non_orthogonal=config.n_non_orthogonal_correctors,
+        rhs=gauss_div(flow.grid, phi),
+        reference=regions.reference(
+            config.phi_ref_cell,
+            config.phi_ref_value,
+            "Phi",
+        ),
+        source_flux=phi,
+        boundary_inputs=BoundaryInputs(phi=phi, velocity=flow),
+        phi=phi,
+    )
 
 
 def _euler_pressure(

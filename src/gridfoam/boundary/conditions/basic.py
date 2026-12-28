@@ -19,6 +19,7 @@ from gridfoam.boundary.conditions.helpers import (
     patch_zero,
     ref_for_face,
     validate_boundary_shape,
+    zero_gradient_coefficients,
 )
 from gridfoam.boundary.conditions.interfaces import (
     Evaluation,
@@ -104,11 +105,7 @@ class ZeroGradientBC(LocalBoundaryCondition):
 
     @override
     def evaluate(self, field: CellField, patch: PatchFaces) -> Evaluation:
-        return (
-            patch_fraction(field, patch, 0.0),
-            patch_zero(field, patch),
-            patch_zero(field, patch),
-        )
+        return zero_gradient_coefficients(field, patch)
 
 
 @final
@@ -129,11 +126,7 @@ class EmptyBC(LocalBoundaryCondition):
 
     @override
     def evaluate(self, field: CellField, patch: PatchFaces) -> Evaluation:
-        return (
-            patch_fraction(field, patch, 0.0),
-            patch_zero(field, patch),
-            patch_zero(field, patch),
-        )
+        return zero_gradient_coefficients(field, patch)
 
 
 @final
@@ -224,11 +217,7 @@ class SlipBC(LocalBoundaryCondition):
     @override
     def evaluate(self, field: CellField, patch: PatchFaces) -> Evaluation:
         if patch.num_faces == 0:
-            return (
-                patch_fraction(field, patch, 0.0),
-                patch_zero(field, patch),
-                patch_zero(field, patch),
-            )
+            return zero_gradient_coefficients(field, patch)
         normal = patch.wall_normal
         internal = field.data[patch.adj_cells]
         if field.is_scalar:

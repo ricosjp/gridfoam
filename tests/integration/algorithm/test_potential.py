@@ -173,13 +173,27 @@ class TestNumerics:
         assert result.performances[0].converged
         assert gauss_div(velocity.grid, result.phi).abs().max() < 1e-10
 
+    @pytest.mark.parametrize("reverse", [False, True])
     def test_explicit_mixed_potential_and_euler_pressure(
-        self, case: Simulation
+        self, case: Simulation, reverse: bool
     ) -> None:
         velocity = case.fields[VELOCITY]
+        inlet = Patch.X_MINUS
+        if reverse:
+            # Start with two outlets. Balancing flips the adjustable end
+            # to inflow, where it supplies the only potential reference.
+            assert velocity.boundary is not None
+            patches_u = dict(velocity.boundary.patches)
+            patches_u[Patch.X_MINUS] = DirichletBC(
+                velocity.data.new_tensor([-1.0, 0.0, 0.0])
+            )
+            velocity = correct_boundary(
+                velocity.with_boundary_conditions(patches_u)
+            )
+            inlet = Patch.X_PLUS
         pressure = case.fields[PRESSURE]
         patches = exact_patches(pressure, None)
-        patches[Patch.X_MINUS] = InletOutletBC(torch.tensor(3.0))
+        patches[inlet] = InletOutletBC(torch.tensor(3.0))
         potential = CellField.zeros(
             velocity.grid, dimVelocityPotential, boundary_conditions=patches
         )
@@ -192,10 +206,11 @@ class TestNumerics:
             potential=potential,
             write_pressure=True,
         )
-        # Internal flux starts at zero. A slope of -1 restores unit speed
-        # while the inlet flux is unchanged and fixes the first row at 3.
+        # Internal flux starts at zero. A unit slope restores unit speed
+        # while the inlet fixes the first row at 3.
         x = velocity.grid.cell_centers[:, 0]
-        torch.testing.assert_close(result.potential.data, 3.0 - (x - x.min()))
+        downstream = x.max() - x if reverse else x - x.min()
+        torch.testing.assert_close(result.potential.data, 3.0 - downstream)
         expected = torch.full_like(result.pressure.data, 3.0)
         torch.testing.assert_close(result.pressure.data, expected)
 
