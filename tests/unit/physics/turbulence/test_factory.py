@@ -4,7 +4,16 @@ from __future__ import annotations
 
 import pytest
 import torch
-from pydantic import TypeAdapter
+from tests.helpers.turbulence import (
+    GENERALIZED,
+    K_EPSILON,
+    REALIZABLE,
+    SIGMA,
+    SMAGORINSKY,
+    SPALART,
+    STOKES,
+    WALE,
+)
 
 from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
@@ -41,32 +50,7 @@ from gridfoam.physics.turbulence.ras.spalart_allmaras import (
 from gridfoam.physics.turbulence.ras.two_equation import TwoEquationTransport
 from gridfoam.physics.turbulence.registry import closure_of
 
-ADAPTER: TypeAdapter[TurbulenceConfig] = TypeAdapter(TurbulenceConfig)
-
-
-def _model(**data: object) -> TurbulenceConfig:
-    return ADAPTER.validate_python(data)
-
-
-LAMINAR = _model(simulationType="laminar")
-GENERALIZED = _model(
-    simulationType="laminar",
-    model="generalizedNewtonian",
-    viscosity={
-        "type": "CrossPowerLaw",
-        "nu0": 0.4,
-        "nuInf": 0.02,
-        "m": 3.0,
-        "n": 1.5,
-    },
-)
-K_EPSILON = _model(simulationType="RAS", model="kEpsilon")
-REALIZABLE = _model(simulationType="RAS", model="realizableKE")
-SPALART = _model(simulationType="RAS", model="SpalartAllmaras")
-SMAGORINSKY = _model(simulationType="LES", model="Smagorinsky")
-WALE = _model(simulationType="LES", model="WALE")
-SIGMA = _model(simulationType="LES", model="sigma")
-ALL = (LAMINAR, GENERALIZED, K_EPSILON, REALIZABLE, SPALART, SMAGORINSKY)
+ALL = (STOKES, GENERALIZED, K_EPSILON, REALIZABLE, SPALART, SMAGORINSKY)
 
 
 @pytest.fixture
@@ -80,7 +64,7 @@ class TestNumerics:
     @pytest.mark.parametrize(
         ("config", "model", "eddy"),
         [
-            (LAMINAR, AlgebraicTurbulence, ZeroEddyViscosity),
+            (STOKES, AlgebraicTurbulence, ZeroEddyViscosity),
             (GENERALIZED, AlgebraicTurbulence, ZeroEddyViscosity),
             (SMAGORINSKY, AlgebraicTurbulence, SmagorinskyEddyViscosity),
             (WALE, AlgebraicTurbulence, WaleEddyViscosity),

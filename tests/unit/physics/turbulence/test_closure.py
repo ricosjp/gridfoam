@@ -3,18 +3,9 @@
 from __future__ import annotations
 
 import pytest
-from pydantic import TypeAdapter
+from tests.helpers.turbulence import K_EPSILON, SPALART
 
-from gridfoam.meta.config.property import TurbulenceConfig
 from gridfoam.physics.turbulence.registry import closure_of
-
-ADAPTER: TypeAdapter[TurbulenceConfig] = TypeAdapter(TurbulenceConfig)
-K_EPSILON = ADAPTER.validate_python(
-    {"simulationType": "RAS", "model": "kEpsilon"}
-)
-SPALART = ADAPTER.validate_python(
-    {"simulationType": "RAS", "model": "SpalartAllmaras"}
-)
 
 
 class TestErrorHandling:

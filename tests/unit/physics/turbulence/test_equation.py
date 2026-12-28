@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING, override
 
 import pytest
 import torch
-from pydantic import TypeAdapter
 from tests.helpers.term_weights import assert_weights_partition, unit_weights
+from tests.helpers.turbulence import K_EPSILON, REALIZABLE, SPALART, SST
 
 from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.conditions.wall import (
@@ -75,17 +75,6 @@ from gridfoam.utils.dimensions import (
 if TYPE_CHECKING:
     from tests.helpers.shear_flow import ShearFlow
 
-ADAPTER: TypeAdapter[TurbulenceConfig] = TypeAdapter(TurbulenceConfig)
-STANDARD = ADAPTER.validate_python(
-    {"simulationType": "RAS", "model": "kEpsilon"}
-)
-REALIZABLE = ADAPTER.validate_python(
-    {"simulationType": "RAS", "model": "realizableKE"}
-)
-SPALART = ADAPTER.validate_python(
-    {"simulationType": "RAS", "model": "SpalartAllmaras"}
-)
-
 
 def _sources(
     flow: ShearFlow,
@@ -98,12 +87,12 @@ def _sources(
     inputs = EpsilonSourceInputs(
         torch.zeros(cells, 3, 3, dtype=torch.float64), 0 * ones, k, ones, ones
     )
-    assert isinstance(STANDARD, KEpsilonTurbulence)
+    assert isinstance(K_EPSILON, KEpsilonTurbulence)
     assert isinstance(REALIZABLE, RealizableKETurbulence)
     return {
         "k": (KSourceTerms(ones, 0 * ones, epsilon), K, DK_EFF),
         "standard": (
-            StandardEpsilonSources(STANDARD, inputs),
+            StandardEpsilonSources(K_EPSILON, inputs),
             EPSILON,
             DEPSILON_EFF,
         ),
@@ -177,11 +166,8 @@ WAVY_FIELDS: dict[
     NU_TILDA: (5e-3, dimViscosity, None),
 }
 RAS_EQUATIONS = [
-    pytest.param(config, equation, id=f"{model}-{equation}")
-    for model in ("kEpsilon", "realizableKE", "kOmegaSST", "SpalartAllmaras")
-    for config in [
-        ADAPTER.validate_python({"simulationType": "RAS", "model": model})
-    ]
+    pytest.param(config, equation, id=f"{config.model.value}-{equation}")
+    for config in (K_EPSILON, REALIZABLE, SST, SPALART)
     for equation in closure_of(config).info.terms
 ]
 

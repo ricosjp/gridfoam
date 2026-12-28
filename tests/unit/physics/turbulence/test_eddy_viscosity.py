@@ -13,6 +13,7 @@ import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import make_grid
+from tests.helpers.turbulence import K_EPSILON, SMAGORINSKY
 from torch import Tensor
 
 from gridfoam.core.fields import CellField
@@ -46,12 +47,8 @@ from gridfoam.utils.dimensions import (
 DTYPE = torch.float64
 NU = 1e-3
 LES_MODELS = ["Smagorinsky", "WALE", "sigma"]
-K_EPSILON = KEpsilonTurbulence.model_validate(
-    {"simulationType": "RAS", "model": "kEpsilon"}
-)
-SMAGORINSKY = SmagorinskyTurbulence.model_validate(
-    {"simulationType": "LES", "model": "Smagorinsky"}
-)
+assert isinstance(K_EPSILON, KEpsilonTurbulence)
+assert isinstance(SMAGORINSKY, SmagorinskyTurbulence)
 
 
 def _les(model: str, **coefficients: object) -> IEddyViscosity:
@@ -191,11 +188,15 @@ class TestNumerics:
         three = _nut(eddy, grid, gradient, _full(grid, 3.0))
         torch.testing.assert_close(three, 9.0 * one)
 
-    def test_wale_vanishes_in_pure_shear(self) -> None:
-        # The wall-adapting operator sd is zero for simple shear.
-        grid = make_grid()
-        nut = _nut(_les("WALE"), grid, _shear(grid, 3.0))
-        torch.testing.assert_close(nut, _full(grid, 0.0), atol=1e-12, rtol=0)
+    @pytest.mark.parametrize(
+        ("model", "atol"), [("WALE", 1e-12), ("sigma", 1e-6)]
+    )
+    def test_eddy_viscosity_vanishes_in_pure_shear(
+        self, grid: IGrid, model: str, atol: float
+    ) -> None:
+        """Simple shear has zero WALE operator and rank-deficient strain."""
+        nut = _nut(_les(model), grid, _shear(grid, 3.0))
+        torch.testing.assert_close(nut, _full(grid, 0.0), atol=atol, rtol=0)
 
     def test_wale_is_positive_for_a_three_dimensional_strain(self) -> None:
         grid = make_grid()
@@ -213,11 +214,6 @@ class TestNumerics:
         wider = _nut(eddy, grid, gradient, _full(grid, 0.2))
         torch.testing.assert_close(doubled, 2.0 * base, rtol=1e-6, atol=0)
         torch.testing.assert_close(wider, 4.0 * base, rtol=1e-6, atol=0)
-
-    def test_sigma_vanishes_for_two_dimensional_flow(self) -> None:
-        grid = make_grid()
-        nut = _nut(_les("sigma"), grid, _shear(grid, 3.0))
-        torch.testing.assert_close(nut, _full(grid, 0.0), atol=1e-6, rtol=0)
 
     def test_sigma_of_a_three_dimensional_strain(self) -> None:
         # Singular values (3, 2, 1): sigma3 (s1 - s2)(s2 - s3) / s1^2 = 1 / 9.

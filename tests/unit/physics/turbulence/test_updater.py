@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 import torch
-from pydantic import TypeAdapter
+from tests.helpers.turbulence import K_EPSILON, SMAGORINSKY, SPALART
 
 from gridfoam.boundary.conditions.wall import NutKWallFunctionBC
 from gridfoam.core.fields import CellField
@@ -40,13 +40,6 @@ if TYPE_CHECKING:
     from tests.helpers.shear_flow import ShearFlow
 
 DTYPE = torch.float64
-ADAPTER: TypeAdapter[TurbulenceConfig] = TypeAdapter(TurbulenceConfig)
-K_EPSILON = ADAPTER.validate_python(
-    {"simulationType": "RAS", "model": "kEpsilon"}
-)
-SMAGORINSKY = ADAPTER.validate_python(
-    {"simulationType": "LES", "model": "Smagorinsky"}
-)
 CMU = 0.09
 
 
@@ -220,13 +213,13 @@ class TestNumerics:
     @pytest.mark.parametrize(
         ("config", "fields"),
         [
-            ({"simulationType": "LES", "model": "Smagorinsky"}, {}),
+            (SMAGORINSKY, {}),
             (
-                {"simulationType": "RAS", "model": "kEpsilon"},
+                K_EPSILON,
                 {"k": 1.5, "epsilon": 0.8},
             ),
             (
-                {"simulationType": "RAS", "model": "SpalartAllmaras"},
+                SPALART,
                 {"nu_tilda": 1e-2, "distance": 0.1},
             ),
         ],
@@ -237,13 +230,11 @@ class TestNumerics:
         flow: ShearFlow,
         schemes: FvDiscretization,
         solution: SolverProvider,
-        config: dict[str, object],
+        config: TurbulenceConfig,
         fields: dict[str, float],
     ) -> None:
         """Each model class builds ``nuEff`` once and then reuses it."""
-        model = make_turbulence(
-            ADAPTER.validate_python(config), SolverContext(schemes, solution)
-        )
+        model = make_turbulence(config, SolverContext(schemes, solution))
         built = model.momentum_viscosity(
             flow.state(**fields), flow.velocity(2.0), flow.phi()
         )

@@ -7,10 +7,10 @@ from dataclasses import replace
 
 import pytest
 import torch
-from pydantic import TypeAdapter
 from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import make_grid
 from tests.helpers.shear_flow import ShearFlow
+from tests.helpers.turbulence import K_EPSILON, REALIZABLE
 from torch import Tensor
 
 from gridfoam.core.fields import CellField
@@ -22,7 +22,6 @@ from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.property import (
     KEpsilonTurbulence,
     RealizableKETurbulence,
-    TurbulenceConfig,
 )
 from gridfoam.meta.field_names import EPSILON, FieldName, K
 from gridfoam.physics.turbulence.factory import make_turbulence
@@ -46,13 +45,6 @@ from gridfoam.utils.dimensions import (
 )
 
 DTYPE = torch.float64
-ADAPTER: TypeAdapter[TurbulenceConfig] = TypeAdapter(TurbulenceConfig)
-STANDARD = ADAPTER.validate_python(
-    {"simulationType": "RAS", "model": "kEpsilon"}
-)
-REALIZABLE = ADAPTER.validate_python(
-    {"simulationType": "RAS", "model": "realizableKE"}
-)
 K0, EPS0, RATE, NU = 1.5, 0.8, 2.0, 1e-3
 
 
@@ -113,7 +105,7 @@ def _nut_inputs(
 def _standard(
     schemes: FvDiscretization, solution: SolverProvider
 ) -> ITurbulenceModel:
-    return make_turbulence(STANDARD, SolverContext(schemes, solution))
+    return make_turbulence(K_EPSILON, SolverContext(schemes, solution))
 
 
 def _realizable(
@@ -252,7 +244,7 @@ class TestNumerics:
         # Uniform fields and no flux: each equation is an Sp = source balance.
         #   epsilon_new = C1 G / C2 with G = nut S^2 and nut = Cmu k^2/eps
         #   k_new = G k / epsilon_new
-        model = STANDARD
+        model = K_EPSILON
         assert isinstance(model, KEpsilonTurbulence)
         nut = model.Cmu * K0**2 / EPS0
         generation = nut * RATE**2
@@ -316,7 +308,7 @@ class TestNumerics:
         # A stored nut replaces Cmu k^2 / eps in G = nut S^2, and the
         # epsilon source is C1 G epsilon / k with that same G
         # (OpenFOAM kEpsilon::correct).
-        assert isinstance(STANDARD, KEpsilonTurbulence)
+        assert isinstance(K_EPSILON, KEpsilonTurbulence)
         state = replace(
             flow.state(k=K0, epsilon=EPS0),
             nut=flow.scalar("nut", 0.5, dimViscosity),
@@ -325,7 +317,7 @@ class TestNumerics:
             flow.velocity(RATE), flow.phi(), state
         )
         generation = 0.5 * RATE**2
-        eps_new = STANDARD.C1 * generation / STANDARD.C2
+        eps_new = K_EPSILON.C1 * generation / K_EPSILON.C2
         k_new = generation * K0 / eps_new
         torch.testing.assert_close(
             out.transported[EPSILON].data, _uniform(flow.grid, eps_new)
@@ -356,11 +348,11 @@ class TestNumerics:
         # Euler: (eps_new - eps_old)/dt + c eps_new = s, so
         #   eps_new = (eps_old/dt + s) / (1/dt + c), with s = C1 G / ...
         dt = 0.05
-        assert isinstance(STANDARD, KEpsilonTurbulence)
-        nut = STANDARD.Cmu * K0**2 / EPS0
+        assert isinstance(K_EPSILON, KEpsilonTurbulence)
+        nut = K_EPSILON.Cmu * K0**2 / EPS0
         generation = nut * RATE**2
-        source = STANDARD.C1 * generation * EPS0 / K0
-        sink = STANDARD.C2 * EPS0 / K0
+        source = K_EPSILON.C1 * generation * EPS0 / K0
+        sink = K_EPSILON.C2 * EPS0 / K0
         eps_new = (EPS0 / dt + source) / (1.0 / dt + sink)
         k_new = (K0 / dt + generation) / (1.0 / dt + eps_new / K0)
         state = store_old_time(flow.state(k=K0, epsilon=EPS0), dt, schemes)

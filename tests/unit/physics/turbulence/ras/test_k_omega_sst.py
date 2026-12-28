@@ -7,13 +7,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 import torch
-from pydantic import TypeAdapter
+from tests.helpers.turbulence import SST
 from torch import Tensor
 
 from gridfoam.equation.context import SolverContext
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
-from gridfoam.meta.config.property import KOmegaSSTTurbulence, TurbulenceConfig
+from gridfoam.meta.config.property import KOmegaSSTTurbulence
 from gridfoam.meta.field_names import OMEGA, K
 from gridfoam.physics.turbulence.factory import make_turbulence
 from gridfoam.physics.turbulence.interfaces import ITurbulenceModel
@@ -28,8 +28,6 @@ if TYPE_CHECKING:
     from tests.helpers.shear_flow import ShearFlow
 
 DTYPE = torch.float64
-ADAPTER: TypeAdapter[TurbulenceConfig] = TypeAdapter(TurbulenceConfig)
-SST = ADAPTER.validate_python({"simulationType": "RAS", "model": "kOmegaSST"})
 assert isinstance(SST, KOmegaSSTTurbulence)
 # OMEGA0 keeps GbyNu0 = RATE^2 below the limiter c1 betaStar omega^2.
 K0, OMEGA0, RATE, NU = 1.5, 5.0, 2.0, 1e-3

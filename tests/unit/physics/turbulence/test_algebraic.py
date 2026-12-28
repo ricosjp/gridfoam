@@ -6,10 +6,10 @@ import math
 
 import pytest
 import torch
-from pydantic import TypeAdapter
 from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import make_grid
 from tests.helpers.shear_flow import ShearFlow
+from tests.helpers.turbulence import SMAGORINSKY, STOKES
 from torch import Tensor
 
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
@@ -18,16 +18,11 @@ from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config.property import (
     SmagorinskyTurbulence,
-    TurbulenceConfig,
 )
 from gridfoam.physics.turbulence.factory import make_turbulence
 
 DTYPE = torch.float64
-ADAPTER: TypeAdapter[TurbulenceConfig] = TypeAdapter(TurbulenceConfig)
-LAMINAR = ADAPTER.validate_python({"simulationType": "laminar"})
-SMAGORINSKY = SmagorinskyTurbulence.model_validate(
-    {"simulationType": "LES", "model": "Smagorinsky"}
-)
+assert isinstance(SMAGORINSKY, SmagorinskyTurbulence)
 
 
 def _smagorinsky_nut(volumes: Tensor, rate: float) -> Tensor:
@@ -43,7 +38,7 @@ class TestNumerics:
         schemes: FvDiscretization,
         solution: SolverProvider,
     ) -> None:
-        model = make_turbulence(LAMINAR, SolverContext(schemes, solution))
+        model = make_turbulence(STOKES, SolverContext(schemes, solution))
         state = model.correct(flow.velocity(), flow.phi(), flow.state())
         assert state.nut is not None
         assert state.nu_eff is not None
