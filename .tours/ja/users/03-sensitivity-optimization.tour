@@ -1,43 +1,61 @@
 {
   "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
-  "title": "03 JA: 感度解析と最適化を使う",
-  "description": "勾配で境界値や物性を目標に合わせる。線形ソルバの随伴を実装する作業は、開発者向けの「08 JA: 微分と随伴を実装する」です。",
+  "title": "03 JA: 流れを微分してパラメータを最適化する",
+  "description": "上壁の速度が流れに与える影響を勾配で調べます。次に、観測した流速から上壁の速度を推定します。",
   "steps": [
     {
-      "title": "勾配の 2 つの使い方",
-      "description": "`examples/optimize/` は合成した観測からパラメータを 1 つ戻します。`examples/sensitivity/` は、組み立てた項の重みについて自動微分と中心差分を比較します。\n\nどちらも VTK も CSV も書きません。各 YAML の `simulator.device` を確認してください。",
-      "file": "docs/source/examples/index.rst",
-      "pattern": "synthetic"
+      "title": "何を変えて、何を測るか",
+      "description": "ここからはCPUで動く8 × 8セルのキャビティを使います。上壁を速く動かすと、速度の二乗平均はどれだけ変わるでしょうか。`prepare_flow_problem` で同じ格子に異なる入力を与える準備をします。",
+      "file": "examples/optimize/lid_velocity/case.yaml",
+      "pattern": "^        movingWall:"
     },
     {
-      "title": "境界値をパラメータにする",
-      "description": "蓋速度は `nn.Parameter` です。蓋付近の平均 `Ux` が目標に合うまで更新します。境界値はテンソルのままなので、勾配は移動壁まで届きます。\n\n```sh\nuv run python examples/optimize/lid_velocity/run.py\n```\n\n`examples/optimize/` の同じ形で、入口速度、壁温、粘性、入口圧力、Prandtl 数を戻せます。",
-      "file": "examples/optimize/lid_velocity/run.py",
-      "pattern": "dirichlet"
-    },
-    {
-      "title": "外側反復は展開する",
-      "description": "共有ヘルパは SIMPLE を指定した回数だけ実行します。各線形求解は陰的随伴を使い、外側反復は計算グラフに残ります。メモリは反復数に応じて増えます。\n\n差し替えられる入力は次です。\n\n- `dirichlet` — `fixedValue` の値。テンソルの勾配を保持する\n- `nu` — ケースの動粘性係数をスケールする\n- `pr` — 層流の温度拡散を `Pr_case / pr` でスケールする\n- `operators` — 組み立て済みの項をスケールする\n\n輸送乱流、放射、ユーザ定義の追加方程式は、このヘルパの対象外です。",
-      "file": "examples/_differentiable.py",
-      "pattern": "implicit derivative"
-    },
-    {
-      "title": "項の重みに対する感度",
-      "description": "関心量は、圧力駆動チャネルの出口付近の平均流速です。次の運動量項を単位重みのまわりで動かし、`dJ/dw` を中心差分と比較します。\n\n- `laplacian(nuEff,U)` — 粘性拡散\n- `div(phi,U)` — 対流\n- `div((nuEff*dev2(T(grad(U)))))` — 明示的な応力発散\n\n温度の例は `examples/sensitivity/temperature/run.py` です。",
-      "file": "examples/sensitivity/outlet_velocity/run.py",
-      "pattern": "\"laplacian\\(nuEff,U\\)\""
-    },
-    {
-      "title": "収束した固定点だけを微分する",
-      "description": "収束した定常状態は、すべての反復をグラフに残さずに微分できます。順方向は軌跡を記録しません。逆方向は、収束状態における 1 反復のベクトル・ヤコビアン積を繰り返します。\n\n展開よりメモリが小さく、定常問題向けです。このスクリプトは粘性と蓋速度を同時にパラメータにします。\n\n```sh\nuv run python examples/optimize/simple_fixed_point.py\n```",
-      "file": "examples/optimize/simple_fixed_point.py",
-      "pattern": "def build_problem"
-    },
-    {
-      "title": "ライブラリとしての入口",
-      "description": "`prepare_flow_problem` は格子とスキームを一度組みます。`solve` のたびに場とアルゴリズムを作り直します。スナップショットは書きません。\n\n既定の `mode=\"unrolled\"` では、`steps` で指定した回数だけ更新するか、`convergence` で SIMPLE の収束条件を指定します。実行した更新を微分するため、初期速度と初期圧力にも勾配が戻ります。停止判定は微分しません。YAML の `endTime` と `residualControl` は、このループを止めません。\n\n初期速度の形状は `(セル数, 3)` です。格子の dtype への変換は勾配を保持します。対応範囲は固定格子、層流 Stokes、Newton 流体、場は `U` と `p` です。熱と移動格子は `examples/_differentiable.py` を使います。\n\n`solve(mode=\"adjoint\", parameters=params)` は SIMPLE を収束させて定常解を固定点随伴法で微分します。順計算の収束条件は `convergence`、随伴計算の収束条件は `backward` で指定します。`steps` は使えません。初期速度と初期圧力は初期推定値として使い、勾配は戻りません。\n\nどちらのモードでも `parameters=FlowParameters(nu=..., dirichlet=...)` で動粘性係数と `fixedValue` の境界値を指定できます。`dirichlet_from_cells(\"U\", values)` は境界面に隣接するセルの値から面ごとの境界値を作ります。それ以外のセルは NaN で構いません。",
+      "title": "格子を一度だけ準備する",
+      "description": "`prepare_flow_problem` が返す `FlowProblem` は格子と計算設定を保持します。`solve` は毎回新しい場から始め、`FlowResult` をメモリ上に返します。対象は固定格子で `U` と `p` を解く非圧縮の層流です。粘性モデルはNewton流体を使います。",
       "file": "src/gridfoam/runner/flow_problem.py",
-      "pattern": "def solve[(]"
+      "pattern": "^def prepare_flow_problem\\("
+    },
+    {
+      "title": "上壁の速度を微分する入力にする",
+      "description": "このPython例をインポート行から追います。`fixed_value_patches(\"U\")` で得られる `domain:yPlus` がパッチ名、`movingWall` はYAMLの設定名です。`FlowParameters.dirichlet` にはパッチ名と `requires_grad=True` の壁速度を渡します。",
+      "file": "docs/source/user_guide/differentiation.rst",
+      "pattern": "\\(lid,\\) = problem\\.fixed_value_patches"
+    },
+    {
+      "title": "10回更新した後の流れを計算する",
+      "description": "`steps=10` でSIMPLEを10回実行します。`flow.velocity.data` は64セル × 3成分です。各行の成分を二乗して足すと速さの二乗になり、最後の `mean()` で全セルの平均が求まります。",
+      "file": "docs/source/user_guide/differentiation.rst",
+      "pattern": "flow = problem\\.solve\\(steps=10"
+    },
+    {
+      "title": "壁速度に対する勾配を読む",
+      "description": "リポジトリのルートでコードブロック全体を実行します。`backward()` 後の `wall.grad[0]` は約 `0.0927` です。正の値なので、この設定から上壁の x 方向の速度を少し上げると、速度の二乗平均も増えます。",
+      "file": "docs/source/user_guide/differentiation.rst",
+      "pattern": "mean_squared_speed\\.backward\\("
+    },
+    {
+      "title": "更新途中と定常解のどちらを微分するか",
+      "description": "`mode=\"unrolled\"` は実行した更新を微分します。初期場とパラメータに勾配が戻ります。SIMPLEでは `steps` か `convergence` の一方を指定します。\n\n`mode=\"adjoint\"` は収束したSIMPLEの定常解を微分します。`steps` は省きます。初期場は初期推定値で、勾配はパラメータにだけ戻ります。",
+      "file": "src/gridfoam/runner/flow_problem.py",
+      "pattern": "^    def solve\\("
+    },
+    {
+      "title": "定常解の収束を確認する",
+      "description": "この例では動粘性係数 `nu` を変えます。順計算の後は `flow.convergence`、逆伝播の後は `flow.adjoint.backward` を確認します。停止条件はそれぞれ `convergence` と `backward` で指定します。YAMLの `endTime` と `residualControl` はこの計算の停止条件には使いません。",
+      "file": "docs/source/user_guide/usage.rst",
+      "pattern": "flow = problem\\.solve\\(mode=\"adjoint\""
+    },
+    {
+      "title": "観測値から上壁の速度を推定する",
+      "description": "今度は上壁近くの平均流速 `Ux` を観測値と比較します。初期値0.25から、予測と観測の差の二乗が小さくなるように上壁の速度を更新します。`recovered U_lid` が真値1.0の±0.5%以内に入れば成功です。\n\n```sh\nuv run python -m examples.optimize.lid_velocity.run\n```",
+      "file": "examples/optimize/lid_velocity/run.py",
+      "pattern": "    def loss_fn\\("
+    },
+    {
+      "title": "中心差分で勾配を確かめる",
+      "description": "この流路の例は `examples/_differentiable.py` で方程式の各項に重みを付けます。拡散項の `autograd` と中心差分 `FD` を比べると、どちらも約 −0.0935 です。このヘルパは固定格子を再利用し、熱輸送の例にも使われます。随伴法の実装はツアー08で扱います。\n\n```sh\nuv run python -m examples.sensitivity.outlet_velocity.run\n```",
+      "file": "examples/sensitivity/outlet_velocity/run.py",
+      "pattern": "finite = central_fd"
     }
   ]
 }

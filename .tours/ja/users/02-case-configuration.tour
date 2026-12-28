@@ -1,61 +1,67 @@
 {
   "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
-  "title": "02 JA: ケース設定を読む",
-  "description": "YAML の各ブロックを、どの設定モデルが検証するかを見る。ケースをコピーして境界やスキームを変える人向け。",
+  "title": "02 JA: ケース設定を変更する",
+  "description": "キャビティの保存間隔を変えて結果を比較します。格子の解像度、壁の速度、物理モデルを変更する場所も確認します。",
   "steps": [
     {
-      "title": "キーを受け付ける実体",
-      "description": "設定ガイドは、動くケースから 1 か所ずつ変える前提です。ドキュメントに無いキーを受け付けるかは、`meta/config` の Pydantic モデルが決めます。\n\n先頭の `version` は、現在のローダではスキーマ選択に使いません。パスは作業ディレクトリ相対です。",
-      "file": "docs/source/user_guide/configuration.rst",
-      "pattern": "A case is a YAML file"
+      "title": "比較用のケースを作る",
+      "description": "このファイルをリポジトリのルートに新しい `my-case.yaml` としてコピーし、`output_dir: outputs/cavity-10` と実行環境に合う `device` を指定します。ツアーでは元ファイルの該当行を示します。編集はコピー側で行ってください。",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "^      output_dir:"
     },
     {
-      "title": "トップレベルは 2 ブロック",
-      "description": "`GridfoamConfig` がファイル全体です。必須キーは `simulator` と `fluxel` です。`load_config` が YAML をこの型にします。",
-      "file": "src/gridfoam/meta/config/case.py",
-      "pattern": "class GridfoamConfig"
+      "title": "10ステップごとに保存する",
+      "description": "コピーの `writeInterval` を20から10に変えます。`writeControl: timeStep` では計算は同じ100ステップのまま、保存回数が変わります。実行後、コピーの出力先にある `cavity_cells.pvd` に10時点の結果があることを確認してください。\n\n```sh\nuv run python -m gridfoam.runner my-case.yaml\n```",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "^    writeInterval:"
     },
     {
-      "title": "格子と埋め込み境界",
-      "description": "解像度、細分化、運動、周期は、すべての埋め込み境界法で共通です。`ibm_type` が実装を選びます。\n\n- `axis_projected` は追加キーなし\n- `ghost_cell` は流体内の `fluid_seed_point` が必要\n\nキャビティの `root_resolution: [20, 20, 1]` は、この `root_resolution` です。",
-      "file": "src/gridfoam/meta/config/mesh.py",
-      "pattern": "class FluxelConfigBase"
+      "title": "計算時間を延ばす",
+      "description": "PISOとPIMPLEでは `deltaT` が時間刻み、`endTime` が終了時刻です。`deltaT: 0.005` のまま `endTime` を0.5から1.0にすると、ステップ数は200になります。以降の変更は新しいコピーで一つずつ試せます。",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "^    deltaT:"
     },
     {
-      "title": "時間と出力の意味",
-      "description": "`deltaT` と `endTime` の意味はアルゴリズムで変わります。PISO と PIMPLE は物理時間です。SIMPLE は `deltaT: 1` と整数の `endTime` を反復回数にします。\n\n`adjustTimeStep: true` と `maxCo` を組にすると、過渡計算の刻みがクーラン数から決まります。`export_field_names` の既定は `U` と `p` です。",
-      "file": "src/gridfoam/meta/config/control.py",
-      "pattern": "class ControlConfig"
+      "title": "平面内の格子を細かくする",
+      "description": "`fluxel.root_resolution` を `[40, 40, 1]` にすると、追加の細分化がないこのケースでは400セルから1,600セルに増えます。二次元計算のため、厚み方向は1セル、前後の面は `empty` のままにします。",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "^  root_resolution:"
     },
     {
-      "title": "スキーム表",
-      "description": "辞書名は `divSchemes` のような OpenFOAM のエイリアスです。各行はまず文字列として受け、`scheme_lines.py` が解釈します。`none` はその項を無効にします。別の既定スキームへは置き換わりません。",
-      "file": "src/gridfoam/meta/config/fvschemes.py",
-      "pattern": "class FvSchemesConfig"
+      "title": "実行できる格子を選ぶ",
+      "description": "`Runner` では `axis_projected` を使います。このケースは `mesh_path` がなく、内部に物体を置いていません。`ghost_cell` は設定を読み込めても、`Runner.prepare()` で `NotImplementedError` になります。",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "^  ibm_type:"
     },
     {
-      "title": "アルゴリズムは 1 つだけ",
-      "description": "`solvers` は場ごとの線形ソルバです。`SIMPLE`、`PISO`、`PIMPLE` は同時に 1 つまでです。3 つとも空なら、ループは呼び出し側が持ちます。緩和係数は隣の `relaxationFactors` です。",
-      "file": "src/gridfoam/meta/config/fvsolution.py",
-      "pattern": "def _at_most_one_algorithm"
+      "title": "上壁の速度を半分にする",
+      "description": "`simulator.conditions.U.boundary.movingWall` の `value` を `[0.5, 0.0, 0.0]` にすると、上壁 `domain:yPlus` の x 方向の速度が半分になります。上の `internal` はセル内の初期速度です。",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "^        movingWall:"
     },
     {
-      "title": "場・次元・境界",
-      "description": "各場は内部値、境界、次元を持ちます。次元は `[0 1 -1 0 0 0 0]` のような 7 つの指数です。\n\nスカラーは数、ベクトルは長さ 3 のリストで書きます。1 要素のリストはベクトルになりません。`type` が境界条件クラスを選び、`patches` がその条件を受ける面です。",
-      "file": "src/gridfoam/meta/config/condition.py",
-      "pattern": "class ConditionConfig"
+      "title": "対流項の離散化を変える",
+      "description": "`div(phi,U)` を `Gauss upwind` に変更できます。個別の指定が `default` より優先されます。この行を削除すると `default: none` が選ばれ、最初のステップで対流項を計算するときにエラーになります。",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "^      div\\(phi,U\\):"
     },
     {
-      "title": "物性・乱流・熱",
-      "description": "輸送、乱流、任意の Boussinesq、放射が 1 つのオブジェクトに入ります。非圧縮流れでは `properties` が必須です。熱を有効にするには `boussinesq` と `T` という場の両方が必要です。`beta: 0` は浮力だけを切ります。",
-      "file": "src/gridfoam/meta/config/property.py",
-      "pattern": "class PropertiesConfig"
+      "title": "定常計算に切り替える",
+      "description": "定常計算にはこの雛形を使います。キャビティと `ddtSchemes`、`relaxationFactors`、`deltaT: 1` を見比べてください。`endTime` は反復回数の上限です。`incompressibleFlow` ではSIMPLE、PISO、PIMPLEから一つを指定し、`equations` ではどれも指定しません。",
+      "file": "assets/laminar/simple.yaml",
+      "pattern": "^    SIMPLE:"
     },
     {
-      "title": "どのファイルをコピーするか",
-      "description": "目的に合う出発点を選びます。\n\n- `assets/laminar/` — 定常 SIMPLE、または過渡の PISO / PIMPLE\n- `assets/heat/` — 熱伝導、加熱キャビティ、熱伝達壁\n- `assets/ras/` — k-epsilon と Spalart–Allmaras\n- `examples/` — 形状付きの一式。一部は OpenFOAM の比較用がある\n- `verifications/` — 解析解・製造解・収束次数など、厳密な答えとの比較\n- `validations/` — 実験・経験式・文献ベンチマークとの比較",
+      "title": "温度と浮力を扱う",
+      "description": "この加熱キャビティでは温度場 `T` と `properties.boussinesq` を組み合わせます。`T` と `U` の境界条件を見比べてください。`beta: 0` にすると、温度の計算を続けながら浮力の効果を切れます。",
+      "file": "assets/heat/simple_boussinesq.yaml",
+      "pattern": "^    boussinesq:"
+    },
+    {
+      "title": "目的に合う雛形を選ぶ",
+      "description": "層流の定常・非定常計算は `laminar/`、熱輸送は `heat/`、k–ε、k–ω SST、Spalart–Allmarasは `ras/` にあります。設定を目的別に探すには `docs/source/user_guide/configuration.rst` を参照してください。次のツアー03では小さなCPUケースで上壁の速度に対する感度を求めます。",
       "directory": "assets"
     }
   ],
-  "nextTour": "03 JA: 感度解析と最適化を使う"
+  "nextTour": "03 JA: 流れを微分してパラメータを最適化する"
 }

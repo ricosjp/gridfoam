@@ -1,61 +1,67 @@
 {
   "$schema": "https://raw.githubusercontent.com/microsoft/codetour/main/schema.json",
-  "title": "02 EN: Read a case file",
-  "description": "See which configuration model validates each YAML block. For people copying a case and changing boundaries or schemes.",
+  "title": "02 EN: Change the case settings",
+  "description": "Save more samples of the same cavity run, then locate the settings for resolution, wall speed and physics.",
   "steps": [
     {
-      "title": "What accepts a key",
-      "description": "The configuration guide assumes you start from a working case and change one part at a time. Whether an undocumented key is accepted is decided by the Pydantic models in `meta/config`.\n\nThe top-level `version` entry is not used by the current loader to select a schema. Paths are relative to the working directory.",
-      "file": "docs/source/user_guide/configuration.rst",
-      "pattern": "A case is a YAML file"
+      "title": "Make a copy for the comparison",
+      "description": "Copy this file to a new `my-case.yaml` at the repository root. In the copy, set `output_dir: outputs/cavity-10` and choose the right `device`. The tour keeps pointing to the original lines for reference. Edit only the copy.",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "^      output_dir:"
     },
     {
-      "title": "Two blocks at the top",
-      "description": "`GridfoamConfig` is the whole file. The required keys are `simulator` and `fluxel`. `load_config` parses YAML into this type.",
-      "file": "src/gridfoam/meta/config/case.py",
-      "pattern": "class GridfoamConfig"
+      "title": "Save every ten steps",
+      "description": "In the copy, change `writeInterval` from 20 to 10. With `writeControl: timeStep` this changes the output schedule while keeping the same 100 PISO steps. Run the copy and check that `cavity_cells.pvd` now lists ten samples.\n\n```sh\nuv run python -m gridfoam.runner my-case.yaml\n```",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "^    writeInterval:"
     },
     {
-      "title": "Mesh and immersed boundary",
-      "description": "Resolution, refinement, motion, and periodicity are shared by every immersed-boundary method. `ibm_type` selects the implementation.\n\n- `axis_projected` adds no further keys\n- `ghost_cell` requires `fluid_seed_point` inside the fluid\n\nThe cavity's `root_resolution: [20, 20, 1]` is this `root_resolution` field.",
-      "file": "src/gridfoam/meta/config/mesh.py",
-      "pattern": "class FluxelConfigBase"
+      "title": "Change the simulated time",
+      "description": "For PISO and PIMPLE, `deltaT` is a time step and `endTime` is a time. At fixed `deltaT: 0.005`, increasing `endTime` from 0.5 to 1.0 doubles the step count. Try each remaining change separately in a fresh copy.",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "^    deltaT:"
     },
     {
-      "title": "What time and output mean",
-      "description": "The meaning of `deltaT` and `endTime` depends on the algorithm. PISO and PIMPLE use physical time. SIMPLE uses `deltaT: 1` and an integer `endTime` as an iteration count.\n\n`adjustTimeStep: true` together with `maxCo` changes the step from the Courant number in a transient run. `export_field_names` defaults to `U` and `p`.",
-      "file": "src/gridfoam/meta/config/control.py",
-      "pattern": "class ControlConfig"
+      "title": "Refine the two active directions",
+      "description": "Try `[40, 40, 1]` in `fluxel.root_resolution`. This case has no additional refinement, so the cell count grows from 400 to 1,600. Keep one cell through the thickness and the two `empty` patches for a 2D flow.",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "^  root_resolution:"
     },
     {
-      "title": "Scheme tables",
-      "description": "Dictionary names are OpenFOAM aliases such as `divSchemes`. Each line is accepted as text first; `scheme_lines.py` interprets it. `none` disables that term. Lookup does not substitute another default scheme.",
-      "file": "src/gridfoam/meta/config/fvschemes.py",
-      "pattern": "class FvSchemesConfig"
+      "title": "Choose a mesh the runner supports",
+      "description": "Keep `axis_projected` for `Runner`. Without a `mesh_path` this cavity has no immersed object. The configuration model can parse `ghost_cell` with a fluid seed point, but `Runner.prepare()` raises `NotImplementedError` for it.",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "^  ibm_type:"
     },
     {
-      "title": "One algorithm only",
-      "description": "`solvers` is the linear solver for each field. At most one of `SIMPLE`, `PISO`, and `PIMPLE` may be set. Leaving all three empty means the caller owns the loop. Relaxation factors sit beside them in `relaxationFactors`.",
-      "file": "src/gridfoam/meta/config/fvsolution.py",
-      "pattern": "def _at_most_one_algorithm"
+      "title": "Halve the lid speed",
+      "description": "Under `simulator.conditions.U.boundary.movingWall` set `value: [0.5, 0.0, 0.0]`. This sets the x velocity of the `domain:yPlus` patch. The `internal` value above it sets the initial velocity in the cells.",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "^        movingWall:"
     },
     {
-      "title": "Fields, dimensions, and boundaries",
-      "description": "Each field has an internal value, boundaries, and a dimension. A dimension is seven exponents, such as `[0 1 -1 0 0 0 0]`.\n\nWrite a scalar as a number and a vector as a list of length 3. A one-element list is not a vector. `type` selects the boundary-condition class, and `patches` lists the faces that receive it.",
-      "file": "src/gridfoam/meta/config/condition.py",
-      "pattern": "class ConditionConfig"
+      "title": "Change the convection scheme",
+      "description": "Try `Gauss upwind` for `div(phi,U)`. The explicit entry takes precedence over `default`. Deleting it here selects `default: none`, so the first step raises a missing-scheme error when it needs this term.",
+      "file": "examples/cavity/gridfoam/case.yaml",
+      "pattern": "^      div\\(phi,U\\):"
     },
     {
-      "title": "Properties, turbulence, and heat",
-      "description": "Transport, turbulence, optional Boussinesq, and radiation live in one object. Incompressible flow requires `properties`. Enabling heat requires both `boussinesq` and a field named `T`. `beta: 0` disables buoyancy alone.",
-      "file": "src/gridfoam/meta/config/property.py",
-      "pattern": "class PropertiesConfig"
+      "title": "Start a steady case with SIMPLE",
+      "description": "For steady flow start from this template. Compare `ddtSchemes`, `relaxationFactors` and `deltaT: 1` with the cavity. `endTime` limits the iteration count. `incompressibleFlow` requires exactly one of SIMPLE, PISO or PIMPLE. The `equations` application omits all three.",
+      "file": "assets/laminar/simple.yaml",
+      "pattern": "^    SIMPLE:"
     },
     {
-      "title": "Which file to copy",
-      "description": "Pick the starting point for the simulation you want:\n\n- `assets/laminar/` — steady SIMPLE, or transient PISO / PIMPLE\n- `assets/heat/` — conduction, a heated cavity, and a heat-transfer wall\n- `assets/ras/` — k-epsilon and Spalart–Allmaras\n- `examples/` — complete geometries, some with an OpenFOAM companion\n- `verifications/` — checks against exact answers: analytical solutions, manufactured solutions, and orders of accuracy\n- `validations/` — comparisons with experiments, correlations, and published benchmarks",
+      "title": "Add temperature and buoyancy",
+      "description": "This heated cavity couples the temperature field `T` to the flow through `properties.boussinesq`. Compare the boundary values of `T` with those of `U`. Setting `beta: 0` removes buoyancy while retaining the temperature equation.",
+      "file": "assets/heat/simple_boussinesq.yaml",
+      "pattern": "^    boussinesq:"
+    },
+    {
+      "title": "Choose a starting case",
+      "description": "Look in `laminar/` for steady or transient flow, `heat/` for thermal cases and `ras/` for k–ε, k–ω SST or Spalart–Allmaras. See `docs/source/user_guide/configuration.rst` for the settings by task. Tour 03 uses a small CPU cavity to measure sensitivity to the lid speed.",
       "directory": "assets"
     }
   ],
-  "nextTour": "03 EN: Use sensitivity and optimization"
+  "nextTour": "03 EN: Differentiate flow and fit a parameter"
 }
