@@ -1,4 +1,4 @@
-"""Parse OpenFOAM simpleFoam logs into gridfoam-compatible diagnostic CSVs."""
+"""Convert OpenFOAM logs to gridfoam residuals and force samples."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ import csv
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .results import Sample
 
 ROOT = Path(__file__).resolve().parent
 OUTPUTS_ROOT = ROOT / "outputs"
@@ -52,6 +54,8 @@ class _SolveRecord:
 class _TimeStep:
     time: float
     solves: dict[str, list[_SolveRecord]] = field(default_factory=dict)
+    drag: tuple[float, float, float] | None = None
+    lift: float | None = None
     local: float | None = None
     global_: float | None = None
     cumulative: float | None = None
@@ -77,8 +81,32 @@ def _aggregate_solves(records: list[_SolveRecord]) -> _SolveRecord:
     )
 
 
+# OpenFOAM writes either a labelled pressure/viscous pair or a table
+# with total, pressure, viscous and internal columns. Ignore Cd(f)/Cd(r).
+_FORCE = re.compile(
+    r"^(Cd|Cl)\s*:\s*(\S+)\s+(?:\(pressure:\s*)?(\S+)\s+(?:viscous:\s*)?([^\s)]+)"
+)
+
+
+def read_samples(log: Path) -> list[Sample]:
+    """Take the first pressure solve and largest initial velocity component."""
+    rows = []
+    for step in parse_simplefoam_log(log):
+        if step.drag is None or step.lift is None:
+            raise ValueError(
+                f"Missing force components at {step.time} in {log}"
+            )
+        u = max(step.solves[name][0].initial for name in SOLVER_FIELDS[:3])
+        rows.append(
+            Sample(
+                step.time, *step.drag, step.lift, u, step.solves["p"][0].initial
+            )
+        )
+    return rows
+
+
 def parse_simplefoam_log(path: Path) -> list[_TimeStep]:
-    """Parse residual and continuity lines from ``log.simpleFoam``."""
+    """Read SIMPLE iterations or PIMPLE steps from an OpenFOAM log."""
     steps: list[_TimeStep] = []
     current: _TimeStep | None = None
 
@@ -96,6 +124,18 @@ def parse_simplefoam_log(path: Path) -> list[_TimeStep]:
                 continue
 
             if current is None:
+                continue
+
+            if match := _FORCE.match(line):
+                name, total, pressure, viscous = match.groups()
+                if name == "Cd":
+                    current.drag = (
+                        float(total),
+                        float(pressure),
+                        float(viscous),
+                    )
+                else:
+                    current.lift = float(total)
                 continue
 
             solve_match = SOLVE_PATTERN.match(line)
@@ -124,10 +164,15 @@ def parse_simplefoam_log(path: Path) -> list[_TimeStep]:
     return [step for step in steps if step.solves or step.local is not None]
 
 
+def _solver_log(run_dir: Path) -> Path:
+    pimple = run_dir / "log.pimpleFoam"
+    return pimple if pimple.exists() else run_dir / "log.simpleFoam"
+
+
 def write_diagnostic_csvs(
     run_dir: Path,
     *,
-    log_name: str = "log.simpleFoam",
+    log_name: str | None = None,
     overwrite: bool = False,
 ) -> tuple[Path | None, Path | None]:
     """
@@ -136,7 +181,7 @@ def write_diagnostic_csvs(
     Parameters
     ----------
     run_dir : Path
-        OpenFOAM case directory containing ``log.simpleFoam``.
+        OpenFOAM case directory containing the solver log.
     log_name : str, optional
         Solver log file name.
     overwrite : bool, optional
@@ -147,7 +192,7 @@ def write_diagnostic_csvs(
     tuple[Path | None, Path | None]
         Paths to the written continuity and solver-info CSVs.
     """
-    log_path = run_dir / log_name
+    log_path = run_dir / log_name if log_name else _solver_log(run_dir)
     if not log_path.exists():
         raise FileNotFoundError(f"OpenFOAM log not found: {log_path}")
 
@@ -227,7 +272,7 @@ def ensure_openfoam_diagnostic_csvs(
     """Ensure diagnostic CSVs exist for an OpenFOAM run directory."""
     continuity_path = run_dir / "continuity_error.csv"
     solver_path = run_dir / "solver_info.csv"
-    log_path = run_dir / "log.simpleFoam"
+    log_path = _solver_log(run_dir)
     if continuity_path.exists() and solver_path.exists() and not overwrite:
         with solver_path.open(newline="") as f:
             fieldnames = next(csv.reader(f), [])
@@ -241,23 +286,17 @@ def ensure_openfoam_diagnostic_csvs(
 
 
 def _discover_openfoam_run_dirs(outputs_root: Path) -> list[Path]:
-    run_dirs: list[Path] = []
-    if not outputs_root.exists():
-        return run_dirs
-    for case_dir in sorted(outputs_root.iterdir()):
-        openfoam_dir = case_dir / "openfoam"
-        if not openfoam_dir.is_dir():
-            continue
-        for re_dir in sorted(openfoam_dir.iterdir()):
-            if re_dir.is_dir() and (re_dir / "log.simpleFoam").exists():
-                run_dirs.append(re_dir)
-    return run_dirs
+    return sorted(
+        path
+        for path in outputs_root.glob("*/*/*/openfoam/re_*")
+        if _solver_log(path).exists()
+    )
 
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Convert OpenFOAM log.simpleFoam residual/continuity output into "
+            "Convert OpenFOAM solver residual/continuity output into "
             "gridfoam-compatible CSV files under experiments/re_vs_cd/outputs."
         )
     )

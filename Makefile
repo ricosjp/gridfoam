@@ -122,8 +122,8 @@ perf-export: ## Copy a local summary into docs/benchmarks (RUN=<id>)
 experiment-gf-vs-of: ## Compare gridfoam and OpenFOAM slices
 	GRIDFOAM_RUNTIME_TYPE_CHECKS=0 uv run python experiments/gf_vs_of/run.py
 
-experiment-re-vs-cd: ## Sweep sphere drag over Reynolds numbers
-	GRIDFOAM_RUNTIME_TYPE_CHECKS=0 uv run python experiments/re_vs_cd/run.py
+experiment-re-vs-cd: ## Compare drag by shape and Reynolds number (EXPERIMENT_ARGS)
+	GRIDFOAM_RUNTIME_TYPE_CHECKS=0 uv run python -m experiments.re_vs_cd.run $(EXPERIMENT_ARGS)
 
 experiment-operator: ## Run the operator experiments
 	$(call run_cases,experiments/operator,script)

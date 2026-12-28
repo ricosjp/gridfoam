@@ -35,8 +35,8 @@ geometry
 
 castellatedMeshControls
 {
-    maxLocalCells 100000;
-    maxGlobalCells 400000;
+    maxLocalCells 5000000;
+    maxGlobalCells 5000000;
     minRefinementCells 0;
     maxLoadUnbalance 0.10;
     nCellsBetweenLevels 2;
@@ -49,7 +49,7 @@ castellatedMeshControls
     {
         {{ case_name }}
         {
-            level (2 2);
+            level ({{ level }} {{ level }});
             patchInfo
             {
                 type wall;
@@ -64,11 +64,11 @@ castellatedMeshControls
         refinementBox
         {
             mode inside;
-            levels ((1E15 2));
+            levels ((1E15 {{ level - 1 }}));
         }
     }
 
-    locationInMesh (8 0 0);
+    locationInMesh (8.37 0.33 0.33);
     allowFreeStandingZoneFaces true;
 }
 

@@ -4,7 +4,7 @@ forceCoeffs1
     libs            (forces);
 
     writeControl    timeStep;
-    timeInterval    1;
+    writeInterval   1;
     log             yes;
 
     patches         ({{ case_name }});
@@ -12,8 +12,8 @@ forceCoeffs1
     rhoInf          1;
 
     dragDir         (1 0 0);
-    liftDir         (0 0 1);
-    pitchAxis       (0 1 0);
+    liftDir         (0 1 0);
+    pitchAxis       (0 0 1);
     CofR            (0 0 0);
 
     magUInf         {{ magU_ref }};

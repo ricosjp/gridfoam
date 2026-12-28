@@ -19,7 +19,7 @@ solvers
     {
         solver          GAMG;
         smoother        GaussSeidel;
-        tolerance       1e-7;
+        tolerance       1e-10;
         relTol          0.01;
     }
 
@@ -32,10 +32,23 @@ solvers
     {
         solver          smoothSolver;
         smoother        GaussSeidel;
-        tolerance       1e-8;
+        tolerance       1e-10;
         relTol          0.1;
         nSweeps         1;
     }
+{% if transient %}
+    pFinal { $p; relTol 0; }
+    UFinal { $U; relTol 0; }
+}
+
+PIMPLE
+{
+    nOuterCorrectors 2;
+    nCorrectors 2;
+    nNonOrthogonalCorrectors 1;
+    consistent no;
+}
+{% else %}
 }
 
 SIMPLE
@@ -44,8 +57,8 @@ SIMPLE
     consistent yes;
     residualControl
     {
-        U 1e-8;
-        p 1e-8;
+        U {{ residual }};
+        p {{ residual }};
     }
 }
 
@@ -54,12 +67,16 @@ potentialFlow
     nNonOrthogonalCorrectors 10;
 }
 
+{% endif %}
 relaxationFactors
 {
+    fields
+    {
+        p               {{ relax_p }};
+    }
     equations
     {
-        U               0.7;
-        p               0.3;
+        U               {{ relax_u }};
     }
 }
 

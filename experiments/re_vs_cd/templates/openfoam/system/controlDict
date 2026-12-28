@@ -13,20 +13,20 @@ FoamFile
     object      controlDict;
 }
 
-application     simpleFoam;
+application     {{ 'pimpleFoam' if transient else 'simpleFoam' }};
 
 startFrom       startTime;
 startTime       0;
 stopAt          endTime;
-endTime         500;
-deltaT          1;
+endTime         {{ end }};
+deltaT          {{ dt }};
 
 writeControl    timeStep;
-writeInterval   100;
+writeInterval   {{ steps }};
 purgeWrite      0;
 
 writeFormat     ascii;
-writePrecision  8;
+writePrecision  12;
 writeCompression off;
 
 timeFormat      general;

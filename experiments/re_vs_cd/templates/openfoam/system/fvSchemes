@@ -15,7 +15,7 @@ FoamFile
 
 ddtSchemes
 {
-    default         steadyState;
+    default         {{ 'backward' if transient else 'steadyState' }};
 }
 
 gradSchemes
@@ -27,7 +27,7 @@ gradSchemes
 divSchemes
 {
     default         none;
-    div(phi,U)      bounded Gauss upwind;
+    div(phi,U)      {{ 'Gauss linearUpwind grad(U)' if transient else 'Gauss upwind' }};
     div((nuEff*dev2(T(grad(U))))) Gauss linear;
 }
 

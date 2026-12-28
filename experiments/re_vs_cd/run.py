@@ -1,352 +1,235 @@
+"""Run matched drag experiments from the repository root."""
+
+from __future__ import annotations
+
 import argparse
+import csv
 import gc
-import logging
-import shutil
-import stat
+import hashlib
+import json
+import math
+import re
 import subprocess
-from collections.abc import Callable
+from dataclasses import asdict, astuple, fields, replace
 from functools import partial
 from pathlib import Path
-from typing import Literal
 
 import torch
-import yaml
-from jinja2 import Template
-from pydantic import BaseModel
 
-from gridfoam.meta.config import GridfoamConfig
-from gridfoam.runner import Runner
+from gridfoam.meta.field_names import VELOCITY
+from gridfoam.runner import Runner, Simulation, StepResult
 
-PARAMETERS_PATH = Path("experiments/re_vs_cd/data/parameters.yml")
-GRIDFOAM_TEMPLATE_PATH = Path(
-    "experiments/re_vs_cd/templates/gridfoam/config.j2"
+from .cases import (
+    MESHES,
+    OUTPUTS,
+    STUDIES,
+    Trial,
+    gridfoam_config,
+    parameters,
+    render_openfoam,
 )
-OPENFOAM_TEMPLATE_PATH = Path("experiments/re_vs_cd/templates/openfoam")
+from .openfoam_diagnostics import read_samples
+from .results import RESIDUAL, WINDOW, Result, Sample, assess
 
-MeshLevel = Literal["coarse", "fine"]
-
-# OpenFOAM snappyHexMesh / blockMesh presets.
-# coarse matches the historical re_vs_cd OpenFOAM setup (~7e5 cells).
-# fine raises base resolution and one refinement level for wake checks.
-OPENFOAM_MESH_PRESETS: dict[MeshLevel, dict[str, int]] = {
-    "coarse": {
-        "block_nx": 96,
-        "block_ny": 32,
-        "block_nz": 32,
-        "surface_level": 2,
-        "box_level": 2,
-        "max_local_cells": 200000,
-        "max_global_cells": 2000000,
-    },
-    "fine": {
-        "block_nx": 144,
-        "block_ny": 48,
-        "block_nz": 48,
-        "surface_level": 3,
-        "box_level": 3,
-        "max_local_cells": 1000000,
-        "max_global_cells": 3000000,
-    },
-}
-
-logger = logging.getLogger("gridfoam.experiments.re_vs_cd")
+SOLVERS = ("gridfoam", "openfoam")
 
 
-def configure_run_logger(log_file: Path) -> None:
-    formatter = logging.Formatter("%(message)s")
-    for handler in logger.handlers[:]:
-        handler.close()
-        logger.removeHandler(handler)
-    logger.setLevel(logging.INFO)
-    logger.propagate = False
-
-    console_handler = logging.StreamHandler()
-    console_handler.setLevel(logging.INFO)
-    console_handler.setFormatter(formatter)
-    logger.addHandler(console_handler)
-
-    file_handler = logging.FileHandler(log_file, mode="w")
-    file_handler.setLevel(logging.INFO)
-    file_handler.setFormatter(formatter)
-    logger.addHandler(file_handler)
-
-
-def close_run_logger() -> None:
-    for handler in logger.handlers[:]:
-        handler.close()
-        logger.removeHandler(handler)
-
-
-def release_runtime_memory() -> None:
-    """Drop Python cycles and return unused CUDA caching-allocator blocks."""
-    gc.collect()
-    if torch.cuda.is_available():
-        torch.cuda.synchronize()
-        torch.cuda.empty_cache()
-
-
-class CaseConfig(BaseModel):
-    name: str
-    mesh_path: str
-    magU_ref: float
-    A_ref: float
-    L_ref: float
-
-
-class ExperimentParameters(BaseModel):
-    case: list[CaseConfig]
-    Re: list[float]
-
-
-def load_experiment_parameters(yaml_path: Path) -> ExperimentParameters:
-    with yaml_path.open() as f:
-        return ExperimentParameters.model_validate(yaml.safe_load(f))
-
-
-def re_param(Re: float) -> str:
-    return f"re_{Re:g}"
-
-
-def compute_nu(case: CaseConfig, Re: float) -> float:
-    return case.magU_ref * case.L_ref / Re
-
-
-def openfoam_output_dir(
-    case: CaseConfig, Re: float, mesh_level: MeshLevel = "coarse"
-) -> Path:
-    solver_dir = (
-        "openfoam" if mesh_level == "coarse" else f"openfoam_{mesh_level}"
-    )
-    return Path(
-        f"experiments/re_vs_cd/outputs/{case.name}/{solver_dir}/{re_param(Re)}"
-    )
-
-
-def openfoam_template_context(
-    case: CaseConfig, Re: float, mesh_level: MeshLevel = "coarse"
-) -> dict[str, str | float | int]:
-    nu = compute_nu(case, Re)
-    mesh_name = Path(case.mesh_path).name
-    return {
-        "case_name": case.name,
-        "mesh_name": mesh_name,
-        "re_param": re_param(Re),
-        "nu": f"{nu:.16g}",
-        "magU_ref": case.magU_ref,
-        "A_ref": case.A_ref,
-        "L_ref": case.L_ref,
-        "mesh_level": mesh_level,
-        **OPENFOAM_MESH_PRESETS[mesh_level],
-    }
-
-
-def load_gridfoam_config(case: CaseConfig, Re: float) -> GridfoamConfig:
-    template = Template(GRIDFOAM_TEMPLATE_PATH.read_text())
-    nu = compute_nu(case, Re)
-    rendered = template.render(
-        mesh_path=case.mesh_path,
-        case_name=case.name,
-        re_param=re_param(Re),
-        nu=nu,
-        magU_ref=case.magU_ref,
-        A_ref=case.A_ref,
-        L_ref=case.L_ref,
-    )
-    return GridfoamConfig.model_validate(yaml.safe_load(rendered))
-
-
-def render_openfoam_case(
-    case: CaseConfig, Re: float, mesh_level: MeshLevel = "coarse"
-) -> Path:
-    output_dir = openfoam_output_dir(case, Re, mesh_level=mesh_level)
-    if output_dir.exists():
-        shutil.rmtree(output_dir)
-    shutil.copytree(OPENFOAM_TEMPLATE_PATH, output_dir)
-
-    context = openfoam_template_context(case, Re, mesh_level=mesh_level)
-    for path in output_dir.rglob("*"):
-        if not path.is_file():
-            continue
-        text = path.read_text()
-        if "{{" in text:
-            path.write_text(Template(text).render(**context))
-
-    mesh_src = Path(case.mesh_path)
-    tri_surface_dir = output_dir / "constant" / "triSurface"
-    tri_surface_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(mesh_src, tri_surface_dir / mesh_src.name)
-
-    for script_name in ("Allrun", "Allclean"):
-        script_path = output_dir / script_name
-        script_path.chmod(script_path.stat().st_mode | stat.S_IXUSR)
-
-    return output_dir
-
-
-def read_openfoam_numeric_rows(path: Path) -> list[list[float]]:
-    rows: list[list[float]] = []
-    with path.open() as f:
-        for line in f:
-            stripped = line.strip()
-            if not stripped or stripped.startswith("#"):
-                continue
-            try:
-                rows.append([float(item) for item in stripped.split()])
-            except ValueError:
-                continue
-    return rows
-
-
-def read_openfoam_cd(case_dir: Path) -> float:
-    force_coeffs_dir = case_dir / "postProcessing" / "forceCoeffs1" / "0"
-    candidates = sorted(force_coeffs_dir.glob("**/coefficient.dat"))
-    if not candidates:
-        raise RuntimeError("OpenFOAM forceCoeffs output was not found.")
-    rows = read_openfoam_numeric_rows(candidates[-1])
-    if not rows:
-        raise RuntimeError("OpenFOAM forceCoeffs output is empty.")
-    return rows[-1][1]
-
-
-def run_openfoam_case(
-    case: CaseConfig, Re: float, mesh_level: MeshLevel = "coarse"
-) -> float:
-    if shutil.which("blockMesh") is None:
-        raise RuntimeError("OpenFOAM not found in PATH")
-
-    case_dir = render_openfoam_case(case, Re, mesh_level=mesh_level)
-    subprocess.run(["./Allclean"], cwd=case_dir, check=True)
-    subprocess.run(["./Allrun"], cwd=case_dir, check=True)
-    return read_openfoam_cd(case_dir)
-
-
-def calculate_drag_coefficient(config: GridfoamConfig) -> float:
-    """Run with coefficient/diagnostic CSVs and VTK managed by the runner."""
-    post = config.simulator.post_processing
-    if post is None or post.force_coeff is None:
-        raise ValueError("forceCoeff is required")
-    output = config.simulator.control.output
-    output.output_dir.mkdir(parents=True, exist_ok=True)
-    configure_run_logger(output.output_dir / "run.log")
-    last_cd: float | None = None
-    try:
-        for state in Runner.from_config(config).iterate():
-            if state.forces is None:
-                continue
-            last_cd = float(state.forces.coefficients.Cd)
-            logger.info(
-                "step=%4d max|U|=%.4e Cd=%.6e",
-                state.index,
-                torch.linalg.vector_norm(state.velocity.data, dim=-1)
-                .max()
-                .item(),
-                last_cd,
-            )
-        if last_cd is None:
-            raise RuntimeError("no force coefficient was evaluated")
-        return last_cd
-    finally:
-        close_run_logger()
-        release_runtime_memory()
-
-
-def parse_args(
-    case_names: list[str], re_values: list[float]
-) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Run gridfoam / OpenFOAM re_vs_cd cases."
-    )
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    defaults = parameters()
+    names = [c.name for c in defaults.case]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--study", choices=STUDIES, default="comparison")
     parser.add_argument(
-        "--solver",
-        choices=("gridfoam", "openfoam", "all"),
-        default="gridfoam",
-        help="Which solver family to run.",
-    )
-    parser.add_argument(
-        "--cases",
-        choices=case_names,
-        default=case_names,
-        nargs="+",
-        help="Cases to run.",
-    )
-    parser.add_argument(
-        "--re",
-        type=float,
-        nargs="+",
-        default=re_values,
-        help="Reynolds numbers to run.",
+        "--solver", choices=(*SOLVERS, "all"), default="gridfoam"
     )
     parser.add_argument(
         "--mesh",
-        choices=tuple(OPENFOAM_MESH_PRESETS),
-        default="coarse",
-        help="OpenFOAM mesh preset (ignored for gridfoam).",
+        choices=MESHES,
+        nargs="+",
+        help="Default: coarse, or all levels for grid.",
     )
-    return parser.parse_args()
+    parser.add_argument("--cases", choices=names, nargs="+", default=names)
+    parser.add_argument("--re", type=float, nargs="+", default=defaults.Re)
+    parser.add_argument(
+        "--steps",
+        type=int,
+        help="Limit steady iterations or transient time steps.",
+    )
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument("--output", type=Path, default=OUTPUTS)
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Show conditions without running a solver.",
+    )
+    args = parser.parse_args(argv)
+    if any(not math.isfinite(v) or v <= 0 for v in args.re):
+        parser.error("Re must be positive and finite")
+    if args.steps is not None and args.steps < 1:
+        parser.error("--steps must be positive")
+    return args
 
 
-def _selected_cases(
-    parameters: ExperimentParameters, case_names: list[str]
-) -> list[CaseConfig]:
-    selected = set(case_names)
-    return [case for case in parameters.case if case.name in selected]
+def plan(args: argparse.Namespace) -> list[tuple[Trial, str]]:
+    config = parameters()
+    meshes = args.mesh or (list(MESHES) if args.study == "grid" else ["coarse"])
+    solvers = SOLVERS if args.solver == "all" else (args.solver,)
+    return [
+        (Trial(case, value, args.study, mesh, args.steps), solver)
+        for case in config.case
+        if case.name in args.cases
+        for value in args.re
+        for mesh in meshes
+        for solver in solvers
+    ]
 
 
-def _run_case(run_name: str, compute_cd: Callable[[], float]) -> None:
-    try:
-        print(f"  Run: {run_name}")
-        print(f"  Cd={compute_cd()}")
-    finally:
-        # OpenFOAM cases already exit their subprocess; still useful after
-        # gridfoam so the next case starts from a cleared allocator.
-        release_runtime_memory()
+def _seed(case: Simulation, index: int, time: float, *, speed: float) -> None:
+    """Apply the OpenFOAM setFields cross-flow perturbation once."""
+    if index != 1:
+        return
+    velocity = case.fields[VELOCITY]
+    x, y, _ = case.mesh.grid.cell_centers.T
+    wake = (x >= 1) & (x <= 2) & (y.abs() <= 0.5)
+    data = velocity.data.clone()
+    data[wake, 1] = 0.2 * speed
+    case.state = case.state.with_fields(
+        {VELOCITY: velocity.with_data(data)}
+    ).with_initial_flow(case.pressure_name)
 
 
-def run_gridfoam_cases(cases: list[CaseConfig], re_values: list[float]) -> None:
-    for case in cases:
-        for Re in re_values:
-            config = load_gridfoam_config(case, Re)
-            try:
-                _run_case(
-                    f"gridfoam_{case.name}_{Re:g}",
-                    partial(calculate_drag_coefficient, config),
-                )
-            finally:
-                del config
-                release_runtime_memory()
+def _sample(step: StepResult, scale: float) -> Sample:
+    force = step.forces
+    if force is None:
+        raise ValueError("Missing force sample")
+
+    def initial(field: str) -> float:
+        return next(
+            r.performance.initial_residual
+            for r in step.records
+            if r.name == field
+        )
+
+    return Sample(
+        step.time,
+        float(force.coefficients.Cd),
+        float(force.loads.pressure_force[0]) / scale,
+        float(force.loads.viscous_force[0]) / scale,
+        float(force.coefficients.Cl),
+        initial("U"),
+        initial("p"),
+    )
 
 
-def run_openfoam_cases(
-    cases: list[CaseConfig],
-    re_values: list[float],
-    *,
-    mesh_level: MeshLevel,
+def _gridfoam(
+    trial: Trial, target: Path, device: str
+) -> tuple[list[Sample], int]:
+    target.mkdir(parents=True)
+    config = gridfoam_config(trial, target, device)
+    speed = trial.shape.magU_ref
+    scale = 0.5 * speed**2 * trial.shape.A_ref
+    before = partial(_seed, speed=speed) if trial.transient else None
+    samples = []
+    cells = 0
+    runner = Runner.from_config(config)
+    case = runner.prepare()
+    for step in runner.iterate(case, before_step=before):
+        cells = step.velocity.data.shape[0]
+        samples.append(_sample(step, scale))
+        # SIMPLE's built-in stop uses the last pressure correction. Compare
+        # first solves instead, as in the OpenFOAM residual history.
+        if not trial.transient and step.index < trial.count and _ready(samples):
+            runner.writer.write(case, step)
+            runner.writer.finish(case)
+            break
+    return samples, cells
+
+
+def _ready(samples: list[Sample]) -> bool:
+    last = samples[-1]
+    if max(last.u, last.p) > RESIDUAL:
+        return False
+    return assess(samples[-WINDOW - 1 :]).accepted
+
+
+def _openfoam(trial: Trial, target: Path) -> tuple[list[Sample], int]:
+    render_openfoam(trial, target)
+    subprocess.run(["sh", "./Allrun"], cwd=target, check=True)
+    log = "log.pimpleFoam" if trial.transient else "log.simpleFoam"
+    check = (target / "log.checkMesh").read_text()
+    cells = re.search(r"^\s*cells:\s+(\d+)", check, re.MULTILINE)
+    if not cells:
+        raise ValueError("No cell count from checkMesh")
+    return read_samples(target / log), int(cells[1])
+
+
+def _save(
+    trial: Trial,
+    solver: str,
+    target: Path,
+    history: list[Sample],
+    cells: int,
+    result: Result,
 ) -> None:
-    for case in cases:
-        for Re in re_values:
-            prefix = (
-                f"openfoam_{mesh_level}"
-                if mesh_level != "coarse"
-                else "openfoam"
-            )
-            _run_case(
-                f"{prefix}_{case.name}_{Re:g}",
-                partial(run_openfoam_case, case, Re, mesh_level=mesh_level),
-            )
+    with (target / "history.csv").open("w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow([field.name for field in fields(Sample)])
+        writer.writerows(astuple(s) for s in history)
+    row = dict(
+        study=trial.study,
+        shape=trial.shape.name,
+        re=trial.re,
+        mesh=trial.mesh,
+        solver=solver,
+        cells=cells,
+        steps=len(history),
+        mode="PIMPLE" if trial.transient else "SIMPLE",
+        context=trial.context(),
+        geometry=hashlib.sha256(trial.shape.mesh_path.read_bytes()).hexdigest(),
+        **asdict(result),
+    )
+    pending = target / "summary.tmp"
+    pending.write_text(json.dumps(row, indent=2, allow_nan=False) + "\n")
+    pending.replace(target / "summary.json")
+
+
+def execute(trial: Trial, solver: str, root: Path, device: str) -> Result:
+    """A complete summary is the only signal that a run may be plotted."""
+    target = trial.directory(root, solver)
+    if target.exists():
+        raise FileExistsError(
+            f"{target} already exists. Use a new --output root."
+        )
+    if solver == "gridfoam":
+        history, cells = _gridfoam(trial, target, device)
+    else:
+        history, cells = _openfoam(trial, target)
+    if trial.transient:
+        history = [
+            replace(s, t=s.t * trial.shape.magU_ref / trial.shape.L_ref)
+            for s in history
+        ]
+    result = assess(history, transient=trial.transient)
+    _save(trial, solver, target, history, cells, result)
+    return result
 
 
 def main() -> None:
-    parameters = load_experiment_parameters(PARAMETERS_PATH)
-    case_names = [case.name for case in parameters.case]
-    args = parse_args(case_names, parameters.Re)
-    cases = _selected_cases(parameters, args.cases)
-    re_values = args.re
-
-    if args.solver in ("gridfoam", "all"):
-        run_gridfoam_cases(cases, re_values)
-
-    if args.solver in ("openfoam", "all"):
-        run_openfoam_cases(cases, re_values, mesh_level=args.mesh)
+    args = parse_args()
+    for trial, solver in plan(args):
+        mode = "PIMPLE" if trial.transient else "SIMPLE"
+        print(
+            f"{trial.directory(args.output, solver)}  {mode}"
+            f"  nu={trial.nu:g}  steps={trial.count}",
+            flush=True,
+        )
+        if args.dry_run:
+            continue
+        result = execute(trial, solver, args.output, args.device)
+        print(result, flush=True)
+        gc.collect()
+        if args.device == "cuda":
+            torch.cuda.empty_cache()
 
 
 if __name__ == "__main__":

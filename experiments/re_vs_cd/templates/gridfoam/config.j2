@@ -1,4 +1,4 @@
-# SIMPLE drag case. Binary STL headers have no solid name, so the
+# Laminar drag case. Binary STL headers have no solid name, so the
 # immersed patch is _default. OpenFOAM names that patch {{ case_name }}.
 version: 0.0.1
 
@@ -8,39 +8,39 @@ flow_velocity: &flow_velocity [*inlet_speed, 0.0, 0.0]
 fluxel:
   domain:
     coordinate_system: cartesian
-    lower: [-8.0, -4.0, -4.0]
-    upper: [16.0, 4.0, 4.0]
-  root_resolution: [24, 8, 8]
-  target_level: 2
-  n_leaf_refinement: 2
+    lower: {{ lower }}
+    upper: {{ upper }}
+  root_resolution: {{ resolution }}
+  target_level: {{ level }}
+  n_leaf_refinement: 0
   mesh_path: "{{ mesh_path }}"
   ibm_type: axis_projected
   motion: static
   refinement_regions:
     - min: [-2.0, -2.0, -2.0]
       max: [6.0, 2.0, 2.0]
-      level: 2
+      level: {{ level - 1 }}
 
 simulator:
   control:
-    deltaT: 1
-    endTime: 500
+    deltaT: {{ dt }}
+    endTime: {{ end }}
     writeControl: timeStep
-    writeInterval: 100
+    writeInterval: {{ steps }}
     precision: float64
     output:
-      output_dir: "experiments/re_vs_cd/outputs/{{ case_name }}/gridfoam/{{ re_param }}"
+      output_dir: {{ output_dir | tojson }}
       base_name: "{{ case_name }}"
       overwrite_file: true
   fvSchemes:
     ddtSchemes:
-      default: steadyState
+      default: {{ 'backward' if transient else 'steadyState' }}
     gradSchemes:
       default: Gauss linear
       grad(U): cellLimited Gauss linear 1
     divSchemes:
       default: none
-      div(phi,U): Gauss upwind
+      div(phi,U): {{ 'Gauss linearUpwind grad(U)' if transient else 'Gauss upwind' }}
       div((nuEff*dev2(T(grad(U))))): Gauss linear
     laplacianSchemes:
       default: Gauss linear corrected
@@ -55,40 +55,52 @@ simulator:
       p:
         solver: PCG
         preconditioner: diagonal
-        tolerance: 1.0e-7
+        tolerance: 1.0e-10
         relTol: 0.01
         maxIter: 1000
       pFinal:
         solver: PCG
         preconditioner: diagonal
-        tolerance: 1.0e-8
+        tolerance: 1.0e-10
         relTol: 0
         maxIter: 1000
       Phi:
         solver: PCG
         preconditioner: diagonal
-        tolerance: 1.0e-7
+        tolerance: 1.0e-10
         relTol: 0.01
         maxIter: 1000
       U:
         solver: PBiCGStab
         preconditioner: diagonal
-        tolerance: 1.0e-8
+        tolerance: 1.0e-10
         relTol: 0.1
         maxIter: 1000
+{% if transient %}
+      UFinal:
+        solver: PBiCGStab
+        preconditioner: diagonal
+        tolerance: 1.0e-10
+        relTol: 0
+        maxIter: 1000
+    PIMPLE:
+      nOuterCorrectors: 2
+      nCorrectors: 2
+      nNonOrthogonalCorrectors: 1
+      consistent: false
+{% else %}
     SIMPLE:
       nNonOrthogonalCorrectors: 2
       consistent: true
-      residualControl:
-        U: 1.0e-8
-        p: 1.0e-8
+      # The driver checks the first pressure residual together with Cd.
     potentialFlow:
       nNonOrthogonalCorrectors: 10
+{% endif %}
     relaxationFactors:
       fields:
-        p: 0.3
+        p: {{ relax_p }}
       equations:
-        U: 0.7
+        U: {{ relax_u }}
     adjustPhi: true
   conditions:
     U:
@@ -137,6 +149,7 @@ simulator:
       fields: [U, p]
       writeInterval: 1
     forceCoeff:
+      writeInterval: 1
       patches: [_default]
       rho: 1.0
       magUInf: {{ magU_ref }}
@@ -145,6 +158,6 @@ simulator:
       surfaceIntegration: true
       local_coord:
         drag_dir: [1.0, 0.0, 0.0]
-        lift_dir: [0.0, 0.0, 1.0]
+        lift_dir: [0.0, 1.0, 0.0]
         center_of_rotation: [0.0, 0.0, 0.0]
-  device: cuda
+  device: {{ device }}

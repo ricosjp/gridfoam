@@ -2,9 +2,15 @@
 cd "${0%/*}" || exit
 . ${WM_PROJECT_DIR:?}/bin/tools/RunFunctions
 
+set -e
 runApplication blockMesh
 runApplication snappyHexMesh -overwrite
 restore0Dir
+{% if transient %}
+runApplication setFields
+{% else %}
 runApplication potentialFoam -writephi
+{% endif %}
 runApplication checkMesh
+grep -q 'Mesh OK' log.checkMesh
 runApplication $(getApplication)

@@ -15,21 +15,21 @@ FoamFile
 
 dimensions      [0 1 -1 0 0 0 0];
 
-internalField   uniform (1 0 0);
+internalField   uniform ({{ magU_ref }} 0 0);
 
 boundaryField
 {
     inlet
     {
         type            fixedValue;
-        value           uniform (1 0 0);
+        value           uniform ({{ magU_ref }} 0 0);
     }
 
     outlet
     {
         type            inletOutlet;
         inletValue      uniform (0 0 0);
-        value           uniform (1 0 0);
+        value           uniform ({{ magU_ref }} 0 0);
     }
 
     sideWalls
