@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 import torch
 from tests.helpers.cases import build_flow_case
+from verifications.consistency.moving_wall.run import prepare as moving_prism
 
 from gridfoam.algorithm import IFlowAlgorithm
 from gridfoam.boundary.conditions.basic import DirichletBC
@@ -82,6 +83,31 @@ class TestNumerics:
         expected[:, 0] = 1.0
         torch.testing.assert_close(velocity, expected, rtol=0.0, atol=1e-12)
         assert torch.isfinite(dynamic_case.fluxes[PHI].single).all()
+
+    @pytest.mark.parametrize("mode", ["update_ib", "remesh"])
+    def test_pressure_correction_preserves_co_moving_flow(
+        self, tmp_path: Path, mode: str
+    ) -> None:
+        """Only the exterior of the prism connects to the pressure outlet."""
+        case = moving_prism(mode, tmp_path)
+        dt = case.config.simulator.control.delta_t
+        for index in range(1, 4):
+            time = index * dt
+            case.remesh(translation=(time, 0.0, 0.0))
+            result = case.step(index, time, dt, dt)
+            pressure = [
+                r.performance
+                for r in result.records
+                if r.name == case.pressure_name
+            ]
+            assert pressure and all(p.converged for p in pressure)
+            u = result.velocity.data
+            torch.testing.assert_close(
+                u,
+                u.new_tensor([1.0, 0.0, 0.0]).expand_as(u),
+                atol=1e-10,
+                rtol=0,
+            )
 
     def test_step_after_remesh_gives_finite_fields(
         self, dynamic_case: Simulation

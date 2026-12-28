@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from functools import cached_property
 from typing import Any, assert_never, final
 
 import torch
@@ -27,6 +28,7 @@ from gridfoam.core.grid.collapse import (
     collapse_axis,
     has_internal_faces_along,
 )
+from gridfoam.core.grid.components import CellComponents
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.core.grid.internal_faces import InternalFaces
 from gridfoam.core.grid.patch_faces import PatchFaces
@@ -165,6 +167,11 @@ class AxisProjectedGrid(IGrid):
     @property
     def internal(self) -> InternalFaces:
         return self._internal
+
+    @cached_property
+    def components(self) -> CellComponents:
+        """Compute connectivity once per grid snapshot."""
+        return CellComponents.from_faces(self.num_cells, self.internal)
 
     @property
     def cache(self) -> GridDerivedCache:

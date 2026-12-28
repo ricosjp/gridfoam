@@ -51,6 +51,28 @@ def _product(grid: AxisProjectedGrid) -> Tensor:
 class TestErrorHandling:
     """Coefficient shapes and boundary diagonals that cannot be added."""
 
+    @pytest.mark.parametrize("bad", [float("nan"), float("inf"), -float("inf")])
+    def test_isolated_reference_rejects_nonfinite_source_or_tolerance(
+        self, cartesian_grid: AxisProjectedGrid, bad: float
+    ) -> None:
+        matrix = FvMatrix.zeros(cartesian_grid, ())
+        with pytest.raises(ValueError, match="non-finite"):
+            matrix.with_reference(0, 3.0, source_tolerance=bad)
+        source = torch.zeros_like(matrix.source)
+        source[0] = bad
+        with pytest.raises(ValueError, match="non-finite"):
+            matrix.add_source(source).with_reference(0, 3.0)
+
+    @pytest.mark.parametrize("bad", [float("nan"), float("inf"), -float("inf")])
+    def test_nonfinite_gauge_in_batch_is_rejected(
+        self, cartesian_grid: AxisProjectedGrid, bad: float
+    ) -> None:
+        matrix, _ = _sample(cartesian_grid)
+        with pytest.raises(ValueError, match="non-finite reference"):
+            matrix.with_reference(
+                torch.tensor([0, 1]), matrix.diag.new_tensor([0.0, bad])
+            )
+
     def test_sp_short_coefficient_raises(self, grid: AxisProjectedGrid) -> None:
         matrix = FvMatrix.zeros(grid, ())
         coeff = torch.ones(grid.num_cells - 1)
@@ -140,6 +162,21 @@ class TestNumerics:
         torch.testing.assert_close(
             mixed.source[1], 2.0 * volume[1] * unknown[1]
         )
+
+    def test_references_replace_only_isolated_rows(
+        self, cartesian_grid: AxisProjectedGrid
+    ) -> None:
+        matrix = FvMatrix.zeros(cartesian_grid, ())
+        matrix.diag[0] = 2.0
+        matrix.source[:2] = matrix.source.new_tensor([5.0, 1e-12])
+        pinned = matrix.with_reference(
+            torch.tensor([0, 1]),
+            matrix.source.new_tensor([3.0, 4.0]),
+            source_tolerance=1e-10,
+        )
+        assert pinned.diag[:2].tolist() == [4.0, 1.0]
+        assert pinned.source[:2].tolist() == [11.0, 4.0]
+        assert matrix.diag[:2].tolist() == [2.0, 0.0]
 
     def test_reference_doubles_chosen_diagonal_and_sets_source(
         self, cartesian_grid: AxisProjectedGrid

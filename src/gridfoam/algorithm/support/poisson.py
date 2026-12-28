@@ -12,10 +12,16 @@ with the discrete ``fvm.laplacian`` operator in ``gridfoam.fv``.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 
+import torch
 from jaxtyping import Float
 from torch import Tensor
 
+from gridfoam.algorithm.support.regions import (
+    PressureReference,
+    continuity_tolerance,
+)
 from gridfoam.boundary.conditions.interfaces import BoundaryInputs
 from gridfoam.boundary.correct import Substitutes, correct_coupled_boundary
 from gridfoam.core.fields import (
@@ -26,6 +32,7 @@ from gridfoam.core.fields import (
 )
 from gridfoam.equation.solve import solve_field
 from gridfoam.fv.interfaces import IDiscretization
+from gridfoam.fv.matrix import FvMatrix
 from gridfoam.fv.operators.div import gauss_div
 from gridfoam.fv.operators.laplacian import boundary_flux
 from gridfoam.linalg.interfaces import ILinearSolver
@@ -109,6 +116,70 @@ def balance_fixed_flux(
     return phi
 
 
+@dataclass(frozen=True, eq=False)
+class PoissonConstraints:
+    """Reference and source shared by the non-orthogonal passes of one solve."""
+
+    reference: PressureReference | None
+    source_flux: FaceField | None = None
+
+    @cached_property
+    def _source_tolerance(self) -> float | Tensor:
+        if self.source_flux is None or self.reference is None:
+            return 0.0
+        if not self.source_flux.grid.components.has_singleton:
+            return 0.0
+        return _isolated_source_tolerance(self.source_flux, self.reference)
+
+    def apply(self, matrix: FvMatrix, boundary: BoundaryEvaluation) -> FvMatrix:
+        """Apply the current boundary constraints to a fresh solve matrix."""
+        if self.source_flux is not None:
+            if self.source_flux.grid is not matrix.grid:
+                raise ValueError(
+                    "source flux and Poisson matrix require the same grid"
+                )
+            if self.source_flux.component_shape != ():
+                raise ValueError("Poisson source flux must be scalar")
+        constrained = matrix.with_fixed_values(
+            boundary.fixed_cells, boundary.fixed_values
+        )
+        if self.reference is not None:
+            constrained = constrained.with_reference(
+                self.reference.cells,
+                self.reference.values,
+                source_tolerance=self._source_tolerance,
+            )
+        return constrained
+
+
+def _isolated_source_tolerance(
+    flux: FaceField, reference: PressureReference
+) -> Float[Tensor, " R"]:
+    """Sum boundary fluxes by region, used only on isolated reference rows."""
+    grid = flux.grid
+    components = grid.components
+    total = flux.single.new_zeros(components.first.shape)
+    # Isolated cells have only boundary faces. In double precision the
+    # existing relative tolerance already covers rounding on these faces.
+    counts = torch.zeros_like(total) if total.dtype == torch.float32 else None
+    for kind, side in grid.boundary_keys:
+        regions = components.labels[grid.boundary_cells(kind, side)]
+        values = flux.boundary_side(kind, side).detach().abs()
+        total.index_add_(0, regions, values)
+        if counts is not None:
+            counts.index_add_(0, regions, (values > 0).to(counts.dtype))
+
+    idx = components.labels[reference.cells]
+    limits = continuity_tolerance(total[idx], reference.absolute_flux_tolerance)
+    if counts is None:
+        return limits
+    # Keep the local one-epsilon allowance, plus one unit roundoff for each
+    # of n-1 additions, division by volume and multiplication by volume.
+    unit = torch.finfo(total.dtype).eps / 2
+    roundoff = (counts[idx] + 3) * unit * total[idx]
+    return torch.maximum(limits, roundoff)
+
+
 def solve_poisson(
     unknown: CellField,
     scheme: IDiscretization,
@@ -117,7 +188,8 @@ def solve_poisson(
     n_non_orthogonal: int,
     gamma: CellField | float = 1.0,
     rhs: Float[Tensor, " C *s"] | None = None,
-    reference: tuple[int, float] | None = None,
+    reference: PressureReference | None = None,
+    source_flux: FaceField | None = None,
     phi: FaceField | None = None,
     boundary_inputs: BoundaryInputs | None = None,
     substitutes: Substitutes | None = None,
@@ -142,8 +214,11 @@ def solve_poisson(
         Explicit cell field on the right-hand side.  It is multiplied by
         the cell volume, as in ``fvMatrix::operator==``.  Held fixed for
         every iteration.
-    reference : tuple of int and float, optional
-        ``(cell, value)`` passed to ``setReference`` on every iteration.
+    reference : PressureReference, optional
+        One gauge per unanchored region, applied on every iteration.
+    source_flux : FaceField, optional
+        Flux whose divergence is ``rhs``. It sets the roundoff allowance for
+        isolated cells. Without it their source must be exactly zero.
     phi : FaceField, optional
         Flux updated on the last iteration by ``phi -= flux(psi)``.
         Internal faces use ``fvMatrix::flux``.  Boundary faces use
@@ -169,6 +244,7 @@ def solve_poisson(
     updated = phi
     records: list[SolverPerformance] = []
     last = n_non_orthogonal
+    constraints = PoissonConstraints(reference, source_flux)
     # One solve plus nNonOrthogonalCorrectors rebuilds of the explicit
     # correction. The flux is reduced only on the last pass.
     for correction in range(last + 1):
@@ -181,12 +257,7 @@ def solve_poisson(
             volume = broadcast_to(current.grid.cell_volumes, rhs)
             matrix = matrix.add_source(volume * rhs)
         boundary = require_boundary(current)
-        solve_matrix = matrix.with_fixed_values(
-            boundary.fixed_cells, boundary.fixed_values
-        )
-        if reference is not None:
-            cell, value = reference
-            solve_matrix = solve_matrix.with_reference(cell, value)
+        solve_matrix = constraints.apply(matrix, boundary)
         label = current.name or "psi"
         if last:
             label = f"{label}, corrector {correction + 1}"

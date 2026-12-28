@@ -11,7 +11,8 @@ from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
-from gridfoam.algorithm.support.phi import adjust_phi, needs_reference
+from gridfoam.algorithm.support.phi import adjust_phi
+from gridfoam.algorithm.support.regions import PressureRegions
 from gridfoam.boundary.conditions.basic import (
     DirichletBC,
     EmptyBC,
@@ -87,11 +88,25 @@ _INFLOW = [-0.025] * 4
 
 
 class TestNumerics:
+    def test_fixed_flow_balance_is_independent_of_face_order(self) -> None:
+        grid = make_grid((1, 8, 1), dtype=torch.float32)
+        velocity = _velocity(grid, {_P.X_PLUS: NoSlipBC()})
+        rates = [1.0] + [2.0**-24] * 7
+        phi = _flux(grid, [-v for v in rates], rates[::-1])
+        phi = replace(phi, single=torch.zeros_like(phi.single))
+        regions = PressureRegions.from_field(_pressure(grid))
+        adjusted, _ = adjust_phi(phi, velocity, regions)
+        torch.testing.assert_close(adjusted.domain, phi.domain, rtol=0, atol=0)
+
     def test_field_without_boundary_needs_reference(self) -> None:
-        assert needs_reference(CellField.zeros(make_grid(), dimVelocity))
+        assert PressureRegions.from_field(
+            CellField.zeros(make_grid(), dimVelocity)
+        ).needs_reference
 
     def test_only_gradient_patches_need_reference(self) -> None:
-        assert needs_reference(_pressure(make_grid()))
+        assert PressureRegions.from_field(
+            _pressure(make_grid())
+        ).needs_reference
 
     @pytest.mark.parametrize(
         "condition",
@@ -103,15 +118,21 @@ class TestNumerics:
     def test_fixed_value_patch_needs_no_reference(
         self, condition: BoundaryCondition
     ) -> None:
-        assert not needs_reference(_pressure(make_grid(), condition))
+        assert not PressureRegions.from_field(
+            _pressure(make_grid(), condition)
+        ).needs_reference
 
     def test_velocity_inlet_fixes_value_and_needs_no_reference(self) -> None:
-        assert not needs_reference(_velocity(make_grid()))
+        assert not PressureRegions.from_field(
+            _velocity(make_grid())
+        ).needs_reference
 
     def test_outflow_is_scaled_to_match_inflow(self) -> None:
         grid = make_grid()
         phi = _flux(grid, _INFLOW, [0.0125] * 4)
-        adjusted, closed = adjust_phi(phi, _velocity(grid), _pressure(grid))
+        adjusted, closed = adjust_phi(
+            phi, _velocity(grid), PressureRegions.from_field(_pressure(grid))
+        )
         assert _x_plus(adjusted).tolist() == pytest.approx([0.025] * 4)
         torch.testing.assert_close(adjusted.single, phi.single)
         assert not closed
@@ -120,7 +141,9 @@ class TestNumerics:
         """Only outflow faces scale: ``0.06 -> 0.11`` balances the inlet."""
         grid = make_grid()
         phi = _flux(grid, _INFLOW, [0.02, -0.01, 0.02, 0.02])
-        adjusted, _ = adjust_phi(phi, _velocity(grid), _pressure(grid))
+        adjusted, _ = adjust_phi(
+            phi, _velocity(grid), PressureRegions.from_field(_pressure(grid))
+        )
         factor = 0.11 / 0.06
         expected = [0.02 * factor, -0.01, 0.02 * factor, 0.02 * factor]
         assert _x_plus(adjusted).tolist() == pytest.approx(expected)
@@ -132,7 +155,9 @@ class TestNumerics:
     ) -> None:
         grid = make_grid()
         phi = _flux(grid, [-0.04, -0.04, 0.01, 0.03], [0.05] * 4)
-        adjusted, closed = adjust_phi(phi, _velocity(grid), _pressure(grid))
+        adjusted, closed = adjust_phi(
+            phi, _velocity(grid), PressureRegions.from_field(_pressure(grid))
+        )
         assert _x_plus(adjusted).tolist() == pytest.approx([0.01] * 4)
         assert float(adjusted.domain.sum()) == pytest.approx(0.0, abs=1e-15)
         assert not closed
@@ -141,21 +166,27 @@ class TestNumerics:
         grid = make_grid()
         velocity = _velocity(grid, {_P.X_PLUS: InletOutletBC(torch.zeros(3))})
         phi = _flux(grid, _INFLOW, [0.05] * 4)
-        adjusted, _ = adjust_phi(phi, velocity, _pressure(grid))
+        adjusted, _ = adjust_phi(
+            phi, velocity, PressureRegions.from_field(_pressure(grid))
+        )
         assert _x_plus(adjusted).tolist() == pytest.approx([0.025] * 4)
 
     def test_fixed_pressure_returns_the_flux_unchanged(self) -> None:
         grid = make_grid()
         phi = _flux(grid, _INFLOW, [0.0125] * 4)
         pressure = _pressure(grid, DirichletBC(torch.tensor(0.0)))
-        adjusted, closed = adjust_phi(phi, _velocity(grid), pressure)
+        adjusted, closed = adjust_phi(
+            phi, _velocity(grid), PressureRegions.from_field(pressure)
+        )
         assert adjusted is phi
         assert not closed
 
     def test_zero_boundary_flux_reports_closed_domain(self) -> None:
         grid = make_grid()
         phi = _flux(grid, [0.0] * 4, [0.0] * 4)
-        adjusted, closed = adjust_phi(phi, _velocity(grid), _pressure(grid))
+        adjusted, closed = adjust_phi(
+            phi, _velocity(grid), PressureRegions.from_field(_pressure(grid))
+        )
         assert closed
         torch.testing.assert_close(adjusted.domain, phi.domain)
 
@@ -164,7 +195,9 @@ class TestNumerics:
         phi = _flux(grid, _INFLOW, [0.0125] * 4)
         domain = phi.domain.clone().requires_grad_(True)
         adjusted, _ = adjust_phi(
-            replace(phi, domain=domain), _velocity(grid), _pressure(grid)
+            replace(phi, domain=domain),
+            _velocity(grid),
+            PressureRegions.from_field(_pressure(grid)),
         )
         (gradient,) = torch.autograd.grad(_x_plus(adjusted).sum(), domain)
         inlet = grid.patches[_P.X_MINUS][0].idx
@@ -178,18 +211,42 @@ class TestNumerics:
 
 
 class TestErrorHandling:
+    @pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+    def test_nonfinite_flux_cannot_be_balanced(self, bad: float) -> None:
+        grid = make_grid()
+        phi = _flux(grid, _INFLOW, [bad, 0.01, 0.01, 0.01])
+        with pytest.raises(ValueError, match="non-finite"):
+            adjust_phi(
+                phi,
+                _velocity(grid),
+                PressureRegions.from_field(_pressure(grid)),
+            )
+
+    def test_balance_rejects_regions_of_another_snapshot(self) -> None:
+        grid = make_grid()
+        phi = _flux(grid, _INFLOW, [0.0125] * 4)
+        regions = PressureRegions.from_field(_pressure(make_grid()))
+        with pytest.raises(ValueError, match="one grid"):
+            adjust_phi(phi, _velocity(grid), regions)
+
     def test_vector_flux_is_rejected(self) -> None:
         grid = make_grid()
         phi = FaceField.zeros(grid, dimVolumetricFlux, (3,))
         with pytest.raises(ValueError, match="scalar flux"):
-            adjust_phi(phi, _velocity(grid), _pressure(grid))
+            adjust_phi(
+                phi,
+                _velocity(grid),
+                PressureRegions.from_field(_pressure(grid)),
+            )
 
     def test_velocity_without_boundary_is_rejected(self) -> None:
         grid = make_grid()
         phi = _flux(grid, _INFLOW, [0.0125] * 4)
         velocity = CellField.zeros(grid, dimVelocity, (3,))
         with pytest.raises(ValueError, match="velocity boundary conditions"):
-            adjust_phi(phi, velocity, _pressure(grid))
+            adjust_phi(
+                phi, velocity, PressureRegions.from_field(_pressure(grid))
+            )
 
     def test_imbalance_on_fixed_flux_patches_is_rejected(self) -> None:
         grid = make_grid()
@@ -198,12 +255,16 @@ class TestErrorHandling:
         )
         phi = _flux(grid, _INFLOW, [0.01] * 4)
         with pytest.raises(ValueError, match="continuity error"):
-            adjust_phi(phi, velocity, _pressure(grid))
+            adjust_phi(
+                phi, velocity, PressureRegions.from_field(_pressure(grid))
+            )
 
 
 def _adjusted(grid: AxisProjectedGrid) -> Tensor:
     phi = _flux(grid, _INFLOW, [0.02, -0.01, 0.02, 0.02])
-    adjusted, _ = adjust_phi(phi, _velocity(grid), _pressure(grid))
+    adjusted, _ = adjust_phi(
+        phi, _velocity(grid), PressureRegions.from_field(_pressure(grid))
+    )
     return adjusted.domain
 
 

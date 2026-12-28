@@ -29,6 +29,33 @@ The cavity uses the following pressure corrections within each time step.
 
 See :doc:`convergence` for linear solver selection and early stopping.
 
+Set pressure references for disconnected regions
+-------------------------------------------------
+
+An immersed wall may split the pressure equation into disconnected regions.
+Only uncut internal faces and periodic connections join cells. Each region
+with a fixed pressure face or a pressure fixed directly on a cell already
+has a pressure level. If the entire case lacks a fixed pressure, supply
+``pRefCell`` and ``pRefValue``. They set the level in the selected cell's
+region. The solver sets a zero reference at the lowest numbered cell of
+each remaining unanchored region and reports those cells in the log.
+The same rule applies to ``PhiRefCell`` and ``PhiRefValue`` for potential flow.
+Pressure differences between independently pinned regions depend on these
+choices. Flux adjustment balances each unanchored region separately.
+
+During potential-flow initialization the boundary conditions of ``Phi``
+determine which regions need flux adjustment. When you specify ``Phi``
+explicitly, a fixed pressure outlet alone cannot balance a region with
+zero potential gradient on every face. Supply compatible boundary fluxes
+or an adjustable outlet with positive outflow in that region.
+
+Set ``absoluteFluxTolerance`` in ``SIMPLE``, ``PISO``, ``PIMPLE`` or
+``potentialFlow`` to specify the absolute net volume flux allowed in each
+region (default ``1e-18`` in volume per time, m³/s in SI). Set it to zero
+for purely relative and roundoff checks. The relative limit is ``1e-8``
+times the region's own total flux magnitude, with an allowance for floating
+point precision. Flow in a disconnected region never raises this limit.
+
 Choose discretization schemes
 -----------------------------
 

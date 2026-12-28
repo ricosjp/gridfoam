@@ -122,7 +122,9 @@ def write_immersed_plane(path: Path, n: int, theta: float) -> Path:
     return mesh_path
 
 
-def immersed_plane_grid(path: Path, n: int, theta: float) -> AxisProjectedGrid:
+def immersed_plane_grid(
+    path: Path, n: int, theta: float, *, dtype: torch.dtype = torch.float64
+) -> AxisProjectedGrid:
     """Uniform channel cut by a plane at a fractional cell distance.
 
     Parameters
@@ -133,6 +135,8 @@ def immersed_plane_grid(path: Path, n: int, theta: float) -> AxisProjectedGrid:
         Cells along x.
     theta : float
         Offset of the plane inside the cut cell, in cell widths.
+    dtype : torch.dtype
+        Floating-point type of the geometry.
 
     Returns
     -------
@@ -144,4 +148,5 @@ def immersed_plane_grid(path: Path, n: int, theta: float) -> AxisProjectedGrid:
         upper=(1.0, 0.1, 0.1),
         empty=(),
         mesh_path=write_immersed_plane(path, n, theta),
+        dtype=dtype,
     )

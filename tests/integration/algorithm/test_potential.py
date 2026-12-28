@@ -16,6 +16,7 @@ import pytest
 import torch
 from tests.helpers.cases import build_flow_case
 from tests.helpers.fields import exact_patches
+from tests.helpers.grids import immersed_plane_grid
 from torch import Tensor
 
 from gridfoam.algorithm import PotentialFlowSolver, potential_flow
@@ -25,6 +26,7 @@ from gridfoam.boundary.conditions.basic import (
     EmptyBC,
     ZeroGradientBC,
 )
+from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField
 from gridfoam.fv.discretization import FvDiscretization
 from gridfoam.fv.operators.div import gauss_div
@@ -42,7 +44,7 @@ from gridfoam.meta.field_names import (
 )
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
-from gridfoam.utils.dimensions import dimVelocityPotential
+from gridfoam.utils.dimensions import dimVelocity, dimVelocityPotential
 
 SOURCE = (-1.0, -1.0)
 # Converged far below the discretization error of the 8 and 16 cell grids.
@@ -85,6 +87,21 @@ def _source_pressure(points: Tensor) -> Tensor:
     return -0.5 * _source_velocity(points).square().sum(dim=1)
 
 
+def _source_face_velocity(points: Tensor) -> Tensor:
+    """Integrate normal velocity on each face of a uniform unit-square side."""
+    velocity = _source_velocity(points)
+    # The integral of a / (a² + t²) over a face is its subtended angle.
+    # Midpoint samples leave a net flux on this all-Neumann problem.
+    axis = 0 if torch.all(points[:, 0] == points[0, 0]) else 1
+    a = points[:, axis] - SOURCE[axis]
+    t = points[:, 1 - axis] - SOURCE[1 - axis]
+    h = 1.0 / len(points)
+    velocity[:, axis] = (
+        torch.atan2(t + h / 2, a) - torch.atan2(t - h / 2, a)
+    ) / h
+    return velocity
+
+
 def _source_flow(case: Simulation) -> PotentialFlow:
     """``-writep`` with the exact ``U`` and ``p`` on the four sides.
 
@@ -100,7 +117,7 @@ def _source_flow(case: Simulation) -> PotentialFlow:
     )
     return potential_flow(
         velocity.with_boundary_conditions(
-            exact_patches(velocity, _source_velocity)
+            exact_patches(velocity, _source_face_velocity)
         ),
         EULER_SCHEMES,
         TIGHT_PCG,
@@ -119,6 +136,66 @@ def _mean_error(computed: Tensor, exact: Tensor) -> float:
 
 class TestNumerics:
     """The potential solve returns the uniform flow of a straight channel."""
+
+    @pytest.mark.parametrize("fixed_potential", [False, True])
+    def test_explicit_potential_controls_flux_balance(
+        self, case: Simulation, fixed_potential: bool
+    ) -> None:
+        velocity = case.fields[VELOCITY]
+        velocity = correct_boundary(velocity.with_data(0.4 * velocity.data))
+        pressure = case.fields[PRESSURE]
+        free = exact_patches(pressure, None)
+        potential_bc = free.copy()
+        if fixed_potential:
+            # A fixed potential can absorb flow at an initially stagnant exit.
+            potential_bc[Patch.X_PLUS] = DirichletBC(
+                velocity.data.new_zeros(())
+            )
+            pressure = pressure.with_boundary_conditions(free)
+        potential = CellField.zeros(
+            velocity.grid,
+            dimVelocityPotential,
+            boundary_conditions=potential_bc,
+        )
+        result = potential_flow(
+            velocity,
+            EULER_SCHEMES,
+            TIGHT_PCG,
+            PotentialFlowConfig(PhiRefCell=0, PhiRefValue=0.0),
+            pressure=pressure,
+            potential=potential,
+            initialize_boundary=fixed_potential,
+        )
+        assert result.performances[0].converged
+        assert gauss_div(velocity.grid, result.phi).abs().max() < 1e-10
+
+    def test_two_closed_regions_have_independent_potential_levels(
+        self, tmp_path: Path
+    ) -> None:
+        grid = immersed_plane_grid(tmp_path, 8, 0.30)
+        velocity = CellField.zeros(
+            grid,
+            dimVelocity,
+            (3,),
+            name=VELOCITY,
+            boundary_conditions={
+                name: DirichletBC(torch.zeros(3, dtype=grid.dtype))
+                for name in grid.patches
+            },
+        )
+        solution = potential_flow(
+            velocity,
+            EULER_SCHEMES,
+            TIGHT_PCG,
+            PotentialFlowConfig(PhiRefCell=0, PhiRefValue=2.0),
+            initialize_boundary=True,
+        )
+        x = grid.cell_centers[:, 0]
+        expected = 2.0 * ((x < 0.5) == (x[0] < 0.5)).to(grid.dtype)
+        torch.testing.assert_close(solution.potential.data, expected)
+        torch.testing.assert_close(
+            solution.phi.single, torch.zeros_like(solution.phi.single)
+        )
 
     def test_flux_is_divergence_free(self, case: Simulation) -> None:
         """``div(phi)`` vanishes to the solver tolerance in every cell."""
@@ -186,8 +263,7 @@ class TestNumerics:
     ) -> None:
         """Halving the spacing cuts the mean ``U`` and ``p`` errors by ``4``.
 
-        Measured orders from 8 to 16 cells are ``2.27`` for ``p`` and
-        ``1.93`` for ``U``; ``1.8`` allows for the boundary cells, whose
+        The lower bound of ``1.8`` allows for the boundary cells, whose
         zero-gradient convection carrier is only first-order accurate.
         """
         errors: dict[str, list[float]] = {"U": [], "p": []}
@@ -196,6 +272,7 @@ class TestNumerics:
                 build_flow_case(tmp_path, resolution=(n, n, 1))
             ).prepare()
             result = _source_flow(case)
+            assert result.continuity_error < 1e-10
             centers = case.mesh.grid.cell_centers
             errors["U"].append(
                 _mean_error(
@@ -316,6 +393,26 @@ class TestNumerics:
 
 class TestErrorHandling:
     """Inputs that the potential solver rejects."""
+
+    def test_fixed_inflow_without_exit_requires_a_free_flux(
+        self, case: Simulation
+    ) -> None:
+        pressure = case.fields[PRESSURE]
+        potential = CellField.zeros(
+            pressure.grid,
+            dimVelocityPotential,
+            boundary_conditions=exact_patches(pressure, None),
+        )
+        with pytest.raises(ValueError, match="continuity error"):
+            potential_flow(
+                case.fields[VELOCITY],
+                EULER_SCHEMES,
+                TIGHT_PCG,
+                PotentialFlowConfig(PhiRefCell=0, PhiRefValue=0.0),
+                pressure=pressure,
+                potential=potential,
+                initialize_boundary=True,
+            )
 
     def test_pressure_without_boundary_cannot_seed_the_potential(
         self, case: Simulation

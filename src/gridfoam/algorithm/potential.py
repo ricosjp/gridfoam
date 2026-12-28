@@ -15,8 +15,9 @@ import torch
 from jaxtyping import Float
 from torch import Tensor
 
-from gridfoam.algorithm.support.phi import adjust_phi, reference_cell
+from gridfoam.algorithm.support.phi import adjust_phi
 from gridfoam.algorithm.support.poisson import PoissonSolution, solve_poisson
+from gridfoam.algorithm.support.regions import PressureRegions
 from gridfoam.boundary.conditions.basic import DirichletBC, ZeroGradientBC
 from gridfoam.boundary.conditions.flow import (
     FixedFluxPressureBC,
@@ -163,9 +164,7 @@ class PotentialFlowSolver:
         )
         if not pressure_field.name:
             pressure_field = pressure_field.with_name(PRESSURE)
-        # Scale adjustable outflow so the potential Poisson can balance.
-        phi, _closed = adjust_phi(phi, flow, pressure_field)
-        # Case potential, or patch types inferred by inverting those of p.
+        # An explicit potential can have different constraints from pressure.
         phi_field = (
             potential
             if potential is not None
@@ -173,6 +172,10 @@ class PotentialFlowSolver:
         )
         if not phi_field.name:
             phi_field = phi_field.with_name(VELOCITY_POTENTIAL)
+        regions = PressureRegions.from_field(
+            phi_field, absolute_flux_tolerance=config.absolute_flux_tolerance
+        )
+        phi, _closed = adjust_phi(phi, flow, regions)
         # laplacian(Phi) = div(phi). The last pass does phi -= flux(Phi).
         solved = solve_poisson(
             phi_field,
@@ -180,12 +183,12 @@ class PotentialFlowSolver:
             solver,
             n_non_orthogonal=config.n_non_orthogonal_correctors,
             rhs=gauss_div(flow.grid, phi),
-            reference=reference_cell(
-                phi_field,
+            reference=regions.reference(
                 config.phi_ref_cell,
                 config.phi_ref_value,
                 "Phi",
             ),
+            source_flux=phi,
             phi=phi,
         )
         if solved.phi is None:
@@ -410,9 +413,11 @@ def _euler_pressure(
         solver,
         n_non_orthogonal=config.n_non_orthogonal_correctors,
         rhs=-divergence,
-        reference=reference_cell(
-            pressure, config.p_ref_cell, config.p_ref_value, "p"
-        ),
+        # The Euler equation uses acceleration flux, not volume per time.
+        reference=PressureRegions.from_field(
+            pressure, absolute_flux_tolerance=0.0
+        ).reference(config.p_ref_cell, config.p_ref_value, "p"),
+        source_flux=flux(carrier),
         boundary_inputs=BoundaryInputs(phi=phi, velocity=velocity),
         # The momentum flux constraint is not available during
         # potential-flow initialization; fixedFluxPressure starts as

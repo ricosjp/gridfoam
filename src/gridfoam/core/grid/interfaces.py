@@ -13,6 +13,7 @@ from torch import Tensor
 
 from gridfoam.core.grid.cache import GridDerivedCache
 from gridfoam.core.grid.collapse import CollapseMap
+from gridfoam.core.grid.components import CellComponents
 from gridfoam.core.grid.internal_faces import InternalFaces
 from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.config.patch_name import DomainBoundaryPatch, PatchName
@@ -85,6 +86,12 @@ class IGrid(ABC):
         These faces exclude immersed cuts, so their length is ``Fs``
         rather than ``F``.
         """
+        ...
+
+    @property
+    @abstractmethod
+    def components(self) -> CellComponents:
+        """Cell regions connected through the open internal faces."""
         ...
 
     @property

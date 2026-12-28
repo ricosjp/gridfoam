@@ -15,22 +15,25 @@ from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import GradScheme
 from gridfoam.meta.field_names import NU_EFF, PHI, VELOCITY
 from gridfoam.post.forces.integration import integrate_forces
-from gridfoam.runner import Runner
+from gridfoam.runner import Runner, Simulation
 
 _FIGURE = Path(__file__).with_name("plots") / "motion.png"
 
 
-def measure(mode: str) -> np.ndarray:
-    """Measure continuity and spurious load immediately after each move."""
+def prepare(mode: str, output: Path) -> Simulation:
+    """Set the prism velocity equal to the uniform incoming flow."""
     data = yaml.safe_load(
         Path(f"examples/dynamic_motions/{mode}/config.yaml").read_text()
     )
     sim = data["simulator"]
     sim["conditions"]["U"]["boundary"]["wall"]["value"] = [1.0, 0.0, 0.0]
-    sim["control"]["output"]["output_dir"] = str(
-        _FIGURE.parents[1] / "outputs" / mode
-    )
-    case = Runner.from_config(GridfoamConfig.model_validate(data)).prepare()
+    sim["control"]["output"]["output_dir"] = str(output)
+    return Runner.from_config(GridfoamConfig.model_validate(data)).prepare()
+
+
+def measure(mode: str) -> np.ndarray:
+    """Measure continuity and spurious load immediately after each move."""
+    case = prepare(mode, _FIGURE.parents[1] / "outputs" / mode)
     values = []
     for step in range(1, 21):
         displacement = step * 0.01
