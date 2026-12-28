@@ -25,23 +25,30 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="scheme entry is empty"):
             SchemeLine.model_validate(value)
 
-    def test_rejects_none_with_arguments(self) -> None:
-        with pytest.raises(ValueError, match="none stands alone"):
-            FvSchemesConfig.model_validate(
-                {"ddtSchemes": {"default": "none extra"}}
-            )
-
-    def test_rejects_interpolation_other_than_linear(self) -> None:
-        with pytest.raises(ValueError, match="only linear is implemented"):
-            FvSchemesConfig.model_validate(
-                {"interpolationSchemes": {"default": "harmonic"}}
-            )
-
-    def test_rejects_div_naming_a_missing_gradient_key(self) -> None:
-        with pytest.raises(ValueError, match="no scheme for grad\\(U\\)"):
-            FvSchemesConfig.model_validate(
-                {"divSchemes": {"div(phi,U)": "Gauss linearUpwind grad(U)"}}
-            )
+    @pytest.mark.parametrize(
+        ("schemes", "message"),
+        [
+            ({"ddtSchemes": {"default": "none extra"}}, "none stands alone"),
+            (
+                {"interpolationSchemes": {"default": "harmonic"}},
+                "only linear is implemented",
+            ),
+            (
+                {"divSchemes": {"div(phi,U)": "Gauss linearUpwind grad(U)"}},
+                r"no scheme for grad\(U\)",
+            ),
+        ],
+        ids=[
+            "none-with-arguments",
+            "unsupported-interpolation",
+            "missing-gradient",
+        ],
+    )
+    def test_rejects_invalid_schemes(
+        self, schemes: dict[str, dict[str, str]], message: str
+    ) -> None:
+        with pytest.raises(ValueError, match=message):
+            FvSchemesConfig.model_validate(schemes)
 
     def test_select_without_entry_or_default_raises(self) -> None:
         with pytest.raises(ValueError, match="no scheme for U"):

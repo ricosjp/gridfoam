@@ -294,22 +294,20 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match="needs an equation"):
             GridfoamConfig.model_validate(case)
 
-    def test_equations_application_rejects_coupling(self) -> None:
+    @pytest.mark.parametrize(
+        ("algorithm", "message"),
+        [
+            ("SIMPLE", "no pressure-velocity algorithm"),
+            ("potentialFlow", "potentialFlow needs"),
+        ],
+    )
+    def test_equations_application_rejects_flow_algorithm(
+        self, algorithm: str, message: str
+    ) -> None:
         case = _put(
-            _equations_dict(), "simulator", "fvSolution", "SIMPLE", value={}
+            _equations_dict(), "simulator", "fvSolution", algorithm, value={}
         )
-        with pytest.raises(ValueError, match="no pressure-velocity algorithm"):
-            GridfoamConfig.model_validate(case)
-
-    def test_equations_application_rejects_potential_flow(self) -> None:
-        case = _put(
-            _equations_dict(),
-            "simulator",
-            "fvSolution",
-            "potentialFlow",
-            value={},
-        )
-        with pytest.raises(ValueError, match="potentialFlow needs"):
+        with pytest.raises(ValueError, match=message):
             GridfoamConfig.model_validate(case)
 
     def test_equations_application_rejects_courant_control(self) -> None:

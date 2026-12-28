@@ -121,23 +121,13 @@ class TestNumerics:
         assert previous == pytest.approx(dt)
         assert courant_number(phi, dt).maximum == pytest.approx(0.5)
 
-    @pytest.mark.parametrize(
-        ("steps", "expected"),
-        [
-            (3, [False, False, True]),
-            (4, [False, False, True, False]),
-        ],
-        ids=["end", "mid"],
-    )
-    def test_time_step_writes_every_interval(
-        self, steps: int, expected: list[bool]
-    ) -> None:
+    def test_time_step_writes_every_interval(self) -> None:
         clock = TimeControl(_control(deltaT=1.0, endTime=10, writeInterval=3))
         writes = []
-        for _ in range(steps):
+        for _ in range(4):
             clock.advance(None)
             writes.append(clock.should_write(converged=False))
-        assert writes == expected
+        assert writes == [False, False, True, False]
 
     def test_final_state_is_always_written(self) -> None:
         clock = TimeControl(_control(deltaT=1.0, endTime=2, writeInterval=5))
@@ -152,29 +142,33 @@ class TestNumerics:
         assert not clock.should_write(converged=False)
         assert clock.should_write(converged=True)
 
-    def test_run_time_write_times_advance(self) -> None:
-        control = _control(
-            writeControl="runTime", writeInterval=0.25, deltaT=0.1, endTime=1.0
+    def test_runtime_writes_at_the_tolerance_boundary(self) -> None:
+        """At endTime = 1 the schedule accepts a step exactly 1e-12 early."""
+        clock = TimeControl(
+            _control(
+                writeControl="runTime",
+                writeInterval=0.25,
+                deltaT=0.25 - 1e-12,
+                endTime=1.0,
+            )
         )
-        clock = TimeControl(control)
-        written = []
-        while not clock.finished:
-            clock.advance(None)
-            if clock.should_write(converged=False):
-                written.append(round(clock.time, 10))
-        assert written == [0.3, 0.5, 0.8, 1.0]
+        clock.advance(None)
+        assert clock.should_write(converged=False)
 
-    def test_adjustable_run_time_lands_on_write_times(self) -> None:
-        control = _control(
-            writeControl="adjustableRunTime",
-            writeInterval=0.25,
-            deltaT=0.1,
-            endTime=1.0,
-        )
-        clock = TimeControl(control)
+    @pytest.mark.parametrize(
+        ("mode", "expected"),
+        [
+            ("runTime", [0.3, 0.5, 0.8, 1.0]),
+            ("adjustableRunTime", [0.25, 0.5, 0.75, 1.0]),
+        ],
+    )
+    def test_runtime_write_times(
+        self, mode: str, expected: list[float]
+    ) -> None:
+        clock = TimeControl(_control(writeControl=mode, writeInterval=0.25))
         written = []
         while not clock.finished:
             clock.advance(None)
             if clock.should_write(converged=False):
                 written.append(round(clock.time, 10))
-        assert written == [0.25, 0.5, 0.75, 1.0]
+        assert written == expected
