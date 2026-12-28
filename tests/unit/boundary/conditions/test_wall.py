@@ -9,6 +9,7 @@ from dataclasses import replace
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
+from tests.helpers.fields import uniform_field
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
@@ -49,10 +50,6 @@ _Y_PLUS_LAM = float(
 )
 
 
-def _uniform(grid: AxisProjectedGrid, value: float | list[float]) -> CellField:
-    return CellField.uniform(grid, value, dimless)
-
-
 def _patch(grid: AxisProjectedGrid) -> PatchFaces:
     return grid.patches[_Y_MINUS][0]
 
@@ -66,7 +63,7 @@ def _cell_value(
     """Wall-cell value from one face: the face integral over its weight."""
     face = _patch(grid) if patch is None else patch
     integral, weight = condition.face_integral(
-        face, nu=_uniform(grid, _NU), k=_uniform(grid, k)
+        face, nu=uniform_field(grid, _NU), k=uniform_field(grid, k)
     )
     return integral / weight
 
@@ -88,8 +85,10 @@ def _wall_values(
     k: float = 1.0,
 ) -> tuple[Tensor, Tensor] | None:
     """``wall_cell_values`` of a zero field with ``overrides`` applied."""
-    field = _with_conditions(_uniform(grid, 0.0), overrides)
-    return wall_cell_values(field, nu=_uniform(grid, _NU), k=_uniform(grid, k))
+    field = _with_conditions(uniform_field(grid, 0.0), overrides)
+    return wall_cell_values(
+        field, nu=uniform_field(grid, _NU), k=uniform_field(grid, k)
+    )
 
 
 def _y_plus(k: float, cmu: float = 0.09) -> float:
@@ -121,7 +120,7 @@ def _jayatilleke_alphat(k: float, *, pr: float, prt: float) -> float:
 
 
 def _vector(grid: AxisProjectedGrid) -> CellField:
-    return _uniform(grid, [1.0, 1.0, 1.0])
+    return uniform_field(grid, [1.0, 1.0, 1.0])
 
 
 def _kqr_on_a_vector(grid: AxisProjectedGrid) -> object:
@@ -130,28 +129,28 @@ def _kqr_on_a_vector(grid: AxisProjectedGrid) -> object:
 
 def _nutk_with_vector_nu(grid: AxisProjectedGrid) -> object:
     return NutKWallFunctionBC().evaluate(
-        _uniform(grid, 0.0),
+        uniform_field(grid, 0.0),
         _patch(grid),
         nu=_vector(grid),
-        k=_uniform(grid, 1.0),
+        k=uniform_field(grid, 1.0),
     )
 
 
 def _nutk_with_vector_k(grid: AxisProjectedGrid) -> object:
     return NutKWallFunctionBC().evaluate(
-        _uniform(grid, 0.0),
+        uniform_field(grid, 0.0),
         _patch(grid),
-        nu=_uniform(grid, 1.0),
+        nu=uniform_field(grid, 1.0),
         k=_vector(grid),
     )
 
 
 def _spalding_with_scalar_velocity(grid: AxisProjectedGrid) -> object:
     return NutUSpaldingWallFunctionBC().evaluate(
-        _uniform(grid, 0.0),
+        uniform_field(grid, 0.0),
         _patch(grid),
-        velocity=_uniform(grid, 1.0),
-        nu=_uniform(grid, _NU),
+        velocity=uniform_field(grid, 1.0),
+        nu=uniform_field(grid, _NU),
     )
 
 
@@ -179,7 +178,7 @@ class TestErrorHandling:
 class TestNumerics:
     def test_kqr_is_zero_gradient(self, grid: AxisProjectedGrid) -> None:
         fraction, ref_v, ref_g = KqRWallFunctionBC().evaluate(
-            _uniform(grid, 1.0), _patch(grid)
+            uniform_field(grid, 1.0), _patch(grid)
         )
         assert not bool(fraction.any())
         assert not bool(ref_v.any()) and not bool(ref_g.any())
@@ -189,10 +188,10 @@ class TestNumerics:
     ) -> None:
         assert _y_plus(_K_SUBLAYER) < _Y_PLUS_LAM
         fraction, value, _ = NutKWallFunctionBC().evaluate(
-            _uniform(grid, 0.0),
+            uniform_field(grid, 0.0),
             _patch(grid),
-            nu=_uniform(grid, _NU),
-            k=_uniform(grid, _K_SUBLAYER),
+            nu=uniform_field(grid, _NU),
+            k=uniform_field(grid, _K_SUBLAYER),
         )
         assert bool((fraction == 1.0).all())
         assert not bool(value.any())
@@ -202,10 +201,10 @@ class TestNumerics:
         self, grid: AxisProjectedGrid, k: float
     ) -> None:
         _, value, _ = NutKWallFunctionBC().evaluate(
-            _uniform(grid, 0.0),
+            uniform_field(grid, 0.0),
             _patch(grid),
-            nu=_uniform(grid, _NU),
-            k=_uniform(grid, k),
+            nu=uniform_field(grid, _NU),
+            k=uniform_field(grid, k),
         )
         # A domain wall cell spans [0, 2 y]; its value is the mean of the
         # two-layer law there, which the wall flux must turn into u_k^2.
@@ -224,10 +223,10 @@ class TestNumerics:
         self, grid: AxisProjectedGrid
     ) -> None:
         _, value, _ = NutKWallFunctionBC().evaluate(
-            _uniform(grid, 0.0),
+            uniform_field(grid, 0.0),
             _patch(grid),
-            nu=_uniform(grid, _NU),
-            k=_uniform(grid, -1.0),
+            nu=uniform_field(grid, _NU),
+            k=uniform_field(grid, -1.0),
         )
         assert not bool(value.any())
 
@@ -297,7 +296,7 @@ class TestNumerics:
     ) -> None:
         cell_values = torch.arange(grid.num_cells, dtype=grid.dtype)
         fraction, value, _ = EpsilonWallFunctionBC().evaluate(
-            _uniform(grid, 0.0), _patch(grid), cell_values=cell_values
+            uniform_field(grid, 0.0), _patch(grid), cell_values=cell_values
         )
         assert bool((fraction == 1.0).all())
         assert value.tolist() == [0.0, 1.0, 2.0, 3.0]
@@ -306,7 +305,9 @@ class TestNumerics:
         self, grid: AxisProjectedGrid
     ) -> None:
         integral, weight = EpsilonWallFunctionBC().face_integral(
-            _patch(grid), nu=_uniform(grid, _NU), k=_uniform(grid, 0.0)
+            _patch(grid),
+            nu=uniform_field(grid, _NU),
+            k=uniform_field(grid, 0.0),
         )
         assert not bool(integral.any())
         torch.testing.assert_close(
@@ -317,7 +318,9 @@ class TestNumerics:
         self, grid: AxisProjectedGrid
     ) -> None:
         layer = EpsilonWallFunctionBC().face_layer(
-            _patch(grid), nu=_uniform(grid, _NU), k=_uniform(grid, 0.0)
+            _patch(grid),
+            nu=uniform_field(grid, _NU),
+            k=uniform_field(grid, 0.0),
         )
         assert not bool(layer.u_k.any())
         torch.testing.assert_close(
@@ -343,9 +346,9 @@ class TestNumerics:
     ) -> None:
         assert (
             wall_cell_values(
-                _uniform(grid, 0.0),
-                nu=_uniform(grid, _NU),
-                k=_uniform(grid, 1.0),
+                uniform_field(grid, 0.0),
+                nu=uniform_field(grid, _NU),
+                k=uniform_field(grid, 1.0),
             )
             is None
         )
@@ -359,10 +362,10 @@ class TestNumerics:
         self, grid: AxisProjectedGrid, velocity: list[float]
     ) -> None:
         _, value, _ = NutUSpaldingWallFunctionBC().evaluate(
-            _uniform(grid, 0.0),
+            uniform_field(grid, 0.0),
             _patch(grid),
-            velocity=_uniform(grid, velocity),
-            nu=_uniform(grid, _NU),
+            velocity=uniform_field(grid, velocity),
+            nu=uniform_field(grid, _NU),
         )
         assert not bool(value.any())
 
@@ -370,10 +373,12 @@ class TestNumerics:
         self, grid: AxisProjectedGrid
     ) -> None:
         law = NutUSpaldingWallFunctionBC(n_iterations=200, tolerance=1e-10)
-        cold = _uniform(grid, 0.0)
-        warm = correct_boundary(_with_conditions(_uniform(grid, 0.001), {}))
-        velocity = _uniform(grid, [5.0, 0.0, 0.0])
-        nu = _uniform(grid, _NU)
+        cold = uniform_field(grid, 0.0)
+        warm = correct_boundary(
+            _with_conditions(uniform_field(grid, 0.001), {})
+        )
+        velocity = uniform_field(grid, [5.0, 0.0, 0.0])
+        nu = uniform_field(grid, _NU)
         _, reference, _ = law.evaluate(
             cold, _patch(grid), velocity=velocity, nu=nu
         )
@@ -398,10 +403,10 @@ class TestNumerics:
         _, nut, _ = NutUSpaldingWallFunctionBC(
             n_iterations=n_iterations, tolerance=1e-10
         ).evaluate(
-            _uniform(grid, 0.0),
+            uniform_field(grid, 0.0),
             _patch(grid),
-            velocity=_uniform(grid, [speed, 0.0, 0.0]),
-            nu=_uniform(grid, _NU),
+            velocity=uniform_field(grid, [speed, 0.0, 0.0]),
+            nu=uniform_field(grid, _NU),
         )
         assert isinstance(nut, Tensor)
         u_tau = torch.sqrt((nut + _NU) * speed / _Y)
@@ -418,10 +423,10 @@ class TestNumerics:
 
     def test_alphat_without_k_is_zero(self, grid: AxisProjectedGrid) -> None:
         _, value, _ = AlphatWallFunctionBC().evaluate(
-            _uniform(grid, 0.0),
+            uniform_field(grid, 0.0),
             _patch(grid),
-            nu=_uniform(grid, _NU),
-            k=_uniform(grid, 0.0),
+            nu=uniform_field(grid, _NU),
+            k=uniform_field(grid, 0.0),
         )
         assert not bool(value.any())
 
@@ -432,10 +437,10 @@ class TestNumerics:
         # thermal law there, which the wall flux must turn into q_w.
         k = 0.1
         _, value, _ = AlphatWallFunctionBC().evaluate(
-            _uniform(grid, 0.0),
+            uniform_field(grid, 0.0),
             _patch(grid),
-            nu=_uniform(grid, _NU),
-            k=_uniform(grid, k),
+            nu=uniform_field(grid, _NU),
+            k=uniform_field(grid, k),
         )
         expected = _jayatilleke_alphat(k, pr=0.7, prt=0.85)
         torch.testing.assert_close(value, torch.full_like(value, expected))
@@ -444,15 +449,15 @@ class TestNumerics:
         self, grid: AxisProjectedGrid
     ) -> None:
         condition = AlphatWallFunctionBC()
-        nu, k = _uniform(grid, _NU), _uniform(grid, 0.1)
+        nu, k = uniform_field(grid, _NU), uniform_field(grid, 0.1)
         _, default, _ = condition.evaluate(
-            _uniform(grid, 0.0), _patch(grid), nu=nu, k=k
+            uniform_field(grid, 0.0), _patch(grid), nu=nu, k=k
         )
         _, explicit, _ = condition.evaluate(
-            _uniform(grid, 0.0), _patch(grid), pr=0.7, prt=0.85, nu=nu, k=k
+            uniform_field(grid, 0.0), _patch(grid), pr=0.7, prt=0.85, nu=nu, k=k
         )
         _, other, _ = condition.evaluate(
-            _uniform(grid, 0.0), _patch(grid), pr=5.0, nu=nu, k=k
+            uniform_field(grid, 0.0), _patch(grid), pr=5.0, nu=nu, k=k
         )
         torch.testing.assert_close(default, explicit)
         expected = _jayatilleke_alphat(0.1, pr=5.0, prt=0.85)
@@ -465,10 +470,10 @@ def _nut(grid: AxisProjectedGrid) -> Tensor:
         (speed, torch.zeros_like(speed), torch.zeros_like(speed)), dim=-1
     )
     _, value, _ = NutUSpaldingWallFunctionBC().evaluate(
-        CellField.uniform(grid, 0.0, dimless),
+        uniform_field(grid, 0.0),
         _patch(grid),
         velocity=CellField(grid, velocity, dimless),
-        nu=CellField.uniform(grid, _NU, dimless),
+        nu=uniform_field(grid, _NU),
     )
     return value
 

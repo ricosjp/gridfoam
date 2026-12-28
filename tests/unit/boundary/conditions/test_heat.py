@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
+from tests.helpers.fields import uniform_field
 from tests.helpers.grids import immersed_plane_grid, make_grid
 from torch import Tensor
 
@@ -34,10 +35,6 @@ _KAPPA = _NU / _PR
 _DELTA = 1.0 / 0.125
 
 
-def _uniform(grid: AxisProjectedGrid, value: float | list[float]) -> CellField:
-    return CellField.uniform(grid, value, dimless)
-
-
 def _patch(grid: AxisProjectedGrid) -> PatchFaces:
     return grid.patches[DomainBoundaryPatch.X_PLUS][0]
 
@@ -50,9 +47,9 @@ def _evaluate(
 ) -> tuple[Tensor, Tensor, Tensor]:
     grid = make_grid()
     return condition.evaluate(
-        _uniform(grid, temperature),
+        uniform_field(grid, temperature),
         _patch(grid),
-        nu=_uniform(grid, _NU),
+        nu=uniform_field(grid, _NU),
         pr=_PR,
         **extra,  # type: ignore[arg-type]
     )
@@ -87,12 +84,12 @@ class TestErrorHandling:
     ) -> None:
         grid = make_grid()
         condition = ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=1.0)
-        vector = _uniform(grid, [1.0, 0.0, 0.0])
+        vector = uniform_field(grid, [1.0, 0.0, 0.0])
         with pytest.raises(ValueError, match=message):
             condition.evaluate(
-                vector if which == "field" else _uniform(grid, 300.0),
+                vector if which == "field" else uniform_field(grid, 300.0),
                 _patch(grid),
-                nu=vector if which == "nu" else _uniform(grid, _NU),
+                nu=vector if which == "nu" else uniform_field(grid, _NU),
                 pr=_PR,
             )
 
@@ -102,9 +99,9 @@ class TestErrorHandling:
         condition = ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=1.0)
         with pytest.raises(ValueError, match="positive Pr"):
             condition.evaluate(
-                _uniform(grid, 300.0),
+                uniform_field(grid, 300.0),
                 _patch(grid),
-                nu=_uniform(grid, _NU),
+                nu=uniform_field(grid, _NU),
                 pr=pr,
             )
 
@@ -121,7 +118,7 @@ class TestErrorHandling:
     ) -> None:
         grid = make_grid()
         fields = {
-            name: _uniform(grid, [1.0, 1.0, 1.0] if name == which else 1.0)
+            name: uniform_field(grid, [1.0, 1.0, 1.0] if name == which else 1.0)
             for name in ("field", "T", "gamma_rad")
         }
         with pytest.raises(ValueError, match=message):
@@ -155,14 +152,16 @@ class TestNumerics:
     def test_heat_flux_alphat_adds_to_kappa(self) -> None:
         grid = make_grid()
         condition = ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=1.0)
-        _, _, ref_g = _evaluate(condition, alphat=_uniform(grid, 0.03))
+        _, _, ref_g = _evaluate(condition, alphat=uniform_field(grid, 0.03))
         expected = 1.0 / (_KAPPA + 0.03)
         torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
 
     def test_heat_flux_nut_over_prt_adds_to_kappa(self) -> None:
         grid = make_grid()
         condition = ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=1.0)
-        _, _, ref_g = _evaluate(condition, nut=_uniform(grid, 0.06), prt=2.0)
+        _, _, ref_g = _evaluate(
+            condition, nut=uniform_field(grid, 0.06), prt=2.0
+        )
         expected = 1.0 / (_KAPPA + 0.03)
         torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
 
@@ -171,7 +170,7 @@ class TestNumerics:
         condition = ExternalWallHeatFluxTemperatureBC(
             mode=_FLUX, q=1.0, qr_relaxation=0.5
         )
-        _, _, ref_g = _evaluate(condition, qr=_uniform(grid, 2.0))
+        _, _, ref_g = _evaluate(condition, qr=uniform_field(grid, 2.0))
         expected = (1.0 + 0.5 * 2.0) / _KAPPA
         torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
 
@@ -233,12 +232,12 @@ class TestNumerics:
         self, emissivity: float
     ) -> None:
         grid = make_grid()
-        field = _uniform(grid, 0.0)
+        field = uniform_field(grid, 0.0)
         fraction, ref_v, ref_g = MarshakRadiationBC(emissivity).evaluate(
             field,
             _patch(grid),
-            temperature=_uniform(grid, 400.0),
-            gamma_rad=_uniform(grid, 0.02),
+            temperature=uniform_field(grid, 400.0),
+            gamma_rad=uniform_field(grid, 0.02),
         )
         ep = emissivity / (2.0 * (2.0 - emissivity))
         expected = 1.0 / (1.0 + 0.02 * _DELTA / ep)
@@ -254,7 +253,7 @@ class TestNumerics:
         grid = make_grid()
         patch = _patch(grid)
         temperature = correct_boundary(
-            _uniform(grid, 400.0).with_boundary_conditions(
+            uniform_field(grid, 400.0).with_boundary_conditions(
                 {
                     name: (
                         DirichletBC(torch.tensor(500.0, dtype=torch.float64))
@@ -266,10 +265,10 @@ class TestNumerics:
             )
         )
         _, ref_v, _ = MarshakRadiationBC().evaluate(
-            _uniform(grid, 0.0),
+            uniform_field(grid, 0.0),
             patch,
             temperature=temperature,
-            gamma_rad=_uniform(grid, 0.02),
+            gamma_rad=uniform_field(grid, 0.02),
         )
         radiation = 4.0 * STEFAN_BOLTZMANN * 500.0**4
         torch.testing.assert_close(ref_v, torch.full_like(ref_v, radiation))
@@ -277,10 +276,10 @@ class TestNumerics:
     def test_marshak_custom_sigma_scales_reference_value(self) -> None:
         grid = make_grid()
         _, ref_v, _ = MarshakRadiationBC().evaluate(
-            _uniform(grid, 0.0),
+            uniform_field(grid, 0.0),
             _patch(grid),
-            temperature=_uniform(grid, 2.0),
-            gamma_rad=_uniform(grid, 1.0),
+            temperature=uniform_field(grid, 2.0),
+            gamma_rad=uniform_field(grid, 1.0),
             sigma=1.0,
         )
         torch.testing.assert_close(ref_v, torch.full_like(ref_v, 64.0))
@@ -293,7 +292,7 @@ def _coefficient(grid: AxisProjectedGrid) -> tuple[Tensor, ...]:
     return condition.evaluate(
         CellField(grid, 290.0 + grid.cell_centers[:, 0], dimless),
         _patch(grid),
-        nu=_uniform(grid, _NU),
+        nu=uniform_field(grid, _NU),
         pr=_PR,
     )
 
@@ -325,7 +324,10 @@ class TestCutFaces:
         grid, patch = _tilted(tmp_path)
         condition = ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=4.0)
         _, _, ref_g = condition.evaluate(
-            _uniform(grid, 300.0), patch, nu=_uniform(grid, _NU), pr=_PR
+            uniform_field(grid, 300.0),
+            patch,
+            nu=uniform_field(grid, _NU),
+            pr=_PR,
         )
         expected = 0.5 * 4.0 / _KAPPA
         torch.testing.assert_close(ref_g, torch.full_like(ref_g, expected))
@@ -334,7 +336,10 @@ class TestCutFaces:
         grid, patch = _tilted(tmp_path)
         condition = ExternalWallHeatFluxTemperatureBC(mode=_POWER, Q=0.5)
         _, _, ref_g = condition.evaluate(
-            _uniform(grid, 300.0), patch, nu=_uniform(grid, _NU), pr=_PR
+            uniform_field(grid, 300.0),
+            patch,
+            nu=uniform_field(grid, _NU),
+            pr=_PR,
         )
         total = (_KAPPA * ref_g * patch.mag_Sf).sum()
         torch.testing.assert_close(total, total.new_tensor(0.5))
@@ -347,7 +352,10 @@ class TestCutFaces:
             mode=_COEFFICIENT, h=1.0, Ta=280.0
         )
         fraction, _, _ = condition.evaluate(
-            _uniform(grid, 300.0), patch, nu=_uniform(grid, _NU), pr=_PR
+            uniform_field(grid, 300.0),
+            patch,
+            nu=uniform_field(grid, _NU),
+            pr=_PR,
         )
         distance = 0.5 * patch.mag_d
         expected = 1.0 / (1.0 + _KAPPA / distance)
@@ -356,10 +364,10 @@ class TestCutFaces:
     def test_marshak_uses_wall_normal_distance(self, tmp_path: Path) -> None:
         grid, patch = _tilted(tmp_path)
         fraction, _, _ = MarshakRadiationBC(emissivity=1.0).evaluate(
-            _uniform(grid, 0.0),
+            uniform_field(grid, 0.0),
             patch,
-            temperature=_uniform(grid, 300.0),
-            gamma_rad=_uniform(grid, 0.2),
+            temperature=uniform_field(grid, 300.0),
+            gamma_rad=uniform_field(grid, 0.2),
         )
         expected = 1.0 / (1.0 + 0.2 / (0.5 * patch.mag_d) / 0.5)
         torch.testing.assert_close(fraction, expected)

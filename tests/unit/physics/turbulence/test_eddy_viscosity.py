@@ -12,6 +12,7 @@ import math
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
+from tests.helpers.fields import cell_values
 from tests.helpers.grids import make_grid
 from tests.helpers.turbulence import K_EPSILON, SMAGORINSKY
 from torch import Tensor
@@ -94,10 +95,6 @@ def _diagonal(grid: IGrid, entries: tuple[float, float, float]) -> Tensor:
     return gradient
 
 
-def _full(grid: IGrid, value: float) -> Tensor:
-    return torch.full((grid.num_cells,), value, dtype=DTYPE)
-
-
 class TestErrorHandling:
     @pytest.mark.parametrize("model", LES_MODELS)
     def test_les_formula_without_velocity_gradient_is_rejected(
@@ -151,13 +148,13 @@ class TestNumerics:
         grid = make_grid()
         off = config.model_copy(update={"turbulence": False})
         nut = turbulent_viscosity_field(off, eddy, NutInputs(_nu(grid), {}))
-        torch.testing.assert_close(nut.data, _full(grid, 0.0))
+        torch.testing.assert_close(nut.data, cell_values(grid, 0.0))
         assert nut.dimension == dimViscosity
 
     def test_laminar_formula_gives_zero_viscosity(self) -> None:
         grid = make_grid()
         nut = ZeroEddyViscosity().evaluate(NutInputs(_nu(grid), {}))
-        torch.testing.assert_close(nut, _full(grid, 0.0))
+        torch.testing.assert_close(nut, cell_values(grid, 0.0))
 
     @pytest.mark.parametrize("model", LES_MODELS)
     def test_les_viscosity_vanishes_for_a_zero_gradient(
@@ -167,7 +164,9 @@ class TestNumerics:
         nut = _nut(
             _les(model), grid, torch.zeros(grid.num_cells, 3, 3, dtype=DTYPE)
         )
-        torch.testing.assert_close(nut, _full(grid, 0.0), atol=1e-12, rtol=0)
+        torch.testing.assert_close(
+            nut, cell_values(grid, 0.0), atol=1e-12, rtol=0
+        )
 
     @pytest.mark.parametrize("rate", [1.0, 4.0])
     def test_smagorinsky_in_simple_shear(self, rate: float) -> None:
@@ -184,8 +183,8 @@ class TestNumerics:
         grid = make_grid()
         gradient = _shear(grid, 2.0)
         eddy = _les("Smagorinsky")
-        one = _nut(eddy, grid, gradient, _full(grid, 1.0))
-        three = _nut(eddy, grid, gradient, _full(grid, 3.0))
+        one = _nut(eddy, grid, gradient, cell_values(grid, 1.0))
+        three = _nut(eddy, grid, gradient, cell_values(grid, 3.0))
         torch.testing.assert_close(three, 9.0 * one)
 
     @pytest.mark.parametrize(
@@ -196,7 +195,9 @@ class TestNumerics:
     ) -> None:
         """Simple shear has zero WALE operator and rank-deficient strain."""
         nut = _nut(_les(model), grid, _shear(grid, 3.0))
-        torch.testing.assert_close(nut, _full(grid, 0.0), atol=atol, rtol=0)
+        torch.testing.assert_close(
+            nut, cell_values(grid, 0.0), atol=atol, rtol=0
+        )
 
     def test_wale_is_positive_for_a_three_dimensional_strain(self) -> None:
         grid = make_grid()
@@ -209,9 +210,9 @@ class TestNumerics:
         grid = make_grid()
         eddy = _les("WALE")
         gradient = _diagonal(grid, (30.0, -10.0, -20.0))
-        base = _nut(eddy, grid, gradient, _full(grid, 0.1))
-        doubled = _nut(eddy, grid, 2.0 * gradient, _full(grid, 0.1))
-        wider = _nut(eddy, grid, gradient, _full(grid, 0.2))
+        base = _nut(eddy, grid, gradient, cell_values(grid, 0.1))
+        doubled = _nut(eddy, grid, 2.0 * gradient, cell_values(grid, 0.1))
+        wider = _nut(eddy, grid, gradient, cell_values(grid, 0.2))
         torch.testing.assert_close(doubled, 2.0 * base, rtol=1e-6, atol=0)
         torch.testing.assert_close(wider, 4.0 * base, rtol=1e-6, atol=0)
 
@@ -222,10 +223,10 @@ class TestNumerics:
             _les("sigma", Csigma=1.5),
             grid,
             _diagonal(grid, (3.0, 2.0, 1.0)),
-            _full(grid, 0.2),
+            cell_values(grid, 0.2),
         )
         torch.testing.assert_close(
-            nut, _full(grid, 0.2**2 * 1.5 / 9.0), rtol=1e-6, atol=0
+            nut, cell_values(grid, 0.2**2 * 1.5 / 9.0), rtol=1e-6, atol=0
         )
 
     def test_wall_distance_is_cast_to_the_field_dtype(self) -> None:
@@ -233,7 +234,7 @@ class TestNumerics:
         distance = torch.full((grid.num_cells,), 0.25, dtype=torch.float32)
         out = require_distance(distance, _nu(grid))
         assert out.dtype == DTYPE
-        torch.testing.assert_close(out, _full(grid, 0.25))
+        torch.testing.assert_close(out, cell_values(grid, 0.25))
 
     def test_like_scalar_fills_the_shape_and_dtype_of_its_template(
         self,

@@ -8,6 +8,7 @@ from dataclasses import replace
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
+from tests.helpers.fields import cell_values
 from tests.helpers.grids import make_grid
 from tests.helpers.shear_flow import ShearFlow
 from tests.helpers.turbulence import K_EPSILON, REALIZABLE
@@ -46,10 +47,6 @@ from gridfoam.utils.dimensions import (
 
 DTYPE = torch.float64
 K0, EPS0, RATE, NU = 1.5, 0.8, 2.0, 1e-3
-
-
-def _uniform(grid: object, value: float) -> Tensor:
-    return torch.full((grid.num_cells,), value, dtype=DTYPE)  # type: ignore[attr-defined]
 
 
 def _shear_gradient(cells: int, rate: float) -> Tensor:
@@ -192,7 +189,9 @@ class TestNumerics:
     ) -> None:
         grid = make_grid()
         nut = _standard_eddy(Cmu=cmu).evaluate(_nut_inputs(grid, k, epsilon))
-        torch.testing.assert_close(nut, _uniform(grid, cmu * k * k / epsilon))
+        torch.testing.assert_close(
+            nut, cell_values(grid, cmu * k * k / epsilon)
+        )
 
     def test_standard_viscosity_follows_the_cell_values(self) -> None:
         grid = make_grid()
@@ -208,7 +207,7 @@ class TestNumerics:
             grid, 2.0, 0.5, _shear_gradient(grid.num_cells, 0.0)
         )
         nut = _realizable_eddy(A0=4.0).evaluate(inputs)
-        torch.testing.assert_close(nut, _uniform(grid, 4.0 / (4.0 * 0.5)))
+        torch.testing.assert_close(nut, cell_values(grid, 4.0 / (4.0 * 0.5)))
 
     @pytest.mark.parametrize("rate", [0.5, 2.0, 10.0])
     def test_realizable_cmu_in_simple_shear(self, rate: float) -> None:
@@ -221,7 +220,7 @@ class TestNumerics:
         nut = _realizable_eddy(A0=a0).evaluate(inputs)
         cmu = 1.0 / (a0 + 3.0 / math.sqrt(2.0) * rate * k / epsilon)
         torch.testing.assert_close(
-            nut, _uniform(grid, cmu * k * k / epsilon), rtol=1e-8, atol=0
+            nut, cell_values(grid, cmu * k * k / epsilon), rtol=1e-8, atol=0
         )
 
     def test_realizable_viscosity_decreases_with_the_strain_rate(self) -> None:
@@ -255,10 +254,10 @@ class TestNumerics:
         )
         grid = flow.grid
         torch.testing.assert_close(
-            out.transported[EPSILON].data, _uniform(grid, eps_new)
+            out.transported[EPSILON].data, cell_values(grid, eps_new)
         )
         torch.testing.assert_close(
-            out.transported[K].data, _uniform(grid, k_new)
+            out.transported[K].data, cell_values(grid, k_new)
         )
 
     def test_standard_model_rebuilds_nut_from_the_new_fields(
@@ -320,10 +319,10 @@ class TestNumerics:
         eps_new = K_EPSILON.C1 * generation / K_EPSILON.C2
         k_new = generation * K0 / eps_new
         torch.testing.assert_close(
-            out.transported[EPSILON].data, _uniform(flow.grid, eps_new)
+            out.transported[EPSILON].data, cell_values(flow.grid, eps_new)
         )
         torch.testing.assert_close(
-            out.transported[K].data, _uniform(flow.grid, k_new)
+            out.transported[K].data, cell_values(flow.grid, k_new)
         )
 
     def test_nonpositive_values_are_bounded_before_the_solve(
@@ -360,10 +359,10 @@ class TestNumerics:
             flow.velocity(RATE), flow.phi(), state, time=TimeLevel(dt)
         )
         torch.testing.assert_close(
-            out.transported[EPSILON].data, _uniform(flow.grid, eps_new)
+            out.transported[EPSILON].data, cell_values(flow.grid, eps_new)
         )
         torch.testing.assert_close(
-            out.transported[K].data, _uniform(flow.grid, k_new)
+            out.transported[K].data, cell_values(flow.grid, k_new)
         )
 
     def test_realizable_model_in_homogeneous_shear(
@@ -390,10 +389,10 @@ class TestNumerics:
         k_new = nut.data[0] * RATE**2 * K0 / eps_new
         out = _realizable(schemes, solution).correct(velocity, phi, state)
         torch.testing.assert_close(
-            out.transported[EPSILON].data, _uniform(flow.grid, eps_new)
+            out.transported[EPSILON].data, cell_values(flow.grid, eps_new)
         )
         torch.testing.assert_close(
-            out.transported[K].data, _uniform(flow.grid, float(k_new))
+            out.transported[K].data, cell_values(flow.grid, float(k_new))
         )
 
     @pytest.mark.parametrize(
@@ -414,7 +413,7 @@ class TestNumerics:
         assert isinstance(REALIZABLE, RealizableKETurbulence)
         expected = c1 * rate * (K0 + math.sqrt(NU * EPS0)) / REALIZABLE.C2
         torch.testing.assert_close(
-            out.transported[EPSILON].data, _uniform(flow.grid, expected)
+            out.transported[EPSILON].data, cell_values(flow.grid, expected)
         )
 
     @pytest.mark.gpu

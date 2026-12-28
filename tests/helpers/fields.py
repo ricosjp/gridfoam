@@ -86,6 +86,16 @@ def zero_gradient_conditions(
     }
 
 
+def uniform_field(grid: IGrid, value: float | list[float]) -> CellField:
+    """Dimensionless cell field without prescribed boundary conditions."""
+    return CellField.uniform(grid, value, dimless)
+
+
+def cell_values(grid: IGrid, value: float) -> Tensor:
+    """One float64 reference value per cell on the CPU."""
+    return torch.full((grid.num_cells,), value, dtype=torch.float64)
+
+
 def uniform_scalar(grid: IGrid, value: float, *, name: str) -> CellField:
     """Dimensionless scalar with evaluated zero-gradient boundaries."""
     field = CellField.uniform(
