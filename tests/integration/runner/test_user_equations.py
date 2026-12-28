@@ -1,31 +1,10 @@
-"""End-to-end regression of user scalars solved at every stage of a step.
-
-A scalar in each stage (``beforeMomentum``, ``afterPressure`` and
-``afterTurbulence``) of a k-epsilon channel diffuses with the turbulent
-viscosity, so its result depends on which velocity, flux and ``nut`` the
-stage sees. An equations-only case chains a Crank-Nicolson scalar into a
-second one that diffuses with the first. Each run goes through ``Runner``
-and compares the sum and sum of squares of every field with values
-recorded before the runner passed its state as a value, so a change in
-how ``Simulation.step`` passes the state between the flow algorithm,
-turbulence and user equations cannot change these results.
-
-Every linear solve is converged to round-off (``tolerance 1e-12``,
-``relTol 0``). With the asset's loose ``relTol 0.1`` the result depended
-on the order of floating-point sums, which differs between CPUs and BLAS
-kernels, by up to ``2e-3`` in the SIMPLE case; converged solves agree to
-about ``1e-13``, so the comparison can be tight and still hold on any
-machine.
-
-This is not a unit test: ``test_simulation.py`` checks the hooks and one
-step of ``Simulation`` directly, but the stage order is only visible in
-the fields a complete step produces.
-"""
+"""Check each user scalar against its stage's flux and diffusivity."""
 
 from __future__ import annotations
 
 import copy
 import csv
+import math
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -34,18 +13,19 @@ import pytest
 import torch
 import yaml
 from tests.helpers.cases import ASSETS
-from tests.helpers.recorded_run import (
+from tests.helpers.time_stepping import (
     DELTA_T,
+    OFF_CENTER,
     STEPS,
-    assert_recorded_fields,
     converge_solvers,
+    crank_nicolson_rate,
 )
 
 from gridfoam.equation.context import SolvePass
 from gridfoam.linalg.performance import SolveRecords
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import EquationStage
-from gridfoam.meta.field_names import NUT, FieldName, K
+from gridfoam.meta.field_names import NUT, PHI, FieldName, K
 from gridfoam.runner._equations import UserEquations
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.state import SimulationState
@@ -139,7 +119,7 @@ def _equations_only(tmp_path: Path) -> dict[str, Any]:
     sim["control"]["output"]["export_field_names"] = ["psi", "q"]
     sim["fvSchemes"]["ddtSchemes"] = {
         "default": "Euler",
-        "ddt(psi)": "CrankNicolson 0.9",
+        "ddt(psi)": f"CrankNicolson {OFF_CENTER}",
     }
     solvers = sim["fvSolution"]["solvers"]
     solvers["q"] = copy.deepcopy(solvers["psi"])
@@ -170,38 +150,6 @@ def _equations_only(tmp_path: Path) -> dict[str, Any]:
         },
     ]
     return converge_solvers(data)
-
-
-# Recorded before the runner passed its state as a value (parent of
-# 1587159), with the converged solvers above.
-_EXPECTED: dict[str, dict[str, tuple[float, float]]] = {
-    "pimple": {
-        "U": (31.991095843648534, 31.982864198654216),
-        "p": (2.956329315721075, 0.3643933931403318),
-        "k": (2.840353583629242, 0.25274157783042256),
-        "epsilon": (17.01333208474311, 12.316062338957956),
-        "nut": (0.07103975095620542, 0.00022692151232324762),
-        "nuEff": (0.07135975095620542, 0.00022834550734237172),
-        "a": (0.9567114190643338, 0.1714323453461144),
-        "b": (0.9567118737393345, 0.17143244128833682),
-        "c": (0.9567867877610576, 0.17181884028079217),
-    },
-    "simple": {
-        "U": (32.087889703246915, 32.20464350029653),
-        "p": (3.024974358449018, 0.393338832327326),
-        "k": (1.4770617815733962, 0.07285967740876452),
-        "epsilon": (8.595409436472726, 2.9451355763343194),
-        "nut": (0.03263188387946605, 5.474470719420388e-05),
-        "nuEff": (0.03295188387946605, 5.5400544871793204e-05),
-        "a": (29.726974069300045, 27.683554888549534),
-        "b": (29.718412022665362, 27.668169009259344),
-        "c": (29.886476958148844, 27.965547569351017),
-    },
-    "equations": {
-        "psi": (36.939165070918435, 37.903218785215564),
-        "q": (1.2459245812027167, 0.04823091129074178),
-    },
-}
 
 
 class TestNumerics:
@@ -306,16 +254,98 @@ class TestNumerics:
         ]
 
     @pytest.mark.parametrize(
-        "label",
-        ["pimple", "simple", "equations"],
-        ids=["pimple-stages", "simple-stages", "equations-only"],
+        "transient", [False, True], ids=["simple", "pimple"]
     )
-    def test_fields_match_the_recorded_run(
-        self, tmp_path: Path, label: str
+    def test_each_stage_balances_scalar_transport(
+        self, tmp_path: Path, transient: bool
     ) -> None:
-        data = (
-            _equations_only(tmp_path)
-            if label == "equations"
-            else _case(tmp_path, transient=label == "pimple")
-        )
-        assert_recorded_fields(data, _EXPECTED[label])
+        """Use the flux and nut available at each stage."""
+        data = _case(tmp_path, transient=transient)
+        case = Runner.from_config(GridfoamConfig.model_validate(data)).prepare()
+        fvm = case.scheme.fvm
+        for i in range(1, STEPS + 1):
+            start = case.state
+            end = case.step(i, i * DELTA_T, DELTA_T, DELTA_T)
+            # Only the final outer pass updates turbulence in this case.
+            stages = (
+                ("a", start.fluxes[PHI], start.fields[NUT]),
+                ("b", end.phi, start.fields[NUT]),
+                ("c", end.phi, end.fields[NUT]),
+            )
+            for label, flux, nut in stages:
+                name = FieldName(label)
+                scalar = end.fields[name]
+                transport = fvm.div(flux, scalar) - fvm.laplacian(nut, scalar)
+                rate = (
+                    transport.residual(scalar.data) / scalar.grid.cell_volumes
+                )
+                expected = (
+                    (scalar.data - start.fields[name].data) / DELTA_T
+                    if transient
+                    else torch.zeros_like(rate)
+                )
+                torch.testing.assert_close(rate, expected, rtol=1e-8, atol=1e-9)
+
+    def test_centered_time_integration_is_at_least_second_order(
+        self, tmp_path: Path
+    ) -> None:
+        """Compare with exact sine-mode decay on a fixed mesh."""
+        data = _equations_only(tmp_path)
+        sim = data["simulator"]
+        sim["fvSchemes"]["ddtSchemes"]["ddt(psi)"] = "CrankNicolson 1"
+        sim["equations"][0]["source"] = 0.0
+        n = data["fluxel"]["root_resolution"][0]
+        # Discrete decay rate of sin(pi x) sin(pi y) on the unit square.
+        decay = 8.0 * 0.2 * n**2 * math.sin(math.pi / (2 * n)) ** 2
+        duration = 0.1
+        psi = FieldName("psi")
+        errors = []
+        for steps in (8, 16):
+            dt = duration / steps
+            sim["control"].update(deltaT=dt, endTime=duration)
+            case = Runner.from_config(
+                GridfoamConfig.model_validate(data)
+            ).prepare()
+            field = case.fields[psi]
+            xy = field.grid.cell_centers[:, :2]
+            mode = torch.sin(math.pi * xy).prod(dim=1)
+            # Unit wall values leave the constant background unchanged.
+            case.state = case.state.with_fields(
+                {psi: field.with_data(1.0 + mode)}
+            )
+            for i in range(1, steps + 1):
+                case.step(i, i * dt, dt, dt)
+            exact = 1.0 + math.exp(-decay * duration) * mode
+            errors.append(float((case.fields[psi].data - exact).abs().max()))
+        assert errors[1] < 1e-3
+        assert errors[1] <= errors[0] / 2**1.9
+
+    def test_chained_equations_use_current_diffusivity(
+        self, tmp_path: Path
+    ) -> None:
+        """psi uses Crank-Nicolson. q uses Euler and the newly solved psi."""
+        data = _equations_only(tmp_path)
+        case = Runner.from_config(GridfoamConfig.model_validate(data)).prepare()
+        psi, q = FieldName("psi"), FieldName("q")
+        samples = [case.fields[psi].data]
+        fvm = case.scheme.fvm
+        for i in range(1, STEPS + 1):
+            before = case.fields[q].data
+            result = case.step(i, i * DELTA_T, DELTA_T, DELTA_T)
+            diffusivity = result.fields[psi]
+            scalar = result.fields[q]
+            samples.append(diffusivity.data)
+            volume = scalar.grid.cell_volumes
+            # The spatial residual is minus the integrated Laplacian.
+            psi_rate = (
+                1.0
+                - fvm.laplacian(0.2, diffusivity).residual(diffusivity.data)
+                / volume
+            )
+            q_rate = (
+                2.0
+                - fvm.laplacian(diffusivity, scalar).residual(scalar.data)
+                / volume
+            )
+            torch.testing.assert_close(psi_rate, crank_nicolson_rate(samples))
+            torch.testing.assert_close(q_rate, (scalar.data - before) / DELTA_T)
