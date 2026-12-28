@@ -83,7 +83,8 @@ html_css_files = ["custom.css"]
 # PyData theme options (minimal defaults; expand as needed).
 html_theme_options = {
     "navbar_align": "content",
-    "collapse_navigation": True,
+    # Keep sibling subtrees available for the sidebar's disclosure controls.
+    "collapse_navigation": False,
     "logo": {
         "text": "gridfoam",
         "image_light": "_static/logo_light.svg",

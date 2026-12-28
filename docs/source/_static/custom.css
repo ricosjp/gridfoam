@@ -1,3 +1,29 @@
+/* Highlight expandable branches in Section Navigation. */
+.bd-docs-nav .toctree-toggle {
+  background: var(--pst-color-surface);
+  color: var(--pst-color-primary);
+  border-radius: 0.375rem;
+}
+
+.bd-docs-nav summary:hover .toctree-toggle,
+.bd-docs-nav summary:focus-visible .toctree-toggle {
+  background: var(--pst-color-primary-bg);
+}
+
+.bd-docs-nav details > summary .toctree-toggle .fa-chevron-down {
+  transform: rotate(-90deg);
+}
+
+nav.bd-docs-nav details[open] > summary .toctree-toggle .fa-chevron-down {
+  transform: none;
+}
+
+nav.bd-docs-nav details > ul {
+  margin-inline-start: 0.5rem;
+  padding-inline-start: 0.5rem;
+  border-inline-start: 1px solid var(--pst-color-border);
+}
+
 /* Wrap qualified API names while keeping code blocks copyable. */
 article h1,
 article .sig .pre,
