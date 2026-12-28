@@ -47,34 +47,34 @@ class TestErrorHandling:
     """Missing patches and boundaries that cannot enter a matrix."""
 
     def test_patch_names_not_matching_grid_raise(
-        self, cartesian_grid: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
         with pytest.raises(ValueError, match="boundary patches"):
             BoundaryField.create_conditions_only(
-                cartesian_grid, {"missing": ZeroGradientBC()}
+                grid, {"missing": ZeroGradientBC()}
             )
 
     def test_require_boundary_before_correction_raises(
-        self, cartesian_grid: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
-        field = CellField.zeros(cartesian_grid, dimless, name=field_name("c"))
+        field = CellField.zeros(grid, dimless, name=field_name("c"))
         with pytest.raises(ValueError, match="correct_boundary"):
             require_boundary(field)
 
     def test_require_implicit_on_calculated_boundary_raises(
-        self, cartesian_grid: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
-        base = CellField.zeros(cartesian_grid, dimless, name=field_name("c"))
-        psi = FaceField.filled(cartesian_grid, dimless, 1.0)
+        base = CellField.zeros(grid, dimless, name=field_name("c"))
+        psi = FaceField.filled(grid, dimless, 1.0)
         derived = base.as_calculated(base.data, psi, dimless)
         with pytest.raises(ValueError, match="calculatedFvPatchField"):
             require_implicit_boundary(derived)
 
     def test_combine_with_uncorrected_operand_raises(
-        self, cartesian_grid: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
-        left = linear_scalar_field(cartesian_grid)
-        right = CellField.zeros(cartesian_grid, dimless, name=field_name("c"))
+        left = linear_scalar_field(grid)
+        right = CellField.zeros(grid, dimless, name=field_name("c"))
         with pytest.raises(ValueError, match="correct_boundary"):
             combine_boundary_psi(left, right, torch.add, dimless)
 

@@ -60,12 +60,12 @@ class TestErrorHandling:
     """
 
     def test_component_and_magnitude_together_raise(
-        self, cartesian_grid: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
         with pytest.raises(ValueError, match="either component or magnitude"):
             region_mean(
-                _vector(cartesian_grid),
-                _everything(cartesian_grid),
+                _vector(grid),
+                _everything(grid),
                 component=0,
                 magnitude=True,
             )
@@ -77,14 +77,14 @@ class TestErrorHandling:
     )
     def test_vector_options_on_scalar_field_raise(
         self,
-        cartesian_grid: AxisProjectedGrid,
+        grid: AxisProjectedGrid,
         component: int | None,
         magnitude: bool,
     ) -> None:
         with pytest.raises(ValueError, match="require a vector"):
             region_mean(
-                _ramp(cartesian_grid),
-                _everything(cartesian_grid),
+                _ramp(grid),
+                _everything(grid),
                 component=component,
                 magnitude=magnitude,
             )
@@ -93,13 +93,13 @@ class TestErrorHandling:
         "component", [3, -1, 7, True], ids=["3", "-1", "7", "bool"]
     )
     def test_component_outside_vector_raises(
-        self, cartesian_grid: AxisProjectedGrid, component: int
+        self, grid: AxisProjectedGrid, component: int
     ) -> None:
         """A boolean is rejected rather than read as index 0 or 1."""
         with pytest.raises(ValueError, match="outside the vector"):
             region_mean(
-                _vector(cartesian_grid),
-                _everything(cartesian_grid),
+                _vector(grid),
+                _everything(grid),
                 component=component,
             )
 

@@ -96,11 +96,6 @@ def _viscosity(grid: IGrid) -> CellField:
     return CellField.uniform(grid, NU, dimViscosity, name=NU_EFF)
 
 
-@pytest.fixture
-def grid() -> AxisProjectedGrid:
-    return make_grid()
-
-
 def _evaluate(
     grid: IGrid, config: ForceCoeffConfig | None = None, time: float = 0.0
 ) -> tuple[Tensor, Tensor, dict[str, float]]:

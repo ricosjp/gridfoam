@@ -41,11 +41,6 @@ def _fields(grid: IGrid) -> dict[FieldName, CellField]:
     }
 
 
-@pytest.fixture
-def grid() -> AxisProjectedGrid:
-    return make_grid()
-
-
 class TestErrorHandling:
     """Failures name the offending query."""
 

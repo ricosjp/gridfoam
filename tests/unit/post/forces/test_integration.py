@@ -128,11 +128,6 @@ def _immersed_sides(grid: IGrid) -> list[PatchFaces]:
     ]
 
 
-@pytest.fixture
-def box() -> AxisProjectedGrid:
-    return make_grid()
-
-
 class TestErrorHandling:
     """Immersed faces need usable triangle normals."""
 
@@ -159,10 +154,10 @@ class TestNumerics:
     """Traction integrals match closed-form sums on a small box."""
 
     def test_pressure_ramp_pushes_along_gradient(
-        self, box: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
         loads = _integrate(
-            box, list(box.patches), _ramp_pressure(box), _rest(box)
+            grid, list(grid.patches), _ramp_pressure(grid), _rest(grid)
         )
         # rho * (p_outlet - p_inlet) * outlet area = 2 * 0.75 * 0.1
         torch.testing.assert_close(
@@ -171,10 +166,10 @@ class TestNumerics:
         torch.testing.assert_close(loads.viscous_force, torch.zeros(3).double())
 
     def test_force_is_sum_of_pressure_and_viscous_parts(
-        self, box: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
         loads = _integrate(
-            box, [Patch.Y_PLUS], _ramp_pressure(box), _shear(box)
+            grid, [Patch.Y_PLUS], _ramp_pressure(grid), _shear(grid)
         )
         torch.testing.assert_close(
             loads.force, loads.pressure_force + loads.viscous_force
@@ -184,14 +179,14 @@ class TestNumerics:
         )
 
     def test_uniform_pressure_on_closed_box_has_no_net_load(
-        self, box: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
-        pressure = _pressure(box, torch.full((box.num_cells,), 3.0).double())
+        pressure = _pressure(grid, torch.full((grid.num_cells,), 3.0).double())
         loads = _integrate(
-            box,
-            list(box.patches),
+            grid,
+            list(grid.patches),
             pressure,
-            _rest(box),
+            _rest(grid),
             center=(0.5, 0.5, 0.05),
         )
         torch.testing.assert_close(
@@ -206,13 +201,13 @@ class TestNumerics:
 
     @pytest.mark.parametrize("rho", [0.5, 1.0, 4.0])
     def test_loads_scale_with_density(
-        self, box: AxisProjectedGrid, rho: float
+        self, grid: AxisProjectedGrid, rho: float
     ) -> None:
         loads = _integrate(
-            box,
+            grid,
             [Patch.Y_PLUS],
-            _ramp_pressure(box),
-            _shear(box),
+            _ramp_pressure(grid),
+            _shear(grid),
             rho=rho,
         )
         # Pressure sum over the top faces: 0.1 * rho; wall shear: rho*nu*g*A.
@@ -229,25 +224,25 @@ class TestNumerics:
         ids=["top", "bottom"],
     )
     def test_wall_shear_opposes_the_stream_on_each_wall(
-        self, box: AxisProjectedGrid, patch: Patch, sign: float
+        self, grid: AxisProjectedGrid, patch: Patch, sign: float
     ) -> None:
         loads = _integrate(
-            box,
+            grid,
             [patch],
-            _zero_pressure(box),
-            _shear(box),
+            _zero_pressure(grid),
+            _shear(grid),
         )
         expected = sign * RHO * NU * SHEAR * 0.1
         torch.testing.assert_close(
             loads.viscous_force, _vector(expected, 0.0, 0.0)
         )
 
-    def test_empty_patches_carry_no_load(self, box: AxisProjectedGrid) -> None:
+    def test_empty_patches_carry_no_load(self, grid: AxisProjectedGrid) -> None:
         loads = _integrate(
-            box,
+            grid,
             [Patch.Z_MINUS, Patch.Z_PLUS],
-            _ramp_pressure(box),
-            _shear(box),
+            _ramp_pressure(grid),
+            _shear(grid),
         )
         for value in (
             loads.pressure_force,
@@ -257,19 +252,19 @@ class TestNumerics:
         ):
             assert float(value.abs().sum()) == 0.0
 
-    def test_no_sides_give_zero_loads(self, box: AxisProjectedGrid) -> None:
-        loads = _integrate(box, [], _ramp_pressure(box), _shear(box))
+    def test_no_sides_give_zero_loads(self, grid: AxisProjectedGrid) -> None:
+        loads = _integrate(grid, [], _ramp_pressure(grid), _shear(grid))
         assert float(loads.force.abs().sum()) == 0.0
         assert float(loads.moment.abs().sum()) == 0.0
 
     def test_moment_shifts_by_lever_times_force(
-        self, box: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
-        names = list(box.patches)
-        pressure, velocity = _ramp_pressure(box), _rest(box)
-        origin = _integrate(box, names, pressure, velocity)
+        names = list(grid.patches)
+        pressure, velocity = _ramp_pressure(grid), _rest(grid)
+        origin = _integrate(grid, names, pressure, velocity)
         centered = _integrate(
-            box, names, pressure, velocity, center=(0.5, 0.5, 0.05)
+            grid, names, pressure, velocity, center=(0.5, 0.5, 0.05)
         )
         torch.testing.assert_close(
             centered.moment,
@@ -364,15 +359,15 @@ class TestNumerics:
             )
 
     def test_pressure_force_gradient_is_rho_times_face_area_vector(
-        self, box: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
         """Zero-gradient faces copy the owner, so dF_x/dp_i = rho sum S_f,x."""
-        values = box.cell_centers[:, 0].clone().requires_grad_()
-        pressure = _pressure(box, values)
-        loads = _integrate(box, list(box.patches), pressure, _rest(box))
+        values = grid.cell_centers[:, 0].clone().requires_grad_()
+        pressure = _pressure(grid, values)
+        loads = _integrate(grid, list(grid.patches), pressure, _rest(grid))
         loads.pressure_force[0].backward()
         expected = torch.zeros_like(values)
-        for blocks in box.patches.values():
+        for blocks in grid.patches.values():
             for side in blocks:
                 expected.index_add_(0, side.adj_cells, RHO * side.Sf[:, 0])
         assert values.grad is not None

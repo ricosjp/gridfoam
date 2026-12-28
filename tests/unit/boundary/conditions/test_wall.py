@@ -49,11 +49,6 @@ _Y_PLUS_LAM = float(
 )
 
 
-@pytest.fixture
-def grid() -> AxisProjectedGrid:
-    return make_grid()
-
-
 def _uniform(grid: AxisProjectedGrid, value: float | list[float]) -> CellField:
     return CellField.uniform(grid, value, dimless)
 

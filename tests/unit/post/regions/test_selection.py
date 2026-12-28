@@ -20,11 +20,6 @@ from gridfoam.post.regions import (
 from gridfoam.utils.dimensions import dimless
 
 
-@pytest.fixture
-def grid() -> AxisProjectedGrid:
-    return make_grid()
-
-
 def _scalar(grid: AxisProjectedGrid) -> CellField:
     data = torch.arange(grid.num_cells, dtype=grid.dtype)
     return CellField(grid, data, dimless, name=FieldName("s"))

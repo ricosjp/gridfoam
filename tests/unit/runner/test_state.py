@@ -6,7 +6,6 @@ import dataclasses
 
 import pytest
 import torch
-from tests.helpers.grids import make_grid
 
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
@@ -23,11 +22,6 @@ from gridfoam.utils.dimensions import (
     dimVelocity,
     dimVolumetricFlux,
 )
-
-
-@pytest.fixture
-def grid() -> AxisProjectedGrid:
-    return make_grid()
 
 
 def _state(

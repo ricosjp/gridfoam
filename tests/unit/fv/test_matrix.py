@@ -51,29 +51,24 @@ def _product(grid: AxisProjectedGrid) -> Tensor:
 class TestErrorHandling:
     """Coefficient shapes and boundary diagonals that cannot be added."""
 
-    def test_sp_short_coefficient_raises(
-        self, cartesian_grid: AxisProjectedGrid
-    ) -> None:
-        matrix = FvMatrix.zeros(cartesian_grid, ())
-        coeff = torch.ones(cartesian_grid.num_cells - 1)
+    def test_sp_short_coefficient_raises(self, grid: AxisProjectedGrid) -> None:
+        matrix = FvMatrix.zeros(grid, ())
+        coeff = torch.ones(grid.num_cells - 1)
         with pytest.raises(ValueError, match="one value per cell"):
             matrix.sp(coeff)
 
     def test_susp_mismatched_unknown_raises(
-        self, cartesian_grid: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
-        matrix = FvMatrix.zeros(cartesian_grid, ())
-        coeff = torch.ones(cartesian_grid.num_cells, dtype=cartesian_grid.dtype)
-        unknown = torch.ones(
-            cartesian_grid.num_cells, 2, dtype=cartesian_grid.dtype
-        )
+        matrix = FvMatrix.zeros(grid, ())
+        coeff = torch.ones(grid.num_cells, dtype=grid.dtype)
+        unknown = torch.ones(grid.num_cells, 2, dtype=grid.dtype)
         with pytest.raises(ValueError, match="SuSp unknown shape"):
             matrix.susp(coeff, unknown)
 
     def test_adding_different_internal_coeff_cells_raises(
-        self, cartesian_grid: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
-        grid = cartesian_grid
         left = FvMatrix.zeros(grid, ()).with_internal_coeffs(
             torch.tensor([0], device=grid.device),
             torch.ones(1, dtype=grid.dtype, device=grid.device),

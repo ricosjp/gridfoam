@@ -36,22 +36,22 @@ class TestErrorHandling:
     """Rejected packed rows, omitted shapes and foreign grids."""
 
     def test_wrong_packed_row_count_raises(
-        self, cartesian_grid: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
-        packed = torch.zeros(3, dtype=cartesian_grid.dtype)
+        packed = torch.zeros(3, dtype=grid.dtype)
         with pytest.raises(ValueError, match="packed rows"):
-            FaceField.from_packed(cartesian_grid, packed, dimless)
+            FaceField.from_packed(grid, packed, dimless)
 
     def test_from_faces_without_values_or_shape_raises(
-        self, cartesian_grid: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
         with pytest.raises(ValueError, match="component_shape"):
-            FaceField.from_faces(cartesian_grid, dimless)
+            FaceField.from_faces(grid, dimless)
 
     def test_on_grid_with_different_face_count_raises(
-        self, cartesian_grid: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
-        field = FaceField.zeros(cartesian_grid, dimless)
+        field = FaceField.zeros(grid, dimless)
         with pytest.raises(ValueError, match="same internal faces"):
             field.on_grid(make_grid((5, 4, 1)))
 

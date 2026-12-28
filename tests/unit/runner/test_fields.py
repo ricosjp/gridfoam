@@ -30,11 +30,6 @@ OUTLET = DomainBoundaryPatch.X_PLUS
 
 
 @pytest.fixture
-def grid() -> AxisProjectedGrid:
-    return make_grid()
-
-
-@pytest.fixture
 def conditions(tmp_path: Path) -> dict[str, ConditionConfig]:
     return dict(build_flow_case(tmp_path).simulator.conditions)
 

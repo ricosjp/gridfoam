@@ -141,32 +141,32 @@ class TestErrorHandling:
 
     @pytest.mark.parametrize("dt", [0.0, -1.0, math.inf])
     def test_nonpositive_or_infinite_step_raises(
-        self, cartesian_grid: AxisProjectedGrid, dt: float
+        self, grid: AxisProjectedGrid, dt: float
     ) -> None:
-        field = linear_scalar_field(cartesian_grid)
+        field = linear_scalar_field(grid)
         with pytest.raises(ValueError, match="finite and positive"):
             ddt(field, dt, DdtScheme.EULER)
 
     def test_euler_without_old_time_raises(
-        self, cartesian_grid: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
         with pytest.raises(ValueError, match="store_old_time"):
-            ddt(linear_scalar_field(cartesian_grid), 0.1, DdtScheme.EULER)
+            ddt(linear_scalar_field(grid), 0.1, DdtScheme.EULER)
 
     def test_local_euler_without_one_rate_per_cell_raises(
-        self, cartesian_grid: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
-        field = _archived(cartesian_grid, 1.0, 2.0)
+        field = _archived(grid, 1.0, 2.0)
         with pytest.raises(ValueError, match="r_delta_t"):
             ddt(field, 0.1, DdtScheme.LOCAL_EULER)
-        short = torch.ones(1, dtype=cartesian_grid.dtype)
+        short = torch.ones(1, dtype=grid.dtype)
         with pytest.raises(ValueError, match="one value per cell"):
             ddt(field, 0.1, DdtScheme.LOCAL_EULER, r_delta_t=short)
 
     def test_crank_nicolson_without_advanced_memory_raises(
-        self, cartesian_grid: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
-        field = _archived(cartesian_grid, 1.0, 2.0)
+        field = _archived(grid, 1.0, 2.0)
         with pytest.raises(ValueError, match="history of its unknown"):
             ddt(field, 0.1, DdtScheme.CRANK_NICOLSON)
         with pytest.raises(ValueError, match="not advanced"):
@@ -178,9 +178,9 @@ class TestErrorHandling:
             )
 
     def test_crank_nicolson_coefficient_above_one_raises(
-        self, cartesian_grid: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
-        field = _archived(cartesian_grid, 1.0, 2.0)
+        field = _archived(grid, 1.0, 2.0)
         with pytest.raises(ValueError, match="coefficient"):
             CrankNicolsonMemory().advance(field, 2.0)
         with pytest.raises(ValueError, match="coefficient"):

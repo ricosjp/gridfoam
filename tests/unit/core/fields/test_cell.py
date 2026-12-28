@@ -46,27 +46,23 @@ def _relaxed(grid: AxisProjectedGrid) -> Tensor:
 class TestErrorHandling:
     """Rejected shapes, grids and iteration state."""
 
-    def test_wrong_cell_count_raises(
-        self, cartesian_grid: AxisProjectedGrid
-    ) -> None:
-        data = torch.zeros(
-            cartesian_grid.num_cells + 1, dtype=cartesian_grid.dtype
-        )
+    def test_wrong_cell_count_raises(self, grid: AxisProjectedGrid) -> None:
+        data = torch.zeros(grid.num_cells + 1, dtype=grid.dtype)
         with pytest.raises(ValueError, match="expected"):
-            CellField(cartesian_grid, data, dimless)
+            CellField(grid, data, dimless)
 
     def test_on_grid_with_different_cell_count_raises(
-        self, cartesian_grid: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
-        field = CellField.zeros(cartesian_grid, dimless)
+        field = CellField.zeros(grid, dimless)
         other = make_grid((5, 4, 1))
         with pytest.raises(ValueError, match="same number of cells"):
             field.on_grid(other)
 
     def test_relax_without_stored_iteration_raises(
-        self, cartesian_grid: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
-        field = CellField.zeros(cartesian_grid, dimless, name=field_name("c"))
+        field = CellField.zeros(grid, dimless, name=field_name("c"))
         with pytest.raises(
             ValueError,
             match="c has no previous iteration; call store_prev_iter",
@@ -74,9 +70,9 @@ class TestErrorHandling:
             field.relax(0.5)
 
     def test_relax_requires_previous_boundary_values(
-        self, cartesian_grid: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
-        field = _uniform(cartesian_grid, 3.0)
+        field = _uniform(grid, 3.0)
         stored = field.with_data(field.data).store_prev_iter()
         with pytest.raises(
             ValueError, match="c previous iteration has no boundary"
@@ -85,9 +81,9 @@ class TestErrorHandling:
 
     @pytest.mark.untyped_input
     def test_product_with_nonscalar_tensor_raises(
-        self, cartesian_grid: AxisProjectedGrid
+        self, grid: AxisProjectedGrid
     ) -> None:
-        field = CellField.zeros(cartesian_grid, dimless)
+        field = CellField.zeros(grid, dimless)
         with pytest.raises(ValueError, match="scalar tensor"):
             _ = field * torch.ones(2)
 

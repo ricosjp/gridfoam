@@ -59,6 +59,12 @@ def _skip_gpu_without_cuda(request: pytest.FixtureRequest) -> None:
         pytest.skip("CUDA is not available")
 
 
+@pytest.fixture
+def grid() -> AxisProjectedGrid:
+    """Fresh uniform grid for tests independent of refinement."""
+    return make_grid()
+
+
 @pytest.fixture(params=["uniform", "refined"])
 def cartesian_grid(request: pytest.FixtureRequest) -> AxisProjectedGrid:
     """Uniform column, or the same column with one central refinement.
@@ -75,4 +81,4 @@ def cartesian_grid(request: pytest.FixtureRequest) -> AxisProjectedGrid:
     """
     if request.param == "refined":
         return refined_grid()
-    return make_grid((4, 4, 1))
+    return make_grid()

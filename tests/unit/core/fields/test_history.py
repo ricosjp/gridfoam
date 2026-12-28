@@ -38,9 +38,9 @@ class TestErrorHandling:
 
     @pytest.mark.parametrize("dt", [0.0, -0.5, math.inf, math.nan])
     def test_nonpositive_or_nonfinite_step_raises(
-        self, cartesian_grid: AxisProjectedGrid, dt: float
+        self, grid: AxisProjectedGrid, dt: float
     ) -> None:
-        field = CellField.zeros(cartesian_grid, dimless)
+        field = CellField.zeros(grid, dimless)
         with pytest.raises(ValueError, match="finite positive"):
             store_old_time(field, dt, 1)
 
