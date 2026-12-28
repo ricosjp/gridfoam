@@ -45,10 +45,16 @@ the algorithm after pressure correction. For an equations-only case,
 Differentiable flow
 -------------------
 
-In ``runner/flow_problem.py``, follow ``FlowProblem.solve`` to ``_solve``
-and then ``FlowAdvance.advance``. This path keeps the supplied viscosity
-and performs its own convergence checks. The fixed-point adjoint has a
-separate entry point, ``FlowProblem.solve_fixed_point``.
+Both solve paths use ``FlowInputs.bind`` in ``runner/_flow_inputs.py``.
+It validates the parameters, applies the boundary values and builds fresh
+velocity, pressure, flux and viscosity fields for each solve or replay.
+
+In ``runner/flow_problem.py``, ``FlowProblem.solve`` calls ``_solve`` and then
+``FlowAdvance.advance``. This path keeps the supplied viscosity, checks
+convergence and can propagate gradients to the initial fields.
+``FlowProblem.solve_fixed_point`` uses ``as_fixed_point`` to detach the
+initial guesses before binding the inputs for SIMPLE. It rebuilds viscosity
+from the parameter tensor when evaluating forces on the converged state.
 
 For a Python entry point, see :doc:`../../api_reference/runner`. To change
 an implementation, first find its owning package, then check the shared data

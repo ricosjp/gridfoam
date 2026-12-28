@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 import torch
 from tests.helpers.cases import build_flow_case, channel_force_coeff, load_asset
+from tests.helpers.grids import write_plate
 from torch import Tensor
 
 from gridfoam.adjoint import IterationControl
@@ -346,11 +347,27 @@ class TestErrorHandling:
         with pytest.raises(ValueError, match=r"requires a steady algorithm"):
             problem.solve(convergence=IterationControl())
 
-    def test_initial_velocity_with_wrong_shape_is_rejected(
-        self, problem: FlowProblem
+    @pytest.mark.parametrize(
+        ("components", "value", "device", "message"),
+        [
+            (2, 0.0, "cpu", "shape"),
+            (3, math.nan, "cpu", "finite floating"),
+            (3, 0.0, "meta", "grid device"),
+        ],
+        ids=["wrong-shape", "nonfinite", "wrong-device"],
+    )
+    def test_invalid_initial_velocity_is_rejected(
+        self,
+        problem: FlowProblem,
+        components: int,
+        value: float,
+        device: str,
+        message: str,
     ) -> None:
-        wrong = torch.zeros(problem.grid.num_cells, 2, dtype=torch.float64)
-        with pytest.raises(ValueError, match="shape"):
+        wrong = torch.full(
+            (problem.grid.num_cells, components), value, device=device
+        )
+        with pytest.raises(ValueError, match=message):
             problem.solve(wrong, steps=1)
 
     def test_unmet_tolerance_raises_convergence_error(
@@ -444,6 +461,17 @@ class TestParameters:
         restored = layout.unpack(layout.pack(parameters))
         assert restored.layout() == layout
         assert restored.nu is parameters.nu
+        assert (
+            restored.dirichlet[VELOCITY][Patch.X_MINUS]
+            is parameters.dirichlet[VELOCITY][Patch.X_MINUS]
+        )
+
+    def test_layout_rejects_missing_parameters(self) -> None:
+        layout = FlowParameters(nu=torch.tensor(0.1)).layout()
+        with pytest.raises(ValueError, match="parameters do not match"):
+            layout.pack(FlowParameters())
+        with pytest.raises(ValueError, match="parameter count"):
+            layout.unpack(())
 
     @pytest.mark.parametrize("name", ["nu", "speed"])
     def test_unrolled_parameter_gradient_matches_finite_differences(
@@ -536,35 +564,30 @@ class TestParameters:
         assert nu.grad is not None
 
     @pytest.mark.parametrize(
-        ("parameters", "message"),
+        ("nu", "message"),
         [
-            pytest.param(
-                FlowParameters(nu=torch.tensor(-1.0, dtype=torch.float64)),
-                "finite and positive",
-                id="negative-nu",
-            ),
-            pytest.param(
-                FlowParameters(nu=torch.ones(2, dtype=torch.float64)),
-                "scalar",
-                id="nonscalar-nu",
-            ),
-            pytest.param(
-                FlowParameters(
-                    dirichlet={
-                        VELOCITY: {
-                            Patch.X_PLUS: torch.zeros(3, dtype=torch.float64)
-                        }
-                    }
-                ),
-                "fixedValue",
-                id="not-fixed-value",
-            ),
+            (torch.tensor(-1.0), "finite and positive"),
+            (torch.tensor(0.0), "finite and positive"),
+            (torch.tensor(math.inf), "finite and positive"),
+            (torch.tensor(0.1, device="meta"), "grid device"),
+            (torch.ones(1), "floating scalar tensor"),
+            (torch.tensor(1), "floating scalar tensor"),
         ],
+        ids=["negative", "zero", "infinite", "wrong-device", "vector", "int"],
     )
-    def test_invalid_parameters_are_rejected(
-        self, problem: FlowProblem, parameters: FlowParameters, message: str
+    def test_invalid_viscosity_is_rejected(
+        self, problem: FlowProblem, nu: Tensor, message: str
     ) -> None:
         with pytest.raises(ValueError, match=message):
+            problem.solve(parameters=FlowParameters(nu=nu), steps=1)
+
+    def test_dirichlet_on_outlet_is_rejected(
+        self, problem: FlowProblem
+    ) -> None:
+        parameters = FlowParameters(
+            dirichlet={VELOCITY: {Patch.X_PLUS: torch.zeros(3)}}
+        )
+        with pytest.raises(ValueError, match="fixedValue"):
             problem.solve(parameters=parameters, steps=1)
 
     def test_fixed_point_on_transient_case_is_rejected(
@@ -680,9 +703,17 @@ class TestDirichletFromCells:
     def test_fixed_value_patches_lists_bindable_patches(
         self, tmp_path: Path
     ) -> None:
-        patches = _wall_problem(tmp_path).fixed_value_patches("U")
-        assert Patch.X_MINUS in patches
-        assert Patch.X_PLUS not in patches
+        config = build_flow_case(tmp_path, resolution=(4, 1, 1))
+        problem = prepare_flow_problem(config)
+        assert problem.fixed_value_patches("U") == (Patch.X_MINUS,)
+        assert problem.fixed_value_patches("p") == (Patch.X_PLUS,)
+
+    def test_periodic_axis_has_no_faces_to_bind(self, tmp_path: Path) -> None:
+        case = build_flow_case(tmp_path).model_dump(by_alias=True)
+        case["fluxel"]["periodic"] = (True, False, False)
+        problem = prepare_flow_problem(GridfoamConfig.model_validate(case))
+        assert problem.fixed_value_patches("U") == ()
+        assert problem.fixed_value_patches("p") == ()
 
     def test_uniform_cells_match_uniform_patch_value(
         self, tmp_path: Path
@@ -746,3 +777,20 @@ class TestDirichletFromCells:
         values = torch.zeros(problem.grid.num_cells, dtype=torch.float64)
         with pytest.raises(ValueError, match="unknown case field"):
             problem.dirichlet_from_cells("T", values)
+
+    def test_two_sided_patch_is_ambiguous(self, tmp_path: Path) -> None:
+        case = build_flow_case(
+            tmp_path, mesh_path=write_plate(tmp_path), resolution=(8, 8, 1)
+        ).model_dump(by_alias=True)
+        for field in ("U", "p"):
+            boundary = case["simulator"]["conditions"][field]["boundary"]
+            boundary["inlet"]["patches"].append("_default")
+        problem = prepare_flow_problem(GridfoamConfig.model_validate(case))
+        values = torch.zeros(problem.grid.num_cells, 3)
+        with pytest.raises(ValueError, match="faces on 2 boundary sides"):
+            problem.dirichlet_from_cells("U", values, ["_default"])
+
+    def test_integer_cells_are_rejected(self, problem: FlowProblem) -> None:
+        values = torch.ones(problem.grid.num_cells, 3, dtype=torch.int64)
+        with pytest.raises(ValueError, match="cell values must be floating"):
+            problem.dirichlet_from_cells("U", values)

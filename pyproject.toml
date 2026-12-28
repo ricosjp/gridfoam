@@ -145,7 +145,7 @@ containers = ["gridfoam.runner"]
 layers = [
     "runner",
     "simulation | flow_problem",
-    "_advance",
+    "_advance | _flow_inputs",
     "_equations",
     "state",
 ]
