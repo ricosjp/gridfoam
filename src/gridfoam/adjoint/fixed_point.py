@@ -32,14 +32,22 @@ from gridfoam.adjoint.result import (
 
 @final
 class FixedPointAdjoint(IAdjointMethod):
-    """Converge a stationary problem, then differentiate its fixed point.
+    """Differentiate a converged steady solution with respect to its parameters.
 
-    Forward runs without recording its trajectory. Backward replays one
-    iteration at the converged state and repeatedly applies its VJP. Both
-    solves must converge; failure raises ``AdjointConvergenceError``.
-    Stationary adjoint iteration requires a convergent linearized map.
-    First-order derivatives only; changing topology and transient time
-    histories require other problem adapters and adjoint methods.
+    The forward solve runs without recording the trajectory. Backward
+    replays one update and repeatedly applies its vector-Jacobian product.
+    The linearized iteration must converge. This method supports first-order
+    derivatives on a fixed grid. If either solve reaches its iteration
+    limit, ``AdjointConvergenceError`` identifies the failed stage and
+    carries its final report.
+
+    Parameters
+    ----------
+    forward : IterationControl, optional
+        Stopping rule for the forward fixed-point iteration.
+    backward : IterationControl, optional
+        Stopping rule for the adjoint iteration. Each omitted control
+        defaults to ``IterationControl()``.
     """
 
     def __init__(

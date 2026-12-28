@@ -19,12 +19,16 @@ from gridfoam.core.grid.interfaces import IGrid
 
 @dataclass(frozen=True)
 class SimpleInputs:
-    """One parameter binding of a SIMPLE problem on an existing grid.
+    """Supply the fields and algorithm for one set of SIMPLE parameters.
 
-    ``state`` supplies initial fields and evaluated boundary templates.
-    Build parameter-dependent boundary conditions and viscosity from the
-    tensors passed to the setup function. A model-free Simple uses
-    ``nu_eff`` directly as its prescribed laminar viscosity.
+    Attributes
+    ----------
+    algorithm : Simple
+        Laminar SIMPLE iteration on the prepared grid.
+    state : FlowState
+        Initial fields and evaluated boundary templates for replay.
+    nu_eff : CellField
+        Prescribed kinematic viscosity built from the current parameters.
     """
 
     algorithm: Simple
@@ -34,17 +38,24 @@ class SimpleInputs:
 
 @final
 class SimpleProblem(IFixedPointProblem):
-    """Fixed-grid laminar SIMPLE, including all conservative flux blocks.
+    """Replay laminar SIMPLE updates on a fixed grid for an adjoint solve.
 
-    ``setup(parameters)`` returns a fresh binding of algorithm dependencies
-    and field templates on ``grid``; it must not run a solver or mutate a
-    Simulation. The same callback runs during backward with detached local
-    parameter leaves. Reuse the grid, discretization and linear solvers,
-    and rebuild only tensors/objects that depend on the parameters.
+    Parameters
+    ----------
+    grid : IGrid
+        Shared geometry and face ordering for every replay.
+    setup : callable
+        Build fresh :class:`SimpleInputs` from a tuple of parameter tensors.
+        The callback also runs during backward with detached parameter
+        leaves. Reuse the grid, discretization and linear solvers. Rebuild
+        parameter-dependent fields without running a solve or changing a
+        simulation.
 
-    Transported turbulence, heat/radiation, user-equation callbacks and
-    transient algorithms need extended problem state and are not silently
-    treated as frozen closures by this adapter.
+    Notes
+    -----
+    This adapter supports steady laminar flow. Turbulence transport, heat,
+    radiation, user equations and transient algorithms require additional
+    state.
     """
 
     def __init__(

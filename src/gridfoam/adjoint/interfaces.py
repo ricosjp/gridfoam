@@ -53,7 +53,7 @@ class IFixedPointProblem(IAdjointProblem):
         state : TensorState
             Numerical state at the start of the iteration.
         parameters : TensorState
-            Differentiated inputs, without mutating the input state.
+            Parameter tensors held fixed during the update.
 
         Returns
         -------
@@ -64,7 +64,7 @@ class IFixedPointProblem(IAdjointProblem):
 
 
 class IAdjointMethod(ABC):
-    """Differentiable solve; the flow algorithm keeps its own step."""
+    """Compute a solution and its sensitivities to problem parameters."""
 
     @abstractmethod
     def solve(

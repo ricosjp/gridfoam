@@ -19,13 +19,21 @@ _CELL_BLOCKS = 7
 
 @dataclass(frozen=True)
 class FlowState:
-    """Velocity, pressure and independent conservative face flux.
+    """Store the fields needed to replay a steady flow iteration.
 
-    Pressure boundary evaluations can carry information from the previous
-    momentum equation (for example fixedFluxPressure). They are part of
-    the iteration state, rather than reconstructed from an initial guess.
-    The boundary conditions themselves remain fixed parameterized inputs.
-    Time histories are deliberately omitted for stationary problems.
+    Evaluated pressure boundaries can depend on the previous momentum
+    equation. Keep their values with the state while leaving the boundary
+    conditions themselves in the problem setup. All fields share a grid.
+    Stationary replay omits time histories.
+
+    Attributes
+    ----------
+    velocity : CellField
+        Three velocity components per cell, including evaluated boundaries.
+    pressure : CellField
+        Scalar pressure with the current boundary evaluation.
+    phi : FaceField
+        Conservative face flux updated by pressure correction.
     """
 
     velocity: CellField

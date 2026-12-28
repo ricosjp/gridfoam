@@ -1,15 +1,9 @@
-"""Drive a configured case from YAML to its final step.
+"""Run a case with scheduled diagnostics and output.
 
-:class:`Runner` prepares the case and fixes the order of a run::
-
-    prepare:  CaseMesh → create_fields → Simulation → start_models
-    iterate:  ISnapshotWriter.start
-              per step: before_step → TimeControl.advance → Simulation.step
-                        → PostProcessor.record → ISnapshotWriter.write
-              ISnapshotWriter.finish
-
-``before_step`` supports moving boundaries; ``writer`` supports additional
-output such as the moving body surface.
+``Runner.prepare`` builds a simulation. Each pass through ``iterate``
+calls the optional ``before_step`` callback, advances time, steps the
+simulation and records diagnostics. The writer saves scheduled results
+before the caller receives each step.
 """
 
 from __future__ import annotations
@@ -43,24 +37,33 @@ type BeforeStep = Callable[[Simulation, int, float], None]
 
 @dataclass
 class Runner:
-    """Prepare and advance one case with scheduled output.
+    """Run a configured simulation and save results at scheduled intervals.
 
-    Build with :meth:`from_config`, which validates the case; pass
-    ``writer`` to add case-specific output to the normal field snapshots.
+    Use :meth:`from_config` to validate a case. Call :meth:`run` for the final
+    result or :meth:`iterate` to inspect each step. To change the initial
+    fields, call :meth:`prepare` and pass the simulation to either method.
 
     Attributes
     ----------
     config : GridfoamConfig
-        Validated case settings.
+        Case settings used to build each new simulation.
     writer : ISnapshotWriter
-        Field snapshots and their VTK conversion.
+        A custom writer replaces :class:`SnapshotWriter`. Delegate to a
+        ``SnapshotWriter`` inside your writer to keep field snapshots and VTK
+        output alongside your own files.
     regions : mapping of str to IRegion
-        Regions that ``regionStatistics`` queries name instead of a box.
+        Named regions available to ``regionStatistics`` queries.
 
     Examples
     --------
-    >>> state = Runner.from_config("examples/cavity/gridfoam/case.yaml").run()
-    >>> velocity = state.fields["U"]
+    Run the small CPU cavity from the repository root. This case allows
+    overwriting previous results in ``examples/optimize/lid_velocity/outputs``.
+
+    >>> from gridfoam.runner import Runner
+    >>> runner = Runner.from_config("examples/optimize/lid_velocity/case.yaml")
+    >>> result = runner.run()
+    >>> result.index, result.velocity.data.shape
+    (20, torch.Size([64, 3]))
     """
 
     config: GridfoamConfig
@@ -77,8 +80,8 @@ class Runner:
     ) -> Runner:
         """Load and validate a case.
 
-        Build a runner with this rather than the constructor, which does
-        not validate ``config``.
+        This factory validates the settings and checks for output conflicts.
+        Calling the constructor directly skips both checks.
 
         Parameters
         ----------
@@ -86,14 +89,21 @@ class Runner:
             YAML path or an already loaded configuration. Paths inside
             the YAML stay relative to the working directory.
         writer : ISnapshotWriter, optional
-            Output in place of the default field snapshots.
+            Writer for this run. Defaults to :class:`SnapshotWriter`.
         regions : mapping of str to IRegion, optional
-            Regions that ``regionStatistics`` queries name.
+            Map each region name used in a query to its geometry.
 
         Returns
         -------
         Runner
             Runner for the validated case.
+
+        Raises
+        ------
+        ValueError
+            Case settings, fields or solver selections are invalid.
+        FileExistsError
+            Existing results conflict with ``overwrite_file: false``.
         """
         return cls(
             load_case(source),
@@ -159,25 +169,40 @@ class Runner:
     ) -> Iterator[StepResult]:
         """Advance a case and yield each completed step.
 
-        SIMPLE convergence ends the run. PISO and PIMPLE continue to
-        endTime, including a shortened last step. Snapshots are written
-        before yielding when the write schedule, endTime or convergence
-        calls for it. The writer finishes after the iterator is fully
-        consumed; breaking early keeps the saved arrays.
+        Each run starts its clock at zero. SIMPLE can stop at convergence.
+        PISO and PIMPLE advance to ``endTime``, shortening the last step
+        if needed. Diagnostics and any scheduled or final write happen
+        before each yield.
+
+        Consume the iterator fully to call the writer's ``finish`` method.
+        If you stop early, use :func:`~gridfoam.io.export_snapshots` to
+        convert snapshots already saved by the default writer.
 
         Parameters
         ----------
         case : Simulation, optional
             Prepared case, or a new one from :meth:`prepare`.
         before_step : callable, optional
-            ``before_step(case, index, time)`` runs before time advances;
+            ``before_step(case, index, time)`` runs before time advances.
             ``index`` is the upcoming step and ``time`` the last completed
             time. It may call ``case.remesh``.
 
         Yields
         ------
         StepResult
-            Fields and solve records after one completed step.
+            Fields, linear solve records and diagnostics for this step.
+
+        Examples
+        --------
+        Collect step numbers without retaining the field tensors. The
+        default writer saves the case output as the loop runs.
+
+        >>> from gridfoam.runner import Runner
+        >>> path = "examples/optimize/lid_velocity/case.yaml"
+        >>> runner = Runner.from_config(path)
+        >>> steps = [result.index for result in runner.iterate()]
+        >>> steps[0], steps[-1]
+        (1, 20)
         """
         case = self.prepare() if case is None else case
         clock = TimeControl(case.config.simulator.control)
@@ -212,14 +237,14 @@ class Runner:
         *,
         before_step: BeforeStep | None = None,
     ) -> StepResult:
-        """Run to completion and return the last step.
+        """Run the simulation to completion and return its final result.
 
         Parameters
         ----------
         case : Simulation, optional
             Prepared case, or a new one from :meth:`prepare`.
         before_step : callable, optional
-            Hook passed to :meth:`iterate`.
+            Callback with the same arguments and timing as :meth:`iterate`.
 
         Returns
         -------

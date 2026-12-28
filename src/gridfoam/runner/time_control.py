@@ -70,7 +70,7 @@ class TimeControl:
         return self.time >= self.config.end_time - self.tolerance
 
     def advance(self, phi: FaceField | None) -> tuple[float, float]:
-        """Return this and the previous step widths for time-history terms.
+        """Advance the clock and return the current and previous step widths.
 
         Parameters
         ----------

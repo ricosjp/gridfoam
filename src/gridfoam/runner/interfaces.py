@@ -18,10 +18,25 @@ from gridfoam.runner.state import StepResult
 
 @dataclass(frozen=True, kw_only=True)
 class RemeshRequest:
-    """Absolute motion and refinement changes for one candidate grid.
+    """Describe a candidate grid using absolute motion and refinement settings.
 
-    An omitted setting retains the last accepted value. An empty tuple
-    clears the refinement boxes. Rotation is always a quaternion here.
+    A value of ``None`` keeps the corresponding setting from the last
+    accepted grid. :meth:`Simulation.remesh` converts axis-angle input to a
+    quaternion before constructing the request.
+
+    Attributes
+    ----------
+    target_level : int or None
+        Target refinement level for the new grid.
+    refinement_regions : tuple or None
+        Replacement boxes as ``(lower, upper, level)`` triples. An empty
+        tuple clears all boxes.
+    translation : tuple of float or None
+        Displacement of the immersed surface from its original position.
+    rotation_quaternion : tuple of float or None
+        Absolute orientation of the immersed surface.
+    warn_outside_refinement : bool
+        Warn if the surface extends beyond the refinement regions.
     """
 
     target_level: int | None = None
@@ -66,7 +81,7 @@ class IMeshBuilder(ABC):
         Parameters
         ----------
         request : RemeshRequest
-            Refinement and motion relative to the accepted settings.
+            Absolute settings to apply to the next grid.
 
         Returns
         -------

@@ -27,19 +27,35 @@ from gridfoam.runner.fields import create_fields, initialize_flow
 
 @dataclass(frozen=True, eq=False)
 class FlowParameters:
-    """Physical inputs for one flow solve.
+    """Override viscosity or prescribed boundary values for one flow solve.
 
-    Tensors retain their autograd history. Omitted values and all
-    boundary types come from the case.
+    Use tensors on the grid device. They retain their autograd history.
+    Omitted values and all boundary types come from the case.
 
     Attributes
     ----------
     nu : Tensor or None
-        Uniform laminar kinematic viscosity, a positive scalar of shape ``()``.
+        Uniform kinematic viscosity as a finite, positive floating-point
+        scalar tensor of shape ``()``.
     dirichlet : mapping
-        Values for existing ``fixedValue`` patches, keyed by field and
-        exact patch name. Each tensor has the field's component shape
-        or shape ``(patch_faces, *component_shape)`` for per-face values.
+        Existing ``fixedValue`` patches keyed by field and mesh patch name.
+        Supply one value with the field's component shape or a tensor of
+        shape ``[F_patch, *s]`` for individual faces. Find valid names with
+        :meth:`FlowProblem.fixed_value_patches`.
+
+    Examples
+    --------
+    Differentiate the mean squared speed with respect to viscosity.
+
+    >>> import torch
+    >>> from gridfoam.runner import FlowParameters, prepare_flow_problem
+    >>> path = "examples/optimize/lid_velocity/case.yaml"
+    >>> problem = prepare_flow_problem(path)
+    >>> nu = torch.tensor(0.01, dtype=problem.grid.dtype, requires_grad=True)
+    >>> flow = problem.solve(steps=10, parameters=FlowParameters(nu=nu))
+    >>> flow.velocity.data.square().sum(dim=1).mean().backward()
+    >>> torch.isfinite(nu.grad).item()
+    True
     """
 
     nu: Tensor | None = None
@@ -56,7 +72,11 @@ class FlowParameters:
         object.__setattr__(self, "dirichlet", MappingProxyType(frozen))
 
     def layout(self) -> FlowParameterLayout:
-        """Positions of these parameters in a fixed-point tensor tuple."""
+        """Return the tensor ordering used by fixed-point adjoint methods.
+
+        Viscosity comes first when supplied. Boundary values follow in
+        order of field name, then patch name.
+        """
         return FlowParameterLayout(
             viscosity=self.nu is not None,
             dirichlet=tuple(
@@ -88,12 +108,12 @@ class FlowParameterLayout:
     dirichlet: tuple[tuple[FieldName, PatchName], ...] = ()
 
     def pack(self, parameters: FlowParameters) -> TensorState:
-        """Flatten ``parameters``, which must match this layout exactly.
+        """Collect tensors in layout order, preserving their shapes.
 
         Raises
         ------
         ValueError
-            ``parameters`` has other entries than this layout.
+            The supplied parameters do not match this layout.
         """
         if parameters.layout() != self:
             raise ValueError("parameters do not match the layout")
@@ -104,7 +124,7 @@ class FlowParameterLayout:
         return tuple(values)
 
     def unpack(self, values: TensorState) -> FlowParameters:
-        """Name the tensors of ``values`` by this layout.
+        """Rebuild named flow parameters from an ordered tensor tuple.
 
         Raises
         ------

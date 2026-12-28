@@ -66,14 +66,14 @@ def output_paths(config: GridfoamConfig) -> list[Path]:
 
 
 class PostProcessor:
-    """Own report writers; numerical fields remain owned by the simulation.
+    """Collect diagnostics, evaluate forces and regions, and write reports.
 
     Parameters
     ----------
     case : Simulation
         Prepared case whose fields select the reported quantities.
     regions : mapping of str to IRegion, optional
-        Regions that ``regionStatistics`` queries name.
+        Named regions available to ``regionStatistics`` queries.
 
     Raises
     ------

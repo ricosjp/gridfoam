@@ -55,14 +55,12 @@ from gridfoam.runner.time_control import step_context
 @final
 @dataclass
 class Simulation(ICase):
-    """Case dependencies and the current state, owned by one run.
+    """Control the fields, mesh and numerical updates of one simulation.
 
-    Build with :meth:`create`; ``start_models`` then returns the case
-    with its flux, models and ``algorithm``. ``state`` is the only value
-    that changes between steps, and each step or remesh replaces it once.
-    A remesh rebuilds ``algorithm`` on the new grid, through
-    ``algorithm_factory`` when set; an algorithm assigned directly does
-    not survive it.
+    Use :meth:`Runner.prepare` to create a simulation ready for its first
+    step. Each :meth:`step` updates ``state`` and returns a :class:`StepResult`.
+    The runner manages the clock, diagnostics and output. If you call
+    ``step`` directly, your loop manages these tasks.
 
     Attributes
     ----------
@@ -77,7 +75,9 @@ class Simulation(ICase):
     solution : ISolverProvider
         Linear solvers and relaxation factors.
     algorithm : IFlowAlgorithm or None
-        Pressure–velocity driver; ``None`` for an equations-only case.
+        Pressure–velocity driver, or ``None`` for an equations-only case.
+        Remeshing rebuilds the driver. Supply ``algorithm_factory`` to
+        keep a custom implementation across grid changes.
     modules : tuple of IPhysicsModule
         Physical models the case enables, in initialization order.
     algorithm_factory : AlgorithmFactory or None
@@ -242,8 +242,8 @@ class Simulation(ICase):
         Raises
         ------
         ValueError
-            The mesh is not dynamic, or rotation supplies only an axis
-            or only an angle.
+            The mesh is static, the axis-angle pair is incomplete, or a
+            fixed-value array depends on the old face order.
         """
         check_remesh_inputs(self.fields)
         request = RemeshRequest(
@@ -345,7 +345,7 @@ class Simulation(ICase):
     def step(
         self, index: int, time: float, dt: float, dt0: float
     ) -> StepResult:
-        """Pass the case state through every stage, then store it once.
+        """Advance the simulation once and store the state for the next step.
 
         Parameters
         ----------
@@ -361,7 +361,8 @@ class Simulation(ICase):
         Returns
         -------
         StepResult
-            Fields, fluxes and solve records after this step.
+            Fields, fluxes and solve records before post-processing.
+            :meth:`Runner.iterate` adds diagnostics to the returned result.
         """
         with step_context(index, time, dt):
             result = self._stepper().advance(self.state, StepTime(dt, dt0))

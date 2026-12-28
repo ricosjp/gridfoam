@@ -121,13 +121,21 @@ class FlowConvergenceError(RuntimeError):
 
 @dataclass(frozen=True)
 class FlowProblem:
-    """Fixed dependencies reused by independent differentiable flow solves.
+    """Run independent differentiable flow simulations on a fixed grid.
 
-    Construct with ``prepare_flow_problem``. Each solve creates fresh
-    fields and an algorithm; no input, output, history or graph is cached.
-    Initial velocity is a tensor in this grid's cell order, in L/T units.
-    :class:`FlowParameters` bind viscosity and ``fixedValue`` boundary
-    values the same way in both modes of :meth:`solve`.
+    Call :func:`prepare_flow_problem` once, then vary the initial fields or
+    :class:`FlowParameters` in each call to :meth:`solve`. Each solve creates
+    fresh fields and an algorithm. No solution, history or autograd graph
+    carries over to the next call.
+
+    Attributes
+    ----------
+    grid : IGrid
+        Fixed cell and face ordering, geometry, device and floating-point dtype.
+    scheme : IDiscretization
+        Finite-volume operators selected by the case's ``fvSchemes``.
+    solution : ISolverProvider
+        Linear solvers and relaxation settings from ``fvSolution``.
     """
 
     grid: IGrid
@@ -148,63 +156,83 @@ class FlowProblem:
         backward: IterationControl | None = None,
         evaluate_forces: bool = False,
     ) -> FlowResult:
-        """Solve the flow and choose how to differentiate the final fields.
+        """Compute the flow after a sequence of updates or at steady state.
 
-        In ``"unrolled"`` mode, differentiate the updates actually executed.
-        Specify exactly one of ``steps`` or ``convergence``. Gradients reach
-        the initial fields and parameters through boundary correction,
-        initial flux construction and every update. The stopping decision
-        itself is independent of the graph.
-
-        In ``"adjoint"`` mode, converge SIMPLE without recording the trajectory.
-        Backward replays one update at the converged state and solves the
-        fixed-point adjoint. Only the parameters receive gradients. Both
-        initial fields are detached starting guesses.
-
-        PISO/PIMPLE start at time zero with fixed deltaT and Euler history.
-        YAML endTime and residualControl do not stop these solves. No fields,
-        CSV or VTK are written. Inputs are left unchanged and the caller's
-        no_grad/inference context is respected.
+        The stopping rule comes from this call. YAML ``endTime`` and SIMPLE
+        ``residualControl`` do not stop the solve. Transient runs start at time
+        zero. Each call leaves its inputs unchanged, respects the caller's
+        gradient recording mode and keeps all results in memory.
 
         Parameters
         ----------
         initial_velocity : Tensor, optional
-            Cell velocity ``(cells, 3)`` on the grid device, or the case
-            initial ``U``. Conversion to the grid dtype preserves gradients.
+            Initial cell velocities of shape ``[C, 3]`` in grid order, in units
+            of length per time. Defaults to the case's ``U``.
         mode : {"unrolled", "adjoint"}, optional
-            Differentiate the executed updates (default) or the steady
-            SIMPLE solution using a first-order adjoint.
+            ``"unrolled"`` (default) differentiates the executed updates with
+            respect to initial fields and parameters. Supply exactly one of
+            ``steps`` or ``convergence``. The stopping decision is outside
+            the graph.
+
+            ``"adjoint"`` differentiates the converged SIMPLE solution with
+            respect to parameters only. The initial fields are detached
+            starting guesses. Omit ``steps``.
         initial_pressure : Tensor, optional
-            Cell pressure ``(cells,)`` on the grid device, or the case
-            initial ``p``.
+            Cell pressures of shape ``[C]``. Defaults to the initial ``p``.
+            Both initial tensors must be finite floating-point values on the
+            grid device. Conversion to the grid dtype preserves gradients.
         parameters : FlowParameters, optional
-            Viscosity and ``fixedValue`` boundary values replacing the
-            case values.
+            Viscosity and prescribed patch values to override for this solve.
         steps : int, optional
-            Exact number of unrolled updates, even for a steady field.
+            Positive number of SIMPLE iterations or PISO/PIMPLE time steps.
+            Required for transient flow.
         convergence : IterationControl, optional
-            Forward stopping rule for SIMPLE. Fixed-point solves default
-            to :class:`IterationControl` when omitted.
+            Forward stopping rule for SIMPLE. Defaults to ``IterationControl()``
+            in adjoint mode.
         backward : IterationControl, optional
-            Adjoint stopping rule for fixed-point solves only. Defaults
-            to :class:`IterationControl`.
+            Stopping rule for the fixed-point adjoint. Only available in
+            adjoint mode, where it defaults to ``IterationControl()``.
         evaluate_forces : bool, optional
-            Evaluate the final forces when forceCoeff is configured.
+            Compute forces on the final fields. Requires ``forceCoeff``.
 
         Returns
         -------
         FlowResult
-            Final fields, optional forces and execution diagnostics.
+            Final fields, optional forces and convergence diagnostics.
 
         Raises
         ------
         ValueError
-            The mode, stopping rules, initial fields or parameters are
-            invalid for this case, or forces lack forceCoeff.
+            Invalid inputs or stopping rules, or missing force configuration.
         FlowConvergenceError
-            An unrolled SIMPLE solve fails to meet its tolerance.
+            The unrolled SIMPLE solve reached its iteration limit.
         AdjointConvergenceError
-            The fixed-point solve or its backward adjoint fails to converge.
+            The steady solve or its backward adjoint failed to converge.
+        RuntimeError
+            An unrolled step contains a failed linear solve, or a differentiated
+            linear solve fails the implicit adjoint checks.
+        FloatingPointError
+            An unrolled step produces non-finite flow values or a convergence
+            check encounters a non-finite residual.
+
+        Notes
+        -----
+        The first-order adjoint replays one SIMPLE update during backward.
+        Both flow modes use implicit differentiation for individual linear
+        systems by default. See :doc:`/user_guide/differentiation` for solver
+        tolerances and supported cases.
+
+        Examples
+        --------
+        Compare two stopping rules on the same grid.
+
+        >>> from gridfoam.runner import prepare_flow_problem
+        >>> path = "examples/optimize/lid_velocity/case.yaml"
+        >>> problem = prepare_flow_problem(path)
+        >>> short = problem.solve(steps=10)
+        >>> steady = problem.solve(mode="adjoint")
+        >>> short.iterations, steady.convergence.converged
+        (10, True)
         """
         initial = initial_velocity, initial_pressure
         parameters = parameters or FlowParameters()
@@ -238,7 +266,7 @@ class FlowProblem:
             return replace(result, forces=forces)
 
     def fixed_value_patches(self, field: str) -> tuple[PatchName, ...]:
-        """Patches with faces whose ``fixedValue`` values can be replaced.
+        """List the mesh patches that accept prescribed values for a field.
 
         Parameters
         ----------
@@ -248,8 +276,8 @@ class FlowProblem:
         Returns
         -------
         tuple of PatchName
-            Patches in name order whose ``field`` condition binds a
-            value, excluding patches without faces.
+            Nonempty patches in name order. Use these names as keys in
+            ``FlowParameters.dirichlet[field]``.
 
         Raises
         ------
@@ -280,7 +308,7 @@ class FlowProblem:
         values : Tensor
             Cell values ``(cells, *component_shape)`` on the grid device.
         patches : sequence of PatchName, optional
-            Patches to gather; defaults to :meth:`fixed_value_patches`.
+            Patches to gather. Defaults to :meth:`fixed_value_patches`.
 
         Returns
         -------
@@ -421,19 +449,17 @@ class FlowProblem:
         initial_velocity: Tensor | None = None,
         initial_pressure: Tensor | None = None,
     ) -> SimpleProblem:
-        """Adapt the same preparation for a stationary SIMPLE adjoint.
+        """Expose one repeatable SIMPLE update for a custom adjoint method.
 
-        The adapter's parameter tuple follows ``layout`` (no parameters
-        when omitted) and is bound exactly as in :meth:`solve`.
-        ``initial_velocity`` and ``initial_pressure`` are the starting
-        guess of the primal iteration; a fixed-point adjoint gives them
-        no gradient.
-        ``solve(mode="adjoint")`` uses this adapter.
+        For the built-in method, call ``solve(mode="adjoint")`` directly.
+        It builds this adapter and detaches the initial guesses. Use
+        :meth:`FlowParameters.layout` to specify the order in which a
+        custom method supplies the parameter tensors.
 
         Parameters
         ----------
         layout : FlowParameterLayout, optional
-            Names of the tensors in the parameter tuple.
+            Ordered parameter names. Omit for a problem with no parameters.
         initial_velocity : Tensor, optional
             Starting guess ``(cells, 3)``, or the case initial ``U``.
         initial_pressure : Tensor, optional
@@ -492,26 +518,37 @@ def _checked_tensors(result: AdvanceResult, iteration: int) -> TensorState:
 
 @torch.no_grad()
 def prepare_flow_problem(source: CaseSource) -> FlowProblem:
-    """Prepare fixed-grid laminar flow once, keeping only its geometry.
+    """Prepare a fixed-grid flow problem for repeated differentiable solves.
 
-    Supports SIMPLE and fixed-step Euler PISO/PIMPLE. Case settings are
-    copied; paths retain the runner's cwd convention. Reprepare to change
-    the mesh, dtype or device. No snapshots or reports are written.
+    Use a static mesh and incompressible, laminar Newtonian flow with only
+    velocity ``U`` and pressure ``p``. SIMPLE supports both differentiation
+    modes. PISO and PIMPLE require Euler time integration, a fixed time
+    step and fixed corrector counts.
 
     Parameters
     ----------
     source : str or Path or GridfoamConfig
-        YAML path or an already loaded configuration.
+        YAML file or configuration to copy. Relative paths resolve from
+        the working directory.
 
     Returns
     -------
     FlowProblem
-        Fixed-grid laminar problem.
+        Reusable grid, discretization and solver settings. Prepare a new
+        problem to change the mesh, dtype or device.
 
     Raises
     ------
     ValueError
-        ``validate_case`` rejects the case.
+        Case settings, fields or solver selections fail validation.
+    NotImplementedError
+        The case requires unsupported physics, a moving mesh, additional
+        equations, potential-flow initialization or unsupported time controls.
+
+    See Also
+    --------
+    FlowProblem.solve : Choose the stopping rule and differentiation mode.
+    Runner.from_config : Run a case with scheduled output.
     """
     config = read_config(source).model_copy(deep=True)
     sim = config.simulator

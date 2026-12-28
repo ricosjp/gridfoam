@@ -66,17 +66,35 @@ class SimulationState:
     def with_fields(
         self, updates: Mapping[FieldName, CellField]
     ) -> SimulationState:
-        """Copy with ``updates`` replacing or adding cell fields.
+        """Return a new state with the specified cell fields added or replaced.
+
+        To change the initial velocity or pressure, refresh the boundary
+        values and face flux with :meth:`with_initial_flow` before stepping.
 
         Parameters
         ----------
         updates : mapping of FieldName to CellField
-            New values; other fields are kept.
+            Fields to add or replace by name. Other fields are preserved.
 
         Returns
         -------
         SimulationState
-            The updated state.
+            State with unchanged fluxes and histories.
+
+        Examples
+        --------
+        Give every cell an initial velocity in the x direction.
+
+        >>> from gridfoam.runner import Runner
+        >>> path = "examples/optimize/lid_velocity/case.yaml"
+        >>> case = Runner.from_config(path).prepare()
+        >>> u = case.fields["U"]
+        >>> offset = u.data.new_tensor([0.1, 0.0, 0.0])
+        >>> initial = u.with_data(u.data + offset)
+        >>> state = case.state.with_fields({"U": initial})
+        >>> case.state = state.with_initial_flow(case.pressure_name)
+        >>> case.fields["U"].data[0].tolist()
+        [0.1, 0.0, 0.0]
         """
         return replace(self, fields={**self.fields, **updates})
 
@@ -201,28 +219,23 @@ class SimulationState:
 
 @dataclass(frozen=True, eq=False)
 class StepResult:
-    """Completed step with its fields and linear-solve records.
+    """Inspect the fields, solver records and diagnostics of one completed step.
 
-    The simulation keeps its own :class:`SimulationState` for the next
-    step. Both objects share field tensors. Avoid in-place updates.
+    The simulation keeps a :class:`SimulationState` for the next step.
+    Both objects share field tensors. Avoid in-place tensor edits even
+    though the mappings are read-only.
 
-    ``converged`` means the entire steady run may stop. PIMPLE outer-loop
-    convergence does not stop time advancement. The mappings are
-    read-only; retaining states retains their field tensors.
-    With Boussinesq heat, the configured pressure is the reduced ``p_rgh``.
-    ``continuity`` contains the current diagnostic even on unwritten steps.
-    ``forces`` is present only when forceCoeff was evaluated on this step.
-    ``regions`` holds differentiable tensors on regionStatistics evaluation
-    steps, and is empty on other steps. Keeping them retains their graphs.
+    :meth:`Simulation.step` returns the result before post-processing.
+    :meth:`Runner.iterate` adds the configured diagnostics before yielding.
 
     Attributes
     ----------
     index : int
-        Step number, starting at one.
+        Step number supplied to ``step``. The runner starts at one.
     time : float
         Simulation time after the step.
     delta_t : float
-        Width of the step.
+        Time step used for this update.
     fields : mapping of FieldName to CellField
         Cell fields after the step, read-only.
     fluxes : mapping of FieldName to FaceField
@@ -230,15 +243,18 @@ class StepResult:
     records : tuple of SolveRecord
         Linear solves of the step, in order.
     converged : bool
-        Whether a steady run met its residual control.
+        Whether the steady run met its stopping criteria. Convergence
+        of the PIMPLE outer loop only ends corrections within a step.
     pressure_name : FieldName
         Name of the solved pressure, ``p`` or ``p_rgh``.
     forces : ForceResult or None
-        Forces evaluated on this step.
+        Force measurements, or ``None`` when ``forceCoeff`` did not run.
     continuity : ContinuityError or None
-        Continuity diagnostic of this step.
+        Computed on every step when ``continuityError`` is enabled,
+        including steps without CSV output. Otherwise ``None``.
     regions : mapping of str to Tensor
-        Region statistics evaluated on this step, read-only.
+        Read-only samples from ``regionStatistics``. Empty when no
+        samples were taken. Retaining tensors can keep their graphs alive.
     """
 
     index: int
@@ -269,7 +285,7 @@ class StepResult:
 
     @property
     def pressure(self) -> CellField:
-        """Configured pressure field; ``p_rgh`` for Boussinesq flow."""
+        """Solved pressure field, ``p_rgh`` for Boussinesq flow."""
         return self.fields[self.pressure_name]
 
     @property

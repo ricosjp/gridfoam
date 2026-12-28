@@ -13,7 +13,34 @@ from gridfoam.adjoint.state import TensorState
 
 @dataclass(frozen=True)
 class IterationControl:
-    """Iteration limit and per-state-block infinity-norm tolerances."""
+    """Set stopping tolerances for a SIMPLE or fixed-point adjoint iteration.
+
+    For each tensor block, compare the largest absolute change with
+    ``atol + rtol * max(norm(previous), norm(current))`` using infinity
+    norms. Every block must satisfy its tolerance.
+
+    Attributes
+    ----------
+    max_iterations : int
+        Maximum number of updates allowed in the solve. Must be positive.
+    atol : float
+        Absolute tolerance on each block, including blocks close to zero.
+    rtol : float
+        Relative tolerance on each block. Both tolerances must be finite
+        and nonnegative, with at least one positive.
+
+    Examples
+    --------
+    Check a single update with an absolute tolerance of 0.01.
+
+    >>> import torch
+    >>> from gridfoam.adjoint import IterationControl
+    >>> control = IterationControl(atol=0.01, rtol=0.0)
+    >>> before = (torch.tensor([1.0]),)
+    >>> after = (torch.tensor([1.005]),)
+    >>> control.check(before, after, iteration=1).converged
+    True
+    """
 
     max_iterations: int = 1000
     atol: float = 1e-9
@@ -35,7 +62,7 @@ class IterationControl:
     def check(
         self, previous: TensorState, current: TensorState, iteration: int
     ) -> IterationReport:
-        """Measure an update without detaching the caller's state tensors.
+        """Check whether every tensor block meets its stopping tolerance.
 
         Parameters
         ----------
@@ -49,13 +76,16 @@ class IterationControl:
         Returns
         -------
         IterationReport
-            Residual of this update, leaving the input tensors attached.
+            Residuals and convergence status. The input tensors retain
+            their autograd history.
 
         Raises
         ------
         ValueError
             The previous state is empty, or the states differ in length,
             shape, dtype, or device.
+        FloatingPointError
+            A residual or tolerance scale is non-finite.
         """
         if (
             not previous
@@ -88,7 +118,20 @@ def _norm(value: Tensor) -> float:
 
 @dataclass(frozen=True)
 class IterationReport:
-    """Convergence of the actual fixed-point residual, by tensor block."""
+    """Inspect convergence of a single fixed-point update.
+
+    Attributes
+    ----------
+    iterations : int
+        Number of updates performed so far.
+    converged : bool
+        True when ``scaled_residual`` is at most 1.
+    residuals : tuple of float
+        Infinity norm of the change in each tensor, in state order.
+    scaled_residual : float
+        Largest ratio of a block's residual to its tolerance. A value
+        of 2 means the worst block changed by twice the allowed amount.
+    """
 
     iterations: int
     converged: bool
@@ -110,7 +153,15 @@ class AdjointConvergenceError(RuntimeError):
 
 @dataclass
 class AdjointDiagnostics:
-    """Forward report and the report from the most recent backward call."""
+    """Track convergence of the forward and backward solves.
+
+    Attributes
+    ----------
+    forward : IterationReport
+        Final residuals of the converged forward iteration.
+    backward : IterationReport or None
+        Report from the most recent backward adjoint, initially ``None``.
+    """
 
     forward: IterationReport
     backward: IterationReport | None = None
@@ -118,7 +169,16 @@ class AdjointDiagnostics:
 
 @dataclass(frozen=True)
 class AdjointResult:
-    """Converged tensors connected to parameters by an adjoint backward."""
+    """Inspect the converged state and the associated adjoint reports.
+
+    Attributes
+    ----------
+    state : TensorState
+        Converged tensors connected to differentiable parameters when
+        gradient recording is enabled.
+    diagnostics : AdjointDiagnostics
+        Reports updated as the forward and backward solves complete.
+    """
 
     state: TensorState
     diagnostics: AdjointDiagnostics
