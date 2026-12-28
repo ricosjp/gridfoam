@@ -10,6 +10,7 @@ are rendered by their scripts and are not checked here.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -27,7 +28,7 @@ _SCRIPT_DIRS = (
 )
 
 
-def _case_files() -> list[Path]:
+def _case_files() -> list[tuple[Path, dict[str, Any]]]:
     files = []
     for directory in _SCRIPT_DIRS:
         for pattern in ("*.yaml", "*.yml"):
@@ -36,7 +37,7 @@ def _case_files() -> list[Path]:
                     continue
                 data = yaml.safe_load(path.read_text())
                 if isinstance(data, dict) and "simulator" in data:
-                    files.append(path)
+                    files.append((path, data["simulator"]))
     return files
 
 
@@ -50,11 +51,14 @@ class TestCaseConfigs:
         assert _CASES, "no case files found; check _SCRIPT_DIRS"
 
     @pytest.mark.parametrize(
-        "path", _CASES, ids=[str(p.relative_to(_ROOT)) for p in _CASES]
+        ("path", "simulator"),
+        _CASES,
+        ids=[str(p.relative_to(_ROOT)) for p, _ in _CASES],
     )
-    def test_case_file_validates(self, path: Path) -> None:
+    def test_case_file_validates(
+        self, path: Path, simulator: dict[str, Any]
+    ) -> None:
         config = load_config(path)
-        simulator = yaml.safe_load(path.read_text())["simulator"]
         output = simulator["control"]["output"]
         assert config.simulator.control.output.overwrite_file == output.get(
             "overwrite_file", True

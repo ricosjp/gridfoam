@@ -17,38 +17,50 @@ _ROOT = Path(__file__).resolve().parents[2]
 _TOURS = sorted((_ROOT / ".tours").rglob("*.tour"))
 
 
-def _file_steps() -> list[tuple[str, dict[str, object]]]:
-    steps = []
+type Target = tuple[str, str | None, int | None]
+
+
+def _file_steps() -> dict[Target, list[str]]:
+    """Keep all tour references in the test ID for each distinct location."""
+    targets: dict[Target, list[str]] = {}
     for tour in _TOURS:
-        name = str(tour.relative_to(_ROOT / ".tours"))
+        name = tour.relative_to(_ROOT / ".tours")
         for index, step in enumerate(json.loads(tour.read_text())["steps"]):
-            if "file" in step:
-                steps.append((f"{name}#{index}", step))
-    return steps
+            if "file" not in step:
+                continue
+            source = f"{name}#{index}"
+            if "line" in step and not isinstance(step["line"], int):
+                raise ValueError(f"{source} requires an integer line")
+            pattern = str(step["pattern"]) if "pattern" in step else None
+            target = (str(step["file"]), pattern, step.get("line"))
+            targets.setdefault(target, []).append(source)
+    return targets
 
 
-_STEPS = _file_steps()
+_TARGETS = _file_steps()
 
 
 class TestCodeTours:
     """Tour steps are discovered and each points at existing code."""
 
     def test_tours_are_found(self) -> None:
-        assert _STEPS, "no CodeTour steps with a file were found"
+        assert _TARGETS, "no CodeTour steps with a file were found"
 
     @pytest.mark.parametrize(
-        "step", [s for _, s in _STEPS], ids=[i for i, _ in _STEPS]
+        ("file", "pattern", "line"),
+        list(_TARGETS),
+        ids=[" + ".join(sources) for sources in _TARGETS.values()],
     )
-    def test_step_points_at_code(self, step: dict[str, object]) -> None:
-        path = _ROOT / str(step["file"])
-        assert path.is_file(), f"missing file {step['file']}"
+    def test_step_points_at_code(
+        self, file: str, pattern: str | None, line: int | None
+    ) -> None:
+        path = _ROOT / file
+        assert path.is_file(), f"missing file {file}"
         text = path.read_text()
-        if "pattern" in step:
-            matches = re.findall(str(step["pattern"]), text, re.MULTILINE)
+        if pattern is not None:
+            matches = re.findall(pattern, text, re.MULTILINE)
             assert len(matches) == 1, (
-                f"pattern {step['pattern']!r} matches {len(matches)} times"
+                f"pattern {pattern!r} matches {len(matches)} times"
             )
-        if "line" in step:
-            line = step["line"]
-            assert isinstance(line, int)
+        if line is not None:
             assert 1 <= line <= len(text.splitlines())
