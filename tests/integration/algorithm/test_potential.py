@@ -117,12 +117,6 @@ def _mean_error(computed: Tensor, exact: Tensor) -> float:
     return float((computed - exact).abs().mean())
 
 
-@pytest.fixture
-def case(tmp_path: Path) -> Simulation:
-    """Prepared slip channel with uniform inflow and a fixed outlet ``p``."""
-    return Runner.from_config(build_flow_case(tmp_path)).prepare()
-
-
 class TestNumerics:
     """The potential solve returns the uniform flow of a straight channel."""
 
