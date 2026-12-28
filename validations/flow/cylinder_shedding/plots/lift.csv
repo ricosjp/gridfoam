@@ -1,0 +1,5 @@
+Quantity,Result,Reference,Source,Limits
+St,0.1649,0.164,Experiment,0.155–0.18
+Mean drag,1.214,1.33–1.35,Computation,1.15–1.45
+Lift amplitude,0.301,≈ 0.33,Computation,0.25–0.42
+Full periods,6,—,Sampling,≥ 5

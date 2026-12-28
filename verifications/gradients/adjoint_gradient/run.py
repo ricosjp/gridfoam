@@ -26,6 +26,7 @@ import matplotlib.pyplot as plt
 import torch
 from torch import Tensor
 from verifications._common import box_grid, save_figure
+from verifications._report import write_table
 
 from gridfoam.adjoint import (
     FixedPointAdjoint,
@@ -126,6 +127,19 @@ def main() -> None:
         print(f"{name}: best relative {min(values):.2e}, slope {slope:.2f}")
         if min(values) > _FLOOR or slope < _MIN_SLOPE:
             failed.append(name)
+    write_table(
+        _PLOT,
+        ["Parameter", "Initial slope", "Best relative gap", "Limit"],
+        [
+            (
+                name,
+                f"{math.log10(values[0] / values[1]):.2f}",
+                f"{min(values):.2g}",
+                f"{_FLOOR:g}",
+            )
+            for name, values in mismatch.items()
+        ],
+    )
     if failed:
         raise SystemExit(
             "adjoint gradient disagrees with finite differences: "

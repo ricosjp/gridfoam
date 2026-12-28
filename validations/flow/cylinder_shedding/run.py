@@ -34,6 +34,7 @@ import numpy as np
 import torch
 import yaml
 from verifications._common import save_figure
+from verifications._report import write_table
 
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.field_names import VELOCITY
@@ -59,6 +60,11 @@ def main() -> None:
     times, drag, lift = _run()
     _HISTORY.parent.mkdir(parents=True, exist_ok=True)
     np.savez(_HISTORY, time=times, drag=drag, lift=lift)
+    analyze(times, drag, lift)
+
+
+def analyze(times: np.ndarray, drag: np.ndarray, lift: np.ndarray) -> None:
+    """Measure the same time window when replaying a saved history."""
     window = times >= times[-1] - _WINDOW
     period, periods = _period(times[window], lift[window])
     strouhal = 1.0 / period
@@ -70,6 +76,34 @@ def main() -> None:
     )
     _plot(times, drag, lift, strouhal)
     print(_PLOT)
+    write_table(
+        _PLOT,
+        ["Quantity", "Result", "Reference", "Source", "Limits"],
+        [
+            [
+                "St",
+                f"{strouhal:.4f}",
+                "0.164",
+                "Experiment",
+                f"{_STROUHAL[0]}–{_STROUHAL[1]}",
+            ],
+            [
+                "Mean drag",
+                f"{mean_drag:.3f}",
+                "1.33–1.35",
+                "Computation",
+                f"{_MEAN_DRAG[0]}–{_MEAN_DRAG[1]}",
+            ],
+            [
+                "Lift amplitude",
+                f"{amplitude:.3f}",
+                "≈ 0.33",
+                "Computation",
+                f"{_LIFT_AMPLITUDE[0]}–{_LIFT_AMPLITUDE[1]}",
+            ],
+            ["Full periods", periods, "—", "Sampling", "≥ 5"],
+        ],
+    )
     failed = []
     for name, value, band in (
         ("St", strouhal, _STROUHAL),
@@ -142,40 +176,56 @@ def _disturb(case: Simulation, index: int, time: float) -> None:
     ).with_initial_flow(case.pressure_name)
 
 
-def _period(times: np.ndarray, lift: np.ndarray) -> tuple[float, int]:
-    """Mean period from linearly interpolated upward zero crossings."""
+def _crossings(times: np.ndarray, lift: np.ndarray) -> np.ndarray:
+    """Interpolate upward crossings of the sample mean."""
     centered = lift - lift.mean()
     up = np.nonzero((centered[:-1] < 0.0) & (centered[1:] >= 0.0))[0]
-    crossings = times[up] - centered[up] * (times[up + 1] - times[up]) / (
+    return times[up] - centered[up] * (times[up + 1] - times[up]) / (
         centered[up + 1] - centered[up]
     )
+
+
+def _period(times: np.ndarray, lift: np.ndarray) -> tuple[float, int]:
+    """Count the intervals used to estimate the mean period."""
+    crossings = _crossings(times, lift)
     if crossings.size < 2:
         return math.inf, 0
-    return float(np.diff(crossings).mean()), int(crossings.size - 1)
+    return float(np.diff(crossings).mean()), crossings.size - 1
 
 
 def _plot(
     times: np.ndarray, drag: np.ndarray, lift: np.ndarray, strouhal: float
 ) -> None:
     """Drag and lift histories with the analyzed window shaded."""
-    figure, axis = plt.subplots(figsize=(10.0, 4.0))
-    axis.plot(times, drag, label="Cd")
-    axis.plot(times, lift, label="Cl")
-    axis.axvspan(times[-1] - _WINDOW, times[-1], color="gray", alpha=0.15)
-    # The first steps carry a start-up transient far outside the range.
-    settled = times > 5.0
-    low = min(float(lift[settled].min()), float(drag[settled].min()))
-    high = max(float(lift[settled].max()), float(drag[settled].max()))
-    axis.set_ylim(low - 0.2, high + 0.2)
-    axis.set_xlabel("time t U / D")
-    axis.set_ylabel("coefficient")
-    axis.set_title(
-        f"Re = 100, wall spacing D/{2**_LEVEL}: St = {strouhal:.3f} "
-        "(analyzed window shaded)"
+    figure, (top, bottom) = plt.subplots(
+        2, 1, figsize=(8, 5.5), layout="constrained"
     )
-    axis.legend(loc="center left", bbox_to_anchor=(1.01, 0.5))
-    axis.grid(True, alpha=0.3)
-    figure.tight_layout()
+    window = times >= times[-1] - _WINDOW
+    top.plot(times, drag, label="Drag")
+    top.plot(times, lift, label="Lift")
+    top.axvspan(times[-1] - _WINDOW, times[-1], color="0.5", alpha=0.15)
+    top.set(
+        xlabel="Time tU/D",
+        ylabel="Coefficient",
+        ylim=(-0.5, 1.6),
+        title="Force history (start-up peaks clipped)",
+    )
+    top.legend(loc="center right", ncols=2)
+    crossings = _crossings(times[window], lift[window])
+    mean = lift[window].mean()
+    bottom.plot(times[window], lift[window])
+    bottom.axhline(mean, color="0.5", linestyle=":")
+    bottom.plot(
+        crossings, np.full_like(crossings, mean), "ko", label="Upward crossings"
+    )
+    bottom.set(
+        xlabel="Time tU/D",
+        ylabel="Lift coefficient",
+        title=(
+            "Measurement window · "
+            f"{max(0, len(crossings) - 1)} full periods · St = {strouhal:.3f}"
+        ),
+    )
     save_figure(figure, _PLOT)
 
 

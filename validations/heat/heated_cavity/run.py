@@ -1,4 +1,4 @@
-"""Differentially heated square cavity at Ra = 1e3.
+"""Differentially heated square cavity at Ra = 1e3, 1e4 and 1e5.
 
 de Vahl Davis, Int. J. Numer. Methods Fluids 3, 249-264 (1983), Table 1
 (https://doi.org/10.1002/fld.1650030305).  The companion comparison
@@ -11,7 +11,7 @@ Hot wall at ``x = 0``, cold wall at ``x = 1``, gravity downward.
 The mesh is 32x32; the benchmark values are extrapolated from meshes up
 to 81x81.
 
-Reference on the center lines, Pr = 0.71:
+Reference at Ra = 1e3, Pr = 0.71:
 
 * mean Nusselt number 1.118
 * maximum horizontal velocity 3.649 at y = 0.813
@@ -32,21 +32,25 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import torch
+import yaml
 from torch import Tensor
 from verifications._common import save_figure
+from verifications._report import write_table
 
 from gridfoam.core.fields import CellField
 from gridfoam.fv.operators.sn_grad import sn_grad
+from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.meta.field_names import TEMPERATURE
 from gridfoam.runner import Runner, StepResult
 
 _N = 32
-_NU_REF = 1.118
-_U_REF = 3.649
-_V_REF = 3.697
-_U_AT = 0.813
-_V_AT = 0.178
+# Ra, mean Nu, peak u, y of peak u, peak v, x of peak v.
+_REFERENCES = (
+    (1000, 1.118, 3.649, 0.813, 3.697, 0.178),
+    (10000, 2.243, 16.178, 0.823, 19.617, 0.119),
+    (100000, 4.519, 34.73, 0.855, 68.59, 0.066),
+)
 _PLACE = 0.05
 _HERE = Path(__file__).resolve().parent
 _CASE = _HERE / "case.yaml"
@@ -54,41 +58,67 @@ _PLOT = _HERE / "plots" / "centerlines.png"
 
 
 def main() -> None:
-    """Run SIMPLE and compare Nusselt number and centerline peaks."""
-    state = _run()
-    nusselt = _hot_nusselt(state.fields[TEMPERATURE])
-    y_coord, u_vel = _band(state.velocity, along=1, component=0)
-    x_coord, v_vel = _band(state.velocity, along=0, component=1)
-    u_max = float(u_vel.max())
-    v_max = float(v_vel.max())
-    u_at = float(y_coord[torch.argmax(u_vel)])
-    v_at = float(x_coord[torch.argmax(v_vel)])
-    nu_gap = abs(nusselt - _NU_REF) / _NU_REF
-    u_gap = abs(u_max - _U_REF) / _U_REF
-    v_gap = abs(v_max - _V_REF) / _V_REF
-    print(
-        f"steps {state.index}, converged {state.converged}, "
-        f"Nu {nusselt:.3f} ({nu_gap:.1%}), "
-        f"u_max {u_max:.3f} ({u_gap:.1%}) at y = {u_at:.3f}, "
-        f"v_max {v_max:.3f} ({v_gap:.1%}) at x = {v_at:.3f}"
+    """Check heat transfer and circulation at three Rayleigh numbers."""
+    figure, axes = plt.subplots(3, 2, figsize=(8.4, 9.2), layout="constrained")
+    rows = []
+    for pair, ref in zip(axes, _REFERENCES, strict=True):
+        ra, nu_ref, u_ref, u_at, v_ref, v_at = ref
+        state = _run(ra)
+        nu = _hot_nusselt(state.fields[TEMPERATURE])
+        y, u = _band(state.velocity, along=1, component=0)
+        x, v = _band(state.velocity, along=0, component=1)
+        for axis, coord, speed, location, peak, component in (
+            (pair[0], y, u, u_at, u_ref, "u"),
+            (pair[1], x, v, v_at, v_ref, "v"),
+        ):
+            if not (
+                abs(float(speed.max()) / peak - 1) <= 0.1
+                and abs(float(coord[speed.argmax()]) - location) <= _PLACE
+            ):
+                raise SystemExit(f"peak {component} missed at Ra={ra}")
+            if component == "u":
+                axis.plot(speed, y)
+                axis.plot(peak, location, "ko")
+                axis.set(
+                    xlabel="u",
+                    ylabel="y",
+                    title=f"Ra = {ra:,}   ·   Nu = {nu:.3f}",
+                )
+            else:
+                axis.plot(coord, speed)
+                axis.plot(location, peak, "ko")
+                axis.set(xlabel="x", ylabel="v", title="Horizontal centerline")
+        if not state.converged or not abs(nu / nu_ref - 1) <= 0.05:
+            raise SystemExit(f"convergence or heat transfer failed at Ra={ra}")
+        rows.append(
+            [
+                ra,
+                state.index,
+                f"{nu:.4f}",
+                nu_ref,
+                f"{nu / nu_ref - 1:+.2%}",
+                f"{float(u.max()):.3f}",
+                f"{float(v.max()):.3f}",
+            ]
+        )
+        print(rows[-1])
+    save_figure(figure, _PLOT)
+    write_table(
+        _PLOT,
+        ["Ra", "Steps", "Nu", "Reference Nu", "Nu gap", "Peak u", "Peak v"],
+        rows,
     )
-    _plot(y_coord, u_vel, x_coord, v_vel, nusselt)
-    print(_PLOT)
-    if not state.converged:
-        raise SystemExit("heated cavity did not reach the residual control")
-    misplaced = abs(u_at - _U_AT) > _PLACE or abs(v_at - _V_AT) > _PLACE
-    if nu_gap > 0.05 or u_gap > 0.10 or v_gap > 0.10 or misplaced:
-        raise SystemExit("heated cavity left the de Vahl Davis values")
 
 
-def _run() -> StepResult:
-    """Steady cavity. Stop when the residual control is met."""
-    last: StepResult | None = None
-    for state in Runner.from_config(_CASE).iterate():
-        last = state
-    if last is None:
-        raise RuntimeError("heated cavity took no step")
-    return last
+def _run(ra: int) -> StepResult:
+    """Vary only gravity and isolate each run's outputs."""
+    data = yaml.safe_load(_CASE.read_text())
+    simulator = data["simulator"]
+    simulator["properties"]["boussinesq"]["g"][1] = -0.71 * ra
+    simulator["control"]["output"]["output_dir"] = str(
+        _HERE / "outputs" / str(ra)
+    )
+    return Runner.from_config(GridfoamConfig.model_validate(data)).run()
 
 
 def _hot_nusselt(temperature: CellField) -> float:
@@ -126,35 +156,6 @@ def _band(
         sample[index] = values[chosen].mean()
     order = torch.argsort(position)
     return position[order], sample[order]
-
-
-def _plot(
-    y_coord: Tensor,
-    u_vel: Tensor,
-    x_coord: Tensor,
-    v_vel: Tensor,
-    nusselt: float,
-) -> None:
-    """Centerline velocities and the de Vahl Davis peak values."""
-    figure, axes = plt.subplots(1, 2, figsize=(9.0, 4.2))
-    axes[0].plot(u_vel.numpy(), y_coord.numpy(), color="C0", label="numerical")
-    axes[0].plot(
-        _U_REF, _U_AT, marker="o", color="black", label="de Vahl Davis"
-    )
-    axes[0].set_xlabel("u")
-    axes[0].set_ylabel("y")
-    axes[0].set_title("Vertical centerline")
-    axes[0].legend(loc="best")
-    axes[1].plot(x_coord.numpy(), v_vel.numpy(), color="C0", label="numerical")
-    axes[1].plot(
-        _V_AT, _V_REF, marker="o", color="black", label="de Vahl Davis"
-    )
-    axes[1].set_xlabel("x")
-    axes[1].set_ylabel("v")
-    axes[1].set_title(f"Horizontal centerline, Nu = {nusselt:.3f}")
-    axes[1].legend(loc="best")
-    figure.tight_layout()
-    save_figure(figure, _PLOT)
 
 
 if __name__ == "__main__":

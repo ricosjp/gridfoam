@@ -20,6 +20,7 @@ import matplotlib.pyplot as plt
 import torch
 from torch import Tensor
 from verifications._common import save_figure
+from verifications._report import write_table
 
 from gridfoam.boundary.conditions.basic import SlipBC
 from gridfoam.boundary.conditions.interfaces import (
@@ -78,9 +79,23 @@ def main() -> None:
     )
     _plot(x_coord, eta, speed)
     print(_PLOT)
-    if not math.isfinite(error) or error > 0.03:
+    limits = (0.03, 0.025)
+    write_table(
+        _PLOT,
+        ["Region", "Metric", "Error", "Limit"],
+        [
+            ["0 < η ≤ 5", "Mean absolute gap", f"{error:.4f}", limits[0]],
+            [
+                "6 ≤ η ≤ 8",
+                "Maximum free-stream gap",
+                f"{outer_error:.4f}",
+                limits[1],
+            ],
+        ],
+    )
+    if not math.isfinite(error) or error > limits[0]:
         raise SystemExit("Blasius profile left Howarth's table")
-    if not math.isfinite(outer_error) or outer_error > 0.025:
+    if not math.isfinite(outer_error) or outer_error > limits[1]:
         raise SystemExit("Blasius outer flow is not close to the free stream")
 
 
@@ -187,7 +202,7 @@ def _plot(x_coord: float, eta: Tensor, speed: Tensor) -> None:
     axis.set_xlim(-0.05, 1.15)
     axis.set_ylim(0.0, 8.0)
     axis.set_xlabel("u / U")
-    axis.set_ylabel("eta")
+    axis.set_ylabel("η")
     axis.set_title(f"Blasius profile at x = {x_coord:.4f}")
     axis.legend(loc="best")
     figure.tight_layout()

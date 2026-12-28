@@ -1,0 +1,3 @@
+Region,Metric,Error,Limit
+0 < η ≤ 5,Mean absolute gap,0.0150,0.03
+6 ≤ η ≤ 8,Maximum free-stream gap,0.0101,0.025

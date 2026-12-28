@@ -12,6 +12,7 @@ import torch
 from matplotlib.axes import Axes
 from torch import Tensor
 from verifications._common import save_figure
+from verifications._report import write_table
 
 from gridfoam.core.fields import CellField
 from gridfoam.runner import Runner, StepResult
@@ -75,7 +76,20 @@ def check_cavity(
     print(plot)
     if not state.converged:
         raise SystemExit("cavity did not reach the residual control")
-    if u_error > tolerance or v_error > tolerance:
+    write_table(
+        plot,
+        ["Re", "Steps", "Mean |Δu|", "Mean |Δv|", "Limit on each"],
+        [
+            (
+                reynolds,
+                state.index,
+                f"{u_error:.4f}",
+                f"{v_error:.4f}",
+                tolerance,
+            )
+        ],
+    )
+    if not (u_error <= tolerance and v_error <= tolerance):
         raise SystemExit("centerline left the Ghia sample")
 
 

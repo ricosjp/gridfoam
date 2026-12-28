@@ -6,6 +6,8 @@ import numpy as np
 import pytest
 import torch
 from validations.flow.cylinder_shedding.run import _period
+from validations.flow.oscillating_cylinder.run import fit
+from verifications.order.abc.run import exact
 from verifications.order.taylor_green.run import _pressure, _velocity
 
 
@@ -30,3 +32,32 @@ def test_only_complete_lift_periods_count(cycles: int) -> None:
     period, intervals = _period(time, np.sin(2 * math.pi * (time / 20 - 0.09)))
     assert intervals == cycles - 1
     assert period == pytest.approx(20.0) if intervals else math.isinf(period)
+
+
+def test_abc_velocity_is_solenoidal_and_beltrami() -> None:
+    """Check the curl identity behind the analytic pressure balance."""
+
+    point = torch.tensor([0.4, 1.1, 2.2], dtype=torch.float64)
+    jacobian = torch.autograd.functional.jacobian(
+        lambda x: exact(x[None], 0.25)[0][0], point
+    )
+    i, j = [2, 0, 1], [1, 2, 0]
+    velocity, pressure = exact(point[None], 0.25)
+    assert float(jacobian.trace()) == pytest.approx(0)
+    torch.testing.assert_close(jacobian[i, j] - jacobian[j, i], velocity[0])
+    torch.testing.assert_close(-2 * pressure, velocity.square().sum(1))
+
+
+def test_oscillatory_force_removes_displaced_fluid() -> None:
+    """The accelerated stream adds one to the body added-mass coefficient."""
+
+    phase = np.linspace(0, 2 * math.pi, 100, endpoint=False)
+    speed = np.sin(phase)
+    acceleration = (2 * math.pi / 5) * np.cos(phase)
+    force = 1.9 * speed * abs(speed) + 2.3 * math.pi / 2 * acceleration
+    drag, inertia, fitted = fit(phase, force)
+    assert drag == pytest.approx(1.9)
+    assert inertia == pytest.approx(1.3)
+    np.testing.assert_allclose(fitted, force, atol=1e-13)
+    with pytest.raises(ValueError, match="both components"):
+        fit(np.zeros(3), np.ones(3))

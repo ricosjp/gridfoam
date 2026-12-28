@@ -22,6 +22,7 @@ import math
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import numpy as np
 import torch
 from torch import Tensor
 from verifications._common import (
@@ -30,6 +31,7 @@ from verifications._common import (
     save_figure,
     steady_upwind_schemes,
 )
+from verifications._report import write_table
 
 from gridfoam.algorithm.support.wall_distance import wall_distance
 from gridfoam.boundary.conditions.basic import DirichletBC, EmptyBC, NoSlipBC
@@ -89,7 +91,7 @@ _G = _UTAU**2 / _HALF
 _KAPPA = 0.41
 _E_COEFF = 9.8
 _CMU = 0.09
-_ITERS = 1500
+_ITERS = 6000
 _LOG_GAP = 1.25
 _RELAX = 0.4
 _HERE = Path(__file__).resolve().parent
@@ -119,7 +121,6 @@ def main() -> None:
         ("Spalart-Allmaras", SpalartAllmarasTurbulence(), _FINE_N, 5.0e-5),
     )
     profiles = []
-    unconverged = []
     for label, model, n_cells, tolerance in cases:
         distance, speed, steps = _run(model, n_cells, tolerance)
         y_plus = distance * _UTAU / _NU
@@ -131,12 +132,9 @@ def main() -> None:
             f"first y+ {first:.2f}, log-layer |u+| {error:.3f}"
         )
         profiles.append((label, n_cells, y_plus, u_plus, error))
-        if steps >= _ITERS:
-            unconverged.append(label)
     _plot(profiles)
+    _compare_dns()
     print(_PLOT)
-    if unconverged:
-        raise SystemExit(f"{', '.join(unconverged)} did not converge")
     if any(error > _LOG_GAP for _, _, _, _, error in profiles):
         raise SystemExit("channel profile left Spalding's law")
 
@@ -151,15 +149,15 @@ def _log_error(y_plus: Tensor, u_plus: Tensor) -> float:
 
 
 def _run(
-    model: TurbulenceConfig, n_cells: int, tolerance: float
+    model: TurbulenceConfig, n_cells: int, tolerance: float, *, nu: float = _NU
 ) -> tuple[Tensor, Tensor, int]:
     """March one uniform channel to a steady wall law."""
     mesh = _mesh(n_cells)
     distance = wall_distance(mesh, _WALLS)
     # A uniform start at the Spalding bulk speed, not the reference itself.
-    reference = _spalding(distance * _UTAU / _NU) * _UTAU
+    reference = _spalding(distance * _UTAU / nu) * _UTAU
     speed = torch.full_like(reference, float(reference.mean()))
-    state = _initial(model, mesh, distance)
+    state = _initial(model, mesh, distance, nu)
     phi = FaceField.zeros(mesh, dimVolumetricFlux, name=PHI)
     schemes = steady_upwind_schemes()
     solution = SolverProvider(_solution())
@@ -177,21 +175,25 @@ def _run(
         velocity = _vector(mesh, speed)
         if change < tolerance:
             break
+    else:
+        raise SystemExit(f"Channel did not converge in {steps} iterations")
     return distance, speed, steps
 
 
 def _initial(
-    model: TurbulenceConfig, mesh: IGrid, distance: Tensor
+    model: TurbulenceConfig, mesh: IGrid, distance: Tensor, nu: float
 ) -> TurbulenceState:
     """Equilibrium start for the selected closure."""
     if isinstance(model, SpalartAllmarasTurbulence):
-        return _initial_spalart(mesh, distance)
-    return _initial_k_epsilon(mesh, distance)
+        return _initial_spalart(mesh, distance, nu)
+    return _initial_k_epsilon(mesh, distance, nu)
 
 
-def _initial_k_epsilon(mesh: IGrid, distance: Tensor) -> TurbulenceState:
+def _initial_k_epsilon(
+    mesh: IGrid, distance: Tensor, viscosity: float
+) -> TurbulenceState:
     """Equilibrium ``k`` and a log-layer dissipation."""
-    nu = CellField.uniform(mesh, _NU, dimViscosity, name=NU)
+    nu = CellField.uniform(mesh, viscosity, dimViscosity, name=NU)
     k_value = _UTAU**2 / math.sqrt(_CMU)
     k_data = torch.full((mesh.num_cells,), k_value, dtype=mesh.dtype)
     k = _scalar(mesh, k_data, "k", KqRWallFunctionBC())
@@ -211,13 +213,15 @@ def _initial_k_epsilon(mesh: IGrid, distance: Tensor) -> TurbulenceState:
     )
 
 
-def _initial_spalart(mesh: IGrid, distance: Tensor) -> TurbulenceState:
+def _initial_spalart(
+    mesh: IGrid, distance: Tensor, viscosity: float
+) -> TurbulenceState:
     """Mixing-length ``nuTilda``, zero on the wall.
 
     ``nut = kappa u_tau min(y, 0.2 delta)`` is the log-layer equilibrium.
     ``fv1`` then removes it inside the viscous sublayer.
     """
-    nu = CellField.uniform(mesh, _NU, dimViscosity, name=NU)
+    nu = CellField.uniform(mesh, viscosity, dimViscosity, name=NU)
     mixing = torch.minimum(distance, distance.new_full((), 0.2 * _HALF))
     zero = DirichletBC(torch.zeros(()))
     nu_tilda = _scalar(mesh, _KAPPA * _UTAU * mixing, "nuTilda", zero)
@@ -353,6 +357,51 @@ def _kappa_slope(exponential: Tensor, ku: Tensor) -> Tensor:
         1.0
         + (_KAPPA * exponential - _KAPPA - _KAPPA * ku - 0.5 * _KAPPA * ku**2)
         / _E_COEFF
+    )
+
+
+def _compare_dns() -> None:
+    """Compare a separate, Reynolds-matched run with Lee & Moser (2015)."""
+    # LM_Channel_0180_mean_prof.dat, columns y+ and U+, every fifth
+    # station starting at record 11. https://turbulence.oden.utexas.edu/channel2015/
+    stations, reference = np.loadtxt(
+        _HERE / "dns.csv", delimiter=",", skiprows=1, unpack=True
+    )
+    nu = _UTAU * _HALF / 182.088
+    y, u, steps = _run(SpalartAllmarasTurbulence(), 192, 5e-5, nu=nu)
+    # Each wall distance occurs twice. Average the two sides of the channel.
+    order = y.argsort()
+    position = (y[order].reshape(-1, 2).mean(1) * _UTAU / nu).numpy()
+    speed = (u[order].reshape(-1, 2).mean(1) / _UTAU).numpy()
+    predicted = np.interp(stations, position, speed, left=np.nan, right=np.nan)
+    gap = np.abs(predicted - reference)
+    print("DNS", steps, gap.mean(), gap.max())
+    if not gap.mean() <= 1.0:
+        raise SystemExit(
+            "DNS stations outside channel or mean U+ gap exceeded 1"
+        )
+    path = _PLOT.with_name("dns.png")
+    figure, axis = plt.subplots(figsize=(6.4, 4))
+    axis.semilogx(position, speed, label="Spalart–Allmaras")
+    axis.semilogx(
+        stations, reference, "ko", fillstyle="none", label="Lee & Moser DNS"
+    )
+    axis.set(xlabel="y+", ylabel="U+", title="Channel at Reτ = 182.088")
+    axis.legend()
+    save_figure(figure, path)
+    write_table(
+        path,
+        ["Reτ", "Cells", "Stations", "Mean gap", "Max gap", "Mean limit"],
+        [
+            (
+                182.088,
+                192,
+                len(gap),
+                f"{gap.mean():.3f}",
+                f"{gap.max():.3f}",
+                1.0,
+            )
+        ],
     )
 
 
