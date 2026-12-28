@@ -14,8 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import torch
-from examples.optimize._common import fit, plot_history, probe, solve
-from torch import Tensor, nn
+from examples.optimize._common import fit_probe, probe, solve
 
 from gridfoam.meta.field_names import TEMPERATURE
 
@@ -24,35 +23,22 @@ _CASE = _HERE / "case.yaml"
 _PLOT = _HERE / "plots" / "history.png"
 _TRUTH = 0.8
 _GUESS = 0.2
-_TOLERANCE = 0.005  # relative error allowed in the recovered value
 _ITERS = 3
 _PROBE = probe("T", (0.0, 0.45, 0.0), (0.1, 0.55, 0.1))
 
 
 def main() -> None:
     """Fit the hot-wall value to a synthetic mid-plane temperature."""
-    if not _CASE.is_file():
-        raise SystemExit("run from the repository root")
-    target = _observe(_TRUTH)
-    print(f"target mid-plane T = {float(target):.4f}")
-    wall = nn.Parameter(torch.tensor(_GUESS, dtype=torch.float64))
-
-    def loss_fn() -> Tensor:
-        predicted = _forward(wall)
-        return (predicted - target).square()
-
-    history = fit(wall, loss_fn, steps=12, lr=1.0, label="T_hot")
-    plot_history(history, _PLOT, "T_hot")
-    recovered = float(wall.detach())
-    print(f"recovered T_hot = {recovered:.4f}  (truth {_TRUTH})")
-    if abs(recovered - _TRUTH) > _TOLERANCE * _TRUTH:
-        raise SystemExit("wall temperature did not recover the hot-wall value")
-
-
-def _observe(value: float) -> torch.Tensor:
-    """Synthetic probe from the true wall temperature."""
-    with torch.no_grad():
-        return _forward(torch.tensor(value, dtype=torch.float64)).detach()
+    fit_probe(
+        _forward,
+        _PLOT,
+        label="T_hot",
+        observation="mid-plane T",
+        initial=_GUESS,
+        truth=_TRUTH,
+        steps=12,
+        lr=1.0,
+    )
 
 
 def _forward(wall: torch.Tensor) -> torch.Tensor:

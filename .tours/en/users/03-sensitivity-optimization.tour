@@ -49,7 +49,7 @@
       "title": "Recover the lid speed from an observation",
       "description": "The objective now compares predicted and observed `Ux` near the lid. The optimizer starts at 0.25 and adjusts the lid speed to reduce the squared error. Look for `recovered U_lid` within 0.5% of 1.0.\n\n```sh\nuv run python -m examples.optimize.lid_velocity.run\n```",
       "file": "examples/optimize/lid_velocity/run.py",
-      "pattern": "    def loss_fn\\("
+      "pattern": "    fit_probe\\("
     },
     {
       "title": "Check a derivative with finite differences",

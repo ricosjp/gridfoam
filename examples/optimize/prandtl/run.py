@@ -12,54 +12,33 @@ Run from the repository root:
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
 
-import torch
-from examples.optimize._common import fit, plot_history, probe, solve
-from torch import Tensor, nn
+from examples.optimize._common import fit_probe, probe, solve
+from torch import Tensor
 
 _HERE = Path(__file__).resolve().parent
 _CASE = _HERE / "case.yaml"
 _PLOT = _HERE / "plots" / "history.png"
 _TRUTH = 1.0
 _GUESS = 0.25
-_TOLERANCE = 0.005  # relative error allowed in the recovered value
 _ITERS = 10
 _PROBE = probe("T", (0.55, 0.08, 0.0), (0.9, 0.12, 0.1))
 
 
 def main() -> None:
     """Match a synthetic mid-channel ``T`` by moving ``Pr``."""
-    if not _CASE.is_file():
-        raise SystemExit("run from the repository root")
-    target = _observe(_TRUTH)
-    print(f"target mid-channel T = {float(target):.4f}")
-    log_pr = nn.Parameter(torch.tensor(math.log(_GUESS), dtype=torch.float64))
-
-    def loss_fn() -> Tensor:
-        predicted = _forward(log_pr.exp())
-        return (predicted - target).square()
-
-    history = fit(
-        log_pr,
-        loss_fn,
+    fit_probe(
+        _forward,
+        _PLOT,
+        label="Pr",
+        observation="mid-channel T",
+        initial=_GUESS,
+        truth=_TRUTH,
         steps=12,
         lr=25.0,
-        label="Pr",
-        value_fn=lambda p: p.exp(),
+        log_scale=True,
     )
-    plot_history(history, _PLOT, "Pr")
-    recovered = float(log_pr.detach().exp())
-    print(f"recovered Pr = {recovered:.4f}  (truth {_TRUTH})")
-    if abs(recovered - _TRUTH) > _TOLERANCE * _TRUTH:
-        raise SystemExit("Prandtl number did not recover the true Pr")
-
-
-def _observe(value: float) -> Tensor:
-    """Synthetic probe from the true Prandtl number."""
-    with torch.no_grad():
-        return _forward(torch.tensor(value, dtype=torch.float64)).detach()
 
 
 def _forward(pr: Tensor) -> Tensor:

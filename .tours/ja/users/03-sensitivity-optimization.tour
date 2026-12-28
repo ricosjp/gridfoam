@@ -49,7 +49,7 @@
       "title": "観測値から上壁の速度を推定する",
       "description": "今度は上壁近くの平均流速 `Ux` を観測値と比較します。初期値0.25から、予測と観測の差の二乗が小さくなるように上壁の速度を更新します。`recovered U_lid` が真値1.0の±0.5%以内に入れば成功です。\n\n```sh\nuv run python -m examples.optimize.lid_velocity.run\n```",
       "file": "examples/optimize/lid_velocity/run.py",
-      "pattern": "    def loss_fn\\("
+      "pattern": "    fit_probe\\("
     },
     {
       "title": "中心差分で勾配を確かめる",

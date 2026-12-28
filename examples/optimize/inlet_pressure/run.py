@@ -14,9 +14,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import torch
-from examples.optimize._common import fit, plot_history, probe, solve
-from torch import Tensor, nn
+from examples.optimize._common import fit_probe, probe, solve
+from torch import Tensor
 
 from gridfoam.meta.field_names import PRESSURE
 
@@ -25,35 +24,22 @@ _CASE = _HERE / "case.yaml"
 _PLOT = _HERE / "plots" / "history.png"
 _TRUTH = 1.0
 _GUESS = 0.3
-_TOLERANCE = 0.005  # relative error allowed in the recovered value
 _ITERS = 12
 _PROBE = probe("U", (0.4, 0.08, 0.0), (0.7, 0.12, 0.1))
 
 
 def main() -> None:
     """Match a synthetic centerline ``U_x`` by moving inlet pressure."""
-    if not _CASE.is_file():
-        raise SystemExit("run from the repository root")
-    target = _observe(_TRUTH)
-    print(f"target centerline Ux = {float(target):.4f}")
-    pressure = nn.Parameter(torch.tensor(_GUESS, dtype=torch.float64))
-
-    def loss_fn() -> Tensor:
-        predicted = _forward(pressure)
-        return (predicted - target).square()
-
-    history = fit(pressure, loss_fn, steps=12, lr=28.0, label="p_inlet")
-    plot_history(history, _PLOT, "p_inlet")
-    recovered = float(pressure.detach())
-    print(f"recovered p_inlet = {recovered:.4f}  (truth {_TRUTH})")
-    if abs(recovered - _TRUTH) > _TOLERANCE * _TRUTH:
-        raise SystemExit("inlet pressure did not recover the true Delta p")
-
-
-def _observe(value: float) -> Tensor:
-    """Synthetic probe from the true inlet pressure."""
-    with torch.no_grad():
-        return _forward(torch.tensor(value, dtype=torch.float64)).detach()
+    fit_probe(
+        _forward,
+        _PLOT,
+        label="p_inlet",
+        observation="centerline Ux",
+        initial=_GUESS,
+        truth=_TRUTH,
+        steps=12,
+        lr=28.0,
+    )
 
 
 def _forward(pressure: Tensor) -> Tensor:

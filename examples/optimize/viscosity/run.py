@@ -13,54 +13,33 @@ Run from the repository root:
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
 
-import torch
-from examples.optimize._common import fit, plot_history, probe, solve
-from torch import Tensor, nn
+from examples.optimize._common import fit_probe, probe, solve
+from torch import Tensor
 
 _HERE = Path(__file__).resolve().parent
 _CASE = _HERE / "case.yaml"
 _PLOT = _HERE / "plots" / "history.png"
 _TRUTH = 0.05
 _GUESS = 0.18
-_TOLERANCE = 0.005  # relative error allowed in the recovered value
 _ITERS = 12
 _PROBE = probe("U", (0.4, 0.08, 0.0), (0.7, 0.12, 0.1))
 
 
 def main() -> None:
     """Match a synthetic centerline ``U_x`` by moving ``nu``."""
-    if not _CASE.is_file():
-        raise SystemExit("run from the repository root")
-    target = _observe(_TRUTH)
-    print(f"target centerline Ux = {float(target):.4f}")
-    log_nu = nn.Parameter(torch.tensor(math.log(_GUESS), dtype=torch.float64))
-
-    def loss_fn() -> Tensor:
-        predicted = _forward(log_nu.exp())
-        return (predicted - target).square()
-
-    history = fit(
-        log_nu,
-        loss_fn,
+    fit_probe(
+        _forward,
+        _PLOT,
+        label="nu",
+        observation="centerline Ux",
+        initial=_GUESS,
+        truth=_TRUTH,
         steps=14,
         lr=45.0,
-        label="nu",
-        value_fn=lambda p: p.exp(),
+        log_scale=True,
     )
-    plot_history(history, _PLOT, "nu")
-    recovered = float(log_nu.detach().exp())
-    print(f"recovered nu = {recovered:.4f}  (truth {_TRUTH})")
-    if abs(recovered - _TRUTH) > _TOLERANCE * _TRUTH:
-        raise SystemExit("viscosity did not recover the true nu")
-
-
-def _observe(value: float) -> Tensor:
-    """Synthetic probe from the true viscosity."""
-    with torch.no_grad():
-        return _forward(torch.tensor(value, dtype=torch.float64)).detach()
 
 
 def _forward(nu: Tensor) -> Tensor:
