@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import csv
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 
@@ -28,5 +28,15 @@ class CsvSeries:
         row : sequence of object
             Cells written as one CSV record.
         """
+        self.extend((row,))
+
+    def extend(self, rows: Iterable[Sequence[object]]) -> None:
+        """Stream a batch of rows through one file handle.
+
+        Parameters
+        ----------
+        rows : iterable of sequences
+            CSV records in output order.
+        """
         with self.path.open("a", newline="", encoding="utf-8") as stream:
-            csv.writer(stream).writerow(row)
+            csv.writer(stream).writerows(rows)

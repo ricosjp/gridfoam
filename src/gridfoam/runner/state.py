@@ -247,6 +247,8 @@ class StepResult:
         of the PIMPLE outer loop only ends corrections within a step.
     pressure_name : FieldName
         Name of the solved pressure, ``p`` or ``p_rgh``.
+    grid_id : int
+        Mesh snapshot that scopes the region IDs in this step's records.
     forces : ForceResult or None
         Force measurements, or ``None`` when ``forceCoeff`` did not run.
     continuity : ContinuityError or None
@@ -265,6 +267,7 @@ class StepResult:
     records: SolveRecords
     converged: bool
     pressure_name: FieldName = PRESSURE
+    grid_id: int = field(default=0, kw_only=True)
     forces: ForceResult | None = None
     continuity: ContinuityError | None = None
     regions: Mapping[str, Tensor] = field(

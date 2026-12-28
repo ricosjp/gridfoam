@@ -59,6 +59,11 @@ def output_paths(config: GridfoamConfig) -> list[Path]:
             (post.force_coeff is not None, "coefficients.csv"),
             (post.continuity_error is not None, "continuity_error.csv"),
             (post.solver_info is not None, "solver_info.csv"),
+            (
+                post.solver_info is not None
+                and post.solver_info.region_residuals,
+                "region_residuals.csv",
+            ),
             (post.region_statistics is not None, "regions.csv"),
         )
         if enabled
@@ -157,6 +162,7 @@ class PostProcessor:
         """
         self.diagnostics.record_step(
             state.index,
+            grid_id=state.grid_id,
             time=state.time,
             delta_t=state.delta_t,
             phi=state.fluxes.get(PHI),
