@@ -38,10 +38,10 @@ Choose checks that cover the change you are making:
    $ make cpu-test
    $ make document
 
-``make lint`` runs Pyrefly and Ruff, including a formatting check.
-``make cpu-test`` runs the default test suite with coverage; it excludes
-tests marked ``slow``, ``profile``, or ``benchmark``. See :doc:`testing` for
-focused test commands and guidance on where new tests belong.
+``make lint`` runs Pyrefly, Ruff (including formatting) and import-linter.
+``make cpu-test`` runs the default CPU suite with coverage and runtime
+type checks. See :doc:`testing` for excluded markers, focused commands
+and guidance on where new tests belong.
 
 Build documentation
 -------------------

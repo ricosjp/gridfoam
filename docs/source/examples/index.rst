@@ -3,16 +3,16 @@
 Examples
 ========
 
-The cases under ``examples/`` demonstrate complete simulation, optimization,
-and sensitivity workflows. Run all commands from the repository root. Check
-``simulator.device`` in each YAML file against your installation; see
-:doc:`../user_guide/running_cases` for device selection and output settings.
+Choose a case by its physics and grid. See :doc:`../user_guide/running_cases`
+for device selection, output and when to use a script. Run the commands
+from the repository root.
 
 Flow and heat transfer
 ----------------------
 
-Each case below has a ``gridfoam/case.yaml`` and a ``gridfoam/run.py``. For
-example:
+Each row names a directory under ``examples/``. Its ``gridfoam/case.yaml``
+contains the settings. Run ``gridfoam/run.py`` as a module, replacing
+``cavity`` with the directory of interest.
 
 .. code-block:: console
 
@@ -20,30 +20,56 @@ example:
 
 .. list-table::
    :header-rows: 1
-   :widths: 30 70
+   :widths: 30 34 18 18
 
    * - Directory
-     - Demonstration
+     - Problem
+     - Algorithm
+     - Grid
    * - ``cavity``
-     - Lid-driven cavity.
+     - Lid-driven flow
+     - PISO
+     - Uniform
    * - ``cavity_with_baffle``
-     - Cavity with an immersed baffle.
+     - Cavity with an immersed baffle
+     - PISO
+     - Uniform
    * - ``hagen_poiseuille``
-     - Pressure-driven channel flow.
-   * - ``cylinder``
-     - Flow past a cylinder.
-   * - ``ahmed_body``
-     - External flow around an Ahmed body.
-   * - ``motorBike_laminar``
-     - Laminar flow around a motorbike geometry.
-   * - ``ahmed_body_rans``
-     - Turbulent (``kOmegaSST``) flow around the Ahmed body, in air.
-   * - ``motorBike_rans``
-     - Turbulent (``kOmegaSST``) flow around the motorbike, in air.
+     - Pressure-driven channel
+     - PISO
+     - Uniform
    * - ``conduction``
-     - Steady wall conduction with buoyancy disabled.
+     - Wall conduction without buoyancy
+     - SIMPLE
+     - Uniform
    * - ``heated_cavity``
-     - Natural convection in a differentially heated cavity.
+     - Natural convection
+     - SIMPLE
+     - Uniform
+   * - ``cylinder``
+     - Flow past a cylinder
+     - PIMPLE
+     - Refined
+   * - ``ahmed_body``
+     - Laminar flow around an Ahmed body
+     - SIMPLE
+     - Refined
+   * - ``motorBike_laminar``
+     - Laminar flow around a motorbike
+     - SIMPLE
+     - Refined
+   * - ``ahmed_body_rans``
+     - Turbulent Ahmed body flow
+     - SIMPLE
+     - Refined
+   * - ``motorBike_rans``
+     - Turbulent motorbike flow
+     - SIMPLE
+     - Refined
+
+Start with the uniform cavity to check your installation. The external
+flow cases with local refinement can require substantially more time
+and memory.
 
 Some flow examples include an ``openfoam/Allrun`` companion. When that file
 is present and OpenFOAM is configured, run it from the repository root:
@@ -85,9 +111,11 @@ The script writes ``solution.png`` and a VTK collection under ``outputs/``.
 Moving boundaries
 -----------------
 
-``dynamic_motions/update_ib`` translates a prism on a fixed mesh.
-``dynamic_motions/remesh`` also moves the refined region with the body.
-Run their scripts to include the motion callbacks:
+Both PISO cases translate a square prism along the positive x-axis
+and prescribe its velocity at the immersed wall. ``update_ib`` keeps the
+background mesh fixed and refines the entire path. ``remesh`` moves the
+refined region with the prism and transfers the fields to the new grid.
+Run the scripts to apply the motion callbacks before each step.
 
 .. code-block:: console
 

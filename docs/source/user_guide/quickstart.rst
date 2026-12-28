@@ -54,5 +54,5 @@ Next steps
 ----------
 
 * :doc:`configuration` explains the settings used in the case file.
-* :doc:`running_cases` lists other examples and their hardware settings.
+* :doc:`../examples/index` lists cases by physics, algorithm and grid.
 * :doc:`usage` shows how to run and inspect a case from Python.

@@ -56,6 +56,8 @@ convergence, boundedness, or symmetry. Cover scalar and multi-component fields
 and the relevant boundary types. Corrected schemes also need non-orthogonal
 or hanging-face geometry.
 
-Use ``tests/integration/fv/`` for mesh-based checks. Pure parser, limiter, and
-coefficient calculations can use unit tests. Include gradient checks when
-the scheme participates in a differentiable path.
+Test an operator on a small grid in ``tests/unit/fv/operators/`` and
+interpolation in ``tests/unit/fv/interpolate/``. Test scheme parsing in
+``tests/unit/meta/config/``. For a complete case, use
+``tests/integration/runner/``. Include gradient checks when the scheme
+participates in a differentiable path.

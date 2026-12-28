@@ -14,7 +14,7 @@ Run a focused test while developing:
 
 .. code-block:: console
 
-   $ uv run pytest tests/unit/meta/config/test_top.py
+   $ uv run pytest tests/unit/meta/config/test_case.py
 
 Run the default suite with coverage, or the static checks used by CI:
 
@@ -55,8 +55,7 @@ CPU. Mark the CUDA agreement test with ``gpu`` and use
 ``tests.helpers.devices.assert_matches_cuda``; for a case built from a
 configuration, pass a function of the device to ``assert_case_matches_cuda``.
 Build the slip channel with ``tests.helpers.cases.build_flow_case(tmp_path)``
-and share the parametrized ``cartesian_grid`` fixture. Use
-``pytest.mark.parametrize`` for independent examples of one rule.
+and share the parametrized ``cartesian_grid`` fixture.
 
 Share builders as plain functions in ``tests/helpers`` and import them. Keep
 fixtures for setup that needs pytest, such as ``tmp_path``; a fixture that
