@@ -5,13 +5,11 @@ from __future__ import annotations
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
-from tests.helpers.fields import uniform_patches
+from tests.helpers.fields import uniform_scalar
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
-from gridfoam.boundary.conditions.basic import ZeroGradientBC
 from gridfoam.boundary.conditions.flow import InletOutletBC
-from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields.cell import CellField
 from gridfoam.core.fields.face import FaceField
 from gridfoam.core.grid.axis_projected import AxisProjectedGrid
@@ -56,17 +54,8 @@ def _scheme() -> FvDiscretization:
     )
 
 
-def _uniform(grid: AxisProjectedGrid, value: float) -> CellField:
-    data = torch.full(
-        (grid.num_cells,), value, dtype=grid.dtype, device=grid.device
-    )
-    field = CellField(grid, data, dimless, name=field_name("T"))
-    patches = uniform_patches(grid, ZeroGradientBC())
-    return correct_boundary(field.with_boundary_conditions(patches))
-
-
 def _source(grid: AxisProjectedGrid) -> Tensor:
-    field = _uniform(grid, 1.0).store_old_time(0.1)
+    field = uniform_scalar(grid, 1.0, name="T").store_old_time(0.1)
     equation = ScalarTransportEquation(_scheme(), _config(), None, 0.0)
     terms = equation.assemble(field, TimeLevel(0.1))
     return terms[source_name(field_name("T"))].source
@@ -103,7 +92,7 @@ class TestErrorHandling:
     def test_inlet_outlet_without_flux_raises(self) -> None:
         grid = make_grid()
         equation = ScalarTransportEquation(_scheme(), _config(), None, 0.0)
-        field = _uniform(grid, 1.0)
+        field = uniform_scalar(grid, 1.0, name="T")
         assert field.boundary is not None
         patches = dict(field.boundary.patches)
         inlet = next(iter(patches))
@@ -118,7 +107,7 @@ class TestNumerics:
 
     def test_assembled_terms_match_cell_volumes(self) -> None:
         grid = make_grid()
-        field = _uniform(grid, 2.0).store_old_time(0.1)
+        field = uniform_scalar(grid, 2.0, name="T").store_old_time(0.1)
         equation = ScalarTransportEquation(_scheme(), _config(), None, 0.0)
         terms = equation.assemble(field, TimeLevel(0.1))
         label = field_name("T")

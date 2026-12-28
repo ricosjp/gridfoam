@@ -12,13 +12,11 @@ from typing import override
 
 import pytest
 import torch
-from tests.helpers.fields import uniform_patches
+from tests.helpers.fields import uniform_scalar
 from tests.helpers.grids import make_grid
 
-from gridfoam.boundary.conditions.basic import ZeroGradientBC
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields.cell import CellField
-from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.equation.context import TimeLevel
 from gridfoam.equation.interfaces import IEquation
 from gridfoam.equation.scalar import ScalarTransportEquation
@@ -39,7 +37,6 @@ from gridfoam.meta.term_names import (
     UserEquationName,
     ddt_name,
 )
-from gridfoam.utils.dimensions import dimless
 
 PASSIVE = UserEquationName("passive")
 OTHER = UserEquationName("other")
@@ -68,15 +65,6 @@ def _equation() -> ScalarTransportEquation:
         )
     )
     return ScalarTransportEquation(schemes, config, None, 0.0)
-
-
-def _uniform(grid: AxisProjectedGrid, value: float) -> CellField:
-    data = torch.full(
-        (grid.num_cells,), value, dtype=grid.dtype, device=grid.device
-    )
-    field = CellField(grid, data, dimless, name=field_name("T"))
-    patches = uniform_patches(grid, ZeroGradientBC())
-    return correct_boundary(field.with_boundary_conditions(patches))
 
 
 class _Balance(IEquation):
@@ -120,7 +108,7 @@ def _solve(
     relaxation: float | None = None,
 ) -> CellField:
     """Solve ``2 T = 3`` from a uniform ``T = 1``."""
-    field = _uniform(make_grid(), 1.0)
+    field = uniform_scalar(make_grid(), 1.0, name="T")
     equation = WeightedEquation(_Balance(), weights)
     return equation.solve(field, _provider(relaxation)).field
 
@@ -128,7 +116,7 @@ def _solve(
 class TestNumerics:
     def test_operator_weight_keyed_by_equation_scales_term(self) -> None:
         grid = make_grid()
-        field = _uniform(grid, 2.0).store_old_time(0.1)
+        field = uniform_scalar(grid, 2.0, name="T").store_old_time(0.1)
         label = field_name("T")
         weight = torch.tensor(2.0, dtype=grid.dtype, device=grid.device)
         operators: OperatorWeights = {
@@ -142,7 +130,7 @@ class TestNumerics:
 
     def test_solve_with_only_time_term_restores_old_field(self) -> None:
         grid = make_grid()
-        field = _uniform(grid, 1.5).store_old_time(0.1)
+        field = uniform_scalar(grid, 1.5, name="T").store_old_time(0.1)
         unknown = field.with_data(torch.zeros_like(field.data))
         solution = FvSolutionConfig.model_validate(
             {

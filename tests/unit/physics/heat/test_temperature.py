@@ -4,21 +4,21 @@ from __future__ import annotations
 
 import pytest
 import torch
-from tests.helpers.fields import uniform_viscosity
+from tests.helpers.fields import (
+    uniform_flux,
+    uniform_viscosity,
+    zero_gradient_conditions,
+)
 from tests.helpers.grids import make_grid
 from tests.helpers.term_weights import assert_weights_partition, unit_weights
 from torch import Tensor
 
-from gridfoam.boundary.conditions.basic import (
-    DirichletBC,
-    EmptyBC,
-    ZeroGradientBC,
-)
+from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.boundary.conditions.flow import InletOutletBC
 from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.conditions.wall import AlphatWallFunctionBC
 from gridfoam.boundary.correct import correct_boundary
-from gridfoam.core.fields import CellField, FaceField
+from gridfoam.core.fields import CellField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.equation.context import TimeLevel
 from gridfoam.equation.weighted import WeightedEquation
@@ -50,7 +50,6 @@ from gridfoam.utils.dimensions import (
     dimless,
     dimTemperature,
     dimViscosity,
-    dimVolumetricFlux,
 )
 
 DTYPE = torch.float64
@@ -69,21 +68,6 @@ def _heat(**overrides: object) -> BoussinesqConfig:
     return BoussinesqConfig.model_validate(data)
 
 
-def _conditions(
-    grid: IGrid,
-    special: dict[PatchName, BoundaryCondition] | None = None,
-) -> dict[PatchName, BoundaryCondition]:
-    overrides = {} if special is None else special
-    return {
-        name: (
-            EmptyBC()
-            if name in (Patch.Z_MINUS, Patch.Z_PLUS)
-            else overrides.get(name, ZeroGradientBC())
-        )
-        for name in grid.patches
-    }
-
-
 def _walls() -> dict[PatchName, BoundaryCondition]:
     """Fixed ``T_COLD`` and ``T_HOT`` on the lower and upper y walls."""
     return {
@@ -99,7 +83,7 @@ def _ramp(grid: IGrid) -> CellField:
         T_COLD + (T_HOT - T_COLD) * grid.cell_centers[:, 1],
         dimTemperature,
         name=FieldName("T"),
-    ).with_boundary_conditions(_conditions(grid, _walls()))
+    ).with_boundary_conditions(zero_gradient_conditions(grid, _walls()))
     return correct_boundary(field)
 
 
@@ -112,14 +96,8 @@ def _uniform_t(
 ) -> CellField:
     field = CellField.uniform(
         grid, value, dimTemperature, name=FieldName("T")
-    ).with_boundary_conditions(_conditions(grid, special))
+    ).with_boundary_conditions(zero_gradient_conditions(grid, special))
     return correct_boundary(field) if corrected else field
-
-
-def _phi(grid: IGrid, value: float = 0.0) -> FaceField:
-    return FaceField.filled(
-        grid, dimVolumetricFlux, value, name=FieldName("phi")
-    )
 
 
 def _viscosity(grid: IGrid, value: float, name: str = "nut") -> CellField:
@@ -129,16 +107,19 @@ def _viscosity(grid: IGrid, value: float, name: str = "nut") -> CellField:
 def _laminar(schemes: FvDiscretization, grid: IGrid) -> TemperatureEquation:
     """Pure conduction with ``nu = 1`` and no flux, eddy term or radiation."""
     return TemperatureEquation(
-        schemes, _phi(grid), uniform_viscosity(grid, 1.0), None, _heat()
+        schemes, uniform_flux(grid), uniform_viscosity(grid, 1.0), None, _heat()
     )
 
 
 class TestErrorHandling:
-    @pytest.mark.untyped_input
-    def test_vector_viscosity_is_rejected_on_assembly(self) -> None:
+    def test_vector_viscosity_is_rejected_on_assembly(
+        self, schemes: FvDiscretization
+    ) -> None:
         grid = make_grid()
         nu = CellField.zeros(grid, dimViscosity, (3,), name=FieldName("nu"))
-        equation = TemperatureEquation(None, _phi(grid), nu, None, _heat())  # type: ignore[arg-type]
+        equation = TemperatureEquation(
+            schemes, uniform_flux(grid), nu, None, _heat()
+        )
         with pytest.raises(ValueError, match="viscosity must be a scalar"):
             equation.assemble(_uniform_t(grid))
 
@@ -148,7 +129,7 @@ class TestErrorHandling:
         grid = make_grid()
         nu = CellField.uniform(grid, 1.0, dimless, name=FieldName("nu"))
         with pytest.raises(DimensionMismatchError):
-            TemperatureEquation(schemes, _phi(grid), nu, None, _heat())
+            TemperatureEquation(schemes, uniform_flux(grid), nu, None, _heat())
 
     def test_field_not_named_t_is_rejected(
         self, schemes: FvDiscretization
@@ -171,7 +152,7 @@ class TestErrorHandling:
         self, schemes: FvDiscretization
     ) -> None:
         grid = make_grid()
-        phi = _phi(grid).with_dimension(dimless)
+        phi = uniform_flux(grid).with_dimension(dimless)
         equation = TemperatureEquation(
             schemes, phi, uniform_viscosity(grid, 1.0), None, _heat()
         )
@@ -181,12 +162,14 @@ class TestErrorHandling:
     def test_alphat_wall_function_without_k_is_rejected(self) -> None:
         grid = make_grid()
         alphat = _viscosity(grid, 0.0, "alphat").with_boundary_conditions(
-            _conditions(grid, {Patch.Y_MINUS: AlphatWallFunctionBC()})
+            zero_gradient_conditions(
+                grid, {Patch.Y_MINUS: AlphatWallFunctionBC()}
+            )
         )
         with pytest.raises(ValueError, match="alphatWallFunction requires k"):
             refresh_alphat(
                 alphat,
-                _phi(grid),
+                uniform_flux(grid),
                 uniform_viscosity(grid, 1e-3),
                 _viscosity(grid, 1.0),
                 None,
@@ -198,12 +181,12 @@ class TestNumerics:
     def test_refresh_alphat_divides_the_eddy_viscosity_by_prt(self) -> None:
         grid = make_grid()
         alphat = _viscosity(grid, 9.0, "alphat").with_boundary_conditions(
-            _conditions(grid)
+            zero_gradient_conditions(grid)
         )
         eddy = _viscosity(grid, 1.7)
         updated = refresh_alphat(
             alphat,
-            _phi(grid),
+            uniform_flux(grid),
             uniform_viscosity(grid, 1e-3),
             eddy,
             None,
@@ -218,11 +201,11 @@ class TestNumerics:
     def test_refresh_alphat_is_zero_without_an_eddy_viscosity(self) -> None:
         grid = make_grid()
         alphat = _viscosity(grid, 9.0, "alphat").with_boundary_conditions(
-            _conditions(grid)
+            zero_gradient_conditions(grid)
         )
         updated = refresh_alphat(
             alphat,
-            _phi(grid),
+            uniform_flux(grid),
             uniform_viscosity(grid, 1e-3),
             None,
             None,
@@ -235,12 +218,14 @@ class TestNumerics:
     ) -> None:
         grid = make_grid()
         alphat = _viscosity(grid, 0.0, "alphat").with_boundary_conditions(
-            _conditions(grid, {Patch.Y_MINUS: AlphatWallFunctionBC()})
+            zero_gradient_conditions(
+                grid, {Patch.Y_MINUS: AlphatWallFunctionBC()}
+            )
         )
         k = _viscosity(grid, 0.0, "k")
         updated = refresh_alphat(
             alphat,
-            _phi(grid),
+            uniform_flux(grid),
             uniform_viscosity(grid, 1e-3),
             _viscosity(grid, 1.0),
             k,
@@ -293,7 +278,7 @@ class TestNumerics:
         def diag(nu: float, nut: float | None, at: float | None) -> Tensor:
             equation = TemperatureEquation(
                 schemes,
-                _phi(grid),
+                uniform_flux(grid),
                 uniform_viscosity(grid, nu),
                 None if nut is None else _viscosity(grid, nut),
                 _heat(),
@@ -330,7 +315,7 @@ class TestNumerics:
         )
         equation = TemperatureEquation(
             schemes,
-            _phi(grid),
+            uniform_flux(grid),
             uniform_viscosity(grid, 1.0),
             None,
             _heat(),
@@ -360,7 +345,7 @@ class TestNumerics:
         )
         equation = TemperatureEquation(
             schemes,
-            _phi(grid, flux),
+            uniform_flux(grid, flux),
             uniform_viscosity(grid, 1.0),
             None,
             _heat(),
@@ -399,7 +384,11 @@ class TestNumerics:
         )
         result = WeightedEquation(
             TemperatureEquation(
-                schemes, _phi(grid), uniform_viscosity(grid, 0.7), None, _heat()
+                schemes,
+                uniform_flux(grid),
+                uniform_viscosity(grid, 0.7),
+                None,
+                _heat(),
             )
         ).solve(guess, solution)
         torch.testing.assert_close(
@@ -413,7 +402,11 @@ class TestNumerics:
         field = _uniform_t(grid, 321.0).store_old_time(0.1)
         result = WeightedEquation(
             TemperatureEquation(
-                schemes, _phi(grid), uniform_viscosity(grid, 0.7), None, _heat()
+                schemes,
+                uniform_flux(grid),
+                uniform_viscosity(grid, 0.7),
+                None,
+                _heat(),
             )
         ).solve(field, solution, time=TimeLevel(0.1))
         torch.testing.assert_close(
@@ -439,14 +432,14 @@ class TestNumerics:
         field = correct_boundary(
             CellField(
                 grid, data, dimTemperature, name=FieldName("T")
-            ).with_boundary_conditions(_conditions(grid, _walls()))
+            ).with_boundary_conditions(zero_gradient_conditions(grid, _walls()))
         )
         radiation = RadiationConfig.model_validate(
             {"model": "P1", "a": 1.0, "e": 1.0, "sigma": 1e-8}
         )
         equation = TemperatureEquation(
             schemes,
-            _phi(grid, 0.05),
+            uniform_flux(grid, 0.05),
             uniform_viscosity(grid, 1e-2),
             _viscosity(grid, 1e-3),
             _heat(),

@@ -5,12 +5,12 @@ from __future__ import annotations
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
+from tests.helpers.fields import uniform_flux, zero_gradient_conditions
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
 from gridfoam.boundary.conditions.basic import (
     DirichletBC,
-    EmptyBC,
     ZeroGradientBC,
 )
 from gridfoam.boundary.conditions.flow import InletOutletBC
@@ -40,7 +40,6 @@ from gridfoam.utils.dimensions import (
     dimless,
     dimVelocity,
     dimViscosity,
-    dimVolumetricFlux,
 )
 
 _MOMENTUM_TERMS = {
@@ -67,28 +66,15 @@ def _velocity(
     corrected: bool = True,
 ) -> CellField:
     """Zero-gradient velocity with ``special`` patches replaced."""
-    overrides = {} if special is None else special
-    conditions: dict[PatchName, BoundaryCondition] = {}
-    for patch in grid.patches:
-        if patch in (Patch.Z_MINUS, Patch.Z_PLUS):
-            conditions[patch] = EmptyBC()
-        else:
-            conditions[patch] = overrides.get(patch, ZeroGradientBC())
     field = CellField.zeros(
         grid,
         dimVelocity,
         (3,),
         name=FieldName(name),
-        boundary_conditions=conditions,
+        boundary_conditions=zero_gradient_conditions(grid, special),
     )
     field = field if data is None else field.with_data(data)
     return correct_boundary(field) if corrected else field
-
-
-def _phi(grid: IGrid, value: float = 0.0) -> FaceField:
-    return FaceField.filled(
-        grid, dimVolumetricFlux, value, name=FieldName("phi")
-    )
 
 
 def _equation(
@@ -110,7 +96,9 @@ def _equation(
                 },
             )
         )
-    return MomentumEquation(schemes, _phi(grid) if phi is None else phi, nu)
+    return MomentumEquation(
+        schemes, uniform_flux(grid) if phi is None else phi, nu
+    )
 
 
 def _weighted(
@@ -150,7 +138,7 @@ class TestErrorHandling:
         self, schemes: FvDiscretization
     ) -> None:
         grid = make_grid()
-        phi = _phi(grid).with_dimension(dimless)
+        phi = uniform_flux(grid).with_dimension(dimless)
         equation = _equation(schemes, grid, phi=phi)
         with pytest.raises(DimensionMismatchError):
             equation.assemble(_velocity(grid))
@@ -264,7 +252,7 @@ class TestNumerics:
             special={Patch.X_PLUS: InletOutletBC(_vector(*INLET))},
             corrected=False,
         )
-        equation = _equation(schemes, grid, phi=_phi(grid, -1.0))
+        equation = _equation(schemes, grid, phi=uniform_flux(grid, -1.0))
         face = self._patch_values(equation.correct(velocity), Patch.X_PLUS)
         torch.testing.assert_close(face, _vector(*INLET).expand_as(face))
 
@@ -280,7 +268,7 @@ class TestNumerics:
             {Patch.X_PLUS: InletOutletBC(_vector(*INLET))},
             corrected=False,
         )
-        equation = _equation(schemes, grid, phi=_phi(grid, 1.0))
+        equation = _equation(schemes, grid, phi=uniform_flux(grid, 1.0))
         face = self._patch_values(equation.correct(velocity), Patch.X_PLUS)
         torch.testing.assert_close(face, _vector(2.0).expand_as(face))
 

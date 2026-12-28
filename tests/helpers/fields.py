@@ -20,7 +20,7 @@ from gridfoam.core.grid.axis_projected import AxisProjectedGrid
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.enums import BoundaryKind, DomainBoundaryPatch
-from gridfoam.meta.field_names import field_name
+from gridfoam.meta.field_names import PHI, field_name
 from gridfoam.utils.dimensions import (
     dimless,
     dimVelocity,
@@ -68,6 +68,39 @@ def uniform_patches(
         name: EmptyBC() if is_empty_patch(grid, name) else condition
         for name in grid.patches
     }
+
+
+def zero_gradient_conditions(
+    grid: IGrid,
+    special: dict[PatchName, BoundaryCondition] | None = None,
+) -> dict[PatchName, BoundaryCondition]:
+    """Zero gradient everywhere, empty on z, with ``special`` overrides."""
+    overrides = {} if special is None else special
+    return {
+        name: (
+            EmptyBC()
+            if name in (DomainBoundaryPatch.Z_MINUS, DomainBoundaryPatch.Z_PLUS)
+            else overrides.get(name, ZeroGradientBC())
+        )
+        for name in grid.patches
+    }
+
+
+def uniform_scalar(grid: IGrid, value: float, *, name: str) -> CellField:
+    """Dimensionless scalar with evaluated zero-gradient boundaries."""
+    field = CellField.uniform(
+        grid,
+        value,
+        dimless,
+        name=field_name(name),
+        boundary_conditions=uniform_patches(grid, ZeroGradientBC()),
+    )
+    return correct_boundary(field)
+
+
+def uniform_flux(grid: IGrid, value: float = 0.0) -> FaceField:
+    """Constant volumetric flux on every face."""
+    return FaceField.filled(grid, dimVolumetricFlux, value, name=PHI)
 
 
 def linear_scalar_field(grid: IGrid, *, slope: float = 1.0) -> CellField:

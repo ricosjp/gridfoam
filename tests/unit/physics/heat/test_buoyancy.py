@@ -5,20 +5,15 @@ from __future__ import annotations
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
+from tests.helpers.fields import zero_gradient_conditions
 from tests.helpers.grids import make_grid
 from torch import Tensor
 
-from gridfoam.boundary.conditions.basic import (
-    DirichletBC,
-    EmptyBC,
-    ZeroGradientBC,
-)
-from gridfoam.boundary.conditions.interfaces import BoundaryCondition
+from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.discretization import FvDiscretization
-from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.config.property import BoussinesqConfig
 from gridfoam.meta.enums import BoundaryKind
 from gridfoam.meta.enums import DomainBoundaryPatch as Patch
@@ -57,21 +52,6 @@ def _heat(**overrides: object) -> BoussinesqConfig:
     return BoussinesqConfig.model_validate(data)
 
 
-def _conditions(
-    grid: IGrid,
-    special: dict[PatchName, BoundaryCondition] | None = None,
-) -> dict[PatchName, BoundaryCondition]:
-    overrides = {} if special is None else special
-    return {
-        name: (
-            EmptyBC()
-            if name in (Patch.Z_MINUS, Patch.Z_PLUS)
-            else overrides.get(name, ZeroGradientBC())
-        )
-        for name in grid.patches
-    }
-
-
 def _ramp(grid: IGrid) -> CellField:
     """``T = 300 + 10 y`` with exact Dirichlet values on the y walls."""
     field = CellField(
@@ -80,7 +60,7 @@ def _ramp(grid: IGrid) -> CellField:
         dimTemperature,
         name=FieldName("T"),
     ).with_boundary_conditions(
-        _conditions(
+        zero_gradient_conditions(
             grid,
             {
                 Patch.Y_MINUS: DirichletBC(torch.tensor(T_COLD, dtype=DTYPE)),
@@ -96,14 +76,14 @@ def _uniform_t(
 ) -> CellField:
     field = CellField.uniform(
         grid, value, dimTemperature, name=FieldName("T")
-    ).with_boundary_conditions(_conditions(grid))
+    ).with_boundary_conditions(zero_gradient_conditions(grid))
     return correct_boundary(field) if corrected else field
 
 
 def _pressure(grid: IGrid, value: float = 0.0) -> CellField:
     field = CellField.uniform(
         grid, value, dimKinematicPressure, name=FieldName("p_rgh")
-    ).with_boundary_conditions(_conditions(grid))
+    ).with_boundary_conditions(zero_gradient_conditions(grid))
     return correct_boundary(field)
 
 
@@ -133,7 +113,7 @@ class TestErrorHandling:
         grid = make_grid()
         field = CellField.zeros(
             grid, dimTemperature, (3,), name=FieldName("T")
-        ).with_boundary_conditions(_conditions(grid))
+        ).with_boundary_conditions(zero_gradient_conditions(grid))
         with pytest.raises(ValueError, match="must be a scalar cell field"):
             density_ratio(field, _heat())
 

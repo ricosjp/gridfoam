@@ -8,16 +8,13 @@ import torch
 from torch import Tensor
 
 from gridfoam.meta.field_names import EPSILON, NU_TILDA, OMEGA, FieldName, K
+from tests.helpers.fields import uniform_flux, zero_gradient_conditions
 
 # ``gridfoam.algorithm`` must load first: the turbulence modules and the
 # algorithm package import each other, so entering through a transport
 # module fails with a circular import.
 import gridfoam.algorithm  # noqa: F401  # isort: skip
-from gridfoam.boundary.conditions.basic import (
-    DirichletBC,
-    EmptyBC,
-    ZeroGradientBC,
-)
+from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
@@ -32,27 +29,10 @@ from gridfoam.utils.dimensions import (
     dimTurbulentKineticEnergy,
     dimVelocity,
     dimViscosity,
-    dimVolumetricFlux,
 )
 
 DTYPE = torch.float64
 NU = 1e-3
-
-
-def zero_gradient_conditions(
-    grid: AxisProjectedGrid,
-    special: dict[PatchName, BoundaryCondition] | None = None,
-) -> dict[PatchName, BoundaryCondition]:
-    """Zero gradient everywhere, empty on z, with ``special`` overrides."""
-    overrides = {} if special is None else special
-    return {
-        name: (
-            EmptyBC()
-            if name in (Patch.Z_MINUS, Patch.Z_PLUS)
-            else overrides.get(name, ZeroGradientBC())
-        )
-        for name in grid.patches
-    }
 
 
 @dataclass
@@ -90,9 +70,7 @@ class ShearFlow:
 
     def phi(self, value: float = 0.0) -> FaceField:
         """Constant face flux."""
-        return FaceField.filled(
-            self.grid, dimVolumetricFlux, value, name=FieldName("phi")
-        )
+        return uniform_flux(self.grid, value)
 
     def scalar(
         self,

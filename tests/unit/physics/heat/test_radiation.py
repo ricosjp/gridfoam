@@ -5,15 +5,12 @@ from __future__ import annotations
 import pytest
 import torch
 from tests.helpers.devices import assert_matches_cuda
+from tests.helpers.fields import zero_gradient_conditions
 from tests.helpers.grids import make_grid
 from tests.helpers.term_weights import assert_weights_partition, unit_weights
 from torch import Tensor
 
-from gridfoam.boundary.conditions.basic import (
-    DirichletBC,
-    EmptyBC,
-    ZeroGradientBC,
-)
+from gridfoam.boundary.conditions.basic import DirichletBC
 from gridfoam.boundary.conditions.interfaces import BoundaryCondition
 from gridfoam.boundary.correct import correct_boundary
 from gridfoam.core.fields import CellField, FaceField
@@ -65,25 +62,10 @@ def _heat(rho_cp: float = 1.0) -> BoussinesqConfig:
     )
 
 
-def _conditions(
-    grid: IGrid,
-    special: dict[PatchName, BoundaryCondition] | None = None,
-) -> dict[PatchName, BoundaryCondition]:
-    overrides = {} if special is None else special
-    return {
-        name: (
-            EmptyBC()
-            if name in (Patch.Z_MINUS, Patch.Z_PLUS)
-            else overrides.get(name, ZeroGradientBC())
-        )
-        for name in grid.patches
-    }
-
-
 def _temperature(grid: IGrid, value: float) -> CellField:
     field = CellField.uniform(
         grid, value, dimTemperature, name=FieldName("T")
-    ).with_boundary_conditions(_conditions(grid))
+    ).with_boundary_conditions(zero_gradient_conditions(grid))
     return correct_boundary(field)
 
 
@@ -94,7 +76,7 @@ def _incident(
 ) -> CellField:
     field = CellField.uniform(
         grid, value, dimEnergyFlux, name=FieldName("G")
-    ).with_boundary_conditions(_conditions(grid, special))
+    ).with_boundary_conditions(zero_gradient_conditions(grid, special))
     return correct_boundary(field)
 
 
@@ -445,7 +427,7 @@ class TestNumerics:
         temperature = correct_boundary(
             CellField(
                 grid, data, dimTemperature, name=FieldName("T")
-            ).with_boundary_conditions(_conditions(grid, walls))
+            ).with_boundary_conditions(zero_gradient_conditions(grid, walls))
         )
         config = _config(a=1.0, e=1.0, sigma=1e-8)
         equation = RadiationEquation(config, temperature, _phi(grid), schemes)
