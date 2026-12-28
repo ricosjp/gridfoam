@@ -7,14 +7,17 @@ fixed number of SIMPLE iterations (`case.run_case`). Overrides such as
 in memory; the YAML file is never rewritten.
 
 ```bash
-make benchmark            # OpenFOAM + gridfoam CPU/CUDA resolution sweep
-make benchmark-openfoam   # OpenFOAM sweep only (fails if OpenFOAM is missing)
-make benchmark BENCHMARK_ARGS=--openfoam-serial   # OpenFOAM serial vs gridfoam 1 thread
-make profile-time         # pyinstrument per device
-make profile-memory       # pytest-memray per device
+make perf-benchmark  # OpenFOAM + gridfoam CPU/CUDA resolution sweep
+make perf-openfoam   # OpenFOAM sweep only (fails if OpenFOAM is missing)
+make perf-time       # pyinstrument per device
+make perf-memory     # pytest-memray per device
+make perf-all        # perf-benchmark, perf-time and perf-memory
 
-# Options
-make benchmark PERF_DEVICES=cpu PERF_ARGS='--steps 2 --cpu-threads 4' \
+# Compare serial OpenFOAM with single-threaded gridfoam
+make perf-benchmark BENCHMARK_ARGS=--openfoam-serial
+
+# Run two small CPU cases
+make perf-benchmark PERF_DEVICES=cpu PERF_ARGS='--steps 2 --cpu-threads 4' \
     BENCHMARK_ARGS='--resolution 5,2,2 --resolution 10,4,4 --without-openfoam'
 ```
 
@@ -29,7 +32,7 @@ a fresh pytest-benchmark process; CUDA tests carry the `gpu` marker.
 - OpenFOAM runs on `numberOfSubdomains` MPI ranks of
   `system/decomposeParDict.6`, or in one process with `--openfoam-serial`
   (`Allrun -serial`: no decomposition or reconstruction). Without
-  `--cpu-threads`, `make benchmark` gives gridfoam on CPU the same number
+  `--cpu-threads`, `make perf-benchmark` gives gridfoam on CPU the same number
   of torch threads (one when serial); the rank or thread count is the
   `cpu_threads` column.
 - `mean_s` is end-to-end: for OpenFOAM the whole `Allrun` (snappyHexMesh,
@@ -58,7 +61,7 @@ OpenFOAM runs only when `blockMesh` is on `PATH`. `Allrun`, `Allclean`,
 `system`, `constant` and `0.orig` of `examples/motorBike_laminar/openfoam`
 are copied to a temporary directory beside a `data` symlink, and the copy's
 `blockMeshDict` resolution and `controlDict` endTime are patched. The
-example directory is never modified. Without OpenFOAM, `make benchmark`
+example directory is never modified. Without OpenFOAM, `make perf-benchmark`
 prints a message and continues with gridfoam; `--without-openfoam` skips it.
 
 ## Solver baseline

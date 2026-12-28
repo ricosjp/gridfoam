@@ -14,7 +14,7 @@ from gridfoam.runtime_config import (
 )
 
 # jaxtyping instruments only modules imported after the hook, so it is
-# installed before any other gridfoam import. ``make cpu-test`` sets
+# installed before any other gridfoam import. ``make test-cpu`` sets
 # GRIDFOAM_RUNTIME_TYPE_CHECKS=1; a plain ``pytest`` run skips the checks,
 # which make iteration-heavy tests several times slower.
 if runtime_type_checks_enabled(default=False):

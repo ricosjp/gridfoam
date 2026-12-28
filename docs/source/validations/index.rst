@@ -121,7 +121,7 @@ validations. Some are expensive. The shedding cylinder alone takes about
 .. code-block:: console
 
    $ uv run python -m validations.flow.ghia_cavity.run
-   $ make validation
+   $ make validate
 
 The scripts save plots and comparison tables under ``plots/``.
 A failed numerical check exits with a nonzero status. See

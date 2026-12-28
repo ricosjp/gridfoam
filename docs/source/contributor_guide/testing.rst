@@ -20,14 +20,18 @@ Run the default suite with coverage, or the static checks used by CI:
 
 .. code-block:: console
 
-   $ make cpu-test
+   $ make test-cpu
    $ make lint
 
-The default suite excludes ``slow``, ``profile``, ``benchmark``, and ``gpu``
-tests. ``make cpu-test`` reports missing coverage lines and fails below 90
-percent. ``make gpu-test`` runs the CUDA agreement tests. The CPU CI job
-installs the ``test`` dependency group with the ``cpu`` extra before running
-``make cpu-test``.
+The CPU CI job installs the ``test`` dependency group with the ``cpu`` extra
+and runs ``make test-cpu``. This command checks types at runtime, reports
+uncovered lines and fails below 90 percent coverage. The default suite
+excludes ``slow``, ``profile``, ``benchmark`` and ``gpu`` tests.
+
+* ``make test-gpu`` compares CUDA and CPU results.
+* ``make test-slow`` runs the tests marked ``slow``.
+* ``make test-coverage`` measures branch coverage for the default suite and
+  writes HTML and JSON reports to ``htmlcov/``.
 
 Choose where the test belongs
 -----------------------------
@@ -100,13 +104,14 @@ changes must preserve the default implicit adjoint. Test
 Measure performance separately
 ------------------------------
 
-``make benchmark``, ``make profile-time``, and ``make profile-memory`` run CPU
-and CUDA sequentially with separate results. Set ``PERF_DEVICES=cpu`` or
-``PERF_DEVICES=cuda`` to select one device. For a short profiling run:
+``make perf-all`` runs ``perf-benchmark``, ``perf-time`` and ``perf-memory``.
+Each command measures CPU and CUDA sequentially and saves separate results.
+Set ``PERF_DEVICES=cpu`` or ``PERF_DEVICES=cuda`` to select one device.
+This example profiles two steps on a small CPU mesh.
 
 .. code-block:: console
 
-   $ make profile-time PERF_DEVICES=cpu PERF_ARGS="--steps 2 --resolution '5 2 2'"
+   $ make perf-time PERF_DEVICES=cpu PERF_ARGS="--steps 2 --resolution '5 2 2'"
 
 Time reports go to ``tests/profile/outputs/time/{cpu,cuda}/`` and memory
 reports to ``tests/profile/outputs/memory/{cpu,cuda}/``. Memory reports include
@@ -139,7 +144,7 @@ Use these checks to verify the :doc:`architecture/guidelines`.
      - Types in ``src``, ``tests``, ``examples``, ``experiments``,
        ``validations`` and ``verifications``, including exhaustive
        ``match`` statements that end in ``assert_never``.
-   * - Runtime type checks (``make cpu-test``)
+   * - Runtime type checks (``make test-cpu``)
      - Argument types and array shapes of every annotated call in the
        test suite. See :doc:`development_setup`.
    * - ``tests/unit/test_architecture.py``

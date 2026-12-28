@@ -107,7 +107,7 @@ Build locally
 
 .. code-block:: console
 
-   $ make document
+   $ make docs
 
 The generated HTML is written to ``docs/build``. Open
 ``docs/build/index.html`` and check navigation, code blocks, diagrams, and
@@ -116,8 +116,8 @@ cross-references in addition to checking the command's exit status.
 By default, Sphinx reruns verification and validation scripts whose
 plots are missing or older than their inputs. To preview text changes
 when the plots are already available, use
-``GRIDFOAM_SKIP_VALIDATION_PLOTS=1 make document``. To refresh every
-plot, use ``GRIDFOAM_FORCE_VALIDATION_PLOTS=1 make document``.
+``GRIDFOAM_SKIP_VALIDATION_PLOTS=1 make docs``. To refresh every
+plot, use ``GRIDFOAM_FORCE_VALIDATION_PLOTS=1 make docs``.
 Both commands copy PNG figures and CSV tables from the case directories.
 
 For a new numerical case, add ``<suite>/<group>/<case>/run.py`` and

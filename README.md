@@ -99,7 +99,7 @@ Verification checks the numerical method against analytical solutions, expected 
   </tr>
 </table>
 
-Run the suites locally with `make verification` and `make validation`.
+Run the suites locally with `make verify` and `make validate`.
 
 ## Explore the Repository
 
@@ -121,10 +121,12 @@ Use [CodeTour](https://marketplace.visualstudio.com/items?itemName=vsls-contrib.
 
 To work on gridfoam itself, follow the [development setup](docs/source/contributor_guide/development_setup.rst) and read the [architecture overview](docs/source/contributor_guide/architecture/index.rst).
 
-With the documentation dependencies installed, build and browse the full Sphinx docs locally:
+Run `make help` from the repository root to list commands by task. Use `make test-cpu` for the default tests and `make lint` for static checks.
+
+With the documentation dependencies installed, build the Sphinx docs locally.
 
 ```bash
-make document
+make docs
 # then open docs/build/index.html
 ```
 

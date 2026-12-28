@@ -4,7 +4,9 @@ Development setup
 =================
 
 Use Python 3.12 and `uv <https://docs.astral.sh/uv/>`_ to manage the development
-environment. Run the commands below from the repository root.
+environment. Run ``make help`` from the repository root to see all commands.
+Related tasks share a prefix, such as ``test-`` for test suites and ``perf-``
+for benchmarks and profiling.
 
 Install dependencies
 --------------------
@@ -19,13 +21,17 @@ The ``dev`` group includes testing, linting, and documentation tools. Fluxel
 and graphlow are regular project dependencies and are installed by ``uv``.
 
 For CUDA, replace ``cpu`` with ``cu118`` or ``cu124``, according to your
-environment. Select only one PyTorch extra. The equivalent Make target is:
+environment. Select only one PyTorch extra.
+
+The Make target for development refreshes and reinstalls dependencies.
+This example selects the CPU build.
 
 .. code-block:: console
 
-   $ make dev-install CUDA_TAG=cpu
+   $ make env-install-dev CUDA_TAG=cpu
 
-Without ``CUDA_TAG``, ``make dev-install`` selects ``cu124``.
+Both ``make env-install`` and ``make env-install-dev`` default to ``cu124``.
+Use ``make env-info`` to check the system and Python versions.
 
 Run checks
 ----------
@@ -35,18 +41,17 @@ Choose checks that cover the change you are making:
 .. code-block:: console
 
    $ make lint
-   $ make cpu-test
-   $ make document
+   $ make test-cpu
 
 ``make lint`` runs Pyrefly, Ruff (including formatting) and import-linter.
-``make cpu-test`` runs the default CPU suite with coverage and runtime
+``make test-cpu`` runs the default CPU suite with coverage and runtime
 type checks. See :doc:`testing` for excluded markers, focused commands
 and guidance on where new tests belong.
 
 Build documentation
 -------------------
 
-``make document`` rebuilds the HTML in ``docs/build/`` and treats Sphinx
+``make docs`` rebuilds the HTML in ``docs/build/`` and treats Sphinx
 warnings as errors. Open ``docs/build/index.html`` to check the rendered
 pages. The target removes the previous HTML and generated API pages before
 building; handwritten sources are retained. See :doc:`documentation` for
@@ -55,7 +60,7 @@ writing conventions.
 Runtime type checks
 -------------------
 
-``make cpu-test`` sets ``GRIDFOAM_RUNTIME_TYPE_CHECKS=1``. The test
+``make test-cpu`` sets ``GRIDFOAM_RUNTIME_TYPE_CHECKS=1``. The test
 ``conftest.py`` then installs jaxtyping's import hook with beartype before
 any ``gridfoam`` module is imported, so every annotated call checks its
 argument types and array shapes. A shape annotation such as

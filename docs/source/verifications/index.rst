@@ -235,7 +235,7 @@ to run every verification.
 .. code-block:: console
 
    $ uv run python -m verifications.order.spatial_order.run
-   $ make verification
+   $ make verify
 
 A failing check raises ``SystemExit``. See :doc:`../contributor_guide/documentation`
 for how Sphinx refreshes the plots.
