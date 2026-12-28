@@ -11,7 +11,7 @@
   <p>
     <a href="#quickstart">Quickstart</a> ·
     <a href="#why-gridfoam">Features</a> ·
-    <a href="#verified-numerics-and-exact-gradients">Verification &amp; Validation</a> ·
+    <a href="#verification-and-validation">Verification &amp; Validation</a> ·
     <a href="#explore-the-repository">Explore</a> ·
     <a href="#interactive-code-tours">Code Tours</a> ·
     <a href="#development-and-documentation">Development</a>
@@ -31,11 +31,11 @@
 ## Why gridfoam?
 
 - **Familiar CFD, modern stack** — Configure meshes, `fvSchemes`, `fvSolution`, and boundary conditions in OpenFOAM-style YAML, and execute on CPU or CUDA with PyTorch tensors.
-- **Hierarchical grids & topology-free immersed boundaries** — Build 2:1 locally refined Fluxel octrees directly around STL geometries. The axis-projected IBM never classifies cells as fluid or solid, so surfaces need no watertightness, consistent winding, or closed topology: every region a surface cuts off is solved, and zero-thickness open sheets act as baffles (see [`examples/cavity_with_baffle`](examples/cavity_with_baffle/)). Supports static walls, prescribed motion (`update_ib`), and dynamic remeshing (`remesh`).
-- **Full incompressible physics** — Steady `SIMPLE` and transient `PISO` / `PIMPLE`; RANS (`kEpsilon`, `realizableKE`, `kOmegaSST`, `SpalartAllmaras`) and LES (`Smagorinsky`, `WALE`, `Sigma`); non-Newtonian viscosity models; Boussinesq buoyancy, heat conduction, and radiation.
-- **End-to-end differentiable** — Backpropagate through implicit linear solves and unrolled flow iterations with `torch.autograd`, or compute memory-efficient steady-state gradients via `FixedPointAdjoint` for sensitivity analysis and optimization.
-- **Verified & validated** — Tracked checks for formal 2nd-order spatial/temporal accuracy, analytical solutions, adjoint-vs-finite-difference agreement, and benchmarks from Ghia cavity to `kOmegaSST` Ahmed body, motorBike, and NACA 0012.
-- **Layered & extensible** — Clean architecture enforced by `import-linter`, with plug-in interfaces in `Runner.prepare(...)` for custom equations, FV schemes, boundary conditions, turbulence models, linear solvers, and algorithms.
+- **Hierarchical grids and immersed boundaries** — Refine Fluxel octrees around STL geometry. The axis-projected method supports open sheets such as the [cavity baffle](examples/cavity_with_baffle/), prescribed motion (`update_ib`) and dynamic remeshing (`remesh`). It solves every region separated by the surface.
+- **Flow and heat transfer** — Run steady `SIMPLE` or transient `PISO` and `PIMPLE` cases. Models include RANS, LES, non-Newtonian viscosity, Boussinesq buoyancy, heat conduction and radiation.
+- **Differentiable flow** — Use `FlowProblem.solve` for laminar Newtonian flow on a fixed grid. Differentiate a sequence of updates or a converged SIMPLE solution. The [differentiation guide](docs/source/user_guide/differentiation.rst) covers supported inputs and solver settings.
+- **Numerical checks** — Compare solutions, convergence rates and gradients against reference values. See [accuracy and limitations](docs/source/user_guide/numerical_validation.rst) for how to interpret the results.
+- **Extensions** — Supply custom equations, schemes, boundary conditions, linear solvers or algorithms to `Runner.prepare(...)`. Start with the [extension examples](examples/extending/README.md).
 
 ## Quickstart
 
@@ -78,11 +78,11 @@ uv run python -m examples.optimize.lid_velocity.run
 uv run python -m examples.optimize.simple_fixed_point
 ```
 
-See the [quickstart](docs/source/user_guide/quickstart.rst), [configuration guide](docs/source/user_guide/configuration.rst), and [examples guide](docs/source/user_guide/running_cases.rst) for more cases and options.
+See the [configuration guide](docs/source/user_guide/configuration.rst) to adapt a case, the [example catalogue](docs/source/examples/index.rst) to choose another one, or [troubleshooting](docs/source/user_guide/troubleshooting.rst) if a run fails.
 
-## Verified Numerics and Exact Gradients
+## Verification and validation
 
-Every release tracks numerical verification (exact/manufactured solutions, convergence orders, conservation, and adjoint derivatives) alongside physical validation against published benchmarks.
+Verification checks the numerical method against analytical solutions, expected convergence rates, conservation laws and finite-difference gradients. Validation compares specific simulations with published benchmarks.
 
 <table>
   <tr>

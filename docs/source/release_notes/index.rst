@@ -3,24 +3,13 @@
 Release notes
 =============
 
-Version history for gridfoam. The package version in ``pyproject.toml`` is the
-source of truth for the current development release.
+For changes since the latest tag, see :doc:`migration`. The versioned
+pages describe each release as shipped.
 
 .. toctree::
    :maxdepth: 1
 
+   migration
    v1.0.0
    v0.3.0
    v0.2.0
-
-Format
-------
-
-Each release page uses these sections when applicable:
-
-* Summary
-* Added
-* Changed
-* Fixed
-* Breaking changes
-* Dependencies

@@ -1,0 +1,56 @@
+Migrating from 1.0.0
+====================
+
+These changes apply to the development branch since the ``1.0.0`` tag.
+The previous Python names have no compatibility aliases.
+
+Runner state and results
+------------------------
+
+Update imports and type annotations from ``gridfoam.runner``.
+
+.. list-table::
+   :header-rows: 1
+
+   * - In 1.0.0
+     - Current name
+     - Where to use it
+   * - ``CaseState``
+     - :class:`~gridfoam.runner.SimulationState`
+     - Replace ``case.state`` to affect the next step.
+   * - ``RunState``
+     - :class:`~gridfoam.runner.StepResult`
+     - Inspect the result of ``run()``, ``iterate()`` or ``step()``.
+
+See :doc:`../user_guide/usage` for an example of changing initial fields.
+
+Steady flow gradients
+---------------------
+
+Replace ``problem.solve_fixed_point(params, forward=control, backward=adj)``
+with the following call.
+
+.. code-block:: python
+
+   flow = problem.solve(
+       mode="adjoint", parameters=params, convergence=control, backward=adj
+   )
+
+Pass ``parameters`` by keyword. The first positional argument to ``solve``
+is the initial velocity. The old ``forward`` keyword becomes ``convergence``.
+You can omit either control to use its default. Calls that already use
+``solve(steps=...)`` continue to unroll the updates. See
+:doc:`../user_guide/differentiation`.
+
+Custom mesh builders
+--------------------
+
+Calls to ``Simulation.remesh()`` stay the same. If you implement
+:class:`~gridfoam.runner.IMeshBuilder`, replace ``remesh(...)`` with
+``remeshed(request)``. Return a new builder with independent grid data and
+an incremented grid ID. Keep the current builder usable until the case
+has transferred the fields and rebuilt its models.
+
+:class:`~gridfoam.runner.RemeshRequest` carries absolute settings.
+Omitted values retain the last accepted settings, an empty tuple clears
+the refinement boxes, and rotations arrive as quaternions.

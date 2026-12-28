@@ -88,13 +88,15 @@ Notes
 -----
 
 Linear-solver tolerance
-  Autograd differentiates each linear solve as if it were exact. With
-  the tolerances of the heated cavity case (:math:`10^{-6}`, relative
-  0.1) the executed iterations stop early, the objective jumps with the
-  number of Krylov iterations, and the autograd derivatives differed from
-  finite differences by 20 % (:math:`T_\mathrm{hot}`) and 44 %
-  (:math:`\mathrm{Pr}`). Converge the linear solves tightly when a
-  gradient is to be trusted.
+  An earlier heated cavity comparison used an absolute tolerance of
+  :math:`10^{-6}` and ``relTol: 0.1``. Early stopping changed the number of
+  Krylov iterations as the input varied. The implicit gradients differed
+  from finite differences by 20 % for :math:`T_\mathrm{hot}` and 44 % for
+  :math:`\mathrm{Pr}`.
+
+  The current implicit adjoint raises an error if a differentiated
+  linear solve stops on ``relTol`` before reaching its absolute tolerance.
+  See :doc:`../../user_guide/differentiation` for the solver settings.
 
   Even tight tolerances leave a floor. Autograd returns the derivative of
   the exactly solved updates, which does not change with the tolerance

@@ -144,20 +144,17 @@ observation and adjusts one parameter to recover it. For example:
 Each script fails if the recovered value is more than 0.5 % from the value
 that produced the observation.
 
-The shared ``examples/_differentiable.py`` helper accepts boundary values,
-viscosity, Prandtl number, and equation-term weights as tensor inputs. It
-unrolls a fixed number of SIMPLE iterations and differentiates each linear
-solve with an implicit adjoint.
-The adjoint treats every linear solve as exact, so the gradient matches the
-computed result only when the linear solvers converge tightly. The example
-cases therefore use ``tolerance: 1.0e-12`` with ``relTol: 0``. With a loose
-``relTol`` such as 0.1, the gradient can be tens of percent off (see
-:doc:`../verifications/gradients/gradients`).
+For fixed-grid flow, start with :doc:`../user_guide/differentiation`.
+``examples/optimize/simple_from_yaml.py`` estimates viscosity from a YAML
+case. ``examples/optimize/simple_fixed_point.py`` differentiates a converged
+SIMPLE solution.
 
-``examples/optimize/simple_from_yaml.py`` demonstrates viscosity estimation
-from a YAML case. ``examples/optimize/simple_fixed_point.py`` demonstrates
-a converged fixed-point adjoint instead. For the reusable Python interfaces,
-see :doc:`../api_reference/runner` and :doc:`../api_reference/algorithms`.
+For heat transfer and equation-term sensitivities, the examples also
+provide ``examples/_differentiable.py``. This helper accepts boundary
+values, viscosity, Prandtl number and equation-term weights as tensors.
+It unrolls SIMPLE and uses an implicit adjoint for each linear solve.
+The examples set ``relTol: 0`` so the solvers reach their absolute
+tolerance. See :doc:`../verifications/gradients/gradients`.
 
 Sensitivity to equation terms
 -----------------------------

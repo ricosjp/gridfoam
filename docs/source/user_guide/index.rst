@@ -10,7 +10,9 @@ problem. All commands in this guide assume you are in the repository root.
 #. :doc:`usage` — run a case from Python, control individual steps or compute gradients.
 #. :doc:`running_cases` — choose a device, run a case and locate its output.
 #. :doc:`configuration` — change the mesh, numerical methods, and output settings.
+#. :doc:`differentiation` — choose a derivative and vary a boundary value.
 #. :doc:`numerical_validation` — understand what the numerical checks establish.
+#. :doc:`troubleshooting` — diagnose failed runs, missing output and gradient errors.
 
 .. toctree::
    :maxdepth: 1
@@ -20,4 +22,6 @@ problem. All commands in this guide assume you are in the repository root.
    usage
    running_cases
    configuration
+   differentiation
    numerical_validation
+   troubleshooting

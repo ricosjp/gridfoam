@@ -5,11 +5,16 @@ gridfoam simulates incompressible flow on hierarchical grids using the
 finite-volume method. Its PyTorch implementation also lets you differentiate
 simulation results for sensitivity analysis and optimization.
 
-If you are new to gridfoam, start with the :doc:`user_guide/quickstart`.
-The :doc:`user_guide/index` explains how to choose, configure, and run a case.
-For Python examples, start with :doc:`user_guide/usage`. The
-:doc:`api_reference/index` lists individual methods and options.
-For changes to the solver itself, see the :doc:`contributor_guide/index`.
+* **First simulation** — :doc:`user_guide/quickstart` walks through a cavity
+  case on CPU. Choose another case from :doc:`examples/index`.
+* **Python workflows** — :doc:`user_guide/usage` shows how to control a run.
+  See :doc:`user_guide/differentiation` for gradients and optimization.
+* **Interpreting results** — :doc:`user_guide/numerical_validation` explains
+  what the numerical checks establish.
+* **Help with a run** — see :doc:`user_guide/troubleshooting` or
+  :doc:`release_notes/migration` for recent API changes.
+* **Extending gridfoam** — use the :doc:`api_reference/index` to find a
+  specific interface and the :doc:`contributor_guide/index` to change it.
 
 .. toctree::
    :maxdepth: 2

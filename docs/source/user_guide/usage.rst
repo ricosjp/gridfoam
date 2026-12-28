@@ -143,22 +143,10 @@ of the mean squared speed with respect to ``nu`` at ``nu = 0.01``. Inspect
 ``flow.iterations`` for the forward iteration count and
 ``flow.adjoint.backward`` for the adjoint convergence report.
 
-Choose the mode according to the quantity you want to differentiate.
-
-* **A converged steady solution** — ``mode="adjoint"`` uses SIMPLE.
-  Gradients reach the supplied parameters. The initial fields serve as
-  starting guesses. Set ``convergence`` and ``backward`` to control the
-  forward and adjoint tolerances separately.
-* **A sequence of updates** — ``problem.solve(steps=10, parameters=params)``
-  uses the default ``mode="unrolled"``. Gradients can also reach the
-  initial fields. Supply either a step count or, for SIMPLE, a
-  ``convergence`` rule. Transient PISO and PIMPLE require fixed time steps,
-  Euler time integration and fixed corrector counts.
-
-:class:`~gridfoam.runner.FlowParameters` also accepts ``dirichlet`` values
-for existing ``fixedValue`` patches. Use ``problem.fixed_value_patches("U")``
-to find the velocity patches you can vary. See the
-:doc:`runner API reference <../api_reference/runner>` for all solve options.
+For the derivative after a fixed number of updates, call
+``problem.solve(steps=10, parameters=params)``. This uses the default
+``mode="unrolled"``. See :doc:`differentiation` to choose a stopping
+rule, differentiate a boundary value or check solver tolerances.
 
 Extend the runner
 -----------------

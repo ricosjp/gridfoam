@@ -17,8 +17,8 @@ Run length
 
 For PISO and PIMPLE, ``deltaT`` is the time-step size and ``endTime`` is the
 simulation end time. For SIMPLE, use ``deltaT: 1.0`` and set ``endTime`` and
-``writeInterval`` to whole iteration counts. Leave ``adjustTimeStep`` off. SIMPLE can stop before
-``endTime`` if the :doc:`convergence` criteria are satisfied.
+``writeInterval`` to whole iteration counts. Leave ``adjustTimeStep`` off.
+SIMPLE can stop before ``endTime`` if the :doc:`convergence` criteria are satisfied.
 
 For adaptive transient flow stepping, set ``adjustTimeStep: true`` and
 provide ``maxCo``. Otherwise the runner uses ``deltaT``, shortening the final
@@ -39,6 +39,6 @@ The default is ``overwrite_file: true``. To save additional derived fields,
 list their names in ``export_field_names``. A field with ``export: false``
 in its conditions stays excluded.
 
-For VTK conversion and early exits, see :doc:`../usage`. The schedule
+For VTK export after an early exit, see :doc:`../troubleshooting`. The schedule
 here applies to ``Runner``. A ``FlowProblem`` uses the stopping rules
 passed to ``solve()`` and keeps the result in memory.

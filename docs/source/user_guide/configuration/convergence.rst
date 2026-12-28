@@ -67,5 +67,5 @@ loop for the current time step, with one final outer iteration after early
 convergence. The simulation continues to the next time step.
 
 For sensitivities, check the absolute tolerance of each differentiated
-linear solve. See :doc:`../../api_reference/solvers` for the requirements
-of implicit differentiation.
+linear solve. See :doc:`../differentiation` for the requirements of
+implicit differentiation.
