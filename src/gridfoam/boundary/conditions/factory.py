@@ -164,8 +164,7 @@ def _external_wall_heat_flux_temperature(
 def _marshak_radiation(
     cfg: MarshakRadiationConfig, dtype: torch.dtype, device: torch.device
 ) -> BoundaryCondition:
-    wall_e = 1.0 if cfg.emissivity <= 0.0 else cfg.emissivity
-    return MarshakRadiationBC(emissivity=wall_e)
+    return MarshakRadiationBC(emissivity=cfg.emissivity)
 
 
 def _bare(condition: type[BoundaryCondition]) -> Builder:

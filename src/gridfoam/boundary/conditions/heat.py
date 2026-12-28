@@ -29,6 +29,11 @@ from gridfoam.utils.constants import STEFAN_BOLTZMANN
 from gridfoam.utils.safe import small_like
 
 
+def _check_fraction(name: str, value: float) -> None:
+    if not 0.0 <= value <= 1.0:
+        raise ValueError(f"{name} must be between zero and one")
+
+
 @final
 @dataclass(frozen=True)
 class ExternalWallHeatFluxTemperatureBC(CoupledBoundaryCondition):
@@ -88,6 +93,9 @@ class ExternalWallHeatFluxTemperatureBC(CoupledBoundaryCondition):
     assignable: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
+        _check_fraction("emissivity", self.emissivity)
+        _check_fraction("relaxation", self.relaxation)
+        _check_fraction("qrRelaxation", self.qr_relaxation)
         validate_wall_heat_flux(
             self.mode,
             Q=self.Q,
@@ -233,7 +241,7 @@ class MarshakRadiationBC(CoupledBoundaryCondition):
     Attributes
     ----------
     emissivity : float
-        Wall emissivity. A value of one represents a black surface.
+        Zero gives a zero gradient. One represents a black surface.
 
     Notes
     -----
@@ -248,6 +256,9 @@ class MarshakRadiationBC(CoupledBoundaryCondition):
     )
     fixes_value: ClassVar[bool] = False
     assignable: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _check_fraction("emissivity", self.emissivity)
 
     @override
     def evaluate_with(
@@ -308,10 +319,9 @@ class MarshakRadiationBC(CoupledBoundaryCondition):
         wall_temperature = _face_temperature(temperature, patch)
         gamma = gamma_rad.data[patch.adj_cells]
         delta = 1.0 / wall_normal_distance(patch)
-        emissivity = min(max(float(self.emissivity), 1.0e-15), 1.0)
-        ep = emissivity / (2.0 * (2.0 - emissivity))
+        ep = self.emissivity / (2.0 * (2.0 - self.emissivity))
         ref_v = 4.0 * sigma * torch.pow(wall_temperature, 4)
-        fraction = 1.0 / (1.0 + gamma * delta / ep)
+        fraction = ep / (ep + gamma * delta) if ep else torch.zeros_like(gamma)
         return (
             fraction,
             ref_v,

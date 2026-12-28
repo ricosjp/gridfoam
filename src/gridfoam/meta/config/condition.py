@@ -21,8 +21,10 @@ from gridfoam.meta.enums import (
 )
 from gridfoam.utils.dimensions import to_dimensions
 
+type _Fraction = Annotated[float, Field(ge=0, le=1)]
 
-class _BoundaryPatches(BaseModel, frozen=True):
+
+class _BoundaryPatches(BaseModel, frozen=True, extra="forbid"):
     """Patch list shared by every boundary-condition variant.
 
     Each entry is an exact mesh label, a ``RegexPatch`` from a
@@ -64,8 +66,8 @@ class ValueBoundaryConfig(_BoundaryPatches, frozen=True):
 class OptionalValueBoundaryConfig(_BoundaryPatches, frozen=True):
     """Velocity that follows the pressure-driven inflow / outflow.
 
-    Optional tangential ``value``; normal component comes from the flux
-    (``pressureInletOutletVelocity``).
+    On inflow, ``value`` specifies the tangential velocity. The normal
+    component comes from the adjacent cell. The flux selects inflow faces.
     """
 
     type: Literal[BoundaryConditionType.PRESSURE_INLET_OUTLET_VELOCITY]
@@ -145,13 +147,13 @@ class ExternalWallHeatFluxTemperatureConfig(
     q: float | None = None
     h: float | None = None
     Ta: float | None = None
-    emissivity: float = 0.0
+    emissivity: _Fraction = 0.0
     thickness_layers: list[float] = Field(
         default_factory=list, alias="thicknessLayers"
     )
     kappa_layers: list[float] = Field(default_factory=list, alias="kappaLayers")
-    relaxation: float = 1.0
-    qr_relaxation: float = Field(default=1.0, alias="qrRelaxation")
+    relaxation: _Fraction = 1.0
+    qr_relaxation: _Fraction = Field(default=1.0, alias="qrRelaxation")
 
     @model_validator(mode="after")
     def _require_mode_fields(self) -> ExternalWallHeatFluxTemperatureConfig:
@@ -198,7 +200,7 @@ class MarshakRadiationConfig(_BoundaryPatches, frozen=True):
     """Marshak boundary for the P1 incident-radiation equation."""
 
     type: Literal[BoundaryConditionType.MARSHAK_RADIATION]
-    emissivity: float = 0.0
+    emissivity: _Fraction = 1.0
 
 
 type BoundaryConditionConfig = Annotated[

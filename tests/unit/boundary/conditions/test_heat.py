@@ -227,7 +227,7 @@ class TestNumerics:
         torch.testing.assert_close(fraction, 0.5 * full_fraction)
         torch.testing.assert_close(ref_v, 0.5 * full_ref + 0.5 * 300.0)
 
-    @pytest.mark.parametrize("emissivity", [1.0, 0.5])
+    @pytest.mark.parametrize("emissivity", [1.0, 0.5, 0.0])
     def test_marshak_mixes_cell_towards_blackbody_radiation(
         self, emissivity: float
     ) -> None:
@@ -240,9 +240,9 @@ class TestNumerics:
             gamma_rad=uniform_field(grid, 0.02),
         )
         ep = emissivity / (2.0 * (2.0 - emissivity))
-        expected = 1.0 / (1.0 + 0.02 * _DELTA / ep)
+        expected = ep / (ep + 0.02 * _DELTA)
         torch.testing.assert_close(
-            fraction, torch.full_like(fraction, expected)
+            fraction, torch.full_like(fraction, expected), atol=0, rtol=1e-12
         )
         radiation = 4.0 * STEFAN_BOLTZMANN * 400.0**4
         torch.testing.assert_close(ref_v, torch.full_like(ref_v, radiation))

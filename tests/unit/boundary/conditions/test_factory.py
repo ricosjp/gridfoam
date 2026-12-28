@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 import torch
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 from gridfoam.boundary.conditions.basic import (
     CalculatedBC,
@@ -88,6 +88,48 @@ _EXPECTED: list[tuple[dict[str, object], type[BoundaryCondition]]] = [
 
 
 class TestErrorHandling:
+    @pytest.mark.parametrize(
+        ("kind", "option", "value"),
+        [
+            ("pressureInletOutletVelocity", "tangentialVelocity", [1, 2, 3]),
+            ("omegaWallFunction", "blending", "max"),
+            ("zeroGradient", "typo", 1.0),
+        ],
+    )
+    def test_unsupported_options_are_reported(
+        self, kind: str, option: str, value: object
+    ) -> None:
+        with pytest.raises(ValidationError, match=option):
+            _build({"type": kind, option: value})
+
+    @pytest.mark.parametrize(
+        ("key", "bad"),
+        [
+            ("emissivity", -0.1),
+            ("relaxation", 1.1),
+            ("qrRelaxation", float("nan")),
+        ],
+    )
+    def test_invalid_heat_coefficients_are_rejected(
+        self, key: str, bad: float
+    ) -> None:
+        with pytest.raises(ValidationError, match=key):
+            _build(
+                {
+                    "type": "externalWallHeatFluxTemperature",
+                    "mode": "flux",
+                    "q": 1,
+                    key: bad,
+                }
+            )
+
+    @pytest.mark.parametrize("bad", [-0.1, 1.1, float("nan")])
+    def test_invalid_marshak_emissivity_is_rejected(self, bad: float) -> None:
+        with pytest.raises(ValidationError, match="emissivity"):
+            _build({"type": "MarshakRadiation", "emissivity": bad})
+        with pytest.raises(ValueError, match="emissivity"):
+            MarshakRadiationBC(bad)
+
     def test_registry_is_read_only(self) -> None:
         with pytest.raises(TypeError):
             BOUNDARY_CONDITION_BUILDERS[BoundaryConditionType.EMPTY] = (  # type: ignore[index]
@@ -186,13 +228,10 @@ class TestNumerics:
         assert condition.kappa_layers == (1.0, 2.0)
         assert condition.qr_relaxation == 0.5
 
-    @pytest.mark.parametrize(
-        ("emissivity", "expected"), [(0.0, 1.0), (-1.0, 1.0), (0.6, 0.6)]
-    )
-    def test_marshak_emissivity_defaults_when_nonpositive(
-        self, emissivity: float, expected: float
-    ) -> None:
-        condition = _build(
-            {"type": "MarshakRadiation", "emissivity": emissivity}
-        )
-        assert condition == MarshakRadiationBC(emissivity=expected)
+    def test_only_omitted_emissivity_defaults_to_black(self) -> None:
+        entry: dict[str, object] = {"type": "MarshakRadiation"}
+        assert _build(entry) == MarshakRadiationBC(1.0)
+        for emissivity in (0.0, 0.6):
+            assert _build(
+                {**entry, "emissivity": emissivity}
+            ) == MarshakRadiationBC(emissivity)
