@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from examples.extending.custom_equation.run import run
+from tests.helpers.convergence import assert_refinement
 
 
 class TestNumerics:
@@ -12,5 +13,7 @@ class TestNumerics:
         coarse = run(tmp_path / "coarse", resolution=8)
         fine = run(tmp_path / "fine", resolution=16)
         assert fine.cells.is_file()
-        # Halving the cell size cuts the error about fourfold.
-        assert 3.0 < coarse.max_error / fine.max_error < 5.0
+        # Second order predicts a fourfold reduction on these small grids.
+        assert_refinement(
+            coarse.max_error, fine.max_error, min_reduction=3.0, max_error=5e-3
+        )

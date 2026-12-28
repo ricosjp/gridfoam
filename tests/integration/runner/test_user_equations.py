@@ -13,6 +13,7 @@ import pytest
 import torch
 import yaml
 from tests.helpers.cases import ASSETS
+from tests.helpers.convergence import assert_refinement
 from tests.helpers.time_stepping import (
     DELTA_T,
     OFF_CENTER,
@@ -317,8 +318,9 @@ class TestNumerics:
                 case.step(i, i * dt, dt, dt)
             exact = 1.0 + math.exp(-decay * duration) * mode
             errors.append(float((case.fields[psi].data - exact).abs().max()))
-        assert errors[1] < 1e-3
-        assert errors[1] <= errors[0] / 2**1.9
+        assert_refinement(
+            errors[0], errors[1], min_reduction=2**1.9, max_error=1e-3
+        )
 
     def test_chained_equations_use_current_diffusivity(
         self, tmp_path: Path

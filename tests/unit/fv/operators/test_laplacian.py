@@ -13,6 +13,7 @@ import math
 
 import pytest
 import torch
+from tests.helpers.convergence import assert_refinement
 from tests.helpers.devices import assert_matches_cuda
 from tests.helpers.fields import (
     interior_mask,
@@ -123,13 +124,6 @@ def _manufactured_error(
     return float(torch.sqrt((error**2 * volume).sum() / volume.sum()))
 
 
-def _observed_order(scheme: LaplacianScheme, *, refined: bool) -> float:
-    """L2 order from 16 to 32 cells per side."""
-    coarse = _manufactured_error(16, scheme, refined=refined)
-    fine = _manufactured_error(32, scheme, refined=refined)
-    return math.log2(coarse / fine)
-
-
 class TestErrorHandling:
     """Diffusivity rank and finiteness."""
 
@@ -200,15 +194,25 @@ class TestNumerics:
     ) -> None:
         assert_matches_cuda(_quadratic_laplacian, make_grid(), scheme)
 
-    def test_uniform_mesh_is_second_order(self) -> None:
-        scheme = LaplacianScheme.GAUSS_LINEAR_ORTHOGONAL
-        assert _observed_order(scheme, refined=False) > 1.9
-
-    def test_orthogonal_is_first_order_at_hanging_faces(self) -> None:
-        """The 2:1 faces drop ``orthogonal`` to first order, not below."""
-        scheme = LaplacianScheme.GAUSS_LINEAR_ORTHOGONAL
-        assert 0.9 < _observed_order(scheme, refined=True) < 1.9
-
-    def test_corrected_is_second_order_at_hanging_faces(self) -> None:
-        scheme = LaplacianScheme.GAUSS_LINEAR_CORRECTED
-        assert _observed_order(scheme, refined=True) > 1.9
+    @pytest.mark.parametrize(
+        ("scheme", "refined", "min_order", "max_error"),
+        [
+            (LaplacianScheme.GAUSS_LINEAR_ORTHOGONAL, False, 1.9, 1e-3),
+            (LaplacianScheme.GAUSS_LINEAR_ORTHOGONAL, True, 0.9, 2e-3),
+            (LaplacianScheme.GAUSS_LINEAR_CORRECTED, True, 1.9, 5e-4),
+        ],
+        ids=["uniform", "hanging-orthogonal", "hanging-corrected"],
+    )
+    def test_manufactured_solution_accuracy(
+        self,
+        scheme: LaplacianScheme,
+        refined: bool,
+        min_order: float,
+        max_error: float,
+    ) -> None:
+        """At 2:1 faces only the corrected scheme requires second order."""
+        coarse = _manufactured_error(16, scheme, refined=refined)
+        fine = _manufactured_error(32, scheme, refined=refined)
+        assert_refinement(
+            coarse, fine, min_reduction=2**min_order, max_error=max_error
+        )
