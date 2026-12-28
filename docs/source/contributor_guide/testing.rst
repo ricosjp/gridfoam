@@ -149,8 +149,9 @@ Use these checks to verify the :doc:`architecture/guidelines`.
      - Every YAML case file outside ``src`` validates against the current
        configuration schema.
    * - ``tests/unit/test_code_tours.py``
-     - Every CodeTour step points at an existing file, and its ``pattern``
-       matches exactly once.
+     - English and Japanese CodeTours visit the same files and directories
+       and show the same commands. Each pattern matches once, each sequence
+       stays in its language and Python commands match the guides.
 
 During review, check the use of private modules and the placement of
 interfaces, shared data, enums and input validation. Check composition

@@ -146,8 +146,14 @@ that produced the observation.
 
 For fixed-grid flow, start with :doc:`../user_guide/differentiation`.
 ``examples/optimize/simple_from_yaml.py`` estimates viscosity from a YAML
-case. ``examples/optimize/simple_fixed_point.py`` differentiates a converged
-SIMPLE solution.
+case. To differentiate a converged SIMPLE solution, run the small cavity
+example below. It prints the derivatives of the mean x velocity in the
+upper half of the cavity with respect to log viscosity and lid speed,
+followed by the forward and adjoint iteration counts.
+
+.. code-block:: console
+
+   $ uv run python -m examples.optimize.simple_fixed_point
 
 For heat transfer and equation-term sensitivities, the examples also
 provide ``examples/_differentiable.py``. This helper accepts boundary

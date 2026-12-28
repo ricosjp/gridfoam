@@ -115,7 +115,7 @@ Run the suites locally with `make verification` and `make validation`.
 
 ## Interactive Code Tours
 
-Walk through a case, its YAML schema, gradients, and every solver extension point directly in your editor with [CodeTour](https://marketplace.visualstudio.com/items?itemName=vsls-contrib.codetour). English and Japanese tours are paired side by side (`01 EN`, `01 JA`, …) under [`.tours/`](.tours/README.md).
+Use [CodeTour](https://marketplace.visualstudio.com/items?itemName=vsls-contrib.codetour) in your editor to follow a working example. Start with **01** to run a cavity, **03** to compute a gradient or **04** to trace a simulation step. [Browse all eight tours in English and Japanese](.tours/README.md).
 
 ## Development and Documentation
 
