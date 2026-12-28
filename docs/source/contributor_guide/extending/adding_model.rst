@@ -10,10 +10,13 @@ that owns the new model: flow, turbulence, or heat.
 Viscosity and constitutive relations
 ------------------------------------
 
-Laminar viscosity is evaluated in ``physics/flow/viscosity.py``. Add the
-model's parameters to ``meta/config/property.py`` and its serialized choice
-to the appropriate enum. Keep the calculation in PyTorch so parameters can
-remain differentiable.
+Laminar viscosity is evaluated in ``physics/flow/viscosity.py``.
+``viscosity_from_fields`` selects the temperature field and requests the
+configured velocity gradient only for laws that need the strain rate.
+``kinematic_viscosity`` evaluates the law with those inputs. Add the model's
+parameters to ``meta/config/property.py`` and its serialized choice to the
+appropriate enum. Keep the calculation in PyTorch so parameters can remain
+differentiable.
 
 Turbulence closures
 -------------------

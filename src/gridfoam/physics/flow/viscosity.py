@@ -10,6 +10,8 @@ viscosity first, then multiply the factor once.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
+
 import torch
 from jaxtyping import Float
 from torch import Tensor
@@ -34,7 +36,7 @@ from gridfoam.meta.config.property import (
     TransportConfig,
     TurbulenceConfig,
 )
-from gridfoam.meta.field_names import NU
+from gridfoam.meta.field_names import NU, VELOCITY, FieldName, field_name
 from gridfoam.utils.dimensions import (
     assert_compatible,
     dimTemperature,
@@ -67,6 +69,31 @@ def strain_rate(gradient: Float[Tensor, " C 3 3"]) -> Float[Tensor, " C"]:
     positive = s2 > 0
     safe = torch.where(positive, s2, torch.ones_like(s2))
     return torch.where(positive, torch.sqrt(safe), torch.zeros_like(s2))
+
+
+def viscosity_from_fields(
+    model: TransportConfig,
+    fields: Mapping[FieldName, CellField],
+    *,
+    gradient: Callable[[CellField], Tensor],
+    previous: CellField | None = None,
+) -> CellField:
+    """Evaluate transport with the configured gradient and temperature field.
+
+    Only rate-dependent laws need a velocity gradient. An absent Arrhenius
+    temperature leaves the base or stored viscosity unscaled.
+    """
+    velocity = fields[VELOCITY]
+    temperature = None
+    if isinstance(model, ArrheniusTransportConfig):
+        temperature = fields.get(field_name(model.arrhenius.field))
+    return kinematic_viscosity(
+        model,
+        velocity,
+        gradient=gradient(velocity) if model.needs_rate else None,
+        temperature=temperature,
+        previous=previous,
+    )
 
 
 def kinematic_viscosity(

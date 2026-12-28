@@ -23,11 +23,12 @@ from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config.patch_name import PatchName
 from gridfoam.meta.config.property import TransportConfig, TurbulenceConfig
 from gridfoam.meta.enums import DomainBoundaryPatch as Patch
-from gridfoam.meta.field_names import FieldName
+from gridfoam.meta.field_names import TEMPERATURE, VELOCITY, FieldName
 from gridfoam.physics.flow.viscosity import (
     kinematic_viscosity,
     molecular_viscosity,
     strain_rate,
+    viscosity_from_fields,
 )
 from gridfoam.utils.dimensions import (
     DimensionMismatchError,
@@ -243,8 +244,13 @@ class TestNumerics:
     def test_power_law_is_clipped_to_its_bounds(
         self, rate: float, expected: float
     ) -> None:
-        nu = _nu(_model(type="powerLaw", **POWER), rate)
-        assert float(nu[0]) == pytest.approx(expected)
+        velocity = _velocity(make_grid())
+        nu = viscosity_from_fields(
+            _model(type="powerLaw", **POWER),
+            {VELOCITY: velocity},
+            gradient=lambda field: _shear_gradient(field.grid, rate),
+        )
+        assert float(nu.data[0]) == pytest.approx(expected)
 
     @pytest.mark.parametrize("rate", [0.5, 2.0, 30.0])
     def test_herschel_bulkley_matches_its_capped_formula(
@@ -457,13 +463,22 @@ class TestNumerics:
         model = _model(
             type="ArrheniusNewtonian", nu=0.1, field="theta", **ARRHENIUS
         )
-        nu = _nu(
+        fields = {
+            VELOCITY: _velocity(grid),
+            TEMPERATURE: _temperature(grid, 300.0),
+            FieldName("theta"): _temperature(grid, 310.0, name="theta"),
+        }
+
+        def unexpected_gradient(_: CellField) -> Tensor:
+            pytest.fail("Newtonian viscosity needs no velocity gradient")
+
+        nu = viscosity_from_fields(
             model,
-            0.0,
-            grid,
-            temperature=_temperature(grid, 310.0, name="theta"),
+            fields,
+            gradient=unexpected_gradient,
+            previous=CellField.uniform(grid, 0.4, dimViscosity),
         )
-        assert float(nu[0]) == pytest.approx(0.1 * math.exp(-0.2))
+        assert float(nu.data[0]) == pytest.approx(0.4 * math.exp(-0.2))
 
     def test_arrhenius_accepts_an_unnamed_temperature(self) -> None:
         grid = make_grid()

@@ -31,16 +31,9 @@ from gridfoam.linalg.performance import SolveRecords
 from gridfoam.linalg.solver_provider import SolverProvider
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.base import Float3
-from gridfoam.meta.config.property import ArrheniusTransportConfig
 from gridfoam.meta.enums import ApplicationType
-from gridfoam.meta.field_names import (
-    NU,
-    PRESSURE,
-    VELOCITY,
-    FieldName,
-    field_name,
-)
-from gridfoam.physics.flow.viscosity import kinematic_viscosity
+from gridfoam.meta.field_names import NU, PRESSURE, FieldName
+from gridfoam.physics.flow.viscosity import viscosity_from_fields
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.runner._advance import CaseAdvance, FlowAdvance
 from gridfoam.runner._equations import UserEquations
@@ -317,13 +310,12 @@ class Simulation(ICase):
     def molecular_viscosity(
         self, fields: Mapping[FieldName, CellField], previous: CellField | None
     ) -> CellField:
-        """Evaluate the transport model on the velocity of ``fields``.
+        """Evaluate the transport model on the current fields.
 
         Parameters
         ----------
         fields : mapping of FieldName to CellField
-            Cell fields holding the velocity and, for Arrhenius, the
-            temperature.
+            Cell fields available to the transport model.
         previous : CellField or None
             Viscosity from the last evaluation, used by models that relax
             toward a new value. ``None`` on a fresh start.
@@ -333,18 +325,10 @@ class Simulation(ICase):
         CellField
             Molecular kinematic viscosity.
         """
-        transport = self.config.simulator.flow_properties.transport
-        velocity = fields[VELOCITY]
-        temperature = None
-        if isinstance(transport, ArrheniusTransportConfig):
-            temperature = fields.get(field_name(transport.arrhenius.field))
-        return kinematic_viscosity(
-            transport,
-            velocity,
-            gradient=self.scheme.fvc.grad(velocity)
-            if transport.needs_rate
-            else None,
-            temperature=temperature,
+        return viscosity_from_fields(
+            self.config.simulator.flow_properties.transport,
+            fields,
+            gradient=self.scheme.fvc.grad,
             previous=previous,
         )
 
