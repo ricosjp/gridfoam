@@ -6,6 +6,8 @@ import argparse
 import hashlib
 import json
 import platform
+import resource
+import sys
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -322,6 +324,13 @@ def config_id(config: GridfoamConfig) -> str:
     """
     data = config_payload(config)
     data["simulator"]["control"].pop("output", None)
+    # The same checkout can live at different absolute paths.
+    mesh = data["fluxel"].get("mesh_path")
+    if mesh:
+        with Path(mesh).open("rb") as stream:
+            data["fluxel"]["mesh_path"] = hashlib.file_digest(
+                stream, "sha256"
+            ).hexdigest()
     encoded = json.dumps(data, sort_keys=True).encode()
     return hashlib.sha256(encoded).hexdigest()[:16]
 
@@ -382,6 +391,19 @@ class CaseResult:
             Dataclass fields and the total elapsed time.
         """
         return {**asdict(self), "elapsed_s": self.elapsed_s}
+
+
+def peak_memory(device: str) -> dict[str, int | None]:
+    """Return lifetime process RSS and CUDA allocator peaks in bytes."""
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return {
+        "process_peak_rss_bytes": peak
+        if sys.platform == "darwin"
+        else peak * 1024,
+        "cuda_peak_allocated_bytes": (
+            torch.cuda.max_memory_allocated() if device == "cuda" else None
+        ),
+    }
 
 
 def device_name(device: str) -> str:

@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import resource
 import statistics
-import sys
 from pathlib import Path
 
 import torch
@@ -16,6 +14,7 @@ from tests.profile.case import (
     config_id,
     configure_device,
     load_case,
+    peak_memory,
     positive_int,
     run_case,
 )
@@ -48,7 +47,6 @@ def measure(args: argparse.Namespace) -> dict[str, object]:
         torch.cuda.reset_peak_memory_stats()
     results = [run_case(config) for _ in range(args.rounds)]
     first = results[0]
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return {
         "status": "measured",
         "device": device,
@@ -63,12 +61,7 @@ def measure(args: argparse.Namespace) -> dict[str, object]:
         "setup_median_s": statistics.median(r.setup_s for r in results),
         "solve_median_s": statistics.median(r.solve_s for r in results),
         "linear_iterations": [r.linear_iterations for r in results],
-        "process_peak_rss_bytes": peak
-        if sys.platform == "darwin"
-        else peak * 1024,
-        "cuda_peak_allocated_bytes": (
-            torch.cuda.max_memory_allocated() if device == "cuda" else None
-        ),
+        **peak_memory(device),
     }
 
 

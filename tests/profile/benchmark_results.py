@@ -30,16 +30,29 @@ FIELDS = [
     "torch_version",
     "config_id",
     "timing_scope",
+    "solve_median_per_step_s",
+    "solve_stddev_s",
+    "process_peak_rss_bytes",
+    "cuda_peak_allocated_bytes",
 ]
 
 type Row = dict[str, object]
 
 
-def _solve_columns(solve_s: float | None, n_steps: int) -> Row:
-    """``solve_s`` and its per-step value, empty when unknown."""
-    if solve_s is None:
-        return {"solve_s": "", "solve_per_step_s": ""}
-    return {"solve_s": solve_s, "solve_per_step_s": solve_s / max(n_steps, 1)}
+def _solve_columns(
+    samples: Sequence[float], n_steps: int, mean: float | None = None
+) -> Row:
+    """Keep older mean-only results out of the median series."""
+    if samples:
+        mean = statistics.fmean(samples)
+    return {
+        "solve_s": mean if mean is not None else "",
+        "solve_per_step_s": mean / n_steps if mean is not None else "",
+        "solve_median_per_step_s": statistics.median(samples) / n_steps
+        if samples
+        else "",
+        "solve_stddev_s": statistics.pstdev(samples) if samples else "",
+    }
 
 
 def benchmark_row(path: Path) -> Row:
@@ -66,7 +79,6 @@ def benchmark_row(path: Path) -> Row:
     stats = benchmarks[0]["stats"]
     info = benchmarks[0]["extra_info"]
     n_steps = int(info["n_steps"])
-    solve_s = info.get("solve_s")
     return {
         "solver": info.get("backend", "gridfoam"),
         "device": info["device"],
@@ -80,7 +92,11 @@ def benchmark_row(path: Path) -> Row:
         "max_s": stats["max"],
         "rounds": stats["rounds"],
         "time_per_step_s": stats["mean"] / max(n_steps, 1),
-        **_solve_columns(None if solve_s is None else float(solve_s), n_steps),
+        **_solve_columns(
+            info.get("solve_times_s", []), n_steps, info.get("solve_s")
+        ),
+        "process_peak_rss_bytes": info.get("process_peak_rss_bytes"),
+        "cuda_peak_allocated_bytes": info.get("cuda_peak_allocated_bytes"),
         "cpu_threads": info.get("cpu_threads", ""),
         "device_name": info.get("device_name", ""),
         "torch_version": info.get("torch_version", ""),
@@ -144,7 +160,6 @@ def timing_row(
     if not times:
         raise ValueError("at least one round is required")
     mean = statistics.fmean(times)
-    solve_s = statistics.fmean(solve_times) if solve_times else None
     return {
         "solver": solver,
         "device": device,
@@ -158,12 +173,16 @@ def timing_row(
         "max_s": max(times),
         "rounds": len(times),
         "time_per_step_s": mean / max(n_steps, 1),
-        **_solve_columns(solve_s, n_steps),
+        **_solve_columns(solve_times, n_steps),
+        "process_peak_rss_bytes": None,
+        "cuda_peak_allocated_bytes": None,
         "cpu_threads": cpu_threads,
         "device_name": device_name,
         "torch_version": torch_version,
         "config_id": config_id,
-        "timing_scope": TIMING_SCOPE,
+        "timing_scope": "Allrun / rank-0 ExecutionTime"
+        if solver == "openfoam"
+        else TIMING_SCOPE,
     }
 
 

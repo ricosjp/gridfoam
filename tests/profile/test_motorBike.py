@@ -26,6 +26,7 @@ from tests.profile.case import (
     config_payload,
     configure_device,
     load_case,
+    peak_memory,
     run_case,
 )
 
@@ -92,6 +93,7 @@ def test_benchmark_motorbike(
             end_time=config.simulator.control.end_time,
             work_dir=tmp_path,
         )
+        case.run()
         result = benchmark.pedantic(
             _recording(case.run, solve_times),
             rounds=options.rounds,
@@ -108,17 +110,21 @@ def test_benchmark_motorbike(
         }
     else:
         configure_device(device, options.cpu_threads)
+        run_case(config)
+        if device == "cuda":
+            torch.cuda.reset_peak_memory_stats()
         result = benchmark.pedantic(
             _recording(lambda: run_case(config), solve_times),
             rounds=options.rounds,
             iterations=1,
             warmup_rounds=0,
         )
-        info = result.to_dict()
+        info = {**result.to_dict(), **peak_memory(device)}
     benchmark.extra_info.update(
         {
             **info,
             "solve_s": statistics.fmean(solve_times),
+            "solve_times_s": solve_times,
             "backend": options.backend,
             "resolution": list(resolution),
             "n_steps": n_steps,

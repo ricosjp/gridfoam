@@ -55,7 +55,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--cpu-threads", type=positive_int, default=1, help="torch threads"
     )
     group.addoption(
-        "--rounds", type=positive_int, default=1, help="benchmark rounds"
+        "--rounds", type=positive_int, default=5, help="benchmark rounds"
     )
     group.addoption(
         "--profile-mode",

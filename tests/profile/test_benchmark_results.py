@@ -24,7 +24,8 @@ HEADER = (
     "solver,device,resolution,n_cells,n_steps,mean_s,median_s,stddev_s,"
     "min_s,max_s,rounds,time_per_step_s,solve_s,solve_per_step_s,"
     "cpu_threads,device_name,"
-    "torch_version,config_id,timing_scope"
+    "torch_version,config_id,timing_scope,solve_median_per_step_s,"
+    "solve_stddev_s,process_peak_rss_bytes,cuda_peak_allocated_bytes"
 )
 
 

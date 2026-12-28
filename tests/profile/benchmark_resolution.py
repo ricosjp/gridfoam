@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -25,7 +26,6 @@ from tests.profile.benchmark_results import (
     write_rows,
 )
 from tests.profile.case import (
-    PROFILE_DIR,
     REPO_DIR,
     Resolution,
     add_case_arguments,
@@ -36,6 +36,7 @@ from tests.profile.case import (
     positive_int,
     resolution_label,
 )
+from tests.profile.history import RUNS, save_run, start_run
 from tests.profile.plot_cells_vs_time import plot_cells_vs_time
 
 DEFAULT_RESOLUTIONS: list[Resolution] = [
@@ -44,7 +45,6 @@ DEFAULT_RESOLUTIONS: list[Resolution] = [
     (20, 8, 8),
     (40, 16, 16),
 ]
-DEFAULT_OUTPUT = PROFILE_DIR / "outputs" / "benchmark"
 TARGET = "tests/profile/test_motorBike.py::test_benchmark_motorbike"
 MARKERS = {"cpu": "benchmark and not gpu", "cuda": "benchmark and gpu"}
 
@@ -129,7 +129,6 @@ def run_gridfoam(
     json_path = (
         output / f"gridfoam-{device}-{resolution_label(resolution)}.json"
     )
-    json_path.unlink(missing_ok=True)
     command = pytest_command(args, device, resolution, json_path)
     subprocess.run(command, cwd=REPO_DIR, check=True)
     return benchmark_row(json_path)
@@ -161,6 +160,7 @@ def run_openfoam(
     case = OpenFoamCase(
         resolution, end_time=control.end_time, serial=args.openfoam_serial
     )
+    case.run()
     results = [case.run() for _ in range(args.rounds)]
     n_procs = case.n_procs
     row = timing_row(
@@ -234,8 +234,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="run OpenFOAM in one process (Allrun -serial)",
     )
-    parser.add_argument("--rounds", type=positive_int, default=1)
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--rounds", type=positive_int, default=5)
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=RUNS,
+        help="parent directory for per-run results",
+    )
     add_case_arguments(parser, multiple_resolutions=True)
     args = parser.parse_args(argv)
     if args.openfoam_only:
@@ -260,26 +265,49 @@ def main(argv: list[str] | None = None) -> int:
     Returns
     -------
     int
-        Zero when every requested point succeeded.
+        Nonzero for a failed measurement or an empty sweep.
     """
     args = parse_args(argv)
-    output = Path(args.output).resolve()
-    output.mkdir(parents=True, exist_ok=True)
+    output, run = start_run(args.output.resolve())
+    print(f"Benchmark run: {output}", flush=True)
     openfoam_only = args.target == "openfoam"
-    devices = [] if openfoam_only else available_devices(args.devices)
-
-    run_of = not args.without_openfoam
+    requested = [] if openfoam_only else args.devices
+    run_of = not args.without_openfoam and OpenFoamCase.available()
     skipped: list[str] = []
-    if run_of and not OpenFoamCase.available():
-        if openfoam_only:
-            raise RuntimeError(
-                "OpenFOAM is unavailable: blockMesh is not on PATH or the "
-                "example case has no Allrun"
-            )
-        print("OpenFOAM is unavailable; continuing with gridfoam.", flush=True)
+    if not run_of and not args.without_openfoam:
+        print("OpenFOAM is unavailable.", flush=True)
         skipped.append("openfoam")
-        run_of = False
+    try:
+        devices = available_devices(requested)
+    except RuntimeError as exc:
+        print(exc, flush=True)
+        devices = []
+    skipped.extend(device for device in requested if device not in devices)
+    rows, failed = _measure(args, output, devices, run_of)
+    run.update(
+        requested_devices=requested,
+        completed_devices=sorted(
+            {str(r["device"]) for r in rows if r["solver"] == "gridfoam"}
+        ),
+        openfoam_version=os.getenv("WM_PROJECT_VERSION", "") if run_of else "",
+        resolutions=[resolution_label(r) for r in args.resolution],
+        skipped=skipped,
+        failed=failed,
+        results=rows,
+    )
+    save_run(output, run)
+    csv_path = output / "cells_vs_time.csv"
+    write_rows(csv_path, rows)
+    if rows:
+        plot_cells_vs_time(csv_path, output / "cells_vs_time.png")
+    print(f"Results: {csv_path}", flush=True)
+    return int(bool(failed) or not rows)
 
+
+def _measure(
+    args: argparse.Namespace, output: Path, devices: list[str], run_of: bool
+) -> tuple[list[Row], list[dict[str, str]]]:
+    """Record failed child processes and continue the sweep."""
     rows: list[Row] = []
     failed: list[dict[str, str]] = []
     for resolution in args.resolution:
@@ -305,24 +333,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 print(f"[gridfoam] {device} {label} failed: {exc}", flush=True)
 
-    csv_path = output / "cells_vs_time.csv"
-    write_rows(csv_path, rows)
-    plot_cells_vs_time(csv_path, output / "cells_vs_time.png")
-    (output / "summary.json").write_text(
-        json.dumps(
-            {
-                "requested_devices": args.devices,
-                "completed_devices": devices,
-                "resolutions": [resolution_label(r) for r in args.resolution],
-                "skipped": skipped,
-                "failed": failed,
-                "results": rows,
-            },
-            indent=2,
-        )
-    )
-    print(f"Results: {csv_path}", flush=True)
-    return 1 if failed else 0
+    return rows, failed
 
 
 if __name__ == "__main__":
