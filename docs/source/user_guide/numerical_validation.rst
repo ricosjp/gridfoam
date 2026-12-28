@@ -1,112 +1,91 @@
 .. _user-numerical-validation:
 
-Numerical validation
-====================
+Numerical accuracy and limitations
+==================================
 
-The verification scripts check specific properties on controlled problems
-where the exact answer is known. Matching one analytical profile on one
-mesh shows that a case is set up correctly; measuring how the error falls
-as the mesh or time step is refined shows that the discretization has the
-order it claims. Each script raises ``SystemExit`` when a threshold is
-missed. For the full list, see :doc:`../verifications/index`; comparisons
-with experiments and published benchmarks are in :doc:`../validations/index`.
+Start with the quantity you care about. Repeat the calculation on a finer
+grid or with a smaller time step and compare that quantity. A low solver
+residual alone cannot tell you how much the grid affects the result.
 
-Spatial order
--------------
+* **Verification** asks whether the code solves its equations correctly.
+  :doc:`../verifications/index` compares results with analytical solutions,
+  expected convergence rates, conservation properties and derivatives.
+* **Validation** asks how well a model and setup represent a physical flow.
+  :doc:`../validations/index` compares simulations with experiments,
+  correlations and published benchmarks.
 
-:doc:`../verifications/order/spatial_order` solves a manufactured 3-D
-Poisson problem on uniform meshes and on octrees with a refined box, and
-the 2-D version on a refined one-cell-thick mesh. Uniform meshes are
-second order. Where refinement levels meet, ``orthogonal`` and
-``uncorrected`` ``snGrad`` are first order and ``corrected`` with
-converged non-orthogonal correctors is second order, in 3-D and in 2-D.
+Choose a scheme
+---------------
 
-Temporal order
---------------
+.. list-table::
+   :header-rows: 1
+   :widths: 29 71
 
-:doc:`../verifications/order/temporal_order` integrates a diffusing
-sine and compares against the exact solution of the spatially discrete
-system, so only the time error remains. ``Euler`` is first order;
-``backward`` and ``CrankNicolson`` are second order.
+   * - What matters
+     - What the tests show
+   * - Spatial accuracy
+     - On the tested uniform grids the Laplacian is second order.
+       Near a 2:1 refinement interface, use ``corrected`` with converged
+       non-orthogonal corrections to recover second order. ``orthogonal``
+       and ``uncorrected`` give first order there. See
+       :doc:`../verifications/order/spatial_order` and
+       :doc:`../verifications/order/navier_stokes_refined`.
+   * - Time accuracy
+     - ``Euler`` gives first order. ``backward`` and ``CrankNicolson``
+       give second order in the :doc:`diffusion test
+       <../verifications/order/temporal_order>`. The
+       :doc:`vortex test <../verifications/order/taylor_green>` checks
+       ``Euler`` and ``backward`` with PISO and PIMPLE.
+   * - Smooth or sharp profiles
+     - ``linear`` and ``linearUpwind`` give second order on a smooth pulse.
+       For a sharp front, check for overshoot. ``upwind`` and
+       ``limitedLinear`` preserve bounds in the
+       :doc:`uniform <../verifications/schemes/advection>` and
+       :doc:`refined <../verifications/schemes/advection_refined>` tests.
+   * - Steady convergence
+     - In :doc:`../verifications/consistency/relaxation` the change from
+       varying momentum relaxation was 6–8% of the discretization error.
+       Pressure relaxation and SIMPLEC left the solution unchanged.
 
-Convection
-----------
+See :doc:`configuration/methods` to set schemes and
+:doc:`configuration/convergence` to set stopping criteria.
 
-:doc:`../verifications/schemes/advection` advects a smooth pulse and a
-square wave on a uniform mesh. ``linear`` and ``linearUpwind`` are second
-order on the smooth pulse; ``upwind`` and the TVD schemes stay within the
-initial bounds of the square wave, and every scheme conserves the
-transported amount.
-
-Transient solvers and refined meshes
+Check boundaries and changes of grid
 ------------------------------------
 
-:doc:`../verifications/order/taylor_green` runs decaying vortices on
-a periodic mesh: second order in space, and PISO and PIMPLE reach first
-order with ``Euler`` and second with ``backward``.
-:doc:`../verifications/order/navier_stokes_refined` solves Kovasznay
-flow with a refined box: next to 2:1 faces the velocity is first order
-with ``orthogonal`` and second with ``corrected``.
-:doc:`../verifications/schemes/advection_refined` carries profiles
-across 2:1 faces: conservative, as accurate as on a uniform mesh, and
-bounded for ``upwind`` and ``limitedLinear``.
-:doc:`../verifications/consistency/remesh_transfer` shows that remeshing
-keeps constants and bounds but changes totals at first order, without
-accumulating over repeated remeshes.
+**Wall quantities can converge more slowly than velocity.** In the
+:doc:`immersed wall test <../verifications/order/immersed_boundary>`,
+velocity near a plane wall is second order and shear stress on each side
+is first order. The two shear errors largely cancel in the total. For the
+tested curved wall, the field converges at about order 1.6 and the
+integrated heat rate at order 2.
 
-Immersed boundary
------------------
+**Monitor totals across a remesh.** The
+:doc:`transfer test <../verifications/consistency/remesh_transfer>`
+preserves constants and bounds. The total changes by an amount first
+order in cell size. Repeating the same round trip produced no additional
+drift in that test. A moving grid also restarts time histories.
 
-:doc:`../verifications/order/immersed_boundary` solves problems with
-exact solutions in every region an immersed surface cuts off. Velocity
-next to a plane wall is second order wherever the wall sits; the wall
-shear stress on each side is first order, and the two sides' errors
-largely cancel in the patch total. Curved walls give an order of about
-1.6 for the field and 2 for the integrated heat rate.
+Check gradients
+---------------
 
-Relaxation
-----------
+Compare a scalar objective with a finite difference on a small case.
+The :doc:`unrolled tests <../verifications/gradients/gradients>` check
+SIMPLE with heat and a transient PISO case. The
+:doc:`steady adjoint test <../verifications/gradients/adjoint_gradient>`
+checks laminar SIMPLE. Its relative mismatch falls below
+:math:`10^{-8}`. These tests do not establish gradients for turbulence
+models.
 
-:doc:`../verifications/consistency/relaxation` converges Kovasznay flow
-with different relaxation factors. The pressure factor and SIMPLEC do not
-move the solution; the momentum factor moves it by 6–8 % of the
-discretization error, a share that falls with the mesh.
+Choose a benchmark
+------------------
 
-Gradients
----------
+Match the quantity, geometry and flow regime to your case. For example,
+the :doc:`shedding cylinder <../validations/flow/cylinder_shedding>` at
+Reynolds number 100 predicts a Strouhal number of 0.165 against 0.164,
+while mean drag and lift amplitude are about 9% low. Agreement in
+frequency alone would miss the force error.
 
-:doc:`../verifications/gradients/gradients` checks autograd through
-SIMPLE with heat transfer and buoyancy, and through PISO, against finite
-differences; linear solves must be converged tightly for the gradients to
-be exact. Turbulence models have no differentiable path.
-
-Adjoint gradient
-----------------
-
-:doc:`../verifications/gradients/adjoint_gradient` compares the
-fixed-point SIMPLE adjoint with central finite differences on a laminar
-cavity. The mismatch falls as :math:`h^2` to below :math:`10^{-8}`.
-
-Run the checks
---------------
-
-.. code-block:: console
-
-   $ uv run python -m verifications.order.spatial_order.run
-   $ uv run python -m verifications.order.temporal_order.run
-   $ uv run python -m verifications.schemes.advection.run
-   $ uv run python -m verifications.order.immersed_boundary.run
-   $ uv run python -m verifications.consistency.relaxation.run
-   $ uv run python -m verifications.order.navier_stokes_refined.run
-   $ uv run python -m verifications.schemes.advection_refined.run
-   $ uv run python -m verifications.order.taylor_green.run
-   $ uv run python -m verifications.consistency.remesh_transfer.run
-   $ uv run python -m verifications.gradients.gradients.run
-   $ uv run python -m verifications.gradients.adjoint_gradient.run
-
-Not covered
------------
-
-Turbulence models are not differentiable, and transient force histories
-are checked only for the shedding cylinder
-(:doc:`../validations/flow/cylinder_shedding`).
+Each case page gives the setup, plots, acceptance criteria and command
+to reproduce the result. Start with one comparison before running the
+full suite.

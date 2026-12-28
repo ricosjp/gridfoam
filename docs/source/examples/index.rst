@@ -108,6 +108,8 @@ The script writes ``solution.png`` and a VTK collection under ``outputs/``.
 
    $ uv run python -m examples.extending.custom_equation.run
 
+.. _moving-boundaries:
+
 Moving boundaries
 -----------------
 

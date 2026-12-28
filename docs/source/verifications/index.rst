@@ -1,44 +1,24 @@
-Verifications
-=============
+Verification
+============
 
-Verification asks whether gridfoam solves its equations correctly. Every
-case under ``verifications/`` has an exact answer: an analytical or
-manufactured solution, a formal order of accuracy, a conserved total, a
-result that must not depend on a numerical parameter, or a gradient that
-finite differences reproduce. A mismatch therefore points to the code or
-the discretization, not to a physical model. Whether those equations
-describe real flows is the separate question of :doc:`../validations/index`.
+Verification asks whether gridfoam solves its equations correctly.
+Choose the property to test from the tables below. Each case gives the
+setup, a plot with reading guidance and the thresholds checked by its
+script. For comparisons with experiments, see :doc:`../validations/index`.
 
-How the pages are organized
----------------------------
+Run a check
+-----------
 
-Every page has the same parts:
+Run a single module from the repository root or use the Make target
+to run every verification.
 
-Purpose
-  The property being checked, in one or two sentences.
-Method
-  A diagram of the setup, then the equations, meshes and settings.
-Results
-  The plots and tables produced by the script, then **How to read the
-  figure** (what the axes and lines mean) and **What good looks like**
-  (the pass criterion the script enforces).
-Notes
-  Optional: limits of the check, consequences for case setup, and bugs
-  this case found.
-References
-  The sources of exact solutions and reference data, with DOIs.
+.. code-block:: console
 
-Each case is a ``run.py`` that writes the plots under ``plots/`` and
-raises ``SystemExit`` when a check fails. Run one case from the
-repository root, or every case::
+   $ uv run python -m verifications.order.spatial_order.run
+   $ make verification
 
-    uv run python -m verifications.<category>.<name>.run
-    make verification
-
-Building the documentation re-runs any script whose sources are newer
-than its plots. Set ``GRIDFOAM_SKIP_VALIDATION_PLOTS=1`` to use the
-existing plots, or ``GRIDFOAM_FORCE_VALIDATION_PLOTS=1`` to re-run every
-script.
+A failing check raises ``SystemExit``. See :doc:`../contributor_guide/documentation`
+for how Sphinx refreshes the plots.
 
 Reduced versions of the spatial and temporal orders, Kovasznay flow and
 the autograd checks also run with pytest, in the test files of the

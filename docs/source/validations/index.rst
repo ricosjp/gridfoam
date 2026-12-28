@@ -1,34 +1,27 @@
-Validations
-===========
+Validation
+==========
 
-Validation asks whether gridfoam's equations and models describe real
-flows. The cases under ``validations/`` compare laminar, turbulent and
-buoyant flows with experiments, empirical correlations and published
-benchmark solutions. Unlike :doc:`../verifications/index`, a difference
-here can come from a model, such as a turbulence closure, or from a setup
-that differs from the reference, as well as from the numerics; the
-verifications are meant to rule out the numerics first.
+Choose a benchmark that matches the flow regime and quantity of interest.
+Each case identifies its reference data and compares the prediction with
+an experiment, correlation or published solution. Differences can reflect
+the physical model, setup or numerical error. Use
+:doc:`../verifications/index` to investigate numerical accuracy.
 
-How the pages are organized
----------------------------
+Run a comparison
+----------------
 
-Every page has the same parts as a verification page (see
-:doc:`../verifications/index`), with one more:
+Run one case from the repository root or use the Make target to run all
+validations. Some are expensive. The shedding cylinder alone takes about
+80 minutes on the reference CPU.
 
-Benchmark origin
-  Where the reference data come from and which quantity is compared.
+.. code-block:: console
 
-Each page cites its sources with a DOI or URL. Each case is a ``run.py``
-that writes the plots under ``plots/`` and raises ``SystemExit`` when the
-comparison fails. Run one case from the repository root, or every case::
+   $ uv run python -m validations.flow.ghia_cavity.run
+   $ make validation
 
-    uv run python -m validations.<category>.<name>.run
-    make validation
-
-Build the HTML documentation, refreshing stale plots, with
-``make document``. Set ``GRIDFOAM_SKIP_VALIDATION_PLOTS=1`` to use the
-existing plots, or ``GRIDFOAM_FORCE_VALIDATION_PLOTS=1`` to re-run every
-script.
+Each case writes figures under its ``plots/`` directory and raises
+``SystemExit`` if a comparison fails. See :doc:`../contributor_guide/documentation`
+for how Sphinx refreshes the plots.
 
 Laminar flow
 ------------
