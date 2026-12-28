@@ -167,6 +167,10 @@ addopts = [
     "not benchmark and not profile and not slow and not gpu",
 ]
 
+[tool.coverage.run]
+# CPU and GPU runners can check out the same commit under different paths.
+relative_files = true
+
 [tool.coverage.report]
 ignore_errors = false
 show_missing = true

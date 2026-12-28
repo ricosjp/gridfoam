@@ -28,10 +28,24 @@ and runs ``make test-cpu``. This command checks types at runtime, reports
 uncovered lines and fails below 90 percent coverage. The default suite
 excludes ``slow``, ``profile``, ``benchmark`` and ``gpu`` tests.
 
-* ``make test-gpu`` compares CUDA and CPU results.
+* ``make test-gpu`` compares CUDA and CPU results. It skips these tests
+  locally when CUDA is unavailable. Benchmarks and profiles run separately.
 * ``make test-slow`` runs the tests marked ``slow``.
 * ``make test-coverage`` measures branch coverage for the default suite and
   writes HTML and JSON reports to ``htmlcov/``.
+
+Coverage in GitLab CI
+---------------------
+
+The ``gpu-test`` job runs ``make test-gpu`` on a runner tagged ``gpu``
+with the ``cu124`` extra. The job checks that PyTorch can access a CUDA
+device before starting pytest. A missing device fails the job.
+
+The ``coverage`` job waits for both ``cpu-test`` and ``gpu-test``. It merges
+``.coverage.cpu`` and ``.coverage.gpu`` so each executed line counts once.
+GitLab shows the combined line coverage. Open ``coverage/index.html`` in
+the job artifacts for the full report. The same data supplies the Cobertura
+report for merge request diffs.
 
 Choose where the test belongs
 -----------------------------

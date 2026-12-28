@@ -52,7 +52,8 @@ test-cpu: ## Run the default CPU suite with type checks and coverage
 
 test-gpu: ## Compare CUDA and CPU results with runtime type checks
 	GRIDFOAM_RUNTIME_TYPE_CHECKS=1 uv run pytest tests \
-		-o addopts= --import-mode=importlib -m gpu --no-cov --durations 5
+		-o addopts= --import-mode=importlib \
+		-m "gpu and not benchmark and not profile" --durations 5
 
 test-slow: ## Run tests marked slow
 	MPLBACKEND=Agg uv run pytest tests \

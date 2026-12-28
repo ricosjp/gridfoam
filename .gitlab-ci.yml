@@ -125,12 +125,12 @@ lint:
 cpu-test:
   variables:
     COVERAGE_CORE: sysmon
+    COVERAGE_FILE: .coverage.cpu
   extends: .cpu-job
   stage: test
   script:
     - uv sync --group test --extra cpu
     - make test-cpu
-    - mv .coverage .coverage.cpu
   artifacts:
     paths:
       - .coverage.cpu
@@ -138,18 +138,23 @@ cpu-test:
     - no-gpu
     - GenuineIntel
 
-# gpu-test:
-#   extends: .gpu-job
-#   stage: test
-#   script:
-#     - uv sync --group test --extra cu124
-#     - make test-gpu
-#     - mv .coverage coverage-gpu/
-#   artifacts:
-#     paths:
-#       - .coverage.gpu
-#   tags:
-#     - gpu
+gpu-test:
+  extends: .gpu-job
+  stage: test
+  variables:
+    COVERAGE_CORE: sysmon
+    COVERAGE_FILE: .coverage.gpu
+    PYTEST_ADDOPTS: "--cov=src --cov-report="
+  script:
+    - uv sync --group test --extra cu124
+    # The local pytest fixture skips CUDA tests on machines without a GPU.
+    - uv run --no-sync python -c 'import torch; print(torch.cuda.get_device_name(0))'
+    - make test-gpu
+  artifacts:
+    paths:
+      - .coverage.gpu
+  tags:
+    - gpu
 
 document-test:
   extends: .cpu-job
@@ -177,13 +182,14 @@ coverage:
   needs:
     - job: cpu-test
       artifacts: true
-    # - job: gpu_test
-    #   artifacts: true
+    - job: gpu-test
+      artifacts: true
   script:
-    # - uv run coverage combine .coverage.cpu .coverage.gpu
-    - uv run coverage combine .coverage.cpu
-    - uv run coverage html -d coverage
-    - uv run coverage xml
+    - uv sync --locked --only-group test
+    - uv run --no-sync coverage combine .coverage.cpu .coverage.gpu
+    - uv run --no-sync coverage report --precision=2
+    - uv run --no-sync coverage html --precision=2 -d coverage
+    - uv run --no-sync coverage xml
   coverage: '/TOTAL.*? (100(?:\.0+)?\%|[1-9]?\d(?:\.\d+)?\%)$/'
   artifacts:
     expose_as: coverage
