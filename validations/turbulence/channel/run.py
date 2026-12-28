@@ -360,6 +360,17 @@ def _kappa_slope(exponential: Tensor, ku: Tensor) -> Tensor:
     )
 
 
+def wall_profile(
+    y: Tensor, u: Tensor, *, nu: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Average opposite sides of a uniform channel in wall units."""
+    # Each wall distance occurs twice. Average the two sides of the channel.
+    order = y.argsort()
+    position = (y[order].reshape(-1, 2).mean(1) * _UTAU / nu).numpy()
+    speed = (u[order].reshape(-1, 2).mean(1) / _UTAU).numpy()
+    return position, speed
+
+
 def _compare_dns() -> None:
     """Compare a separate, Reynolds-matched run with Lee & Moser (2015)."""
     # LM_Channel_0180_mean_prof.dat, columns y+ and U+, every fifth
@@ -369,10 +380,7 @@ def _compare_dns() -> None:
     )
     nu = _UTAU * _HALF / 182.088
     y, u, steps = _run(SpalartAllmarasTurbulence(), 192, 5e-5, nu=nu)
-    # Each wall distance occurs twice. Average the two sides of the channel.
-    order = y.argsort()
-    position = (y[order].reshape(-1, 2).mean(1) * _UTAU / nu).numpy()
-    speed = (u[order].reshape(-1, 2).mean(1) / _UTAU).numpy()
+    position, speed = wall_profile(y, u, nu=nu)
     predicted = np.interp(stations, position, speed, left=np.nan, right=np.nan)
     gap = np.abs(predicted - reference)
     print("DNS", steps, gap.mean(), gap.max())
