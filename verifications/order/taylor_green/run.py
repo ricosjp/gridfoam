@@ -4,7 +4,7 @@ On the periodic square ``[0, 2 pi]^2`` (one cell thick, ``empty`` front
 and back) the Navier-Stokes equations have the exact solution
 
     u =  sin x cos y F(t),   v = -cos x sin y F(t),
-    p = -(cos 2x + cos 2y) F(t)^2 / 4,         F(t) = exp(-2 nu t),
+    p = (cos 2x + cos 2y) F(t)^2 / 4,         F(t) = exp(-2 nu t),
 
 for a viscosity ``nu``.  The convective and pressure terms balance exactly,
 so the velocity decays only through viscosity, and every face of the
@@ -73,21 +73,24 @@ def main() -> None:
             cells, "PISO", "backward", _SPACE_COURANT_DT * spacing, _SPACE_NU
         )
         error = _error(state, _SPACE_NU)
-        space.append((spacing, error))
+        pressure = _pressure_error(state, _SPACE_NU)
+        space.append((spacing, error, pressure))
         print(
-            f"space: {cells} cells  L2 {error:.3e}  energy ratio {energy:.6f}"
+            f"space: {cells} cells  L2 {error:.3e}  "
+            f"p {pressure:.3e}  energy ratio {energy:.6f}"
         )
-        if abs(energy - 1.0) > 0.05:
+        if not abs(energy - 1.0) <= 0.05:
             failed.append(
                 f"kinetic energy off by {energy - 1.0:+.3f} on {cells}"
             )
     space_order = math.log2(space[-2][1] / space[-1][1])
     print(f"space order {space_order:.2f}")
-    if space_order < 1.8:
+    if not space[-1][2] <= 0.002:
+        failed.append(f"pressure RMS error {space[-1][2]:.3e}")
+    if not space_order >= 1.8:
         failed.append(f"space order {space_order:.2f}")
 
     time: dict[tuple[str, str], list[Tensor]] = {}
-    orders: dict[tuple[str, str], float] = {}
     for algorithm, scheme, formal in _TIME_SERIES:
         fields = [
             _run(_TIME_CELLS, algorithm, scheme, dt, _TIME_NU)[
@@ -98,13 +101,12 @@ def main() -> None:
         time[algorithm, scheme] = fields
         jumps = [_rms(a - b) for a, b in zip(fields, fields[1:], strict=False)]
         order = math.log2(jumps[-2] / jumps[-1])
-        orders[algorithm, scheme] = order
         print(
             f"time: {algorithm} {scheme}: successive differences "
             + " ".join(f"{jump:.2e}" for jump in jumps)
             + f"  order {order:.2f} (formal {formal})"
         )
-        if order < formal - 0.2:
+        if not order >= formal - 0.2:
             failed.append(f"{algorithm} {scheme} temporal order {order:.2f}")
     _plot(space, time)
     print(_PLOT)
@@ -272,7 +274,7 @@ def _velocity(points: Tensor, time: float, nu: float) -> Tensor:
 def _pressure(points: Tensor, time: float, nu: float) -> Tensor:
     decay = math.exp(-4.0 * nu * time)
     x_coord, y_coord = points[:, 0], points[:, 1]
-    return -0.25 * (torch.cos(2.0 * x_coord) + torch.cos(2.0 * y_coord)) * decay
+    return 0.25 * (torch.cos(2.0 * x_coord) + torch.cos(2.0 * y_coord)) * decay
 
 
 def _rms(difference: Tensor) -> float:
@@ -284,14 +286,27 @@ def _error(state: StepResult, nu: float) -> float:
     return _rms(state.velocity.data - _velocity(grid.cell_centers, _END, nu))
 
 
+def _pressure_error(state: StepResult, nu: float) -> float:
+    """Remove the arbitrary pressure constant before comparing fields."""
+    field = state.pressure
+    delta = field.data.reshape(-1) - _pressure(
+        field.grid.cell_centers, state.time, nu
+    )
+    return float((delta - delta.mean()).square().mean().sqrt())
+
+
 def _plot(
-    space: list[tuple[float, float]], time: dict[tuple[str, str], list[Tensor]]
+    space: list[tuple[float, float, float]],
+    time: dict[tuple[str, str], list[Tensor]],
 ) -> None:
     """Spatial error against h, and successive temporal differences."""
-    figure, (left, right) = plt.subplots(1, 2, figsize=(11.0, 4.3))
+    figure, (left, right) = plt.subplots(1, 2, figsize=(10.0, 4.5))
     sizes = np.array([row[0] for row in space])
     left.loglog(
         sizes, [row[1] for row in space], marker="o", label="velocity RMS error"
+    )
+    left.loglog(
+        sizes, [row[2] for row in space], marker="s", label="pressure RMS error"
     )
     left.loglog(
         sizes,
@@ -319,7 +334,7 @@ def _plot(
     right.set_xlabel("time step dt")
     right.set_ylabel("|U(dt) - U(2 dt)|")
     right.set_title(f"Time, {_TIME_CELLS} cells")
-    right.legend(fontsize="x-small")
+    right.legend(fontsize="small")
     right.grid(True, which="both", alpha=0.3)
     figure.tight_layout()
     save_figure(figure, _PLOT)

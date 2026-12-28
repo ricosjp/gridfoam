@@ -60,12 +60,12 @@ def main() -> None:
     _HISTORY.parent.mkdir(parents=True, exist_ok=True)
     np.savez(_HISTORY, time=times, drag=drag, lift=lift)
     window = times >= times[-1] - _WINDOW
-    period, crossings = _period(times[window], lift[window])
+    period, periods = _period(times[window], lift[window])
     strouhal = 1.0 / period
     mean_drag = float(drag[window].mean())
     amplitude = 0.5 * float(lift[window].max() - lift[window].min())
     print(
-        f"St {strouhal:.4f} ({crossings} upward crossings), mean Cd "
+        f"St {strouhal:.4f} ({periods} full periods), mean Cd "
         f"{mean_drag:.4f}, lift amplitude {amplitude:.4f}"
     )
     _plot(times, drag, lift, strouhal)
@@ -78,7 +78,7 @@ def main() -> None:
     ):
         if not band[0] <= value <= band[1]:
             failed.append(f"{name} {value:.3f} outside {band}")
-    if crossings < 5:
+    if periods < 5:
         failed.append("fewer than five periods in the window")
     if failed:
         raise SystemExit("shedding check failed: " + "; ".join(failed))
@@ -150,8 +150,8 @@ def _period(times: np.ndarray, lift: np.ndarray) -> tuple[float, int]:
         centered[up + 1] - centered[up]
     )
     if crossings.size < 2:
-        return math.inf, int(crossings.size)
-    return float(np.diff(crossings).mean()), int(crossings.size)
+        return math.inf, 0
+    return float(np.diff(crossings).mean()), int(crossings.size - 1)
 
 
 def _plot(

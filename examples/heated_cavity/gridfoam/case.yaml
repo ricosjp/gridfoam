@@ -20,7 +20,7 @@ simulator:
   # system/controlDict
   control:
     deltaT: 1.0
-    endTime: 400
+    endTime: 1000
     writeControl: timeStep
     writeInterval: 100
     precision: float64

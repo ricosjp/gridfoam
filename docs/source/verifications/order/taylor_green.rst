@@ -27,7 +27,7 @@ On the periodic square :math:`[0, 2\pi]^2`, one cell thick,
 .. math::
 
    u = \sin x\cos y\,F,\quad v = -\cos x\sin y\,F,\quad
-   p = -\tfrac14(\cos 2x + \cos 2y)\,F^2,\qquad F = e^{-2\nu t}.
+   p = \tfrac14(\cos 2x + \cos 2y)\,F^2,\qquad F = e^{-2\nu t}.
 
 This is the exact Navier–Stokes solution of Taylor & Green (1937).
 Convection and pressure balance exactly, so the vortices decay through
@@ -53,26 +53,27 @@ Results
    :align: center
    :width: 100%
 
-   Left: spatial error. Right: differences between successive time steps.
+   Left: velocity and pressure RMS errors. The mean pressure is removed from each field. Right: differences between successive time steps.
 
 .. list-table:: Spatial study
    :header-rows: 1
 
-   * - Cells
+   * - Cells per axis
      - Velocity RMS error
+     - Pressure RMS error
      - Kinetic energy / exact
    * - 16
-     - :math:`1.49\times10^{-2}`
-     - 0.9825
+     - 0.01488
+     - 0.01208
+     - 0.98253
    * - 32
-     - :math:`1.34\times10^{-3}`
-     - 0.9986
+     - 0.001334
+     - 0.001940
+     - 0.99861
    * - 64
-     - :math:`8.66\times10^{-5}`
-     - 1.0001
-   * - 128 (one-off run)
-     - :math:`1.69\times10^{-5}`
-     - 1.0001
+     - 0.00008933
+     - 0.0007059
+     - 1.00014
 
 .. list-table:: Temporal order on the finest pair
    :header-rows: 1
@@ -82,27 +83,25 @@ Results
      - Observed
    * - PISO, Euler
      - 1
-     - 0.92
+     - 1.02
    * - PISO, backward
      - 2
-     - 2.17
+     - 2.13
    * - PIMPLE, Euler
      - 1
-     - 0.97
+     - 0.98
    * - PIMPLE, backward
      - 2
-     - 1.99
+     - 2.02
 
 How to read the figure
-  The spatial error from 64 to 128 cells falls with order 2.35,
-  approaching second order; from 32 to 64 it falls faster (order 3.95)
-  because the coarse mesh is not yet asymptotic. On 64 cells the error
-  matches the decay-rate error of the discrete Laplacian,
-  :math:`\nu h^2/6` per unit time, and the kinetic energy follows
-  :math:`e^{-4\nu t}` to :math:`10^{-4}`. All four transient settings
-  reach their formal temporal order.
+  The velocity error falls at order 3.90 on the finest pair. The three
+  grids show rapid convergence but do not establish the asymptotic rate.
+  The pressure check detects a sign error that velocity alone can miss.
+  All four transient settings reach their expected temporal orders.
 
 What good looks like
+  The pressure RMS error must stay at or below 0.002 on the 64 × 64 mesh.
   The script fails if the spatial order on the finest pair drops below
   1.8, the kinetic energy is off by more than 5 %, or a temporal order
   falls more than 0.2 below its formal value.
@@ -135,6 +134,9 @@ References
   *Mechanism of the production of small eddies from large ones*,
   Proceedings of the Royal Society of London A **158**, 499–521 (1937).
   https://doi.org/10.1098/rspa.1937.0010
+
+* For the pressure sign with this velocity convention, see
+  `the two-dimensional solution in section 3.4.2 <https://arxiv.org/pdf/1602.05806#page=22>`_.
 
 Run::
 

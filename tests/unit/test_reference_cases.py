@@ -1,0 +1,32 @@
+"""Check reference quantities independently of expensive CFD runs."""
+
+import math
+
+import numpy as np
+import pytest
+import torch
+from validations.flow.cylinder_shedding.run import _period
+from verifications.order.taylor_green.run import _pressure, _velocity
+
+
+def test_taylor_green_convection_balances_pressure() -> None:
+    """Use a non-symmetric point so neither gradient vanishes."""
+    x = torch.tensor([[0.3, 0.7, 0.1]], dtype=torch.float64, requires_grad=True)
+    velocity = _velocity(x, 0.4, 0.1)
+    pressure = _pressure(x, 0.4, 0.1)
+    gradient = torch.autograd.grad(pressure.sum(), x)[0]
+    for i in range(2):
+        derivative = torch.autograd.grad(velocity[0, i], x, retain_graph=True)[
+            0
+        ]
+        residual = (derivative * velocity).sum() + gradient[0, i]
+        assert abs(float(residual.detach())) < 1e-12
+
+
+@pytest.mark.parametrize("cycles", [1, 5, 6])
+def test_only_complete_lift_periods_count(cycles: int) -> None:
+    """A crossing at either end is needed to measure each period."""
+    time = np.arange(20 * cycles)
+    period, intervals = _period(time, np.sin(2 * math.pi * (time / 20 - 0.09)))
+    assert intervals == cycles - 1
+    assert period == pytest.approx(20.0) if intervals else math.isinf(period)

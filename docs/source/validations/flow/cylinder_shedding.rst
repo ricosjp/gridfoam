@@ -33,9 +33,9 @@ of :doc:`cylinder`, with :math:`\nu = 0.01` and a wall spacing of
   so the shedding starts early instead of waiting for round-off.
 * Measurement: the last 40 time units, about seven periods (shaded in
   the figure below). The period :math:`T` is the mean spacing of the
-  upward zero crossings of the lift coefficient, and
+  upward crossings of the mean lift coefficient, and
   :math:`\mathrm{St} = D/(UT)`. The mean drag and the lift amplitude
-  come from the same window.
+  come from the same window. Seven upward crossings delimit six complete periods.
 
 The references are for an unconfined cylinder: :math:`\mathrm{St} =
 0.164` from experiments (Williamson 1996), and from computations a mean

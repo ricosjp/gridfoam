@@ -44,7 +44,7 @@ Laminar flow
      - Blasius similarity profile (Howarth's table)
      - Follows the profile; upwind thickens the layer slightly
    * - :doc:`flow/backward_step`
-     - Armaly et al. (1983), laminar reattachment
+     - Katsoudas et al. (2025), Table 1, numerical reattachment
      - Reattachment within 1 %
    * - :doc:`flow/cylinder`
      - Dennis & Chang (1970) and others, :math:`\mathrm{Re} = 20, 40`

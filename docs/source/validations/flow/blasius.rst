@@ -62,7 +62,10 @@ How to read the figure
   Howarth's tabulated :math:`f'`.
 
 What good looks like
-  The numerical profile should follow Howarth's shape.  Upwind
+  At :math:`0 < \eta \leq 5` the mean absolute gap at the tabulated
+  points is 0.0150 (limit 0.03). In :math:`6 \leq \eta \leq 8` the
+  maximum deviation from free-stream speed is 0.0101 (limit 0.025).
+  The solver must also reach residual control. Upwind
   convection thickens the layer relative to the table; a moderate
   offset is therefore expected on this mesh.  A much thicker layer or a
   wrong wall slope points to viscosity, wall BC, or station extraction
