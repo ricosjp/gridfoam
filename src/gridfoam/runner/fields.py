@@ -32,16 +32,10 @@ def create_fields(
     *,
     dirichlet: Mapping[FieldName, Mapping[PatchName, Tensor]] | None = None,
 ) -> dict[FieldName, CellField]:
-    """Expand patch selectors and build uniform fields without evaluating BCs.
+    """Create uniform fields and attach their patch conditions.
 
-    Every mesh patch must have exactly one condition. Coupled conditions are
-    evaluated later, once their velocity, flux or thermal inputs exist.
-
-    ``dirichlet`` replaces values on configured ``fixedValue`` patches,
-    using exact patch names. Values have the field's component shape or
-    ``(patch_faces, *component_shape)`` and retain their autograd history.
-    The field's physical dimension also applies to its boundary values.
-    Unknown fields/patches and changes to boundary types are rejected.
+    Each patch with faces needs exactly one condition. Coupled conditions
+    are evaluated later, once velocity, flux or thermal inputs exist.
 
     Parameters
     ----------
@@ -50,7 +44,9 @@ def create_fields(
     conditions : dict of str to ConditionConfig
         Uniform internal values and patch conditions for each field.
     dirichlet : mapping of FieldName to mapping of PatchName to Tensor, optional
-        Replacement values for configured ``fixedValue`` patches.
+        Override ``fixedValue`` patches by exact name. Supply one value
+        of shape ``[*s]`` or per-face values ``[Fp, *s]`` in the field's
+        units. The tensors retain their autograd history.
 
     Returns
     -------
@@ -60,8 +56,9 @@ def create_fields(
     Raises
     ------
     ValueError
-        A patch condition is missing or repeated, or a Dirichlet
-        override is unknown, not fixedValue, or nonfinite.
+        A patch condition is missing or repeated. An override names
+        an unknown field or ineligible patch, has an incompatible
+        shape or contains invalid values.
     """
     overrides = {} if dirichlet is None else dirichlet
     configured = {

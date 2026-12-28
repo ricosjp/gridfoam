@@ -27,16 +27,16 @@ class RemeshRequest:
     Attributes
     ----------
     target_level : int or None
-        Target refinement level for the new grid.
+        Surface refinement level before uniform subdivision.
     refinement_regions : tuple or None
         Replacement boxes as ``(lower, upper, level)`` triples. An empty
         tuple clears all boxes.
     translation : tuple of float or None
         Displacement of the immersed surface from its original position.
     rotation_quaternion : tuple of float or None
-        Absolute orientation of the immersed surface.
+        Absolute rotation as a unit quaternion ``[w, x, y, z]``.
     warn_outside_refinement : bool
-        Warn if the surface extends beyond the refinement regions.
+        Warn if the surface intersects cells below ``target_level``.
     """
 
     target_level: int | None = None

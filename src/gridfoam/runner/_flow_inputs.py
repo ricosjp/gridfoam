@@ -40,7 +40,7 @@ class FlowParameters:
     dirichlet : mapping
         Existing ``fixedValue`` patches keyed by field and mesh patch name.
         Supply one value with the field's component shape or a tensor of
-        shape ``[F_patch, *s]`` for individual faces. Find valid names with
+        shape ``[Fp, *s]`` for individual faces. Find valid names with
         :meth:`FlowProblem.fixed_value_patches`.
 
     Examples
@@ -93,7 +93,11 @@ class FlowParameters:
 
 @dataclass(frozen=True)
 class FlowParameterLayout:
-    """Order of :class:`FlowParameters` entries in a ``TensorState``.
+    """Map named flow parameters to the tensor tuple used by an adjoint.
+
+    Pass the result of :meth:`FlowParameters.layout` to
+    :meth:`FlowProblem.as_fixed_point` for a custom adjoint method.
+    :meth:`FlowProblem.solve` handles the mapping automatically.
 
     Attributes
     ----------

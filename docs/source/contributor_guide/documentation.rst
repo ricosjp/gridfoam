@@ -58,13 +58,6 @@ Writing conventions
 * Start with what the reader can do, then explain the steps and their result.
 * Introduce a term before using its abbreviation, and keep implementation
   details close to the task that needs them.
-* Use NumPy-style Python docstrings.
-* Describe stored fields in the class's ``Attributes`` section and give
-  each property a docstring. The class template combines those descriptions
-  with the attribute types. Link to a field with a role such as
-  ``:attr:`~gridfoam.runner.StepResult.index```. Methods have separate pages.
-* State tensor shapes using the names used by the implementation, such as
-  ``[C, *component_shape]`` and ``[F_patch, *component_shape]``.
 * Distinguish current behavior from planned behavior explicitly.
 * Link to a design concept instead of copying it into several task pages.
 * Keep diagram text to axes, symbols, legends, and short labels. Put
@@ -73,6 +66,28 @@ Writing conventions
   qualitative sketches in the caption.
 * Prefer references to stable classes or modules over exhaustive file trees,
   which become stale quickly.
+
+Python docstrings
+-----------------
+
+Use NumPy style. Start with the operation or decision the caller needs to
+make. For example, the summary of ``CellField.with_data`` says which values
+change and which boundary conditions the returned field keeps.
+
+* Explain defaults, units, tensor shapes and any changes to the inputs.
+  Use the symbols from the signature, such as ``[C, *s]`` for cell data
+  and ``[Fp, *s]`` for values on one patch side. State what ``None`` means.
+* Describe stored fields under ``Attributes`` and properties in their own
+  docstrings. Link to a field with ``:attr:`~gridfoam.runner.StepResult.index```.
+  Document shared behavior on the interface. Add an override docstring
+  when a concrete class needs to explain a difference. Check both pages
+  after building.
+* Use ``Raises`` for errors callers can act on. Put derivations and
+  OpenFOAM implementation details in ``Notes``.
+* Show a short, self-contained ``Examples`` session when a choice is easier
+  to see in code. Include imports and a result the reader can check.
+  Run the example from the repository root. Keep full case walkthroughs
+  in the user guide or examples section.
 
 Adding a page
 -------------

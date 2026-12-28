@@ -122,8 +122,8 @@ class Runner:
     ) -> Simulation:
         """Build the mesh, fields and models of a runnable case.
 
-        The keyword arguments plug user code in before the models are
-        assembled; see :meth:`Simulation.create`.
+        Supply custom components before the models are assembled.
+        See :meth:`Simulation.create` for how they are connected.
 
         Parameters
         ----------
@@ -195,7 +195,7 @@ class Runner:
         Examples
         --------
         Collect step numbers without retaining the field tensors. The
-        default writer saves the case output as the loop runs.
+        default writer can overwrite earlier output for this example.
 
         >>> from gridfoam.runner import Runner
         >>> path = "examples/optimize/lid_velocity/case.yaml"

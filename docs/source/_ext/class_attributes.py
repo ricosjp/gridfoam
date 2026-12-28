@@ -3,9 +3,22 @@
 import re
 from dataclasses import dataclass
 from importlib import import_module
+from inspect import getdoc
 
 from numpydoc.docscrape import NumpyDocString
 from sphinx.application import Sphinx
+
+
+def _stored_fields(cls: type) -> dict[str, str]:
+    """Expand grouped entries such as 'owner, neighbour' on one class."""
+    doc = cls.__doc__ or ""
+    if "Attributes" not in doc:
+        return {}
+    return {
+        field.strip(): "\n".join(entry.desc)
+        for entry in NumpyDocString(doc)["Attributes"]
+        for field in entry.name.split(",")
+    }
 
 
 @dataclass(frozen=True)
@@ -13,15 +26,20 @@ class FieldDescriptions:
     """A pickleable lookup for the Sphinx autosummary template context."""
 
     def __getitem__(self, fullname: str) -> dict[str, str]:
-        """Expand grouped entries such as 'owner, neighbour'."""
+        """Resolve shared descriptions in Python's method resolution order."""
         module, _, name = fullname.rpartition(".")
         cls = getattr(import_module(module), name)
-        doc = NumpyDocString(cls.__doc__ or "")
-        return {
-            field.strip(): "\n".join(entry.desc)
-            for entry in doc["Attributes"]
-            for field in entry.name.split(",")
-        }
+        descriptions: dict[str, str] = {}
+        for base in reversed(cls.__mro__):
+            descriptions.update(_stored_fields(base))
+
+        # autoattribute reads a property's own docstring. Fill in only
+        # overrides that rely on the interface for their documentation.
+        for field, member in vars(cls).items():
+            if isinstance(member, property) and not member.__doc__:
+                if inherited := getdoc(member):
+                    descriptions.setdefault(field, inherited)
+        return descriptions
 
 
 def omit_inline_list(

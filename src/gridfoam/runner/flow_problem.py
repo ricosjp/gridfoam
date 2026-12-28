@@ -292,35 +292,33 @@ class FlowProblem:
         values: Tensor,
         patches: Sequence[PatchName] | None = None,
     ) -> dict[PatchName, Tensor]:
-        """Gather per-face ``fixedValue`` values from patch-adjacent cells.
+        """Build ``fixedValue`` inputs from the cells next to a patch.
 
-        Each face of a patch takes the value of its adjacent cell, so a
-        cell-format input ``(cells, *component_shape)`` can feed
-        :attr:`FlowParameters.dirichlet`. Only the gathered cells must be
-        finite; other cells, for example NaN padding, are ignored and get
-        zero gradient. A cell next to two patches gives both the same
-        value. The gather keeps the autograd history of ``values``.
+        Pass the result to :attr:`FlowParameters.dirichlet` for this
+        field. Each face takes its adjacent cell's value, so a cell
+        touching two patches supplies both. The operation preserves
+        gradients. Unused cells may contain NaN and receive zero gradient.
 
         Parameters
         ----------
         field : str
             Case field label, such as ``"U"`` or ``"p"``.
         values : Tensor
-            Cell values ``(cells, *component_shape)`` on the grid device.
+            Floating-point cell values ``[C, *s]`` on the grid device.
         patches : sequence of PatchName, optional
             Patches to gather. Defaults to :meth:`fixed_value_patches`.
 
         Returns
         -------
         dict of PatchName to Tensor
-            Per-face values ``(patch_faces, *component_shape)``.
+            Per-face values ``[Fp, *s]`` in the grid dtype, by patch name.
 
         Raises
         ------
         ValueError
-            ``values`` has the wrong shape, device or dtype, a patch is
-            not a ``fixedValue`` patch with faces, its faces lie on more
-            than one boundary side, or a gathered value is not finite.
+            The field is unknown, the input shape, device or dtype is
+            invalid, or a gathered value is non-finite. Each selected
+            patch must have ``fixedValue`` faces on exactly one side.
         """
         return self._inputs.dirichlet_from_cells(field, values, patches)
 
@@ -461,9 +459,9 @@ class FlowProblem:
         layout : FlowParameterLayout, optional
             Ordered parameter names. Omit for a problem with no parameters.
         initial_velocity : Tensor, optional
-            Starting guess ``(cells, 3)``, or the case initial ``U``.
+            Starting guess ``[C, 3]``, or the case initial ``U``.
         initial_pressure : Tensor, optional
-            Starting guess ``(cells,)``, or the case initial ``p``.
+            Starting guess ``[C]``, or the case initial ``p``.
 
         Returns
         -------

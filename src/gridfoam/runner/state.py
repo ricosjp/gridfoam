@@ -42,12 +42,12 @@ class SimulationState:
     Attributes
     ----------
     fields : mapping of FieldName to CellField
-        Cell fields, read-only.
+        Read-only mapping of field names to cell values.
     fluxes : mapping of FieldName to FaceField
-        Face fluxes, read-only.
+        Read-only mapping of flux names to face values.
     turbulence_state : TurbulenceState or None
-        Molecular viscosity and transported turbulence fields; ``None``
-        for an equations-only case.
+        Molecular viscosity and transported turbulence fields.
+        An equations-only case uses ``None``.
     history : TimeHistory
         Crank-Nicolson histories.
     """
@@ -237,9 +237,9 @@ class StepResult:
     delta_t : float
         Time step used for this update.
     fields : mapping of FieldName to CellField
-        Cell fields after the step, read-only.
+        Read-only mapping of cell fields after the step.
     fluxes : mapping of FieldName to FaceField
-        Face fluxes after the step, read-only.
+        Read-only mapping of face fluxes after the step.
     records : tuple of SolveRecord
         Linear solves of the step, in order.
     converged : bool
@@ -253,8 +253,8 @@ class StepResult:
         Computed on every step when ``continuityError`` is enabled,
         including steps without CSV output. Otherwise ``None``.
     regions : mapping of str to Tensor
-        Read-only samples from ``regionStatistics``. Empty when no
-        samples were taken. Retaining tensors can keep their graphs alive.
+        Read-only mapping of ``regionStatistics`` samples. Empty when
+        no samples were taken. Retaining tensors can keep their graphs alive.
     """
 
     index: int

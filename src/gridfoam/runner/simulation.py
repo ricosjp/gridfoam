@@ -208,20 +208,21 @@ class Simulation(ICase):
     ) -> IGrid:
         """Remesh and transfer the configured case for the next time step.
 
-        Requires ``fluxel.motion: dynamic``. All cell fields use nearest
-        old-cell samples. Boundary conditions, phi, wall distances and
-        model coefficients are rebuilt. Histories and steady convergence
-        restart; the caller's time and step number do not change.
+        Requires ``fluxel.motion: dynamic``. Each new cell takes values
+        from the nearest old cell. The simulation rebuilds boundary
+        conditions, ``phi``, wall distances and model coefficients.
+        Histories and steady convergence restart at the current time
+        and step number.
 
         Parameters
         ----------
         target_level : int, optional
-            Leaf refinement level, or the stored level when omitted.
+            Surface refinement level before uniform subdivision.
         refinement_regions : list of (Float3, Float3, int), optional
-            Replacement ``(min, max, level)`` boxes, or the stored regions
-            when omitted.
+            Replacement ``(min, max, level)`` boxes. An empty list
+            clears the regions. Omit to keep the current boxes.
         translation : Float3, optional
-            Translation applied to the immersed boundary.
+            Absolute displacement from the original surface position.
         rotation_axis : fluxel.Axis or Float3, optional
             Axis of a rigid rotation, used with ``rotation_angle`` unless
             a quaternion is given.
@@ -230,9 +231,10 @@ class Simulation(ICase):
         degrees : bool, optional
             Interpret ``rotation_angle`` in degrees instead of radians.
         rotation_quaternion : sequence of float, optional
-            Rotation quaternion used instead of the axis-angle pair.
+            Absolute unit quaternion ``[w, x, y, z]``. Takes precedence
+            over an axis-angle pair.
         warn_outside_refinement : bool, optional
-            Warn when the immersed surface leaves the refinement boxes.
+            Warn if the surface intersects cells below ``target_level``.
 
         Returns
         -------
