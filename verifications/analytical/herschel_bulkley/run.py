@@ -22,7 +22,7 @@ from verifications.analytical._generalized_newtonian import (
     diagonal_pcg,
     solve_channel,
 )
-from verifications.analytical._profile import show_profile
+from verifications.analytical._profile import check_channel
 
 from gridfoam.meta.config import HerschelBulkleyTransportConfig
 from gridfoam.meta.enums import LaplacianScheme, TransportModelType
@@ -40,11 +40,7 @@ _SCHEME = LaplacianScheme.GAUSS_HARMONIC_ORTHOGONAL
 
 def main() -> None:
     """Iterate the lagged viscosity and write the plug profile."""
-    y_coord, velocity, steps = _solve()
-    exact = _exact(y_coord)
-    print("Steps", steps)
-    show_profile(_PLOT, y_coord, velocity, exact, quantity="u", limit=0.05)
-    print(_PLOT)
+    check_channel(_PLOT, _solve(), _exact, limit=0.05)
 
 
 def _exact(y_coord: Tensor) -> Tensor:

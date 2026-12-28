@@ -15,7 +15,7 @@ from verifications._common import save_figure
 from verifications._report import write_table
 
 from gridfoam.core.fields import CellField
-from gridfoam.runner import Runner, StepResult
+from gridfoam.runner import Runner
 
 type Samples = tuple[tuple[float, float], ...]
 
@@ -54,7 +54,7 @@ def check_cavity(
     SystemExit
         If the run did not converge or a centerline left the samples.
     """
-    state = _run(case)
+    state = Runner.from_config(case).run()
     y_coord, u_vel = _line(state.velocity, cells, along=1, component=0)
     x_coord, v_vel = _line(state.velocity, cells, along=0, component=1)
     u_error = _mean_gap(y_coord, u_vel, u_samples)
@@ -78,7 +78,7 @@ def check_cavity(
         raise SystemExit("cavity did not reach the residual control")
     write_table(
         plot,
-        ["Re", "Steps", "Mean |Δu|", "Mean |Δv|", "Limit on each"],
+        ["Re", "Steps", "u MAE", "v MAE", "Limit on each"],
         [
             (
                 reynolds,
@@ -91,16 +91,6 @@ def check_cavity(
     )
     if not (u_error <= tolerance and v_error <= tolerance):
         raise SystemExit("centerline left the Ghia sample")
-
-
-def _run(case: Path) -> StepResult:
-    """Steady cavity. Stop early when the residual control is met."""
-    last: StepResult | None = None
-    for state in Runner.from_config(case).iterate():
-        last = state
-    if last is None:
-        raise RuntimeError("cavity took no step")
-    return last
 
 
 def _line(

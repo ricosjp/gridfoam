@@ -15,11 +15,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from verifications._common import profile
-from verifications.analytical._profile import show_profile
-
-from gridfoam.meta.field_names import TEMPERATURE
-from gridfoam.runner import Runner, StepResult
+from verifications.analytical._profile import conduction_profile, show_profile
 
 _HERE = Path(__file__).resolve().parent
 _CASE = _HERE / "case.yaml"
@@ -28,25 +24,11 @@ _PLOT = _HERE / "plots" / "profile.png"
 
 def main() -> None:
     """Solve the slab and write the straight profile."""
-    state = _run()
-    y_coord, temperature = profile(state.fields[TEMPERATURE])
-    if not float(state.velocity.data.norm(dim=1).max()) <= 1e-8:
-        raise SystemExit("nonzero velocity in a conduction problem")
-    print("Steps", state.index)
+    y_coord, temperature = conduction_profile(_CASE)
     show_profile(
         _PLOT, y_coord, temperature, y_coord, quantity="T", limit=1e-06
     )
     print(_PLOT)
-
-
-def _run() -> StepResult:
-    """Steady SIMPLE. Stop when the residual control is met."""
-    last: StepResult | None = None
-    for state in Runner.from_config(_CASE).iterate():
-        last = state
-    if last is None:
-        raise RuntimeError("conduction took no step")
-    return last
 
 
 if __name__ == "__main__":

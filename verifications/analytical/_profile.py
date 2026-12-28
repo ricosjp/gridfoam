@@ -1,11 +1,15 @@
 """Compare a computed profile and a reference at the same sampling points."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 from torch import Tensor
-from verifications._common import save_figure
+from verifications._common import profile, save_figure
 from verifications._report import write_table
+
+from gridfoam.meta.field_names import TEMPERATURE
+from gridfoam.runner import Runner
 
 
 def show_profile(
@@ -50,3 +54,28 @@ def show_profile(
         ["Samples", "Maximum absolute error", "Limit"],
         [(coordinate.numel(), f"{maximum:.3g}", f"{limit:g}")],
     )
+
+
+def conduction_profile(case: Path) -> tuple[Tensor, Tensor]:
+    """Require a converged, motionless slab before comparing temperatures."""
+    state = Runner.from_config(case).run()
+    if not state.converged:
+        raise SystemExit("conduction did not reach residual control")
+    if not float(state.velocity.data.norm(dim=1).max()) <= 1e-8:
+        raise SystemExit("nonzero velocity in a conduction problem")
+    print("Steps", state.index)
+    return profile(state.fields[TEMPERATURE])
+
+
+def check_channel(
+    path: Path,
+    solution: tuple[Tensor, Tensor, int],
+    exact: Callable[[Tensor], Tensor],
+    *,
+    limit: float,
+) -> None:
+    """Compare the converged non-Newtonian velocity with its reference."""
+    y, velocity, steps = solution
+    print("Steps", steps)
+    show_profile(path, y, velocity, exact(y), quantity="u", limit=limit)
+    print(path)

@@ -1,2 +1,2 @@
-Re,Steps,Mean |Δu|,Mean |Δv|,Limit on each
+Re,Steps,u MAE,v MAE,Limit on each
 1000,1044,0.0137,0.0141,0.025

@@ -17,11 +17,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from verifications._common import profile
-from verifications.analytical._profile import show_profile
-
-from gridfoam.meta.field_names import TEMPERATURE
-from gridfoam.runner import Runner, StepResult
+from verifications.analytical._profile import conduction_profile, show_profile
 
 _HERE = Path(__file__).resolve().parent
 _CASE = _HERE / "case.yaml"
@@ -33,27 +29,11 @@ _WALL = _H_KINEMATIC / (_H_KINEMATIC + _KAPPA)
 
 def main() -> None:
     """Solve the HTC slab and compare with ``T = Tw y``."""
-    state = _run()
-    y_coord, temperature = profile(state.fields[TEMPERATURE])
-    if not float(state.velocity.data.norm(dim=1).max()) <= 1e-8:
-        raise SystemExit("nonzero velocity in a conduction problem")
-    if not state.converged:
-        raise SystemExit("wall_htc did not reach residual control")
-    print("Steps", state.index)
+    y_coord, temperature = conduction_profile(_CASE)
     show_profile(
         _PLOT, y_coord, temperature, _WALL * y_coord, quantity="T", limit=1e-08
     )
     print(_PLOT)
-
-
-def _run() -> StepResult:
-    """Steady SIMPLE. Stop when the residual control is met."""
-    last: StepResult | None = None
-    for state in Runner.from_config(_CASE).iterate():
-        last = state
-    if last is None:
-        raise RuntimeError("wall_htc took no step")
-    return last
 
 
 if __name__ == "__main__":
