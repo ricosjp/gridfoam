@@ -219,30 +219,6 @@ class FlowProblem:
             )
             return replace(result, forces=forces)
 
-    def solve_fixed_point(
-        self,
-        parameters: FlowParameters,
-        *,
-        initial_velocity: Tensor | None = None,
-        initial_pressure: Tensor | None = None,
-        forward: IterationControl | None = None,
-        backward: IterationControl | None = None,
-        evaluate_forces: bool = False,
-    ) -> FlowResult:
-        """Compatibility wrapper for ``solve(mode="fixed_point")``.
-
-        Pass ``forward`` as ``convergence`` when calling :meth:`solve` directly.
-        """
-        return self.solve(
-            initial_velocity,
-            mode="fixed_point",
-            initial_pressure=initial_pressure,
-            parameters=parameters,
-            convergence=forward,
-            backward=backward,
-            evaluate_forces=evaluate_forces,
-        )
-
     def fixed_value_patches(self, field: str) -> tuple[PatchName, ...]:
         """Patches with faces whose ``fixedValue`` values can be replaced.
 

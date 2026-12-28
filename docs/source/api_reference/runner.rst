@@ -96,9 +96,6 @@ laminar SIMPLE case, the same inputs can drive either solve:
   guesses. Set ``convergence`` for the forward solve and ``backward`` for
   the adjoint. Both default to ``IterationControl()``. Omit ``steps``.
 
-For example, migrate ``solve_fixed_point(params, forward=control)`` to
-``solve(mode="fixed_point", parameters=params, convergence=control)``.
-
 .. autosummary::
    :toctree: generated
    :template: autosummary/function.rst

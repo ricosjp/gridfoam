@@ -645,18 +645,6 @@ class TestParameters:
         with pytest.raises(ValueError, match="require SIMPLE"):
             problem.solve(mode="fixed_point")
 
-    def test_fixed_point_compatibility_preserves_forward_limit(
-        self, problem: FlowProblem
-    ) -> None:
-        with pytest.raises(
-            AdjointConvergenceError, match="forward fixed point"
-        ):
-            problem.solve_fixed_point(
-                FlowParameters(),
-                initial_velocity=_perturbed_velocity(problem),
-                forward=IterationControl(max_iterations=1),
-            )
-
     def test_parameters_equality_handles_vector_dirichlet(self) -> None:
         direction = torch.tensor([1.0, 0.0, 0.0], dtype=torch.float64)
         first = FlowParameters(dirichlet={VELOCITY: {Patch.X_MINUS: direction}})
