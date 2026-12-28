@@ -74,6 +74,17 @@ def _tight(config: GridfoamConfig) -> GridfoamConfig:
     return config.model_copy(update={"simulator": simulator})
 
 
+def _central(
+    objective: Callable[[Tensor], Tensor], value: float, step: float
+) -> float:
+    with torch.no_grad():
+        plus, minus = (
+            float(objective(torch.tensor(v, dtype=torch.float64)))
+            for v in (value + step, value - step)
+        )
+    return (plus - minus) / (2.0 * step)
+
+
 def _gradient_mismatch(config: GridfoamConfig, steps: int) -> float:
     """Relative difference of autograd and the central difference."""
     problem = prepare_flow_problem(_tight(config))
@@ -93,12 +104,7 @@ def _gradient_mismatch(config: GridfoamConfig, steps: int) -> float:
     eps = torch.tensor(0.2, dtype=torch.float64, requires_grad=True)
     objective(eps).backward()
     assert eps.grad is not None
-    with torch.no_grad():
-        plus, minus = (
-            float(objective(torch.tensor(value, dtype=torch.float64)))
-            for value in (0.2 + _FD_STEP, 0.2 - _FD_STEP)
-        )
-    central = (plus - minus) / (2.0 * _FD_STEP)
+    central = _central(objective, 0.2, _FD_STEP)
     assert abs(central) > 1e-6, "objective does not depend on eps"
     return abs(float(eps.grad) - central) / abs(central)
 
@@ -410,17 +416,6 @@ _FORWARD = IterationControl(max_iterations=3000, atol=1e-12, rtol=0.0)
 _BACKWARD = IterationControl(max_iterations=3000, atol=1e-12, rtol=0.0)
 
 
-def _central(
-    objective: Callable[[Tensor], Tensor], value: float, step: float
-) -> float:
-    with torch.no_grad():
-        plus, minus = (
-            float(objective(torch.tensor(v, dtype=torch.float64)))
-            for v in (value + step, value - step)
-        )
-    return (plus - minus) / (2.0 * step)
-
-
 class TestParameters:
     """Viscosity and boundary values bound into unrolled and adjoint solves."""
 
@@ -517,22 +512,27 @@ class TestParameters:
             assert abs(central) > 1e-6
             assert abs(float(grad) - central) < 1e-5 * abs(central)
 
-    def test_fixed_point_initial_velocity_gets_no_gradient(
+    def test_fixed_point_excludes_both_initial_guesses_from_gradients(
         self, tmp_path: Path
     ) -> None:
         problem = _wall_problem(tmp_path)
-        start = torch.zeros(problem.grid.num_cells, 3, dtype=torch.float64)
-        start[:, 0] = 1.0
-        start.requires_grad_()
+        velocity = torch.zeros(problem.grid.num_cells, 3, dtype=torch.float64)
+        velocity[:, 0] = 1.0
+        velocity.requires_grad_()
+        pressure = torch.ones(
+            problem.grid.num_cells, dtype=torch.float64, requires_grad=True
+        )
         nu = torch.tensor(0.1, dtype=torch.float64, requires_grad=True)
         result = problem.solve_fixed_point(
             _parameters(nu, torch.ones((), dtype=torch.float64)),
-            initial_velocity=start,
+            initial_velocity=velocity,
+            initial_pressure=pressure,
             forward=_FORWARD,
             backward=_BACKWARD,
         )
         _mean_pressure(result).backward()
-        assert start.grad is None
+        assert velocity.grad is None
+        assert pressure.grad is None
         assert nu.grad is not None
 
     @pytest.mark.parametrize(
@@ -672,23 +672,6 @@ class TestInitialPressure:
         pressure = torch.zeros(problem.grid.num_cells, 1, dtype=torch.float64)
         with pytest.raises(ValueError, match="initial_pressure must have"):
             problem.solve(initial_pressure=pressure, steps=1)
-
-    def test_fixed_point_guess_gets_no_gradient(self, tmp_path: Path) -> None:
-        problem = _wall_problem(tmp_path)
-        nu = torch.tensor(0.1, dtype=torch.float64, requires_grad=True)
-        parameters = _parameters(nu, torch.ones((), dtype=torch.float64))
-        guess = torch.ones(
-            problem.grid.num_cells, dtype=torch.float64, requires_grad=True
-        )
-        result = problem.solve_fixed_point(
-            parameters,
-            initial_pressure=guess,
-            forward=_FORWARD,
-            backward=_BACKWARD,
-        )
-        _mean_pressure(result).backward()
-        assert guess.grad is None
-        assert nu.grad is not None
 
 
 class TestDirichletFromCells:

@@ -214,7 +214,7 @@ class TestNumerics:
         torch.testing.assert_close(flow.pressure.data, state[7])
         torch.testing.assert_close(flow.phi.pack(), state[-1])
 
-    def test_converged_state_is_a_fixed_point_of_step(
+    def test_converged_cavity_is_a_divergence_free_fixed_point(
         self, cavity: Cavity
     ) -> None:
         problem = cavity.problem()
@@ -227,26 +227,16 @@ class TestNumerics:
         for before, after in zip(result.state, again, strict=True):
             torch.testing.assert_close(after, before, rtol=1e-8, atol=1e-9)
 
-    def test_converged_flux_is_divergence_free(self, cavity: Cavity) -> None:
-        problem = cavity.problem()
-        params = _parameters()
-        state = (
-            FixedPointAdjoint(forward=TIGHT, backward=TIGHT)
-            .solve(problem, params)
-            .state
-        )
-        phi = problem.reconstruct(state, params).phi
+        phi = problem.reconstruct(result.state, params).phi
         divergence = gauss_div(cavity.grid, phi)
         assert float(divergence.abs().max()) < 1e-6
+        assert 0.0 < float(_upper_mean(cavity, result.state, params)) < 1.0
 
-    @pytest.mark.parametrize(
-        ("nu", "lid"), [(0.1, 1.0), (0.05, 2.0)], ids=["viscous", "fast"]
-    )
-    def test_converged_upper_flow_follows_the_lid(
-        self, cavity: Cavity, nu: float, lid: float
+    def test_fast_cavity_upper_flow_follows_the_lid(
+        self, cavity: Cavity
     ) -> None:
-        mean = _solve_mean(cavity, nu, lid)
-        assert 0.0 < mean < lid
+        lid = 2.0
+        assert 0.0 < _solve_mean(cavity, nu=0.05, lid=lid) < lid
 
     def test_fixed_point_gradient_matches_finite_differences(
         self, cavity: Cavity
