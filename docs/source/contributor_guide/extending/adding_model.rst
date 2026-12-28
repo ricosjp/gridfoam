@@ -83,8 +83,8 @@ none:
    each history once per step, after the unknown's old level is stored.
 ``initialize``
    Field preparation once velocity, pressure, ``phi`` and ``nu`` exist. It
-   receives the ``CaseState`` and a ``ModuleSetup`` and returns a new
-   ``CaseState``; a module with nothing to prepare returns the state it
+   receives the ``SimulationState`` and a ``ModuleSetup`` and returns a new
+   ``SimulationState``; a module with nothing to prepare returns the state it
    received.
 ``contributions``
    One ``ModuleContributions``: ``ICoupledStage`` instances solved before

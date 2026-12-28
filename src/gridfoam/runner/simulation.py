@@ -1,6 +1,6 @@
 """Advance prepared fields through flow and user-equation stages.
 
-One :meth:`Simulation.step` passes a :class:`CaseState` from stage to
+One :meth:`Simulation.step` passes a :class:`SimulationState` from stage to
 stage and stores the result once::
 
     UserEquations.archive           transient user scalars
@@ -48,7 +48,7 @@ from gridfoam.runner.fields import BoundaryOverrides, override_boundaries
 from gridfoam.runner.interfaces import ICase, IMeshBuilder, RemeshRequest
 from gridfoam.runner.physics_modules.interfaces import IPhysicsModule
 from gridfoam.runner.physics_modules.selection import select_modules
-from gridfoam.runner.state import CaseState, RunState
+from gridfoam.runner.state import SimulationState, StepResult
 from gridfoam.runner.time_control import step_context
 
 
@@ -70,7 +70,7 @@ class Simulation(ICase):
         Validated case settings.
     mesh : IMeshBuilder
         Owner of the current grid.
-    state : CaseState
+    state : SimulationState
         Current fields, fluxes, model state and Crank-Nicolson histories.
     scheme : IDiscretization
         ``fvSchemes`` lookup.
@@ -94,7 +94,7 @@ class Simulation(ICase):
 
     config: GridfoamConfig
     mesh: IMeshBuilder
-    state: CaseState
+    state: SimulationState
     scheme: IDiscretization
     solution: ISolverProvider
     algorithm: IFlowAlgorithm | None = None
@@ -178,7 +178,9 @@ class Simulation(ICase):
         return cls(
             config,
             mesh,
-            CaseState(override_boundaries(fields, overrides), history=history),
+            SimulationState(
+                override_boundaries(fields, overrides), history=history
+            ),
             scheme,
             solution,
             modules=selected,
@@ -340,7 +342,9 @@ class Simulation(ICase):
         return replace(model, nu=nu, nu_eff=None)
 
     @override
-    def step(self, index: int, time: float, dt: float, dt0: float) -> RunState:
+    def step(
+        self, index: int, time: float, dt: float, dt0: float
+    ) -> StepResult:
         """Pass the case state through every stage, then store it once.
 
         Parameters
@@ -356,14 +360,14 @@ class Simulation(ICase):
 
         Returns
         -------
-        RunState
+        StepResult
             Fields, fluxes and solve records after this step.
         """
         with step_context(index, time, dt):
             result = self._stepper().advance(self.state, StepTime(dt, dt0))
             converged = self._check_convergence(result.records)
             self.state = result.state
-            return RunState(
+            return StepResult(
                 index,
                 time,
                 dt,

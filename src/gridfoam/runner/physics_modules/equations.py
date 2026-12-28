@@ -13,7 +13,7 @@ from gridfoam.runner.physics_modules.interfaces import (
     ModuleContributions,
     ModuleSetup,
 )
-from gridfoam.runner.state import CaseState
+from gridfoam.runner.state import SimulationState
 from gridfoam.utils.dimensions import dimViscosity
 
 if TYPE_CHECKING:
@@ -69,7 +69,9 @@ class EquationsModule(IPhysicsModule):
         return required
 
     @override
-    def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+    def initialize(
+        self, state: SimulationState, setup: ModuleSetup
+    ) -> SimulationState:
         # User fields are initialized from their conditions.
         return state
 

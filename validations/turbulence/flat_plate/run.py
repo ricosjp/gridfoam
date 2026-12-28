@@ -42,7 +42,7 @@ from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import DomainBoundaryPatch, GradScheme
 from gridfoam.meta.field_names import NU_EFF
 from gridfoam.post.forces.integration import integrate_forces
-from gridfoam.runner import Runner, RunState
+from gridfoam.runner import Runner, StepResult
 
 _HERE = Path(__file__).resolve().parent
 _PLOT = _HERE / "plots" / "skin_friction.png"
@@ -273,7 +273,7 @@ def _config() -> GridfoamConfig:
 
 
 def _skin_friction(
-    state: RunState,
+    state: StepResult,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Strip-averaged ``Cf`` and first-cell ``y+`` on the plate's upper side."""
     velocity = state.velocity

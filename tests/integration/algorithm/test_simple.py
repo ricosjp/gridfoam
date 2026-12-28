@@ -28,7 +28,7 @@ from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.meta.field_names import VELOCITY
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
-from gridfoam.runner.state import RunState
+from gridfoam.runner.state import StepResult
 
 LOOSE = {"p": 1e20, "U": 1e20}
 UNSATISFIABLE = {"p": -1.0}
@@ -181,7 +181,7 @@ def _exact_walls(case: Simulation, index: int, time: float) -> None:
     ).with_initial_flow(case.pressure_name)
 
 
-def _kovasznay_error(state: RunState) -> float:
+def _kovasznay_error(state: StepResult) -> float:
     """Volume-weighted L2 norm of the in-plane velocity error."""
     grid = state.velocity.grid
     error = state.velocity.data - _kovasznay_velocity(grid.cell_centers)

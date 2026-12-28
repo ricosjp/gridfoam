@@ -24,7 +24,7 @@ from gridfoam.runner.physics_modules.interfaces import (
     ModuleContributions,
     ModuleSetup,
 )
-from gridfoam.runner.state import CaseState
+from gridfoam.runner.state import SimulationState
 from gridfoam.utils.dimensions import dimViscosity
 
 if TYPE_CHECKING:
@@ -62,7 +62,9 @@ class TurbulenceModule(IPhysicsModule):
         return required
 
     @override
-    def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+    def initialize(
+        self, state: SimulationState, setup: ModuleSetup
+    ) -> SimulationState:
         fields = state.fields
         distance = (
             wall_distance(setup.grid, wall_patch_names(fields))

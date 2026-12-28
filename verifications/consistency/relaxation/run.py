@@ -45,7 +45,7 @@ from verifications._kovasznay import (
 
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config import GridfoamConfig
-from gridfoam.runner import Runner, RunState
+from gridfoam.runner import Runner, StepResult
 
 _HERE = Path(__file__).resolve().parent
 _PLOT = _HERE / "plots" / "relaxation.png"
@@ -124,7 +124,7 @@ def main() -> None:
         raise SystemExit("relaxation check failed: " + "; ".join(failed))
 
 
-def _run(variant: Variant, nx: int, ny: int) -> RunState:
+def _run(variant: Variant, nx: int, ny: int) -> StepResult:
     """Converge Kovasznay flow with ``variant`` on ``nx`` x ``ny``."""
     data = copy.deepcopy(yaml.safe_load(CASE.read_text()))
     data["fluxel"]["root_resolution"] = [nx, ny, 1]
@@ -149,7 +149,7 @@ def _run(variant: Variant, nx: int, ny: int) -> RunState:
     return state
 
 
-def _exact(state: RunState) -> Tensor:
+def _exact(state: StepResult) -> Tensor:
     """Exact velocity at the cell centers."""
     grid: IGrid = state.velocity.grid
     return exact_velocity(grid.cell_centers)

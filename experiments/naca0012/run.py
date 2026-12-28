@@ -75,7 +75,7 @@ from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import GradScheme
 from gridfoam.meta.field_names import NU_EFF
 from gridfoam.post.forces.integration import integrate_forces
-from gridfoam.runner import Runner, RunState
+from gridfoam.runner import Runner, StepResult
 
 ROOT = Path("experiments/naca0012")
 CASE = ROOT / "case.yaml"
@@ -248,7 +248,7 @@ def _surface_band(alpha: float) -> list[Box]:
     return boxes
 
 
-def _faces(state: RunState, alpha: float) -> list[PatchFaces]:
+def _faces(state: StepResult, alpha: float) -> list[PatchFaces]:
     """The fluid sides of the immersed faces.
 
     Every cut face appears on both of its cells; the side whose cell lies
@@ -274,7 +274,7 @@ def _positions(side: PatchFaces, grid_centers: Tensor) -> np.ndarray:
     return centers[:, :2].detach().cpu().numpy()
 
 
-def surface_pressure(state: RunState, alpha: float) -> dict[str, np.ndarray]:
+def surface_pressure(state: StepResult, alpha: float) -> dict[str, np.ndarray]:
     """``Cp`` on every immersed face, with its airfoil-frame position."""
     grid = state.velocity.grid
     psi = require_boundary(state.pressure).psi
@@ -293,7 +293,7 @@ def surface_pressure(state: RunState, alpha: float) -> dict[str, np.ndarray]:
 
 
 def skin_friction(
-    state: RunState, alpha: float
+    state: StepResult, alpha: float
 ) -> list[dict[str, float | str]]:
     """Strip-averaged ``Cf`` (along the chord) and first-cell ``y+``.
 

@@ -14,7 +14,7 @@ from torch import Tensor
 from verifications._common import save_figure
 
 from gridfoam.core.fields import CellField
-from gridfoam.runner import Runner, RunState
+from gridfoam.runner import Runner, StepResult
 
 type Samples = tuple[tuple[float, float], ...]
 
@@ -79,9 +79,9 @@ def check_cavity(
         raise SystemExit("centerline left the Ghia sample")
 
 
-def _run(case: Path) -> RunState:
+def _run(case: Path) -> StepResult:
     """Steady cavity. Stop early when the residual control is met."""
-    last: RunState | None = None
+    last: StepResult | None = None
     for state in Runner.from_config(case).iterate():
         last = state
     if last is None:

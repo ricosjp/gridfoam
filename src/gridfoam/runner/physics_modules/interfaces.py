@@ -1,7 +1,7 @@
 """Interface every physics module implements, and its field requirement.
 
 ``IPhysicsModule.initialize`` reads a
-:class:`~gridfoam.runner.state.CaseState` and returns a new one, as every
+:class:`~gridfoam.runner.state.SimulationState` and returns a new one, as every
 stage of a step does; :class:`ModuleSetup` carries the grid, schemes and
 solvers it may need.
 """
@@ -18,7 +18,7 @@ from phlower_tensor import PhlowerDimensionTensor
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.fv.interfaces import IDiscretization
 from gridfoam.linalg.interfaces import ISolverProvider
-from gridfoam.runner.state import CaseState
+from gridfoam.runner.state import SimulationState
 
 if TYPE_CHECKING:
     from gridfoam.algorithm.coupling.interfaces import (
@@ -171,12 +171,14 @@ class IPhysicsModule(ABC):
         """
 
     @abstractmethod
-    def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+    def initialize(
+        self, state: SimulationState, setup: ModuleSetup
+    ) -> SimulationState:
         """Prepare the module's fields once the flow is initialized.
 
         Parameters
         ----------
-        state : CaseState
+        state : SimulationState
             State with velocity, pressure, ``phi`` and ``nu`` in place.
             Earlier modules have already run.
         setup : ModuleSetup
@@ -184,7 +186,7 @@ class IPhysicsModule(ABC):
 
         Returns
         -------
-        CaseState
+        SimulationState
             ``state`` with the module's fields, fluxes and model state.
         """
 

@@ -13,7 +13,7 @@ from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.mesh import RefinementRegionConfig
 from gridfoam.meta.field_names import PHI, VELOCITY
 from gridfoam.runner.runner import Runner
-from gridfoam.runner.state import RunState
+from gridfoam.runner.state import StepResult
 
 ASSETS = Path(__file__).parents[2] / "assets"
 """The bundled ``assets/`` cases."""
@@ -69,7 +69,7 @@ def refine_center(config: GridfoamConfig) -> GridfoamConfig:
     return config.model_copy(update={"fluxel": fluxel})
 
 
-def run_perturbed(config: GridfoamConfig) -> list[RunState]:
+def run_perturbed(config: GridfoamConfig) -> list[StepResult]:
     """Run a slip channel from a perturbed start and return every step.
 
     The uniform slip-channel flow is an exact solution, so the velocity
@@ -82,7 +82,7 @@ def run_perturbed(config: GridfoamConfig) -> list[RunState]:
 
     Returns
     -------
-    list of RunState
+    list of StepResult
         Each completed step.
     """
     runner = Runner.from_config(config)

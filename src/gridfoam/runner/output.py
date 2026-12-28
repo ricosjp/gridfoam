@@ -12,7 +12,7 @@ from gridfoam.io.snapshot import (
 from gridfoam.io.vtk import export_snapshots
 from gridfoam.meta.field_names import field_name
 from gridfoam.runner.interfaces import ICase, ISnapshotWriter
-from gridfoam.runner.state import RunState
+from gridfoam.runner.state import StepResult
 
 
 @final
@@ -38,7 +38,7 @@ class SnapshotWriter(ISnapshotWriter):
         start_snapshot_series(case.config.simulator.control.output)
 
     @override
-    def write(self, case: ICase, state: RunState) -> None:
+    def write(self, case: ICase, state: StepResult) -> None:
         """Save opted-in fields, and the mesh after a remesh."""
         self._save_mesh(case)
         sim = case.config.simulator

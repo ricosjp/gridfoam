@@ -64,14 +64,13 @@ from gridfoam.meta.term_names import (
     laplacian_name,
     source_name,
 )
-from gridfoam.runner import Runner
+from gridfoam.runner import Runner, SimulationState
 from gridfoam.runner.physics_modules import (
     FieldRequirement,
     IPhysicsModule,
     ModuleContributions,
     ModuleSetup,
 )
-from gridfoam.runner.state import CaseState
 from gridfoam.utils.dimensions import dimTime
 
 AGE = field_name("age")
@@ -197,7 +196,9 @@ class AgeModule(IPhysicsModule):
         }
 
     @override
-    def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+    def initialize(
+        self, state: SimulationState, setup: ModuleSetup
+    ) -> SimulationState:
         equation = AgeEquation(
             setup.scheme, state.fluxes[PHI], self.diffusivity
         )

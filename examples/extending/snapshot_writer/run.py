@@ -2,7 +2,7 @@
 
 Interface
     ``ISnapshotWriter`` (runner layer): ``start`` before the first step,
-    ``write`` for each written ``RunState`` and ``finish`` after the loop.
+    ``write`` for each written ``StepResult`` and ``finish`` after the loop.
 Where it plugs in
     ``Runner.from_config(config, writer=ProbeWriter(...))``.
     ``Runner.iterate`` calls the writer on the steps the
@@ -37,8 +37,8 @@ from gridfoam.runner import (
     ICase,
     ISnapshotWriter,
     Runner,
-    RunState,
     SnapshotWriter,
+    StepResult,
 )
 
 #: Cavity center and a point just below the moving lid.
@@ -113,7 +113,7 @@ class ProbeWriter(ISnapshotWriter):
         self.inner.start(case)
 
     @override
-    def write(self, case: ICase, state: RunState) -> None:
+    def write(self, case: ICase, state: StepResult) -> None:
         assert self._series is not None, "start was not called"
         if case.mesh.grid_id != self._grid_id:
             self._cells = nearest_cells(case.mesh.grid, self.points)
@@ -135,12 +135,12 @@ class Summary:
     ----------
     csv : Path
         Probe file.
-    states : tuple of RunState
+    states : tuple of StepResult
         Every completed step, each one written.
     """
 
     csv: Path
-    states: tuple[RunState, ...] = field(repr=False)
+    states: tuple[StepResult, ...] = field(repr=False)
 
 
 def run(output_dir: Path, *, resolution: int = 8, steps: int = 3) -> Summary:

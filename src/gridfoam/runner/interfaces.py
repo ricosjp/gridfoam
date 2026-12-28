@@ -13,7 +13,7 @@ from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.config.base import Float3
 from gridfoam.meta.field_names import FieldName
-from gridfoam.runner.state import RunState
+from gridfoam.runner.state import StepResult
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -105,7 +105,9 @@ class ICase(ABC):
         """Current face fluxes, read-only and replaced by each step."""
 
     @abstractmethod
-    def step(self, index: int, time: float, dt: float, dt0: float) -> RunState:
+    def step(
+        self, index: int, time: float, dt: float, dt0: float
+    ) -> StepResult:
         """Advance the fields by one time step or steady iteration.
 
         Parameters
@@ -121,7 +123,7 @@ class ICase(ABC):
 
         Returns
         -------
-        RunState
+        StepResult
             Fields, fluxes and solve records after this step.
         """
 
@@ -163,14 +165,14 @@ class ISnapshotWriter(ABC):
         """
 
     @abstractmethod
-    def write(self, case: ICase, state: RunState) -> None:
+    def write(self, case: ICase, state: StepResult) -> None:
         """Write one completed step.
 
         Parameters
         ----------
         case : ICase
             Case that produced ``state``.
-        state : RunState
+        state : StepResult
             Completed step to write.
         """
 

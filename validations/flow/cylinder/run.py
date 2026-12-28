@@ -52,7 +52,7 @@ from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import GradScheme
 from gridfoam.meta.field_names import NU_EFF
 from gridfoam.post.forces.integration import integrate_forces
-from gridfoam.runner import Runner, RunState
+from gridfoam.runner import Runner, StepResult
 
 _HERE = Path(__file__).resolve().parent
 _CASE = _HERE / "case.yaml"
@@ -145,7 +145,7 @@ def _run(reynolds: int, level: int) -> Result:
     )
 
 
-def _inside_drag(state: RunState) -> float:
+def _inside_drag(state: StepResult) -> float:
     """Drag from the faces whose cell lies inside the cylinder."""
     velocity = state.velocity
     grid = velocity.grid
@@ -168,7 +168,7 @@ def _inside_drag(state: RunState) -> float:
     return float(loads.force[0])
 
 
-def _wake_length(state: RunState) -> float:
+def _wake_length(state: StepResult) -> float:
     """``L/D`` from the rear of the cylinder to where ``U_x`` turns positive.
 
     The centerline ``y = 0`` is a face line.  Behind the cylinder the

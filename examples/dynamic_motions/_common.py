@@ -21,9 +21,9 @@ from gridfoam.runner import (
     ICase,
     ISnapshotWriter,
     Runner,
-    RunState,
     Simulation,
     SnapshotWriter,
+    StepResult,
 )
 
 
@@ -130,7 +130,7 @@ class SurfaceSnapshotWriter(ISnapshotWriter):
         self._fields.start(case)
 
     @override
-    def write(self, case: ICase, state: RunState) -> None:
+    def write(self, case: ICase, state: StepResult) -> None:
         grid = state.velocity.grid
         mesh_path = case.mesh.mesh_path
         assert mesh_path is not None
@@ -171,7 +171,7 @@ def run_motion_case(
     config: GridfoamConfig,
     move_body: Callable[[Simulation, Float3], None],
     logger: logging.Logger,
-) -> RunState:
+) -> StepResult:
     """Translate at the configured wall velocity, solve, then save outputs.
 
     Before each step the body moves to its position at the end of that

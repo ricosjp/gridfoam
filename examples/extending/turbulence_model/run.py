@@ -60,7 +60,7 @@ from gridfoam.meta.field_names import NUT
 from gridfoam.physics.turbulence.algebraic import AlgebraicTurbulence
 from gridfoam.physics.turbulence.interfaces import IEddyViscosity, NutInputs
 from gridfoam.physics.turbulence.updater import EddyViscosityUpdater
-from gridfoam.runner import Runner, RunState, Simulation
+from gridfoam.runner import Runner, Simulation, StepResult
 
 _CASE = Path(__file__).resolve().parent / "case.yaml"
 
@@ -183,7 +183,7 @@ def run(
 
 def _run(
     output_dir: Path, resolution: int, steps: int, mixing: bool
-) -> RunState:
+) -> StepResult:
     """Run the channel to convergence or ``steps`` iterations."""
     data: dict[str, Any] = yaml.safe_load(_CASE.read_text())
     data["fluxel"]["root_resolution"] = [2 * resolution, resolution, 1]
@@ -196,7 +196,7 @@ def _run(
     return runner.run(runner.prepare(algorithm_factory=factory))
 
 
-def _column(state: RunState, values: Tensor, index: int) -> Tensor:
+def _column(state: StepResult, values: Tensor, index: int) -> Tensor:
     """Values of one cell column, ordered from the lower wall."""
     centers = state.velocity.grid.cell_centers
     x_coords = torch.unique(centers[:, 0])
@@ -205,7 +205,7 @@ def _column(state: RunState, values: Tensor, index: int) -> Tensor:
     return values[column][order]
 
 
-def _inlet_pressure(state: RunState) -> float:
+def _inlet_pressure(state: StepResult) -> float:
     """Mean pressure of the first cell column."""
     return float(_column(state, state.pressure.data, 0).mean())
 

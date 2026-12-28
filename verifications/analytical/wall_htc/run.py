@@ -23,7 +23,7 @@ from torch import Tensor
 from verifications._common import profile, save_figure
 
 from gridfoam.meta.field_names import TEMPERATURE
-from gridfoam.runner import Runner, RunState
+from gridfoam.runner import Runner, StepResult
 
 _HERE = Path(__file__).resolve().parent
 _CASE = _HERE / "case.yaml"
@@ -52,9 +52,9 @@ def main() -> None:
         raise SystemExit("wall HTC left the exact Robin profile")
 
 
-def _run() -> RunState:
+def _run() -> StepResult:
     """Steady SIMPLE. Stop when the residual control is met."""
-    last: RunState | None = None
+    last: StepResult | None = None
     for state in Runner.from_config(_CASE).iterate():
         last = state
     if last is None:

@@ -16,7 +16,7 @@ from gridfoam.meta.enums import EquationStage
 from gridfoam.meta.field_names import PRESSURE, R_DELTA_T, FieldName
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.runner._equations import AfterPressureEquations, UserEquations
-from gridfoam.runner.state import CaseState
+from gridfoam.runner.state import SimulationState
 
 type UpdateTransport = Callable[
     [Mapping[FieldName, CellField], TurbulenceState], TurbulenceState
@@ -24,10 +24,10 @@ type UpdateTransport = Callable[
 
 
 @dataclass(frozen=True)
-class StepResult:
+class AdvanceResult:
     """State and solve records before the runner checks convergence."""
 
-    state: CaseState
+    state: SimulationState
     records: SolveRecords
 
 
@@ -38,7 +38,7 @@ class CaseAdvance:
     equations: UserEquations
     flow: FlowAdvance | None
 
-    def advance(self, state: CaseState, time: StepTime) -> StepResult:
+    def advance(self, state: SimulationState, time: StepTime) -> AdvanceResult:
         """Archive once and collect the scalar and flow records in order."""
         dt, dt0 = time.require_transient()
         state = self.equations.archive(state, dt0)
@@ -58,7 +58,7 @@ class CaseAdvance:
         state, after = self.equations.solve(
             state, EquationStage.AFTER_TURBULENCE, dt
         )
-        return StepResult(state, before + middle + after)
+        return AdvanceResult(state, before + middle + after)
 
 
 @dataclass(frozen=True)
@@ -75,11 +75,11 @@ class FlowAdvance:
 
     def advance(
         self,
-        state: CaseState,
+        state: SimulationState,
         time: StepTime,
         *,
         after_pressure: IAfterPressureCorrection | None = None,
-    ) -> StepResult:
+    ) -> AdvanceResult:
         """Convert to coupling fields and return the updated case state."""
         model = state.turbulence_state
         if model is None:
@@ -93,7 +93,7 @@ class FlowAdvance:
             ),
             after_pressure=after_pressure,
         )
-        return StepResult(
+        return AdvanceResult(
             state.with_coupling(result.state, self.pressure_name),
             result.records,
         )

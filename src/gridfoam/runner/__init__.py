@@ -2,8 +2,8 @@
 
 :class:`Runner` loads the configuration, builds a :class:`Simulation`,
 and advances it with :class:`TimeControl`, :class:`PostProcessor` and
-:class:`SnapshotWriter`. ``Runner.from_config(path).run()`` runs a case,
-and ``iterate`` yields each completed step. ``before_step`` supports
+:class:`SnapshotWriter`. ``Runner.from_config(path).run()`` returns the last
+:class:`StepResult` and ``iterate`` yields each one. ``before_step`` supports
 moving boundaries; a custom writer can add surface snapshots.
 Interrupted iterators keep snapshots for ``gridfoam.io.export_snapshots``.
 ``prepare_flow_problem`` prepares fixed-grid differentiable flow without
@@ -29,7 +29,7 @@ from gridfoam.runner.output import SnapshotWriter
 from gridfoam.runner.postprocess import PostProcessor
 from gridfoam.runner.runner import Runner
 from gridfoam.runner.simulation import Simulation
-from gridfoam.runner.state import CaseState, RunState
+from gridfoam.runner.state import SimulationState, StepResult
 from gridfoam.runner.time_control import TimeControl
 
 __all__ = [
@@ -44,11 +44,11 @@ __all__ = [
     "ISnapshotWriter",
     "PostProcessor",
     "RemeshRequest",
-    "CaseState",
-    "RunState",
     "Runner",
     "Simulation",
+    "SimulationState",
     "SnapshotWriter",
+    "StepResult",
     "TimeControl",
     "prepare_flow_problem",
 ]

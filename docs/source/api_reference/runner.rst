@@ -31,8 +31,8 @@ Case execution
 
    Runner
    Simulation
-   CaseState
-   RunState
+   SimulationState
+   StepResult
    CaseMesh
    IMeshBuilder
    RemeshRequest

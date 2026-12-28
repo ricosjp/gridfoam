@@ -31,7 +31,7 @@ from verifications._kovasznay import (
 )
 
 from gridfoam.meta.config import load_config
-from gridfoam.runner import Runner, RunState
+from gridfoam.runner import Runner, StepResult
 
 _STATION = 0.0
 _HERE = Path(__file__).resolve().parent
@@ -42,7 +42,7 @@ _ORDER = _HERE / "plots" / "convergence.png"
 def main() -> None:
     """Solve three meshes, then write the profile and the error slope."""
     errors: list[tuple[float, float]] = []
-    finest: RunState | None = None
+    finest: StepResult | None = None
     for nx, ny in MESHES:
         state = _run(nx, ny)
         error = _velocity_l2(state)
@@ -71,7 +71,7 @@ def main() -> None:
         raise SystemExit("Kovasznay error did not fall with the mesh")
 
 
-def _run(nx: int, ny: int) -> RunState:
+def _run(nx: int, ny: int) -> StepResult:
     """One steady solve on an ``nx`` by ``ny`` mesh."""
     config = load_config(CASE)
     config = config.model_copy(
@@ -84,7 +84,7 @@ def _run(nx: int, ny: int) -> RunState:
     return Runner.from_config(config).run(before_step=set_exact_walls)
 
 
-def _velocity_l2(state: RunState) -> float:
+def _velocity_l2(state: StepResult) -> float:
     """Volume-weighted L2 norm of the velocity error."""
     velocity = state.velocity
     centers = velocity.grid.cell_centers
@@ -96,7 +96,7 @@ def _velocity_l2(state: RunState) -> float:
     return float(torch.sqrt(total / torch.sum(volume)))
 
 
-def _plot_profile(state: RunState, nx: int) -> None:
+def _plot_profile(state: StepResult, nx: int) -> None:
     """``u`` and ``v`` at ``x = 0`` on the finest mesh."""
     velocity = state.velocity
     centers = velocity.grid.cell_centers

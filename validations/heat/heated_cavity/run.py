@@ -39,7 +39,7 @@ from gridfoam.core.fields import CellField
 from gridfoam.fv.operators.sn_grad import sn_grad
 from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.meta.field_names import TEMPERATURE
-from gridfoam.runner import Runner, RunState
+from gridfoam.runner import Runner, StepResult
 
 _N = 32
 _NU_REF = 1.118
@@ -81,9 +81,9 @@ def main() -> None:
         raise SystemExit("heated cavity left the de Vahl Davis values")
 
 
-def _run() -> RunState:
+def _run() -> StepResult:
     """Steady cavity. Stop when the residual control is met."""
-    last: RunState | None = None
+    last: StepResult | None = None
     for state in Runner.from_config(_CASE).iterate():
         last = state
     if last is None:

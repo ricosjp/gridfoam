@@ -43,7 +43,7 @@ from gridfoam.runner.physics_modules.interfaces import (
     ModuleSetup,
 )
 from gridfoam.runner.simulation import Simulation
-from gridfoam.runner.state import CaseState
+from gridfoam.runner.state import SimulationState
 
 
 def _with_potential(config: GridfoamConfig) -> GridfoamConfig:
@@ -102,7 +102,9 @@ class _Buoyant(IPhysicsModule):
         return {}
 
     @override
-    def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+    def initialize(
+        self, state: SimulationState, setup: ModuleSetup
+    ) -> SimulationState:
         return state
 
     @override

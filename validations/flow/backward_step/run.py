@@ -28,7 +28,7 @@ from verifications._common import save_figure, set_velocity_patches
 
 from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.enums import DomainBoundaryPatch
-from gridfoam.runner import Runner, RunState, Simulation
+from gridfoam.runner import Runner, Simulation, StepResult
 
 _STEP = 2.0
 _HEIGHT = 1.0
@@ -63,7 +63,7 @@ def main() -> None:
         raise SystemExit("reattachment is outside the expected range")
 
 
-def _run() -> RunState:
+def _run() -> StepResult:
     """Steady step with a parabolic inlet on the open upstream boundary."""
     return Runner.from_config(_CASE).run(before_step=_set_inlet)
 

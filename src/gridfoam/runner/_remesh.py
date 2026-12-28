@@ -18,7 +18,7 @@ from gridfoam.runner.fields import (
     create_fields,
     override_boundaries,
 )
-from gridfoam.runner.state import CaseState
+from gridfoam.runner.state import SimulationState
 
 
 def resolve_rotation(
@@ -56,11 +56,11 @@ def check_remesh_inputs(fields: Mapping[FieldName, CellField]) -> None:
 
 
 def transfer_state(
-    state: CaseState,
+    state: SimulationState,
     grid: IGrid,
     conditions: dict[str, ConditionConfig],
     overrides: BoundaryOverrides,
-) -> CaseState:
+) -> SimulationState:
     """Transfer cell values, rebind patches and restart time histories.
 
     Nearest-cell sampling preserves constants and bounds. The initializer
@@ -75,4 +75,6 @@ def transfer_state(
     fields = transfer_cell_fields(
         state.fields, grid, boundary_conditions=boundaries
     )
-    return CaseState(fields, history=TimeHistory.fresh(state.history.memories))
+    return SimulationState(
+        fields, history=TimeHistory.fresh(state.history.memories)
+    )

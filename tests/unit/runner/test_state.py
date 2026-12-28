@@ -1,4 +1,4 @@
-"""Accessors and defaults of the completed-step record."""
+"""Fields passed to the flow algorithm and reported after a step."""
 
 from __future__ import annotations
 
@@ -16,17 +16,19 @@ from gridfoam.meta.field_names import (
     VELOCITY,
     FieldName,
 )
-from gridfoam.runner.state import RunState
+from gridfoam.physics.turbulence.state import TurbulenceState
+from gridfoam.runner import SimulationState, StepResult
 from gridfoam.utils.dimensions import (
     dimKinematicPressure,
     dimVelocity,
+    dimViscosity,
     dimVolumetricFlux,
 )
 
 
 def _state(
     grid: AxisProjectedGrid, *, pressure_name: FieldName = PRESSURE
-) -> RunState:
+) -> StepResult:
     fields = {
         VELOCITY: CellField.uniform(
             grid, [1.0, 0.0, 0.0], dimVelocity, name=VELOCITY
@@ -37,7 +39,7 @@ def _state(
         P_RGH: CellField.uniform(grid, 2.0, dimKinematicPressure, name=P_RGH),
     }
     fluxes = {PHI: FaceField.filled(grid, dimVolumetricFlux, 3.0, name=PHI)}
-    return RunState(
+    return StepResult(
         index=1,
         time=0.5,
         delta_t=0.5,
@@ -66,7 +68,22 @@ class TestErrorHandling:
 
 
 class TestNumerics:
-    """Named properties select entries; optional diagnostics default empty."""
+    """Keep the primary fields separate from additional named fields."""
+
+    def test_coupling_keeps_extra_fluxes_separate_from_phi(
+        self, grid: AxisProjectedGrid
+    ) -> None:
+        result = _state(grid)
+        extra = result.phi.with_name(FieldName("tracerFlux"))
+        state = SimulationState(result.fields, result.fluxes)
+        updated = state.with_fluxes({extra.name: extra})
+        model = TurbulenceState(CellField.zeros(grid, dimViscosity))
+
+        coupling = updated.coupling(PRESSURE, model)
+
+        assert coupling.phi is result.phi
+        assert coupling.fluxes == {extra.name: extra}
+        assert extra.name not in state.fluxes
 
     def test_velocity_is_the_configured_field(
         self, grid: AxisProjectedGrid

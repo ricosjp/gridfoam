@@ -39,7 +39,7 @@ from verifications._kovasznay import (
 )
 
 from gridfoam.meta.config import GridfoamConfig
-from gridfoam.runner import Runner, RunState
+from gridfoam.runner import Runner, StepResult
 
 _HERE = Path(__file__).resolve().parent
 _PLOT = _HERE / "plots" / "convergence.png"
@@ -92,7 +92,7 @@ def main() -> None:
         )
 
 
-def _run(nx: int, ny: int, *, refined: bool, corrected: bool) -> RunState:
+def _run(nx: int, ny: int, *, refined: bool, corrected: bool) -> StepResult:
     """Converge Kovasznay flow on ``nx`` x ``ny`` root cells."""
     data = copy.deepcopy(yaml.safe_load(CASE.read_text()))
     fluxel = data["fluxel"]
@@ -134,7 +134,7 @@ def _run(nx: int, ny: int, *, refined: bool, corrected: bool) -> RunState:
     return state
 
 
-def _interface_max(state: RunState) -> float:
+def _interface_max(state: StepResult) -> float:
     """Largest velocity error in the cells that touch a 2:1 face."""
     grid = state.velocity.grid
     error = (state.velocity.data - exact_velocity(grid.cell_centers)).norm(
@@ -143,7 +143,7 @@ def _interface_max(state: RunState) -> float:
     return float(error[grid.internal.hang_cell_mask].max())
 
 
-def _l2(state: RunState) -> float:
+def _l2(state: StepResult) -> float:
     """Volume-weighted RMS velocity error."""
     grid = state.velocity.grid
     error = state.velocity.data - exact_velocity(grid.cell_centers)

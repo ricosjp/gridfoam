@@ -48,7 +48,7 @@ from gridfoam.meta.enums import EquationStage
 from gridfoam.meta.field_names import NUT, FieldName, K
 from gridfoam.runner._equations import UserEquations
 from gridfoam.runner.runner import Runner
-from gridfoam.runner.state import CaseState
+from gridfoam.runner.state import SimulationState
 
 _POISSON = (
     Path(__file__).parents[3] / "examples/extending/custom_equation/case.yaml"
@@ -220,15 +220,15 @@ class TestNumerics:
         )
         case = Runner.from_config(GridfoamConfig.model_validate(data)).prepare()
         solve = case.user_equations.solve
-        views: dict[EquationStage, CaseState] = {}
+        views: dict[EquationStage, SimulationState] = {}
 
         def observe(
             _equations: UserEquations,
-            state: CaseState,
+            state: SimulationState,
             stage: EquationStage,
             dt: float,
             solve_pass: SolvePass | None = None,
-        ) -> tuple[CaseState, SolveRecords]:
+        ) -> tuple[SimulationState, SolveRecords]:
             model = state.turbulence_state
             assert model is not None and model.nut is not None
             assert stage not in views

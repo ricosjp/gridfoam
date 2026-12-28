@@ -30,7 +30,7 @@ from gridfoam.post.forces.evaluator import (
 from gridfoam.post.regions.evaluator import RegionEvaluator
 from gridfoam.post.regions.interfaces import IRegion
 from gridfoam.runner.interfaces import ICase
-from gridfoam.runner.state import RunState
+from gridfoam.runner.state import StepResult
 
 if TYPE_CHECKING:
     from gridfoam.runner.simulation import Simulation
@@ -131,21 +131,23 @@ class PostProcessor:
             )
         )
 
-    def record(self, case: ICase, state: RunState, *, final: bool) -> RunState:
+    def record(
+        self, case: ICase, state: StepResult, *, final: bool
+    ) -> StepResult:
         """Collect diagnostics and evaluate scheduled forces and regions.
 
         Parameters
         ----------
         case : ICase
             Case that produced ``state``; supplies the current grid.
-        state : RunState
+        state : StepResult
             Completed step to diagnose and, when scheduled, to sample.
         final : bool
             Whether this step ends the run and forces scheduled output.
 
         Returns
         -------
-        RunState
+        StepResult
             ``state`` with forces, continuity and region samples attached.
 
         Raises
@@ -169,7 +171,7 @@ class PostProcessor:
         )
 
     def _record_forces(
-        self, case: ICase, state: RunState, *, final: bool
+        self, case: ICase, state: StepResult, *, final: bool
     ) -> ForceResult | None:
         config = self.config.force_coeff
         if config is None or (
@@ -192,7 +194,7 @@ class PostProcessor:
         return result
 
     def _record_regions(
-        self, case: ICase, state: RunState, *, final: bool
+        self, case: ICase, state: StepResult, *, final: bool
     ) -> dict[str, Tensor]:
         config = self.config.region_statistics
         if config is None or (

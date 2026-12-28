@@ -51,7 +51,7 @@ from gridfoam.core.grid.patch_faces import PatchFaces
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.meta.field_names import VELOCITY
-from gridfoam.runner import Runner, RunState
+from gridfoam.runner import Runner, StepResult
 
 _CASE = Path(__file__).resolve().parent / "case.yaml"
 _INLET = DomainBoundaryPatch.X_MINUS
@@ -182,7 +182,7 @@ def run(
     return _summary(state, inlet)
 
 
-def _summary(state: RunState, inlet: ParabolicInlet) -> InletSummary:
+def _summary(state: StepResult, inlet: ParabolicInlet) -> InletSummary:
     """Compare the inlet faces with the profile and its integral."""
     grid = state.velocity.grid
     (patch,) = grid.patches[_INLET]

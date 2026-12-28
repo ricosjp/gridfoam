@@ -42,7 +42,7 @@ class TestNumerics:
 
         ``Pimple.step`` marks the corrector after convergence as the final
         one, so loose control runs two outer correctors instead of
-        ``nOuterCorrectors = 3``. ``RunState.converged`` stays false and
+        ``nOuterCorrectors = 3``. ``StepResult.converged`` stays false and
         every step is taken: only steady SIMPLE runs stop on convergence.
         """
         config = build_flow_case(

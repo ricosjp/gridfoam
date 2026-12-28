@@ -85,7 +85,7 @@ class TimeHistory:
     after the energy stage stores it and user scalars, stored before the
     flow step, are left to the runner's ``UserEquations.archive``.
 
-    The value lives on the runner's ``CaseState.history`` (created by
+    The value lives on the runner's ``SimulationState.history`` (created by
     ``Simulation.create`` from fields marked ``memory`` and reset by
     remesh) and on ``CouplingState.history`` inside a flow step.
     :meth:`TimeLevel.ddt` reads the ``ddt`` histories; the pressure

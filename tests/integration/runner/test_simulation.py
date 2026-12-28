@@ -30,6 +30,7 @@ from gridfoam.meta.field_names import (
     FieldName,
     field_name,
 )
+from gridfoam.runner import Runner, Simulation, SimulationState, StepResult
 from gridfoam.runner.fields import BoundaryOverrides
 from gridfoam.runner.physics_modules import (
     FieldRequirement,
@@ -37,9 +38,6 @@ from gridfoam.runner.physics_modules import (
     ModuleContributions,
     ModuleSetup,
 )
-from gridfoam.runner.runner import Runner
-from gridfoam.runner.simulation import Simulation
-from gridfoam.runner.state import CaseState
 
 _TRACER = field_name("tracer")
 _POISSON = (
@@ -62,7 +60,9 @@ class _Module(IPhysicsModule):
         return self.required
 
     @override
-    def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+    def initialize(
+        self, state: SimulationState, setup: ModuleSetup
+    ) -> SimulationState:
         self.initialized = True
         self.setups.append(setup)
         return state
@@ -164,13 +164,17 @@ class TestNumerics:
             assert torch.isfinite(tensor).all()
         assert state.velocity.data.shape == (case.mesh.grid.num_cells, 3)
 
-    def test_step_stores_result_on_case(self, tmp_path: Path) -> None:
-        """The state's fields are the case's current fields."""
+    def test_step_reports_fields_of_updated_state(self, tmp_path: Path) -> None:
+        """The case keeps the new state and returns the completed step."""
         case = Runner.from_config(build_flow_case(tmp_path)).prepare()
-        state = case.step(1, 1.0, 1.0, 1.0)
-        assert case.fields[VELOCITY] is state.fields[VELOCITY]
-        assert case.fields[PRESSURE] is state.fields[PRESSURE]
-        assert case.fluxes[PHI] is state.fluxes[PHI]
+        initial = case.state
+        result = case.step(1, 1.0, 1.0, 1.0)
+        assert isinstance(case.state, SimulationState)
+        assert case.state is not initial
+        assert isinstance(result, StepResult)
+        assert case.fields[VELOCITY] is result.velocity
+        assert case.fields[PRESSURE] is result.pressure
+        assert case.fluxes[PHI] is result.phi
 
     def test_step_records_converged_velocity_and_pressure_solves(
         self, tmp_path: Path

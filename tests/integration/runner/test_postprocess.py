@@ -93,7 +93,7 @@ class TestNumerics:
         assert [float(row["time"]) for row in rows] == [2.0, 3.0]
 
     def test_final_state_carries_continuity_error(self, tmp_path: Path) -> None:
-        """The final ``RunState`` carries the continuity diagnostic."""
+        """The final ``StepResult`` carries the continuity diagnostic."""
         config = _with_reports(
             build_flow_case(tmp_path), {"continuityError": {}}
         )

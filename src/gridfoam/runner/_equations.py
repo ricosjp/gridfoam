@@ -22,7 +22,7 @@ from gridfoam.meta.config.user_defined_eq import (
 )
 from gridfoam.meta.enums import EquationStage
 from gridfoam.meta.field_names import R_DELTA_T, FieldName, field_name
-from gridfoam.runner.state import CaseState
+from gridfoam.runner.state import SimulationState
 
 _DEFAULT_PASS = SolvePass()
 
@@ -31,7 +31,7 @@ _DEFAULT_PASS = SolvePass()
 class UserEquations:
     """The case's scalar transport equations, solved stage by stage.
 
-    Each method reads a :class:`CaseState` and returns a new one; the
+    Each method reads a :class:`SimulationState` and returns a new one; the
     case is not touched.
 
     Parameters
@@ -76,7 +76,7 @@ class UserEquations:
             field_name(spec.field) for spec in self.specs if spec.stage is stage
         )
 
-    def archive(self, state: CaseState, dt0: float) -> CaseState:
+    def archive(self, state: SimulationState, dt0: float) -> SimulationState:
         """Store old levels of transient scalars once per step.
 
         A Crank-Nicolson scalar also advances its history from the stored
@@ -84,14 +84,14 @@ class UserEquations:
 
         Parameters
         ----------
-        state : CaseState
+        state : SimulationState
             State at the start of the step.
         dt0 : float
             Previous step width.
 
         Returns
         -------
-        CaseState
+        SimulationState
             State with archived scalars and their advanced histories.
         """
         if self.steady:
@@ -112,11 +112,11 @@ class UserEquations:
 
     def solve(
         self,
-        state: CaseState,
+        state: SimulationState,
         stage: EquationStage,
         dt: float,
         solve_pass: SolvePass = _DEFAULT_PASS,
-    ) -> tuple[CaseState, SolveRecords]:
+    ) -> tuple[SimulationState, SolveRecords]:
         """Solve the stage's scalar equations in YAML order.
 
         SIMPLE omits ``ddt``. Transient equations read ``rDeltaT`` when
@@ -124,7 +124,7 @@ class UserEquations:
 
         Parameters
         ----------
-        state : CaseState
+        state : SimulationState
             Fields, fluxes and histories the equations read.
         stage : EquationStage
             Slot inside the step.
@@ -136,7 +136,7 @@ class UserEquations:
 
         Returns
         -------
-        tuple of CaseState and SolveRecords
+        tuple of SimulationState and SolveRecords
             State with the solved scalars, and one record per equation.
         """
         records: list[SolveRecord] = []
@@ -159,7 +159,7 @@ class UserEquations:
         return state, tuple(records)
 
     def _equation(
-        self, state: CaseState, spec: ScalarTransportConfig
+        self, state: SimulationState, spec: ScalarTransportConfig
     ) -> ScalarTransportEquation:
         """Build one scalar equation from the current flux and diffusivity."""
         flux = (
@@ -183,7 +183,7 @@ class AfterPressureEquations(IAfterPressureCorrection):
     ----------
     equations : UserEquations
         The case's scalar equations.
-    base : CaseState
+    base : SimulationState
         State before the flow algorithm, supplying the fields the
         coupling state does not carry.
     pressure_name : FieldName
@@ -193,7 +193,7 @@ class AfterPressureEquations(IAfterPressureCorrection):
     """
 
     equations: UserEquations
-    base: CaseState
+    base: SimulationState
     pressure_name: FieldName
     dt: float
 

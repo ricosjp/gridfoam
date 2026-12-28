@@ -8,7 +8,7 @@ Where it plugs in
     region for the YAML ``regionStatistics`` block, whose queries may
     give a name in place of a box. The runner selects the cells on each
     grid, writes the results to ``regions.csv`` and returns them,
-    autograd intact, in ``RunState.regions``. The reductions
+    autograd intact, in ``StepResult.regions``. The reductions
     ``region_mean`` and friends also take ``region.select(grid)``
     directly.
 What it computes

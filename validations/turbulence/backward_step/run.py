@@ -47,7 +47,7 @@ from gridfoam.core.grid.interfaces import IGrid
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.enums import DomainBoundaryPatch
 from gridfoam.meta.field_names import NU_EFF
-from gridfoam.runner import Runner, RunState, Simulation
+from gridfoam.runner import Runner, Simulation, StepResult
 
 _STEP = 4.0
 _HEIGHT = 1.0
@@ -87,7 +87,7 @@ _PLOT = _HERE / "plots" / "reattachment.png"
 
 
 @dataclass(frozen=True)
-class StepResult:
+class ClosureResult:
     """Floor velocity, wall skin friction and reattachment of one closure.
 
     Attributes
@@ -139,7 +139,7 @@ def main() -> None:
         ),
         ("k-epsilon", _k_epsilon_case(), _K_EPSILON_BAND),
     )
-    results: list[StepResult] = []
+    results: list[ClosureResult] = []
     failed: list[str] = []
     for label, data, band in cases:
         result = _run(label, data)
@@ -219,7 +219,7 @@ def _rename(entries: dict[str, object], old: str, new: str) -> None:
     entries[new] = entries.pop(old)
 
 
-def _run(label: str, data: dict[str, object]) -> StepResult:
+def _run(label: str, data: dict[str, object]) -> ClosureResult:
     config = GridfoamConfig.model_validate(data)
     state = Runner.from_config(config).run(before_step=_set_inlet)
     x_coord, speed = floor_profile(
@@ -230,7 +230,7 @@ def _run(label: str, data: dict[str, object]) -> StepResult:
         row=_SPACING,
     )
     cf_x, cf, y_plus = _floor_skin_friction(state)
-    return StepResult(
+    return ClosureResult(
         label=label,
         x_coord=x_coord,
         speed=speed,
@@ -252,7 +252,7 @@ def _cf_mae(cf_x: Tensor, cf: Tensor) -> float:
     return float(np.abs(predicted - exp_cf).mean())
 
 
-def _floor_skin_friction(state: RunState) -> tuple[Tensor, Tensor, float]:
+def _floor_skin_friction(state: StepResult) -> tuple[Tensor, Tensor, float]:
     """Local ``Cf`` along the floor behind the step and median ``y+``."""
     grid = state.velocity.grid
     side = grid.patches[DomainBoundaryPatch.Y_MINUS][0]
@@ -294,7 +294,7 @@ def _inlet(mesh: IGrid) -> Tensor:
     return value
 
 
-def _plot(results: list[StepResult]) -> None:
+def _plot(results: list[ClosureResult]) -> None:
     """Floor velocity and skin friction of all closures with reference."""
     figure, axes = plt.subplots(1, 2, figsize=(12.0, 4.5), sharex=True)
     colors = ("C0", "C2", "C1")

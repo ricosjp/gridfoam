@@ -33,7 +33,7 @@ from gridfoam.runner.output import SnapshotWriter
 from gridfoam.runner.physics_modules.interfaces import IPhysicsModule
 from gridfoam.runner.postprocess import PostProcessor
 from gridfoam.runner.simulation import AlgorithmFactory, Simulation
-from gridfoam.runner.state import RunState
+from gridfoam.runner.state import StepResult
 from gridfoam.runner.time_control import TimeControl, step_context
 
 logger = logging.getLogger(__name__)
@@ -156,7 +156,7 @@ class Runner:
         case: Simulation | None = None,
         *,
         before_step: BeforeStep | None = None,
-    ) -> Iterator[RunState]:
+    ) -> Iterator[StepResult]:
         """Advance a case and yield each completed step.
 
         SIMPLE convergence ends the run. PISO and PIMPLE continue to
@@ -176,7 +176,7 @@ class Runner:
 
         Yields
         ------
-        RunState
+        StepResult
             Fields and solve records after one completed step.
         """
         case = self.prepare() if case is None else case
@@ -211,7 +211,7 @@ class Runner:
         case: Simulation | None = None,
         *,
         before_step: BeforeStep | None = None,
-    ) -> RunState:
+    ) -> StepResult:
         """Run to completion and return the last step.
 
         Parameters
@@ -223,7 +223,7 @@ class Runner:
 
         Returns
         -------
-        RunState
+        StepResult
             Fields and solve records of the last completed step.
 
         Raises

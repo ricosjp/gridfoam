@@ -22,7 +22,7 @@ from gridfoam.meta.field_names import (
 )
 from gridfoam.runner.fields import initial_pressure, initialize_flow
 from gridfoam.runner.physics_modules.interfaces import ModuleSetup
-from gridfoam.runner.state import CaseState
+from gridfoam.runner.state import SimulationState
 
 if TYPE_CHECKING:
     from gridfoam.runner.simulation import Simulation
@@ -114,7 +114,9 @@ def _corrected(case: Simulation) -> Simulation:
     return replace(case, state=state)
 
 
-def _initialize_modules(case: Simulation, state: CaseState) -> CaseState:
+def _initialize_modules(
+    case: Simulation, state: SimulationState
+) -> SimulationState:
     """Initialize every accepted module once on the current grid."""
     setup = ModuleSetup(case.mesh.grid, case.scheme, case.solution)
     for module in case.modules:

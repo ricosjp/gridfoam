@@ -36,7 +36,7 @@ from gridfoam.runner.physics_modules.interfaces import (
     ModuleContributions,
     ModuleSetup,
 )
-from gridfoam.runner.state import CaseState
+from gridfoam.runner.state import SimulationState
 from gridfoam.utils.dimensions import (
     dimEnergyFlux,
     dimTemperature,
@@ -91,7 +91,9 @@ class HeatModule(IPhysicsModule):
         }
 
     @override
-    def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+    def initialize(
+        self, state: SimulationState, setup: ModuleSetup
+    ) -> SimulationState:
         fields, phi = state.fields, state.fluxes[PHI]
         radiation = create_radiation_state(
             setup.grid, self.radiation, fields.get(INCIDENT_RADIATION)

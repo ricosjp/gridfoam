@@ -34,7 +34,7 @@ from gridfoam.meta.config.mesh import CartesianDomainConfig
 from gridfoam.meta.config.property import NewtonianTransportConfig
 from gridfoam.meta.enums import BoundaryConditionType, DomainBoundaryPatch
 from gridfoam.meta.field_names import VELOCITY
-from gridfoam.runner import Runner, RunState
+from gridfoam.runner import Runner, StepResult
 
 _LEADING_EDGE = 0.0
 _STATION = 0.6
@@ -84,7 +84,7 @@ def main() -> None:
         raise SystemExit("Blasius outer flow is not close to the free stream")
 
 
-def _run(config: GridfoamConfig) -> RunState:
+def _run(config: GridfoamConfig) -> StepResult:
     """Steady plate. Stop early when the residual control is met."""
     runner = Runner.from_config(config)
     case = runner.prepare(
@@ -126,7 +126,7 @@ class _PlateBoundary(LocalBoundaryCondition):
 
 
 def _profile(
-    state: RunState, config: GridfoamConfig
+    state: StepResult, config: GridfoamConfig
 ) -> tuple[float, Tensor, Tensor]:
     """``eta`` and ``u/U`` on the sample station, ordered by ``y``."""
     domain = config.fluxel.domain

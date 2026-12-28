@@ -43,7 +43,7 @@ from gridfoam.meta.enums import (
 from gridfoam.meta.field_names import PHI, PRESSURE, VELOCITY
 from gridfoam.physics.turbulence.state import TurbulenceState
 from gridfoam.post.forces.evaluator import ForceEvaluator, ForceResult
-from gridfoam.runner._advance import FlowAdvance, StepResult
+from gridfoam.runner._advance import AdvanceResult, FlowAdvance
 from gridfoam.runner._flow_inputs import (
     FlowInputs,
     FlowParameterLayout,
@@ -51,7 +51,7 @@ from gridfoam.runner._flow_inputs import (
 )
 from gridfoam.runner._validation import CaseSource, read_config, validate_case
 from gridfoam.runner.mesh import CaseMesh
-from gridfoam.runner.state import CaseState
+from gridfoam.runner.state import SimulationState
 from gridfoam.runner.time_control import step_context
 
 __all__ = [
@@ -327,7 +327,7 @@ class FlowProblem:
             if sim.fv_solution.steady
             else StepTime.transient(sim.control.delta_t)
         )
-        state = CaseState(
+        state = SimulationState(
             {VELOCITY: start.velocity, PRESSURE: start.pressure},
             {PHI: start.phi},
             TurbulenceState(viscosity),
@@ -452,7 +452,7 @@ class FlowProblem:
 
 
 @torch.inference_mode(False)
-def _checked_tensors(result: StepResult, iteration: int) -> TensorState:
+def _checked_tensors(result: AdvanceResult, iteration: int) -> TensorState:
     """Pack diagnostics only. State restoration would discard old_time."""
     failed = [
         record.name

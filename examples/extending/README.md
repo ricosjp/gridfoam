@@ -58,7 +58,7 @@ uv run python -m examples.extending.<name>.run
 
 The runner passes values, not mutable objects, from one stage to the next:
 
-1. `Simulation.state` is a frozen `CaseState` (fields, fluxes, turbulence
+1. `Simulation.state` is a frozen `SimulationState` (fields, fluxes, turbulence
    state, Crank-Nicolson `TimeHistory`). To change a field from a script,
    assign a new one:
    `case.state = case.state.with_fields({...}).with_initial_flow(case.pressure_name)`.
@@ -67,7 +67,7 @@ The runner passes values, not mutable objects, from one stage to the next:
    `CouplingState`. The algorithm runs its `ICoupledStage`s (momentum,
    pressure, turbulence, heat and those of physics modules); each stage
    reads a state and returns a new one in a `StageResult`.
-3. The step ends as a read-only `RunState` handed to observers and
+3. The step ends as a read-only `StepResult` handed to observers and
    `ISnapshotWriter`s.
 
 Equations never store state: `IEquation.assemble(field, time)` reads the

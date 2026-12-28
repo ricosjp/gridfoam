@@ -120,7 +120,7 @@ when the loop ends. Time history follows the same rule: the archive returns
 a new ``TimeHistory`` once per step and stores it in
 ``CouplingState.history``; no operator updates state as a side effect of
 being called, so calling it twice gives the same matrix. The runner keeps
-the rule for a whole run: ``Simulation.step`` passes a frozen ``CaseState``
+the rule for a whole run: ``Simulation.step`` passes a frozen ``SimulationState``
 through the user equations and the flow algorithm, each stage returning a
 new one, and stores the last one on the case once. Initialization and
 remesh return a new case the same way. ``Simulation.state`` is the only
@@ -184,8 +184,8 @@ Place the value objects an interface uses by who shares them:
 
 When an interface needs only part of a larger concrete object, pass that
 part as a value instead of the object. ``IPhysicsModule.initialize`` takes a
-``CaseState`` and a ``ModuleSetup`` (grid, schemes and solvers) and returns a
-new ``CaseState``, so physics modules neither depend on ``Simulation`` nor
+``SimulationState`` and a ``ModuleSetup`` (grid, schemes and solvers) and returns a
+new ``SimulationState``, so physics modules neither depend on ``Simulation`` nor
 change it.
 
 Place enumerations by who selects and uses them:

@@ -1,9 +1,8 @@
 """State a case carries through a step, and the completed step it returns.
 
-:class:`CaseState` is the value the runner passes from one stage of a step
-to the next: each stage reads one and returns a new one, as the flow
-algorithm does with ``CouplingState``. :class:`RunState` is the completed
-step returned to observers and writers.
+Each stage reads a :class:`SimulationState` and returns a new one.
+The simulation keeps the updated state for the next step and returns
+a :class:`StepResult` to observers and writers.
 """
 
 from __future__ import annotations
@@ -34,8 +33,11 @@ from gridfoam.runner.fields import initialize_flow
 
 
 @dataclass(frozen=True, eq=False)
-class CaseState:
-    """Fields, fluxes, model state and histories of a case at one moment.
+class SimulationState:
+    """Fields, fluxes, model state and histories used to advance a simulation.
+
+    The ``with_*`` methods return a new state. Assign it to ``case.state``
+    to change the fields used by the next step.
 
     Attributes
     ----------
@@ -61,7 +63,9 @@ class CaseState:
         object.__setattr__(self, "fields", MappingProxyType(dict(self.fields)))
         object.__setattr__(self, "fluxes", MappingProxyType(dict(self.fluxes)))
 
-    def with_fields(self, updates: Mapping[FieldName, CellField]) -> CaseState:
+    def with_fields(
+        self, updates: Mapping[FieldName, CellField]
+    ) -> SimulationState:
         """Copy with ``updates`` replacing or adding cell fields.
 
         Parameters
@@ -71,12 +75,14 @@ class CaseState:
 
         Returns
         -------
-        CaseState
+        SimulationState
             The updated state.
         """
         return replace(self, fields={**self.fields, **updates})
 
-    def with_fluxes(self, updates: Mapping[FieldName, FaceField]) -> CaseState:
+    def with_fluxes(
+        self, updates: Mapping[FieldName, FaceField]
+    ) -> SimulationState:
         """Copy with ``updates`` replacing or adding face fluxes.
 
         Parameters
@@ -86,12 +92,12 @@ class CaseState:
 
         Returns
         -------
-        CaseState
+        SimulationState
             The updated state.
         """
         return replace(self, fluxes={**self.fluxes, **updates})
 
-    def with_initial_flow(self, pressure_name: FieldName) -> CaseState:
+    def with_initial_flow(self, pressure_name: FieldName) -> SimulationState:
         """Copy with ``phi`` formed from the velocity, as at startup.
 
         Inlet/outlet conditions are seeded with zero flux, the velocity
@@ -105,7 +111,7 @@ class CaseState:
 
         Returns
         -------
-        CaseState
+        SimulationState
             State with the corrected velocity, initialized pressure and
             the new ``phi``.
         """
@@ -145,7 +151,7 @@ class CaseState:
 
     def with_coupling(
         self, coupling: CouplingState, pressure_name: FieldName
-    ) -> CaseState:
+    ) -> SimulationState:
         """Copy with the flow, named fields and histories of ``coupling``.
 
         Read model fields from the current correction, even inside PIMPLE.
@@ -159,7 +165,7 @@ class CaseState:
 
         Returns
         -------
-        CaseState
+        SimulationState
             The updated state.
         """
         fields = {
@@ -169,16 +175,16 @@ class CaseState:
             pressure_name: coupling.pressure,
         }
         fluxes = {**self.fluxes, **coupling.fluxes, PHI: coupling.phi}
-        return CaseState(
+        return SimulationState(
             fields, fluxes, coupling.turbulence_state, coupling.history
         ).with_models()
 
-    def with_models(self) -> CaseState:
+    def with_models(self) -> SimulationState:
         """Copy exposing the model fields for user equations and output.
 
         Returns
         -------
-        CaseState
+        SimulationState
             ``nu``, the transported turbulence fields and, when set,
             ``nut`` and ``nuEff`` as cell fields; unchanged without a
             model state.
@@ -194,8 +200,11 @@ class CaseState:
 
 
 @dataclass(frozen=True, eq=False)
-class RunState:
+class StepResult:
     """Completed step with its fields and linear-solve records.
+
+    The simulation keeps its own :class:`SimulationState` for the next
+    step. Both objects share field tensors. Avoid in-place updates.
 
     ``converged`` means the entire steady run may stop. PIMPLE outer-loop
     convergence does not stop time advancement. The mappings are

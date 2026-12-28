@@ -42,7 +42,7 @@ from verifications._common import save_figure
 
 from gridfoam.meta.config import GridfoamConfig
 from gridfoam.meta.field_names import VELOCITY
-from gridfoam.runner import Runner, RunState, Simulation
+from gridfoam.runner import Runner, Simulation, StepResult
 
 _SPACE_NU = 0.1
 _TIME_NU = 0.5
@@ -227,7 +227,7 @@ def _config(
 
 def _run(
     cells: int, algorithm: str, scheme: str, dt: float, nu: float
-) -> tuple[RunState, float]:
+) -> tuple[StepResult, float]:
     """March to ``_END``; also return the kinetic energy over the exact one."""
 
     def start(case: Simulation, index: int, time: float) -> None:
@@ -279,7 +279,7 @@ def _rms(difference: Tensor) -> float:
     return float(torch.sqrt((difference**2).sum(dim=1).mean()))
 
 
-def _error(state: RunState, nu: float) -> float:
+def _error(state: StepResult, nu: float) -> float:
     grid = state.velocity.grid
     return _rms(state.velocity.data - _velocity(grid.cell_centers, _END, nu))
 

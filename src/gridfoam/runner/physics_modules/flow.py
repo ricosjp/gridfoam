@@ -19,7 +19,7 @@ from gridfoam.runner.physics_modules.interfaces import (
     ModuleContributions,
     ModuleSetup,
 )
-from gridfoam.runner.state import CaseState
+from gridfoam.runner.state import SimulationState
 from gridfoam.utils.dimensions import (
     dimKinematicPressure,
     dimVelocity,
@@ -70,7 +70,9 @@ class FlowModule(IPhysicsModule):
         }
 
     @override
-    def initialize(self, state: CaseState, setup: ModuleSetup) -> CaseState:
+    def initialize(
+        self, state: SimulationState, setup: ModuleSetup
+    ) -> SimulationState:
         # The core initializes velocity, pressure and phi itself.
         return state
 
