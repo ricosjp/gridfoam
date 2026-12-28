@@ -3,70 +3,62 @@
 Architecture
 ============
 
-gridfoam separates the data used by a simulation from the numerical operations
-that update it. Grids and fields hold geometry and physical values; operators
-assemble equations; physical models and coupling algorithms decide which
-equations to solve. The runner connects these parts to a YAML case and output.
+Use the package diagram to choose where a change belongs. The other
+two diagrams trace a simulation through one step. For a Python example,
+see :doc:`../../user_guide/usage`.
 
-Following a case through the API
---------------------------------
+.. _package-layers:
 
-Start in ``runner/runner.py``. Each indentation below is one call deeper.
-The case owns its state. The numerical step returns a new state and solve
-records, and the runner handles observations and output.
+Which packages can I import?
+----------------------------
 
-.. code-block:: text
+Read down the rows. A package can import any layer below it.
+Packages in the same row are independent. For example, ``physics`` can
+use ``equation``, and ``algorithm`` decides when to call ``physics``.
 
-   Runner.from_config
-   └── load_case                         read and validate settings
-   Runner.prepare
-   ├── CaseMesh.from_config              build the grid
-   ├── create_fields                     attach boundary conditions
-   ├── Simulation.create                 bind the selected modules
-   └── start_models                      initialize fields and algorithms
-   Runner.run
-   └── Runner.iterate
-       ├── Simulation.step
-       │   ├── CaseAdvance.advance       schedule scalar equations
-       │   │   ├── UserEquations.archive
-       │   │   ├── UserEquations.solve   before momentum
-       │   │   ├── FlowAdvance.advance   if a flow algorithm is present
-       │   │   │   └── IFlowAlgorithm.step
-       │   │   └── UserEquations.solve   after turbulence
-       │   └── _check_convergence        SIMPLE residual control
-       ├── observer.record
-       └── ISnapshotWriter.write         at configured output times
+.. image:: /_static/architecture-layers.svg
+   :alt: Imports run from runner down through adjoint and post, algorithm, physics, equation, linalg, fv and boundary and io, core, meta and utils.
+   :width: 100%
 
-The two advance classes live in ``runner/_advance.py``. For coupled flow,
-``AfterPressureEquations.apply`` in ``runner/_equations.py`` runs inside
-the algorithm after pressure correction. For an equations-only case,
-``CaseAdvance.advance`` runs that stage directly.
+See :doc:`packages` for the responsibilities of each module and
+:doc:`guidelines` for import rules and the type-only exception.
 
-Differentiable flow
--------------------
+When does a step reach the caller?
+----------------------------------
 
-Both solve paths use ``FlowInputs.bind`` in ``runner/_flow_inputs.py``.
-It validates the parameters, applies the boundary values and builds fresh
-velocity, pressure, flux and viscosity fields for each solve or replay.
+``Runner.run()`` consumes ``Runner.iterate()`` and returns its last result.
+The iterator yields each completed step after diagnostics and any scheduled
+write. The default writer converts snapshots to VTK on normal completion.
 
-In ``runner/flow_problem.py``, ``FlowProblem.solve`` selects the differentiation
-mode and evaluates any requested forces on the returned fields.
+.. image:: /_static/architecture-execution.svg
+   :alt: Start the writer, then repeat the optional callback, time advance, step, diagnostics, scheduled write and yield. Finish the writer when the loop ends.
+   :width: 100%
 
-* ``unrolled`` calls ``_solve_unrolled`` and then ``FlowAdvance.advance``.
-  This path keeps the supplied viscosity, checks convergence and can
-  propagate gradients to the initial fields.
-* ``adjoint`` calls ``_solve_fixed_point``. Its ``as_fixed_point`` adapter
-  detaches the initial guesses before binding the inputs for SIMPLE.
-  Rebuilding viscosity from the parameter tensor preserves the direct
-  dependence of forces on viscosity.
+See :doc:`execution` to trace the calls, including user equations and the
+flow updates shared with differentiable solves.
 
-For a Python entry point, see :doc:`../../api_reference/runner`. To change
-an implementation, first find its owning package, then check the shared data
-contracts and dependency rules below.
+What changes during a coupled step?
+-----------------------------------
+
+``Simulation.step()`` supplies the current state to ``CaseAdvance``.
+For coupled flow, ``FlowAdvance`` selects the fields for the algorithm
+and merges its result back into the case state. The diagram follows
+this flow update. Additional equations may run around it.
+
+.. image:: /_static/architecture-state.svg
+   :alt: The flow algorithm updates a CouplingState. Simulation.step stores the new SimulationState and returns a StepResult.
+   :width: 100%
+
+The simulation keeps histories and model state for the next step. The
+caller receives a result for observation. Both objects can share field
+tensors. See :doc:`data_contracts` before changing how fields are stored.
 
 .. toctree::
    :maxdepth: 1
+   :hidden:
 
    packages
+   execution
    data_contracts
    guidelines
+   interfaces

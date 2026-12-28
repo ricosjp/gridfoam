@@ -104,9 +104,11 @@ Both commands stage the plots from the case directories.
 Keeping architecture documentation current
 ------------------------------------------
 
-When a change moves responsibilities between packages, update
-:doc:`architecture/packages`. When it changes a core data contract, update
-:doc:`architecture/data_contracts`. When it changes dependency or extension
-rules, update :doc:`architecture/guidelines`. Keep
-:doc:`architecture/index` as a short overview. When a change adds a new
-extension step, update the relevant page under :doc:`extending/index`.
+* **Package ownership or dependencies** — update :doc:`architecture/packages`
+  and the layer diagram in :doc:`architecture/index`.
+* **Runtime behavior** — check the execution and state diagrams against
+  :doc:`architecture/execution`. The three SVGs live in ``_static/`` as
+  ``architecture-*.svg`` and work offline.
+* **Data or design rules** — update :doc:`architecture/data_contracts`,
+  :doc:`architecture/guidelines` or :doc:`architecture/interfaces`.
+* **Extension steps** — update the relevant page in :doc:`extending/index`.

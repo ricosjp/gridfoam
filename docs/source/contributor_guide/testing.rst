@@ -94,8 +94,8 @@ dtype, and device when they are part of the contract.
 If a change affects a differentiable path, check both the primal result and
 its gradient. Small deterministic problems in double precision are suitable
 for finite differences or comparison with a dense PyTorch reference. Solver
-changes must preserve the default implicit adjoint; test
-``grad_mode="unrolled"`` separately when supported.
+changes must preserve the default implicit adjoint. Test
+``grad_mode=SolverGradMode.UNROLLED`` separately when supported.
 
 Measure performance separately
 ------------------------------
@@ -115,3 +115,43 @@ See ``tests/profile/README.md`` for workload options and how to interpret the
 measurements. Mark expensive pytest cases with ``benchmark``, ``profile``,
 ``gpu``, or ``slow`` as appropriate. A test that places tensors on CUDA
 uses ``gpu``.
+
+.. _mechanical-checks:
+
+What the checks enforce
+-----------------------
+
+Use these checks to verify the :doc:`architecture/guidelines`.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 45 55
+
+   * - Check
+     - Rule
+   * - ``lint-imports`` (``make lint``)
+     - Package layers, sibling independence and the shared runner step.
+   * - ruff ``INP001`` (``make lint``)
+     - Every directory under ``src`` has an ``__init__.py``. import-linter
+       does not analyze namespace subpackages, so a missing file would hide
+       their imports from the layer check.
+   * - pyrefly (``make lint``)
+     - Types in ``src``, ``tests``, ``examples``, ``experiments``,
+       ``validations`` and ``verifications``, including exhaustive
+       ``match`` statements that end in ``assert_never``.
+   * - Runtime type checks (``make cpu-test``)
+     - Argument types and array shapes of every annotated call in the
+       test suite. See :doc:`development_setup`.
+   * - ``tests/unit/test_architecture.py``
+     - Classes inherit only interfaces. Modules import names from their
+       owning module, not from a package ``__init__``.
+   * - ``tests/unit/test_case_configs.py``
+     - Every YAML case file outside ``src`` validates against the current
+       configuration schema.
+   * - ``tests/unit/test_code_tours.py``
+     - Every CodeTour step points at an existing file, and its ``pattern``
+       matches exactly once.
+
+During review, check the use of private modules and the placement of
+interfaces, shared data, enums and input validation. Check composition
+outside ``src`` as well.

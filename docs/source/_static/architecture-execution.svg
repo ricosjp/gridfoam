@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 516"
+     role="img" aria-labelledby="title description">
+  <title id="title">How Runner.iterate runs a case</title>
+  <desc id="description">Runner prepares the case if needed. After each step it records diagnostics, writes if scheduled and yields a result. The writer finishes after the loop.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6"
+            markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#456680"/>
+    </marker>
+    <style>
+      text { font: 17px system-ui, sans-serif; fill: #20394d; text-anchor: middle; }
+      .code { font: 17px monospace; }
+      .heading { font-weight: 650; }
+      .left { text-anchor: start; }
+      .primary rect { fill: #194e80; }
+      .primary text { fill: white; }
+      .detail rect { fill: #eaf2fb; stroke: #abc6df; }
+      .result rect { fill: #e0f3ec; stroke: #7fbca8; }
+      .result text { fill: #0d5844; }
+      .link { stroke: #456680; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect width="660" height="516" rx="14" fill="#f8fafc"/>
+  <g class="primary">
+    <rect x="34" y="16" width="286" height="42" rx="8"/>
+    <text x="177" y="43" class="code">Runner.iterate()</text>
+  </g>
+  <text x="342" y="43" class="left">Use or prepare a case</text>
+  <path class="link" d="M177 58V70"/>
+  <g class="detail">
+    <rect x="34" y="72" width="286" height="42" rx="8"/>
+    <text x="177" y="99" class="code">writer.start()</text>
+  </g>
+  <text x="342" y="99" class="left">Start the output series</text>
+  <path class="link" d="M177 114V126"/>
+  <g class="detail">
+    <rect x="34" y="128" width="286" height="42" rx="8"/>
+    <text x="177" y="155" class="code">before_step()</text>
+  </g>
+  <text x="342" y="155" class="left">Optional callback</text>
+  <path class="link" d="M177 170V182"/>
+  <g class="detail">
+    <rect x="34" y="184" width="286" height="42" rx="8"/>
+    <text x="177" y="211" class="code">TimeControl.advance()</text>
+  </g>
+  <text x="342" y="211" class="left">Choose the next time step</text>
+  <path class="link" d="M177 226V238"/>
+  <g class="detail">
+    <rect x="34" y="240" width="286" height="42" rx="8"/>
+    <text x="177" y="267" class="code">Simulation.step()</text>
+  </g>
+  <text x="342" y="267" class="left">Update the case state</text>
+  <path class="link" d="M177 282V294"/>
+  <g class="detail">
+    <rect x="34" y="296" width="286" height="42" rx="8"/>
+    <text x="177" y="323" class="code">PostProcessor.record()</text>
+  </g>
+  <text x="342" y="323" class="left">Add diagnostics</text>
+  <path class="link" d="M177 338V350"/>
+  <g class="detail">
+    <rect x="34" y="352" width="286" height="42" rx="8"/>
+    <text x="177" y="379" class="code">writer.write()</text>
+  </g>
+  <text x="342" y="379" class="left">Only when scheduled</text>
+  <path class="link" d="M177 394V406"/>
+  <g class="result">
+    <rect x="34" y="408" width="286" height="42" rx="8"/>
+    <text x="177" y="435" class="code">yield StepResult</text>
+  </g>
+  <text x="342" y="435" class="left">Return control to the caller</text>
+  <path class="link" d="M177 450V462"/>
+  <g class="result">
+    <rect x="34" y="464" width="286" height="42" rx="8"/>
+    <text x="177" y="491" class="code">writer.finish()</text>
+  </g>
+  <text x="342" y="491" class="left">Finalize the series</text>
+  <path class="link" d="M177 457H626V121H182"/>
+  <text transform="translate(612 289) rotate(-90)" class="heading">Next step</text>
+</svg>

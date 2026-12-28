@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 492"
+     role="img" aria-labelledby="title description">
+  <title id="title">How a coupled step updates simulation state</title>
+  <desc id="description">CaseAdvance passes the flow fields to the algorithm as CouplingState. Simulation.step stores the updated state once and returns a StepResult with the solve records.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6"
+            markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#456680"/>
+    </marker>
+    <style>
+      text { font: 17px system-ui, sans-serif; fill: #20394d; text-anchor: middle; }
+      .code { font: 17px monospace; }
+      .heading { font-weight: 650; }
+      .left { text-anchor: start; }
+      .primary rect { fill: #194e80; }
+      .primary text { fill: white; }
+      .detail rect { fill: #eaf2fb; stroke: #abc6df; }
+      .result rect { fill: #e0f3ec; stroke: #7fbca8; }
+      .result text { fill: #0d5844; }
+      .link { stroke: #456680; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect width="660" height="492" rx="14" fill="#f8fafc"/>
+  <g class="primary">
+    <rect x="62" y="14" width="536" height="50" rx="8"/>
+    <text x="330" y="45" class="code">SimulationState</text>
+  </g>
+  <path class="link" d="M330 64V98"/>
+  <text x="351" y="86" class="code left">coupling()</text>
+  <g class="detail">
+    <rect x="62" y="101" width="536" height="42" rx="8"/>
+    <text x="330" y="128" class="code">CouplingState</text>
+  </g>
+  <path class="link" d="M330 143V184"/>
+  <text x="348" y="171" class="code left">IFlowAlgorithm.step()</text>
+  <g class="detail">
+    <rect x="62" y="187" width="536" height="60" rx="8"/>
+    <text x="330" y="213" class="code">AlgorithmResult</text>
+    <text x="330" y="236">Updated coupling state and solve records</text>
+  </g>
+  <path class="link" d="M330 247V286"/>
+  <text x="350" y="273" class="code left">with_coupling()</text>
+  <g class="detail">
+    <rect x="62" y="289" width="536" height="60" rx="8"/>
+    <text x="330" y="315" class="code">AdvanceResult</text>
+    <text x="330" y="338">Updated simulation state and solve records</text>
+  </g>
+  <path class="link" d="M330 349V377H168V408"/>
+  <path class="link" d="M330 377H492V408"/>
+  <text x="168" y="370" class="heading">Store on the case</text>
+  <text x="492" y="370" class="heading">Return to the caller</text>
+  <g class="result">
+    <rect x="16" y="411" width="304" height="64" rx="8"/>
+    <text x="168" y="439" class="code">SimulationState</text>
+    <text x="168" y="462">Inputs to the next step</text>
+  </g>
+  <g class="result">
+    <rect x="340" y="411" width="304" height="64" rx="8"/>
+    <text x="492" y="439" class="code">StepResult</text>
+    <text x="492" y="462">Fields, time and records</text>
+  </g>
+</svg>
