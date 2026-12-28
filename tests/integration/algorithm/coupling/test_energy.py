@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import torch
 import yaml
@@ -19,7 +20,7 @@ from gridfoam.runner.simulation import Simulation
 _CASE = Path(__file__).parents[4] / "assets" / "heat" / "simple_boussinesq.yaml"
 
 
-def _heated(tmp_path: Path, *, transient: bool) -> Simulation:
+def _heat_data(tmp_path: Path, *, transient: bool) -> dict[str, Any]:
     """Small differentially heated cavity on the CPU."""
     data = yaml.safe_load(_CASE.read_text())
     data["fluxel"]["root_resolution"] = [6, 6, 1]
@@ -35,6 +36,11 @@ def _heated(tmp_path: Path, *, transient: bool) -> Simulation:
             "pRefCell": simple["pRefCell"],
             "pRefValue": simple["pRefValue"],
         }
+    return data
+
+
+def _heated(tmp_path: Path, *, transient: bool) -> Simulation:
+    data = _heat_data(tmp_path, transient=transient)
     return Runner.from_config(GridfoamConfig.model_validate(data)).prepare()
 
 
@@ -52,6 +58,30 @@ def _state(case: Simulation) -> CouplingState:
 
 
 class TestNumerics:
+    def test_relaxed_insulated_wall_keeps_the_cavity_isothermal(
+        self, tmp_path: Path
+    ) -> None:
+        data = _heat_data(tmp_path, transient=True)
+        sim = data["simulator"]
+        sim["properties"]["boussinesq"]["beta"] = 0.0
+        temperature = sim["conditions"]["T"]
+        temperature["internal"] = 300.0
+        temperature["boundary"]["cold"]["value"] = 300.0
+        temperature["boundary"]["hot"] = {
+            "type": "externalWallHeatFluxTemperature",
+            "patches": ["domain:xMinus"],
+            "mode": "flux",
+            "q": 0.0,
+            "relaxation": 0.5,
+        }
+        case = Runner.from_config(GridfoamConfig.model_validate(data)).prepare()
+        for step in range(1, 4):
+            case.step(step, step * 0.01, 0.01, 0.01)
+            values = case.fields[TEMPERATURE].data
+            torch.testing.assert_close(
+                values, torch.full_like(values, 300.0), rtol=0, atol=1e-9
+            )
+
     def test_heat_stage_returns_its_fields_without_touching_the_input(
         self, tmp_path: Path
     ) -> None:

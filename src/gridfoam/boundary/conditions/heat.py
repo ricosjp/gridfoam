@@ -233,14 +233,9 @@ class ExternalWallHeatFluxTemperatureBC(RelaxedBoundaryCondition):
             ref_g = axial_gradient(
                 patch, q_tot / torch.maximum(kappa, small_like(kappa))
             )
-            # v2412 uses 293.15 K as the inactive reference. It contributes
-            # only while relaxation keeps a nonzero value fraction.
-            ref_v = (
-                face_t
-                if self.relaxation == 1.0
-                else torch.full_like(face_t, 293.15)
-            )
-            return torch.zeros_like(face_t), ref_v, ref_g
+            # The reference still contributes while the value fraction
+            # decays. Use the wall itself so insulation preserves equilibrium.
+            return torch.zeros_like(face_t), face_t, ref_g
         assert self.h is not None and self.Ta is not None
         h_kin = self.h / rho_cp
         resistance = _layer_resistance(self.thickness_layers, self.kappa_layers)

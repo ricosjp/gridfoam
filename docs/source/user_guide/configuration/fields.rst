@@ -155,9 +155,11 @@ Relaxation on ``externalWallHeatFluxTemperature`` defaults to one.
   in every mode. The initial state fixes the wall at its starting
   temperature. Zero holds that initial value. For weights strictly
   between zero and one, ``flux`` and ``power`` approach the prescribed
-  gradient over successive corrections. Their reference temperature
-  approaches 293.15 K as its contribution vanishes, following OpenFOAM
-  v2412.
+  gradient over successive corrections. Gridfoam uses the current wall
+  temperature as the reference, falling back to the adjacent cell when
+  face values are unavailable. This keeps an initially uniform temperature
+  unchanged at an insulated wall. Intermediate temperatures can differ
+  from OpenFOAM v2412, which uses a 293.15 K reference in these modes.
 
 Each boundary correction advances the history of the returned field,
 including corrections before and after a temperature solve. Reusing the

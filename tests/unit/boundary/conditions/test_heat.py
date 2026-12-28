@@ -281,47 +281,74 @@ class TestNumerics:
         )
 
     @pytest.mark.parametrize(
-        ("condition", "temperatures"),
+        ("condition", "heat_flux"),
         [
-            (
-                ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=0.0),
-                (298.35, 298.85625, 299.4421875),
-            ),
-            (
-                ExternalWallHeatFluxTemperatureBC(mode=_POWER, Q=0.0),
-                (298.35, 298.85625, 299.4421875),
-            ),
-            (
-                ExternalWallHeatFluxTemperatureBC(
-                    mode=_COEFFICIENT, h=400.0, Ta=280.0
-                ),
-                (292.546875, 290.703125, 290.2529296875),
-            ),
+            (ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=4.0), 4.0),
+            # The side has area 0.1 m².
+            (ExternalWallHeatFluxTemperatureBC(mode=_POWER, Q=-0.4), -4.0),
+            (ExternalWallHeatFluxTemperatureBC(mode=_FLUX, q=0.0), 0.0),
+            (ExternalWallHeatFluxTemperatureBC(mode=_POWER, Q=0.0), 0.0),
         ],
     )
-    def test_relaxed_wall_matches_openfoam_v2412(
-        self,
-        condition: ExternalWallHeatFluxTemperatureBC,
-        temperatures: tuple[float, ...],
+    def test_relaxed_wall_preserves_equilibrium_and_approaches_imposed_flux(
+        self, condition: ExternalWallHeatFluxTemperatureBC, heat_flux: float
     ) -> None:
-        """Three updateCoeffs calls at constant cell T and wall qr."""
-        grid = make_grid((20, 20, 1), upper=(0.1, 0.1, 0.01))
+        """Relax toward the imposed flux without reversing or overshooting."""
+        grid = make_grid()
         patch = _patch(grid)
-        bc = replace(condition, relaxation=0.5, qr_relaxation=0.5)
+        bc = replace(condition, relaxation=0.5)
+        field = uniform_field(grid, 280.0).with_boundary_conditions(
+            zero_gradient_conditions(grid, {patch.name: bc})
+        )
+        inputs = BoundaryInputs(nu=uniform_field(grid, 1.0), pr=1.0)
+        for correction in range(24):
+            field = correct_coupled_boundary(field, inputs)
+            wall = require_boundary(field).psi.on_patch(patch)
+            flux = (wall - field.data[patch.adj_cells]) / patch.mag_d
+            if correction == 0:
+                # The initial wall and cell temperatures coincide.
+                initial = torch.full_like(flux, bc.relaxation * heat_flux)
+                torch.testing.assert_close(flux, initial)
+            assert torch.all(flux * heat_flux >= 0.0)
+            assert torch.all(flux.abs() <= abs(heat_flux) + 1e-10)
+        torch.testing.assert_close(
+            flux, torch.full_like(flux, heat_flux), rtol=1e-6, atol=1e-10
+        )
+
+    def test_relaxed_coefficient_wall_balances_radiation_and_convection(
+        self,
+    ) -> None:
+        grid = make_grid()
+        patch = _patch(grid)
+        bc = ExternalWallHeatFluxTemperatureBC(
+            mode=_COEFFICIENT,
+            h=8.0,
+            Ta=280.0,
+            relaxation=0.5,
+            qr_relaxation=0.5,
+        )
         field = uniform_field(grid, 300.0).with_boundary_conditions(
             zero_gradient_conditions(grid, {patch.name: bc})
         )
         inputs = BoundaryInputs(
             nu=uniform_field(grid, 1.0),
             pr=1.0,
-            qr=FaceField.filled(grid, dimless, 100.0),
+            qr=FaceField.filled(grid, dimless, 4.0),
         )
-        for expected in temperatures:
+        field = correct_coupled_boundary(field, inputs)
+        # Half the radiation has arrived. Equal film and cell conductances
+        # give a target fraction of 1/2, relaxed from 1 to 3/4.
+        first = require_boundary(field).psi.on_patch(patch)
+        reference = 0.5 * (300.0 + 280.0 + 2.0 / 8.0)
+        expected = 0.75 * reference + 0.25 * 300.0
+        torch.testing.assert_close(first, torch.full_like(first, expected))
+        for _ in range(29):
             field = correct_coupled_boundary(
                 field.with_data(field.data), inputs
             )
-            wall = require_boundary(field).psi.on_patch(patch)
-            torch.testing.assert_close(wall, torch.full_like(wall, expected))
+        wall = require_boundary(field).psi.on_patch(patch)
+        conduction = (wall - 300.0) / patch.mag_d
+        torch.testing.assert_close(conduction, 8.0 * (280.0 - wall) + 4.0)
 
     @pytest.mark.parametrize("emissivity", [1.0, 0.5, 0.0])
     def test_marshak_mixes_cell_towards_blackbody_radiation(
