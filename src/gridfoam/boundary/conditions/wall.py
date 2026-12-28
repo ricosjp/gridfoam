@@ -119,18 +119,29 @@ class KqRWallFunctionBC(LocalBoundaryCondition):
 @final
 @dataclass(frozen=True)
 class NutKWallFunctionBC(CoupledBoundaryCondition):
-    """Eddy viscosity on a wall from the cell-averaged wall law.
+    """Compute wall eddy viscosity from cell-averaged velocity.
 
-    With ``u_k = Cmu^(1/4) sqrt(k)``, the wall flux ``(nu + nut) U_P / y_c``
-    must give the shear ``u_k^2`` when the cell value ``U_P`` is the wall
-    law averaged over the cell's wall-normal extent ``[y1, y2]``; see
-    :func:`~gridfoam.boundary.conditions.wall_law.layer_nut`. ``y_c`` is
-    the distance of the cell center. On a uniform domain wall
-    ``[y1, y2] = [0, 2 y_c]``. Reading the law at the center instead, as
-    OpenFOAM does, lets a cut cell whose center lies almost on the wall
-    pin a near-zero velocity and shift the whole profile.
+    Use ``nutkWallFunction`` when the adjacent cell stores turbulent
+    kinetic energy ``k``. Averaging the wall law over the fluid part of
+    the cell avoids pinning the velocity near zero when the cell center
+    lies close to a cut wall.
 
-    YAML name: ``nutkWallFunction``.
+    Attributes
+    ----------
+    Cmu : float
+        Sets the velocity scale ``u_k = Cmu^(1/4) sqrt(k)``.
+    kappa : float
+        Von Kármán constant for the velocity profile.
+    E : float
+        Sets the intercept of the logarithmic velocity profile.
+
+    Notes
+    -----
+    The wall flux ``(nu + nut) U_P / y_c`` recovers the shear ``u_k^2``
+    when ``U_P`` is the mean over the wall-normal extent ``[y1, y2]``.
+    For a uniform domain wall this interval is ``[0, 2 y_c]``, where
+    ``y_c`` is the cell center distance. See
+    :func:`~gridfoam.boundary.conditions.wall_law.layer_nut`.
     """
 
     Cmu: float = 0.09
@@ -211,16 +222,25 @@ class NutKWallFunctionBC(CoupledBoundaryCondition):
 @final
 @dataclass(frozen=True)
 class EpsilonWallFunctionBC(CoupledBoundaryCondition, IWallCellFunction):
-    """Dissipation in wall cells from the wall law at the cell centroid.
+    """Set turbulent dissipation in wall cells and on their boundary faces.
 
-    With ``u_k = Cmu^(1/4) sqrt(k)`` and ``y_c`` the centroid of the fluid
-    part of the cell (see :class:`IWallCellFunction`), the wall cell holds
-    ``u_k^3 / (kappa y_c)`` when ``y_c+`` exceeds ``y+_lam`` and
-    ``2 nu k / y_c^2`` otherwise, OpenFOAM's stepwise
-    ``epsilonWallFunction``. On a domain wall the two coincide. The face
-    value equals that adjacent cell value.
+    ``epsilonWallFunction`` evaluates the wall law at the centroid of
+    the fluid part of each cell. The face takes the adjacent cell value.
 
-    YAML name: ``epsilonWallFunction``.
+    Attributes
+    ----------
+    Cmu : float
+        Relates turbulent kinetic energy to ``u_k = Cmu^(1/4) sqrt(k)``.
+    kappa : float
+        Von Kármán constant in the logarithmic dissipation law.
+    E : float
+        Log-law constant used to locate the viscous sublayer edge.
+
+    Notes
+    -----
+    At centroid distance ``y_c`` the dissipation is
+    ``u_k^3 / (kappa y_c)`` above the sublayer edge ``y+_lam`` and
+    ``2 nu k / y_c^2`` below or at it.
     """
 
     Cmu: float = 0.09
@@ -290,18 +310,29 @@ class EpsilonWallFunctionBC(CoupledBoundaryCondition, IWallCellFunction):
 @final
 @dataclass(frozen=True)
 class OmegaWallFunctionBC(CoupledBoundaryCondition, IWallCellFunction):
-    """Specific dissipation in wall cells from the wall law at the centroid.
+    """Set specific dissipation in wall cells and on their boundary faces.
 
-    The wall cell holds ``epsilon / (Cmu k)`` of
-    :class:`EpsilonWallFunctionBC`: ``u_k / (sqrt(Cmu) kappa y_c)`` when
-    ``y_c+`` exceeds ``y+_lam`` and ``2 nu / (Cmu y_c^2)`` otherwise. The
-    viscous solution ``6 nu / (beta1 y^2)`` is not used: its sublayer
-    dissipation ``betaStar k omega`` is about four times that of the
-    epsilon wall function, which starves the wall-cell ``k``. With this
-    profile both closures balance the wall-cell ``k`` alike. OpenFOAM's
-    ``omegaWallFunction`` instead blends both branches.
+    ``omegaWallFunction`` computes ``epsilon / (Cmu k)`` using the same
+    centroid and sublayer transition as :class:`EpsilonWallFunctionBC`.
+    This keeps the turbulent kinetic energy balance consistent between
+    the two closures.
 
-    YAML name: ``omegaWallFunction``.
+    Attributes
+    ----------
+    Cmu : float
+        Relates specific dissipation to ``epsilon`` and ``k``.
+    kappa : float
+        Von Kármán constant in the logarithmic specific dissipation law.
+    E : float
+        Log-law constant used to locate the viscous sublayer edge.
+
+    Notes
+    -----
+    The two branches give ``u_k / (sqrt(Cmu) kappa y_c)`` in the log
+    layer and ``2 nu / (Cmu y_c^2)`` in the viscous sublayer. OpenFOAM
+    blends branches and uses ``6 nu / (beta1 y^2)`` in the sublayer.
+    That viscous value would increase ``betaStar k omega`` by about a
+    factor of four and deplete wall-cell ``k``.
     """
 
     Cmu: float = 0.09
@@ -496,6 +527,18 @@ class NutUSpaldingWallFunctionBC(CoupledBoundaryCondition):
     Solves for friction velocity ``u_tau``, then sets
     ``nut = u_tau^2 / |snGrad(U)| - nu``
     (OpenFOAM ``nutUSpaldingWallFunction``).
+
+    Attributes
+    ----------
+    kappa : float
+        Von Kármán constant in Spalding's law.
+    E : float
+        Intercept parameter in the exponential term.
+    n_iterations : int
+        Maximum number of updates to the friction velocity.
+    tolerance : float
+        Relative change in friction velocity below which a face stops
+        updating.
     """
 
     kappa: float = 0.41
@@ -584,19 +627,32 @@ class NutUSpaldingWallFunctionBC(CoupledBoundaryCondition):
 @final
 @dataclass(frozen=True)
 class AlphatWallFunctionBC(CoupledBoundaryCondition):
-    """Wall ``alphat`` from the cell-averaged Jayatilleke thermal law.
+    """Compute wall thermal diffusivity from the mean temperature profile.
 
-    With ``u_k = Cmu^(1/4) sqrt(k)``, the wall flux
-    ``(nu/Pr + alphat) (T_w - T_P) / y_c`` must carry the wall heat flux
-    when the cell value ``T_P`` is the thermal law averaged over the
-    cell's wall-normal extent ``[y1, y2]``; see
-    :func:`~gridfoam.boundary.conditions.wall_law.layer_alphat`. The law
-    is ``Pr y+`` inside the thermal sublayer and
-    ``Prt (ln(E y+)/kappa + P)`` above it. With a zero-width extent this
-    is OpenFOAM's incompressible ``alphatJayatillekeWallFunction``; reading
-    the law at the center lets a cut cell whose center lies almost on the
-    wall shift the whole temperature profile, as ``nutkWallFunction``
-    does for velocity.
+    ``alphatWallFunction`` uses the fluid part of the cell
+    to average the thermal wall law. This limits the influence of a cell
+    center that lies close to a cut wall.
+
+    Attributes
+    ----------
+    Cmu : float
+        Sets the near-wall velocity scale from turbulent kinetic energy.
+    kappa : float
+        Von Kármán constant in the logarithmic temperature profile.
+    E : float
+        Intercept parameter in the logarithmic term.
+    Pr : float
+        Molecular Prandtl number used when evaluation omits ``pr``.
+    Prt : float
+        Turbulent Prandtl number used when evaluation omits ``prt``.
+
+    Notes
+    -----
+    The wall flux is ``(nu/Pr + alphat) (T_w - T_P) / y_c``. The
+    Jayatilleke temperature law uses ``Pr y+`` in the thermal sublayer
+    and ``Prt (ln(E y+)/kappa + P)`` above it. In the limit of zero
+    cell width this recovers OpenFOAM's ``alphatJayatillekeWallFunction``.
+    See :func:`~gridfoam.boundary.conditions.wall_law.layer_alphat`.
     """
 
     Cmu: float = 0.09

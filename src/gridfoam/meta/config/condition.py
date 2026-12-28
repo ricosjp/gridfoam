@@ -218,20 +218,29 @@ type BoundaryConditionConfig = Annotated[
 
 
 class ConditionConfig(BaseModel, frozen=True, arbitrary_types_allowed=True):
-    """Internal value, boundary conditions and dimension of one field."""
+    """Initialize a field and select whether to save it.
+
+    Attributes
+    ----------
+    internal : TensorValue
+        Initial value in the cells, in the field's physical units.
+    boundary : dict of str to BoundaryConditionConfig
+        Patch conditions keyed by patch name.
+    export : bool
+        Set to ``False`` to exclude this field from snapshots even when
+        it appears in ``export_field_names``.
+    dimension : PhlowerDimensionTensor
+        Required SI exponents in the order mass, length, time,
+        temperature, amount of substance, current and luminous intensity.
+        Supply seven numbers, a bracketed string such as ``[0 1 -1 0 0 0 0]``
+        for velocity, or a map keyed by ``M L T Theta N I J``. Use seven
+        zeros for a dimensionless field.
+    """
 
     internal: TensorValue
     boundary: dict[str, BoundaryConditionConfig] = Field(default_factory=dict)
     export: bool = True
     dimension: PhlowerDimensionTensor
-    """Physical dimension set of the field.
-
-    Seven exponents
-    ``[mass length time temperature moles current luminousIntensity]``,
-    a bracket string such as ``[0 1 -1 0 0 0 0]``, or a symbol map
-    keyed by ``M L T Theta N I J``. This metadata is required; use seven
-    zeros for a dimensionless field. Values are supplied in consistent SI units.
-    """
 
     @field_validator("dimension", mode="before")
     @classmethod

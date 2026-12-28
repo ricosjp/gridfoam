@@ -32,7 +32,31 @@ class OutputConfig(BaseModel, frozen=True, extra="forbid"):
 
 
 class ControlConfig(OpenFoamModel, frozen=True):
-    """``controlDict`` time stepping, write schedule, and output settings."""
+    """Control the run length and output schedule under ``simulator.control``.
+
+    Attributes
+    ----------
+    delta_t : float
+        Initial time step (``deltaT``). SIMPLE counts iterations with
+        ``deltaT: 1``.
+    end_time : float
+        Stop time (``endTime``) or an integer iteration limit for SIMPLE.
+    write_control : WriteControl
+        ``writeControl`` selects a step count (``timeStep``) or elapsed
+        simulation time (``runTime`` or ``adjustableRunTime``). The latter
+        can shorten a step to reach a scheduled write.
+    write_interval : float
+        Spacing between samples (``writeInterval``) in the selected units.
+        Use a whole number for ``timeStep`` or SIMPLE.
+    adjust_time_step : bool
+        Adapt the step to the Courant number (``adjustTimeStep``).
+    max_co : float or None
+        Courant number limit (``maxCo``) required for adaptive steps.
+    output : OutputConfig
+        Archive location, dataset names and field selection.
+    precision : PrecisionType
+        Floating-point precision for the grid and fields.
+    """
 
     delta_t: float = Field(alias="deltaT", gt=0, allow_inf_nan=False)
     end_time: float = Field(alias="endTime", gt=0, allow_inf_nan=False)

@@ -30,12 +30,15 @@ from gridfoam.utils.dimensions import dimKinematicPressure, dimPressure
 
 @final
 class InletOutletBC(CoupledBoundaryCondition):
-    """Zero gradient on outflow, prescribed value on reverse inflow.
+    """Prescribe a value on inflow and a zero gradient on outflow.
 
-    Inflow is detected from the boundary side of ``phi`` (``phi < 0``
-    since boundary fluxes are stored outward). Pass the current flux on
-    each evaluation; use an explicit zero-gradient condition to initialize
-    before a flux exists.
+    Pass the current outward flux ``phi`` on each evaluation. Use a
+    zero-gradient condition for initialization before a flux is available.
+
+    Attributes
+    ----------
+    inlet_value : torch.Tensor
+        Value applied to faces where ``phi < 0``.
     """
 
     type: ClassVar[BoundaryConditionType] = BoundaryConditionType.INLET_OUTLET
@@ -97,14 +100,22 @@ class InletOutletBC(CoupledBoundaryCondition):
 
 @final
 class PressureInletOutletVelocityBC(CoupledBoundaryCondition):
-    """Outflow zero gradient, inflow normal to the patch.
+    """Set the tangential velocity on inflow and copy velocity on outflow.
 
-    OpenFOAM ``pressureInletOutletVelocity`` sets
-    ``valueFraction = neg(phi) (I - sqr(n))`` and a zero reference
-    gradient.  The matrix diagonal is ``sqrt`` of that fraction's
-    diagonal, from ``directionMixed``.  Outflow copies the cell velocity.
-    Inflow keeps the tangential reference (default zero) and the normal
-    part of the cell velocity. Pass the current flux on each evaluation.
+    The normal component always comes from the adjacent cell. Supply
+    the current flux on each evaluation to identify inflow faces.
+
+    Attributes
+    ----------
+    tangential_velocity : torch.Tensor or None
+        Inflow velocity projected onto the patch tangent plane. With
+        ``None`` the inflow is normal to the patch.
+
+    Notes
+    -----
+    OpenFOAM ``pressureInletOutletVelocity`` uses a zero reference
+    gradient and ``valueFraction = neg(phi) (I - sqr(n))``. The diagonal
+    weight is the square root of the fraction's diagonal.
     """
 
     type: ClassVar[BoundaryConditionType] = (
@@ -175,13 +186,20 @@ class PressureInletOutletVelocityBC(CoupledBoundaryCondition):
 
 @final
 class TotalPressureBC(CoupledBoundaryCondition):
-    """Static pressure from a total pressure, OpenFOAM ``totalPressure``.
+    """Compute the static pressure needed to maintain total pressure.
 
-    ``p0`` is fixed.  The face value subtracts the inflow dynamic pressure
-    and leaves outflow at ``p0`` (``neg(phi)``).  ``dimPressure/dimDensity``
-    uses ``p0 - 0.5 neg(phi) |U|^2``.  ``dimPressure`` uses ``rho``, or
-    ``psi`` and ``gamma``.  ``U``, ``rho`` and ``psi`` are the evaluated
-    patch values.  A missing flux, velocity or dimensionSet is an error.
+    Inflow subtracts the dynamic pressure. Outflow uses ``p0`` directly.
+    Supply the flux and evaluated velocity on the patch. For kinematic
+    pressure the inflow correction is ``0.5 * |U|^2``. Physical pressure
+    also requires density ``rho`` or compressibility ``psi``.
+
+    Attributes
+    ----------
+    p0 : torch.Tensor
+        Prescribed total pressure in the pressure field's units.
+    gamma : float
+        Heat capacity ratio used with ``psi``. Values at or below one
+        select the isothermal relation.
     """
 
     type: ClassVar[BoundaryConditionType] = BoundaryConditionType.TOTAL_PRESSURE

@@ -35,24 +35,38 @@ EvaluationKey = tuple[PatchName, BoundaryKind, FaceSide]
 
 
 class BoundaryCondition:
-    """Boundary metadata; each concrete condition declares its own inputs.
+    """Describe how a patch participates in field updates and assembly.
 
-    ``type`` names the condition in messages; a condition defined outside
-    the package may use any name.
+    Use ``LocalBoundaryCondition`` for conditions that read only their
+    own field. Use ``CoupledBoundaryCondition`` when evaluation also
+    needs other fields, fluxes or model parameters.
+
+    Attributes
+    ----------
+    type : BoundaryConditionType or str
+        Name used in diagnostics. Custom conditions can supply a string.
+    fixes_value : bool
+        Whether the condition prescribes the face value independently of
+        the adjacent cell value.
+    assignable : bool
+        Whether assigning a field may replace values on this patch.
+    marks_wall : bool
+        Whether this patch contributes to the wall distance ``y``.
+    evaluated : bool
+        Whether to evaluate face values. An empty patch contributes zero
+        coefficients.
+    implicit : bool
+        Whether the condition can supply implicit matrix coefficients.
+    binds_value : bool
+        Whether a caller can supply a face-value tensor from Python.
     """
 
     type: ClassVar[BoundaryConditionType | str]
-    # A fixed-value condition ignores the adjacent cell value.
     fixes_value: ClassVar[bool] = False
-    # False prevents field assignment from replacing prescribed face values.
     assignable: ClassVar[bool] = True
-    # True marks the patch as a wall for the wall distance ``y``.
     marks_wall: ClassVar[bool] = False
-    # False for a patch without face values; its coefficients are zero.
     evaluated: ClassVar[bool] = True
-    # False when the condition cannot give implicit matrix coefficients.
     implicit: ClassVar[bool] = True
-    # True when a face-value tensor may be bound to the patch from Python.
     binds_value: ClassVar[bool] = False
 
 
@@ -84,7 +98,6 @@ class BoundaryInputs:
     Every entry is optional. A condition takes what it needs through
     :func:`require_input` and fails with its own name when an entry is
     absent.
-    Add an attribute here when a new condition reads a new input.
 
     Attributes
     ----------
@@ -122,8 +135,9 @@ class BoundaryInputs:
     sigma : float or Tensor, optional
         Stefan-Boltzmann constant.
     wall_cell_values : Tensor, optional
-        Field values with epsilon wall cells already replaced by the
-        wall function; computed from ``nu`` and ``k`` when omitted.
+        Precomputed wall-cell values for dissipation or specific
+        dissipation. When omitted, the wall function computes them
+        from ``nu`` and ``k``.
     """
 
     phi: FaceField | None = None

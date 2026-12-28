@@ -388,11 +388,28 @@ class PIMPLEAlgorithm(OpenFoamModel, frozen=True, extra="forbid"):
 # FvSolution configuration
 # ---------------------------------------------------------------------------
 class FvSolutionConfig(OpenFoamModel, frozen=True):
-    """Linear solvers, relaxation, and pressure–velocity algorithm settings.
+    """Select linear solvers and pressure–velocity coupling in ``fvSolution``.
 
-    ``SIMPLE``, ``PISO`` and ``PIMPLE`` select the coupling algorithm.
-    Leaving them out selects a case that drives the loop itself.
-    ``relaxationFactors`` sits beside those dictionaries.
+    Choose one coupling algorithm for ``incompressibleFlow``. Omit all
+    three for the ``equations`` application.
+
+    Attributes
+    ----------
+    solvers : dict of str to SolverConfig
+        Solver settings indexed by field name or regular expression.
+    SIMPLE : SIMPLEAlgorithm or None
+        Steady iterations and residual stopping criteria.
+    PISO : PISOAlgorithm or None
+        Pressure corrections within each transient step.
+    PIMPLE : PIMPLEAlgorithm or None
+        Outer iterations and pressure corrections within a transient step.
+    relaxation_factors : RelaxationFactorsConfig
+        Field and equation relaxation settings (``relaxationFactors``).
+    potential_flow : PotentialFlowConfig or None
+        Optional potential-flow initialization (``potentialFlow``).
+    adjust_phi : bool
+        Balance adjustable outflow before the pressure solve (``adjustPhi``)
+        when pressure lacks a fixed-value patch.
     """
 
     solvers: dict[str, SolverConfig]
@@ -461,22 +478,25 @@ class FvSolutionConfig(OpenFoamModel, frozen=True):
         return {key: parse_solver_config(entry) for key, entry in value.items()}
 
     def solver(self, name: str, *, final: bool = False) -> SolverConfig:
-        """Look up ``name``, then a regex key.
-
-        ``final`` tries ``<name>Final`` first and then ``name``, which is
-        how the last non-orthogonal corrector selects its solver.
+        """Find the linear solver settings for a field.
 
         Parameters
         ----------
         name : str
-            Solver entry to look up.
+            Field name. An exact match takes precedence over the first
+            regular expression matching the full name.
         final : bool, optional
-            Try ``<name>Final`` before ``name``.
+            Try ``<name>Final`` before ``name`` on the last correction.
 
         Returns
         -------
         SolverConfig
-            The matching solver entry.
+            Settings for the first successful lookup.
+
+        Raises
+        ------
+        KeyError
+            No entry matches the requested field.
         """
         sought = f"{name}Final" if final else name
         found = self._find_solver(sought)

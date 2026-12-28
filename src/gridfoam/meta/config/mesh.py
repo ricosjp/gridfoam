@@ -66,7 +66,31 @@ class RefinementRegionConfig(BaseModel, frozen=True):
 
 
 class FluxelConfigBase(BaseModel, frozen=True):
-    """Fluxel mesh settings shared by every IBM variant."""
+    """Fluxel mesh settings shared by every IBM variant.
+
+    Attributes
+    ----------
+    domain : DomainConfig
+        Physical extent and coordinate system of the background mesh.
+    root_resolution : Int3
+        Number of root cells along each domain axis.
+    target_level : int
+        Surface refinement level before uniform subdivision.
+    n_leaf_refinement : int
+        Uniform subdivisions applied to each octree leaf. Three levels
+        produce eight cells per axis in each leaf.
+    refinement_regions : list of RefinementRegionConfig
+        Boxes requesting a local refinement level before balancing.
+    mesh_path : pathlib.Path or None
+        STL or OBJ surface file. Omit it for a domain without immersed walls.
+    motion : MeshMotion
+        Use ``dynamic`` to allow remeshing between time steps.
+    periodic : Bool3
+        Axes that wrap across the domain, in domain coordinate order.
+    max_cells : int or None
+        Cell limit during generation, including balancing and final
+        subdivision. ``None`` leaves the count uncapped by the user.
+    """
 
     domain: DomainConfig
     root_resolution: Int3
@@ -89,7 +113,13 @@ class FluxelConfigBase(BaseModel, frozen=True):
 
 
 class AxisProjectedFluxelConfig(FluxelConfigBase, frozen=True):
-    """Axis-projected immersed boundary."""
+    """Build a grid with axis-projected immersed boundaries.
+
+    Attributes
+    ----------
+    ibm_type : ImmersedBoundaryMethodType
+        Set ``ibm_type`` to ``axis_projected`` in the YAML ``fluxel`` section.
+    """
 
     ibm_type: Literal[ImmersedBoundaryMethodType.AXIS_PROJECTED] = (
         ImmersedBoundaryMethodType.AXIS_PROJECTED

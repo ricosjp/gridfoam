@@ -59,47 +59,48 @@ def export_snapshots(
     shrink: float = 1.0,
     offset: float = 0.0,
 ) -> tuple[Path, Path | None]:
-    """Write VTU/VTP files and PVD collections from the current series.
+    """Convert saved samples to VTK files and time series.
 
-    Geometry is read and built once per ``grid_id``. Samples are grouped
-    by that ID, then loaded one at a time; memory does not grow with the
-    number of saved fields. PVD entries remain ordered by step index.
-    Face sides follow ``single, domain, immersed_owner, immersed_neighbour``;
-    tensor component axes are flattened in C order for VTK.
-
-    ``output`` locates the archives and names the datasets. Saved samples
-    determine which fields and face datasets exist, independent of current
-    export flags. ``overwrite=None`` uses ``output.overwrite_file``.
-    ``shrink`` and ``offset`` adjust face quads for visualization only.
-
-    This can run after completion, after an interrupted simulation, or
-    while inspecting completed samples of a paused run. No solver or grid
-    construction is needed. Returns the cell and optional face PVD paths.
+    Run this after a simulation finishes or to inspect completed samples
+    from a paused or interrupted run. The saved archives determine which
+    fields are exported, even if the current configuration has changed.
 
     Parameters
     ----------
     output : OutputConfig
-        Directory of the archives and the dataset names.
+        Archive directory and dataset names.
     overwrite : bool or None, optional
-        Replace existing VTK files, or follow ``output.overwrite_file``
-        when ``None``.
+        Replace existing VTK files. Defaults to ``output.overwrite_file``.
     shrink : float, optional
-        Positive scale applied to face quads.
+        Positive scale for the displayed face quads.
     offset : float, optional
-        Finite shift applied to face quads.
+        Finite displacement of the displayed face quads.
 
     Returns
     -------
     cell_pvd : Path
-        Cell collection for the written ``.vtu`` files.
+        Collection of cell datasets (``.vtu``) in step order.
     face_pvd : Path or None
-        Face collection when face datasets are written.
+        Collection of face datasets (``.vtp``), or ``None`` if no
+        collection was written. An existing collection is cleared when
+        the new series has no face samples and overwriting is allowed.
 
     Raises
     ------
+    FileNotFoundError
+        A field or grid archive referenced by the series is missing.
+    FileExistsError
+        An output file already exists and overwriting is disabled.
     ValueError
-        ``shrink`` is not a positive finite scale, ``offset`` is not
-        finite, or a field snapshot disagrees with the series.
+        The scale is non-positive, a display parameter is non-finite
+        or a snapshot disagrees with the series.
+
+    Notes
+    -----
+    Geometry is built once per ``grid_id`` and field archives are loaded
+    one sample at a time. Faces are ordered by ``single``, ``domain``,
+    ``immersed_owner`` and ``immersed_neighbour``. Tensor component axes
+    are flattened in C order for VTK.
     """
     if not math.isfinite(shrink) or shrink <= 0:
         raise ValueError("shrink must be a positive finite scale")

@@ -32,13 +32,43 @@ from gridfoam.utils.safe import small_like
 @final
 @dataclass(frozen=True)
 class ExternalWallHeatFluxTemperatureBC(CoupledBoundaryCondition):
-    """Mixed / Neumann temperature wall for prescribed heat transfer.
+    """Set wall temperature from a heat input or an ambient temperature.
 
-    Modes ``power``, ``flux`` and ``coefficient`` follow OpenFOAM.
-    Diffusivity is the kinematic conductivity ``kappa = nu/Pr + alphat``
-    of the temperature equation. Physical ``Q``, ``q`` and ``h`` are
-    converted with ``rhoCpRef`` passed at evaluation (unity leaves
-    values kinematic).
+    Supply ``Q`` for total power, ``q`` for a heat flux, or both ``h``
+    and ``Ta`` for heat exchange with the surroundings. The last option
+    can include solid layers and ambient radiation.
+
+    Attributes
+    ----------
+    mode : ExternalWallHeatFluxMode
+        Selects ``power``, ``flux`` or ``coefficient``.
+    Q : float or None
+        Total power in watts, distributed over the patch side's wall area.
+    q : float or None
+        Prescribed heat flux in W/m².
+    h : float or None
+        Heat transfer coefficient in W/(m² K).
+    Ta : float or None
+        Ambient temperature in kelvin.
+    emissivity : float
+        Wall emissivity for ambient radiation in ``coefficient`` mode.
+        Zero disables this contribution.
+    thickness_layers : tuple of float
+        Thickness of each solid layer in metres.
+    kappa_layers : tuple of float
+        Conductivity of each layer in W/(m K), in thickness order.
+    relaxation : float
+        Weight of the mixed condition in ``coefficient`` mode. Reducing
+        it from one moves the condition toward zero gradient.
+    qr_relaxation : float
+        Multiplier applied to the supplied radiative flux ``qr``.
+
+    Notes
+    -----
+    The temperature equation uses ``kappa = nu/Pr + alphat``. Pass the
+    volumetric heat capacity ``rho_cp_ref`` at evaluation to convert
+    physical heat inputs to kinematic units. The default of one leaves
+    their numerical values unchanged.
     """
 
     mode: ExternalWallHeatFluxMode
@@ -195,11 +225,20 @@ class ExternalWallHeatFluxTemperatureBC(CoupledBoundaryCondition):
 @final
 @dataclass(frozen=True)
 class MarshakRadiationBC(CoupledBoundaryCondition):
-    """Emissivity-aware Marshak condition for incident radiation ``G``.
+    """Set incident radiation ``G`` from wall temperature and emissivity.
 
-    ``refValue = 4 sigma T_w^4`` with the wall temperature ``T_w`` (the
-    adjacent cell value when ``T`` has no boundary values yet) and
-    ``valueFraction = 1 / (1 + gamma deltaCoeffs / Ep)`` with
+    If the temperature has no boundary values yet, the adjacent cell
+    supplies the wall temperature ``T_w``.
+
+    Attributes
+    ----------
+    emissivity : float
+        Wall emissivity. A value of one represents a black surface.
+
+    Notes
+    -----
+    The reference value is ``4 sigma T_w^4``. The value fraction is
+    ``1 / (1 + gamma deltaCoeffs / Ep)`` with
     ``Ep = emissivity / (2 (2 - emissivity))``.
     """
 

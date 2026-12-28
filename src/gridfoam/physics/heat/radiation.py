@@ -71,7 +71,19 @@ from gridfoam.utils.safe import small_like
 # ---------------------------------------------------------------------------
 @dataclass
 class RadiationState:
-    """Cached P1 fields for one grid."""
+    """Cached P1 fields for one grid.
+
+    Attributes
+    ----------
+    config : RadiationConfig
+        Model settings used to solve for incident radiation.
+    G : CellField
+        Incident radiation at the cells.
+    qr : FaceField
+        Radiative heat flux on boundary faces, initially zero.
+    gamma : CellField or None
+        Radiation diffusivity from the latest solve, absent before it.
+    """
 
     config: RadiationConfig
     G: CellField

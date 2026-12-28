@@ -31,7 +31,13 @@ from gridfoam.meta.enums import BoundaryConditionType
 
 @final
 class DirichletBC(LocalBoundaryCondition):
-    """Fixed value on both inflow and outflow faces."""
+    """Fixed value on both inflow and outflow faces.
+
+    Attributes
+    ----------
+    value : torch.Tensor
+        Prescribed value, uniform ``[*s]`` or per face ``[Fp, *s]``.
+    """
 
     type: ClassVar[BoundaryConditionType] = BoundaryConditionType.FIXED_VALUE
     fixes_value: ClassVar[bool] = True
@@ -56,11 +62,14 @@ class DirichletBC(LocalBoundaryCondition):
 
 @final
 class NeumannBC(LocalBoundaryCondition):
-    """Fixed outward normal gradient.
+    """Prescribe a gradient along the outward wall normal.
 
-    ``gradient`` is normal to the wall.  On a cut face it is projected on
-    the face axis (``axial_gradient``), so the extrapolated value is
-    ``psi_O + |d . n| gradient``.
+    Attributes
+    ----------
+    gradient : torch.Tensor
+        Change per unit normal distance, uniform ``[*s]`` or per face
+        ``[Fp, *s]``. At an immersed wall the extrapolation distance is
+        the projection of the cell-to-wall vector onto the wall normal.
     """
 
     type: ClassVar[BoundaryConditionType] = BoundaryConditionType.FIXED_GRADIENT
@@ -129,12 +138,15 @@ class EmptyBC(LocalBoundaryCondition):
 
 @final
 class CalculatedBC(LocalBoundaryCondition):
-    """Stored face value, OpenFOAM ``calculated``.
+    """Reuse the stored face value for explicit calculations.
 
-    ``value`` is the initial face value.  A later evaluation keeps the
-    value already stored on the field.  Explicit ``snGrad`` is
-    ``(psi_b - psi_O) / |d|``.  Implicit operators refuse the matrix
-    coefficients, as ``valueInternalCoeffs`` does.
+    An explicit ``snGrad`` uses ``(psi_b - psi_O) / |d|``. This condition
+    cannot supply coefficients for an implicit operator.
+
+    Attributes
+    ----------
+    value : torch.Tensor
+        Initial value to use until the field has evaluated face values.
     """
 
     type: ClassVar[BoundaryConditionType] = BoundaryConditionType.CALCULATED

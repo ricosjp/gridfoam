@@ -97,6 +97,13 @@ class BoxRegion(IRegion):
     included with their entire volume if their center lies inside. Solid
     cells are not automatically excluded. Box membership is discrete and
     does not provide derivatives with respect to box bounds or topology.
+
+    Attributes
+    ----------
+    lower : Float3
+        Inclusive minimum coordinates in ``(x, y, z)`` order.
+    upper : Float3
+        Inclusive maximum coordinates in the same order.
     """
 
     lower: Float3

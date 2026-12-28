@@ -158,7 +158,18 @@ class FaceArrays:
 
 @dataclass(frozen=True)
 class FieldSnapshot:
-    """One output sample, detached from the grid and autograd graph."""
+    """One output sample, detached from the grid and autograd graph.
+
+    Attributes
+    ----------
+    record : SnapshotRecord
+        Step index, simulation time, grid identifier and face-data flag.
+    cells : Mapping[str, FieldArray]
+        Cell values and physical dimensions keyed by field name.
+    faces : Mapping[str, FaceArrays]
+        Face values by field name, split into internal and boundary
+        sides. Empty when the sample contains only cell fields.
+    """
 
     record: SnapshotRecord
     cells: Mapping[str, FieldArray]

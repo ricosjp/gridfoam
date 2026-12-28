@@ -26,10 +26,30 @@ from gridfoam.meta.field_names import FLOW_UNKNOWNS, TEMPERATURE
 
 
 class SimulatorConfig(OpenFoamModel, frozen=True):
-    """Case settings below ``simulator``.
+    """Configure the application under the YAML key ``simulator``.
 
-    ``application`` selects the solver.  ``properties`` describes the
-    flow and is required only by ``incompressibleFlow``.
+    Attributes
+    ----------
+    application : ApplicationType
+        ``incompressibleFlow`` couples velocity and pressure and can run
+        additional equations. ``equations`` runs only the supplied equations.
+    control : ControlConfig
+        Time or iteration limits, write schedule and numeric precision.
+    fv_schemes : FvSchemesConfig
+        Discretization choices from ``fvSchemes``.
+    fv_solution : FvSolutionConfig
+        Linear solvers and pressure–velocity coupling from ``fvSolution``.
+    conditions : dict of str to ConditionConfig
+        Initial values, patch conditions and units by field name.
+    equations : list of EquationConfig
+        Equations supplied by the case. Required for ``equations``.
+    properties : PropertiesConfig or None
+        Physical models and material properties required by
+        ``incompressibleFlow``.
+    post_processing : PostProcessingConfig or None
+        Diagnostics to evaluate during the run.
+    device : DeviceType
+        Device for grid and field tensors. Defaults to CPU.
     """
 
     application: ApplicationType = ApplicationType.INCOMPRESSIBLE_FLOW
@@ -170,24 +190,41 @@ class SimulatorConfig(OpenFoamModel, frozen=True):
 
 
 class GridfoamConfig(BaseModel, frozen=True):
-    """Parsed case: the simulator dictionary and the Fluxel mesh."""
+    """A validated YAML case returned by ``load_config``.
+
+    Attributes
+    ----------
+    simulator : SimulatorConfig
+        Selects the physics, numerical methods, run controls and outputs.
+    fluxel : FluxelConfig
+        Defines the domain, mesh refinement and immersed geometry.
+    """
 
     simulator: SimulatorConfig
     fluxel: FluxelConfig
 
 
 def load_config(path: str | pathlib.Path) -> GridfoamConfig:
-    """Parse a YAML case file into a ``GridfoamConfig``.
+    """Read and validate a YAML case before constructing its grid.
 
     Parameters
     ----------
     path : str or pathlib.Path
-        YAML case file.
+        Path to the case file.
 
     Returns
     -------
     GridfoamConfig
-        Parsed simulator dictionary and Fluxel mesh.
+        Validated simulator and mesh settings.
+
+    Raises
+    ------
+    OSError
+        The case file cannot be opened.
+    yaml.YAMLError
+        The file contains invalid YAML.
+    pydantic.ValidationError
+        Required settings are missing or incompatible with the application.
     """
     with open(path) as stream:
         return GridfoamConfig.model_validate(yaml.safe_load(stream))

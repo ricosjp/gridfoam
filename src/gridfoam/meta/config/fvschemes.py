@@ -121,7 +121,26 @@ def _parse_interpolation(tokens: tuple[str, ...], where: str) -> str:
 
 
 class FvSchemesConfig(OpenFoamModel, frozen=True):
-    """Validated ``fvSchemes`` tables keyed by operator or ``default``."""
+    """Validated ``fvSchemes`` tables keyed by operator or ``default``.
+
+    Attributes
+    ----------
+    ddt_schemes : dict of str to SchemeLine
+        Time derivatives (``ddtSchemes``).
+    grad_schemes : dict of str to SchemeLine
+        Cell gradients (``gradSchemes``).
+    div_schemes : dict of str to SchemeLine
+        Divergence and convection terms (``divSchemes``).
+    laplacian_schemes : dict of str to SchemeLine
+        Diffusion terms (``laplacianSchemes``).
+    interpolation_schemes : dict of str to SchemeLine
+        Cell-to-face interpolation (``interpolationSchemes``).
+    sn_grad_schemes : dict of str to SchemeLine
+        Face-normal gradients (``snGradSchemes``).
+    flux_required : dict of str to bool
+        Parsed ``fluxRequired`` flags by field. The current operators
+        determine which fluxes to compute independently of these flags.
+    """
 
     ddt_schemes: dict[str, SchemeLine] = Field(
         default_factory=dict, alias="ddtSchemes"
