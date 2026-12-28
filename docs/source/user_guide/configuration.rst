@@ -62,8 +62,8 @@ Some bundled files include a top-level ``version`` entry. The current loader
 ignores this entry. The installed configuration models define the
 accepted settings.
 
-Unknown keys in the coupling algorithm, solver settings, relaxation
-factors and output settings are rejected during validation. Use
+Validation rejects unknown keys in boundary conditions, coupling
+algorithms, solver settings, relaxation factors and output settings. Use
 ``PIMPLE.nOuterCorrectors`` for outer iterations and
 ``control.output.overwrite_file`` for output replacement. Top-level
 helper variables for YAML anchors are still accepted.

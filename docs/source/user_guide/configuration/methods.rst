@@ -29,6 +29,8 @@ The cavity uses the following pressure corrections within each time step.
 
 See :doc:`convergence` for linear solver selection and early stopping.
 
+.. _user-pressure-references:
+
 Set pressure references for disconnected regions
 -------------------------------------------------
 
@@ -43,9 +45,20 @@ The same rule applies to ``PhiRefCell`` and ``PhiRefValue`` for potential flow.
 Pressure differences between independently pinned regions depend on these
 choices. Flux adjustment balances each unanchored region separately.
 
+On a pressure ``inletOutlet`` patch only faces with negative outward
+flux fix pressure. If all such faces can switch to outflow or zero flux,
+configure a reference for the case where every region becomes free.
+Gridfoam checks the predicted flux before balancing and the pressure
+coefficients after all flux corrections. OpenFOAM v2412 uses the static
+``fixesValue()`` classification of the mixed patch for ``needReference()``,
+even at zero flux.
+
 During potential-flow initialization the boundary conditions of ``Phi``
-determine which regions need flux adjustment. When you specify ``Phi``
-explicitly, a fixed pressure outlet alone cannot balance a region with
+determine which regions need flux adjustment. If both ``p`` and ``Phi``
+are inferred from velocity, ``inletOutlet`` and
+``pressureInletOutletVelocity`` give zero gradients for both scalars.
+When you specify ``Phi`` explicitly, a fixed pressure outlet alone
+cannot balance a region with
 zero potential gradient on every face. Supply compatible boundary fluxes
 or an adjustable outlet with positive outflow in that region.
 

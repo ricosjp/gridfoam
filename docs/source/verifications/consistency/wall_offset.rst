@@ -106,6 +106,50 @@ width while the grid stays fixed.  The reference does not change with the
 offset, so any change of the profile is an artifact of the wall
 treatment.
 
+.. _wall-model-choices:
+
+Compare wall functions with OpenFOAM v2412
+-------------------------------------------
+
+The offset sweep checks sensitivity to the cut position. When comparing
+a channel with OpenFOAM, also check how each model samples the wall law.
+Here :math:`y_c` denotes the distance to the fluid centroid for the
+dissipation laws, and :math:`y` the OpenFOAM wall distance.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 28 38 34
+
+   * - Condition
+     - Gridfoam
+     - OpenFOAM v2412 default
+   * - ``nutkWallFunction``
+     - Integrate the velocity law over the fluid layer.
+     - Evaluate the law at the wall distance.
+   * - ``epsilonWallFunction``
+     - Switch to :math:`2\nu k/y_c^2` in the viscous sublayer.
+     - ``lowReCorrection`` defaults to false.
+   * - ``omegaWallFunction``
+     - Switch to :math:`2\nu/(C_\mu y_c^2)` in the sublayer to keep
+       :math:`C_\mu k\omega` consistent with the dissipation law.
+     - Combine the branches by root sum of squares. The viscous branch
+       is :math:`6\nu/(\beta_1 y^2)`.
+   * - ``alphatWallFunction``
+     - Integrate Jayatilleke's law for kinematic thermal diffusivity.
+     - The compressible condition uses :math:`\rho\nu_t/Pr_t`.
+       The incompressible ``alphatJayatillekeWallFunction`` is a closer
+       comparison.
+   * - ``nutUSpaldingWallFunction``
+     - At most 25 iterations with relative tolerance 0.01.
+     - At most 10 iterations.
+
+The sweep above uses ``nutkWallFunction`` for both closures. The
+Spalding iteration limits are included for comparison only.
+Gridfoam uses ``Cmu: 0.09``, ``kappa: 0.41`` and ``E: 9.8`` for the
+first four conditions. The YAML interface exposes ``kappa`` and ``E``
+for Spalding's law. It rejects ``beta1``, ``blending``,
+``lowReCorrection`` and Spalding iteration controls.
+
 Reproduce
 ---------
 

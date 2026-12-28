@@ -29,7 +29,8 @@ sets ``simulationType: RAS`` and ``model: kOmegaSST`` in
 ``properties.turbulence``. It defines ``k``, ``omega`` and ``nut`` in
 addition to velocity and pressure. Copy these settings together when
 starting a similar case. Check the near-wall resolution against the
-:doc:`turbulent flow benchmarks <../../validations/index>`.
+:doc:`turbulent flow benchmarks <../../validations/index>` and review
+the :ref:`wall-function defaults <wall-model-choices>`.
 
 Heat transfer
 -------------
@@ -46,6 +47,7 @@ thermal diffusivity. The gravity vector ``g`` sets the direction of gravity.
    :end-before: device:
    :dedent: 4
 
+See :ref:`user-heat-boundaries` for wall inputs and relaxation.
 Active radiation requires Boussinesq heat transport. The
 :doc:`physical model reference <../../api_reference/models>` describes
 the implementations. See :doc:`../../examples/index` for runnable cases.
