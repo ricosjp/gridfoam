@@ -23,10 +23,6 @@ import pydantic
 import gridfoam.algorithm  # noqa: F401  # isort: skip  (import-cycle entry)
 import gridfoam
 
-# Bases that still carry implementation, with the classes built on them.
-# Remove an entry once the base is turned into an interface or composed.
-_ALLOWED: dict[str, frozenset[str]] = {}
-
 
 def _gridfoam_classes() -> Iterator[type]:
     seen: set[type] = set()
@@ -78,29 +74,13 @@ def _implementation_bases() -> dict[str, set[str]]:
 
 
 class TestInheritance:
-    """Classes inherit only interfaces, with no stale exceptions."""
+    """Classes inherit only interfaces."""
 
     def test_classes_inherit_only_interfaces(self) -> None:
         found = _implementation_bases()
-        unexpected = {
-            base: sorted(children - _ALLOWED.get(base, frozenset()))
-            for base, children in found.items()
-            if children - _ALLOWED.get(base, frozenset())
-        }
-        assert not unexpected, (
-            "inherit an interface and compose shared behavior instead: "
-            f"{unexpected}"
+        assert not found, (
+            f"inherit an interface and compose shared behavior instead: {found}"
         )
-
-    def test_allowed_exceptions_are_still_needed(self) -> None:
-        # Shrink _ALLOWED when a base is refactored, so it cannot regrow.
-        found = _implementation_bases()
-        stale = {
-            base: sorted(children - found.get(base, set()))
-            for base, children in _ALLOWED.items()
-            if children - found.get(base, set())
-        }
-        assert not stale, f"remove these from _ALLOWED: {stale}"
 
 
 # Packages imported through their exports, because almost every module uses
@@ -112,6 +92,12 @@ _SRC = Path(gridfoam.__file__).resolve().parent.parent
 
 def _dotted(path: Path) -> str:
     return ".".join(path.relative_to(_SRC).with_suffix("").parts)
+
+
+def _absolute_imports(path: Path) -> Iterator[ast.ImportFrom]:
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.ImportFrom) and node.level == 0:
+            yield node
 
 
 def _package_imports() -> list[str]:
@@ -130,13 +116,8 @@ def _package_imports() -> list[str]:
     for path in files:
         if path.name == "__init__.py":
             continue
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if (
-                not isinstance(node, ast.ImportFrom)
-                or node.level != 0
-                or node.module not in packages
-                or node.module in _VOCABULARY
-            ):
+        for node in _absolute_imports(path):
+            if node.module not in packages or node.module in _VOCABULARY:
                 continue
             names = [
                 alias.name
