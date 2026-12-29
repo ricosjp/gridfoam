@@ -35,7 +35,7 @@ jobs:
           enable-cache: true
 
       - name: Install dependencies
-        run: uv sync --locked --group docs --extra cpu
+        run: uv sync --group docs --extra cpu
 
       - name: Build documentation
         run: make docs
