@@ -185,7 +185,7 @@ coverage:
     - job: gpu-test
       artifacts: true
   script:
-    - uv sync --locked --only-group test
+    - uv sync --only-group test
     - uv run --no-sync coverage combine .coverage.cpu .coverage.gpu
     - uv run --no-sync coverage report --precision=2
     - uv run --no-sync coverage html --precision=2 -d coverage
