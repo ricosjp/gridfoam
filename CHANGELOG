@@ -1,3 +1,20 @@
+# Changelog for `1.1.0`
+
+----
+
+### Added
+- Optional per-region pressure residuals in `region_residuals.csv`.
+- Local motorBike benchmark history and comparison reports.
+
+### Changed
+- Use `FlowProblem.solve(mode="adjoint")` in place of `solve_fixed_point()`.
+- Rename `CaseState` to `SimulationState` and `RunState` to `StepResult`.
+- Custom mesh builders now implement `remeshed(request)`.
+
+### Fixed
+- Balance fluxes and check pressure convergence independently in each connected region.
+- Preserve wall heat-flux relaxation across boundary corrections and honor zero emissivity.
+
 # Changelog for `1.0.0`
 
 ----

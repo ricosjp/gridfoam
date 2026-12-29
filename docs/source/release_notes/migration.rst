@@ -1,8 +1,8 @@
-Migrating from 1.0.0
-====================
+Migrating from 1.0.0 to 1.1.0
+=============================
 
-These changes apply to the development branch since the ``1.0.0`` tag.
-The previous Python names have no compatibility aliases.
+Version ``1.1.0`` removes the previous Python names without compatibility
+aliases. See :doc:`v1.1.0` for an overview of the changes.
 
 Runner state and results
 ------------------------
@@ -13,7 +13,7 @@ Update imports and type annotations from ``gridfoam.runner``.
    :header-rows: 1
 
    * - In 1.0.0
-     - Current name
+     - In 1.1.0
      - Where to use it
    * - ``CaseState``
      - :class:`~gridfoam.runner.SimulationState`

@@ -1,0 +1,33 @@
+.. _release-v1-1-0:
+
+v1.1.0
+======
+
+Python API changes
+------------------
+
+* Use ``FlowProblem.solve(mode="adjoint", ...)`` for steady SIMPLE
+  gradients. The default ``unrolled`` mode differentiates the iterations
+  executed with either ``steps`` or ``convergence``. See
+  :doc:`../user_guide/differentiation`.
+* Use ``SimulationState`` to change the state of a case and ``StepResult``
+  to inspect a completed step. Custom mesh builders now return a new
+  builder from ``remeshed(request)``.
+
+See :doc:`migration` for the names and calls to update in existing code.
+
+Numerical changes
+-----------------
+
+* Pressure and potential solves balance fluxes, select references and
+  check convergence independently in each connected fluid region.
+  Enable ``solverInfo.regionResiduals`` to inspect individual regions in
+  ``region_residuals.csv``. See :doc:`../user_guide/configuration/convergence`.
+* Wall heat-flux relaxation carries over between boundary corrections.
+  Marshak radiation boundaries now respect an explicit zero emissivity.
+
+Performance
+-----------
+
+Run ``make perf-benchmark`` locally to record a motorBike sweep. Compare
+timings, memory use and mesh sizes across runs in :doc:`../performance/index`.
