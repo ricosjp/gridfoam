@@ -98,13 +98,14 @@ class TestNumerics:
         )
         assert field.dimension == dimless
 
+    @pytest.mark.parametrize("value", [-1.0, 0.0])
     def test_clamp_replaces_a_nonpositive_cell_by_its_face_average(
-        self, flow: ShearFlow
+        self, flow: ShearFlow, value: float
     ) -> None:
         # Cell 5 is interior with four neighbours of value 2, so its
         # face values are 1 and the average is 1.
         data = torch.full((flow.grid.num_cells,), 2.0, dtype=DTYPE)
-        data[5] = -1.0
+        data[5] = value
         field = flow.scalar("k", 2.0, dimTurbulentKineticEnergy).with_data(data)
         bounded = clamp_and_correct(field, 0.0, InletOutletBoundary(flow.phi()))
         expected = data.clone()
@@ -142,13 +143,15 @@ class TestNumerics:
 
     @pytest.mark.gpu
     def test_clamp_matches_cuda(self) -> None:
-        def run(grid: IGrid) -> Tensor:
-            data = torch.linspace(
-                -1.0, 2.0, grid.num_cells, dtype=DTYPE, device=grid.device
-            )
+        def run(grid: IGrid, data: Tensor) -> Tensor:
             field = CellField(
                 grid, data, dimTurbulentKineticEnergy, name=FieldName("k")
             )
             return clamp_and_correct(field, 0.1, _RecordingBoundary()).data
 
-        assert_matches_cuda(run, make_grid())
+        grid = make_grid()
+        # Per-device linspace rounding can switch which cells satisfy k > 0.
+        data = torch.linspace(-1.0, 2.0, grid.num_cells, dtype=DTYPE)
+        data[5] = 0.0
+        data[6] = torch.finfo(DTYPE).eps
+        assert_matches_cuda(run, grid, data)
