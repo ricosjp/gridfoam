@@ -20,33 +20,34 @@ from gridfoam.meta.field_names import VELOCITY
 from gridfoam.runner import Runner, Simulation, StepResult
 
 from .cases import (
+    DEFAULT_MESH,
     MESHES,
     OUTPUTS,
-    STUDIES,
+    SOLVERS,
     Trial,
     gridfoam_config,
     parameters,
     render_openfoam,
 )
-from .openfoam_diagnostics import read_samples
-from .results import RESIDUAL, WINDOW, Result, Sample, assess
-
-SOLVERS = ("gridfoam", "openfoam")
+from .results import RESIDUAL, WINDOW, Result, Sample, assess, collect_openfoam
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     defaults = parameters()
     names = [c.name for c in defaults.case]
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--study", choices=STUDIES, default="comparison")
     parser.add_argument(
-        "--solver", choices=(*SOLVERS, "all"), default="gridfoam"
+        "--solver",
+        choices=(*SOLVERS, "all"),
+        default="all",
+        help="Default: both gridfoam and OpenFOAM.",
     )
     parser.add_argument(
         "--mesh",
         choices=MESHES,
         nargs="+",
-        help="Default: coarse, or all levels for grid.",
+        default=[DEFAULT_MESH],
+        help="Surface resolution. Default: medium (D/16).",
     )
     parser.add_argument("--cases", choices=names, nargs="+", default=names)
     parser.add_argument("--re", type=float, nargs="+", default=defaults.Re)
@@ -72,14 +73,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def plan(args: argparse.Namespace) -> list[tuple[Trial, str]]:
     config = parameters()
-    meshes = args.mesh or (list(MESHES) if args.study == "grid" else ["coarse"])
+    levels = dict.fromkeys(args.mesh)
+    reynolds = dict.fromkeys(args.re)
     solvers = SOLVERS if args.solver == "all" else (args.solver,)
     return [
-        (Trial(case, value, args.study, mesh, args.steps), solver)
+        (Trial(case, value, mesh, args.steps), solver)
         for case in config.case
         if case.name in args.cases
-        for value in args.re
-        for mesh in meshes
+        for value in reynolds
+        for mesh in levels
         for solver in solvers
     ]
 
@@ -160,7 +162,47 @@ def _openfoam(trial: Trial, target: Path) -> tuple[list[Sample], int]:
     cells = re.search(r"^\s*cells:\s+(\d+)", check, re.MULTILINE)
     if not cells:
         raise ValueError("No cell count from checkMesh")
-    return read_samples(target / log), int(cells[1])
+    return collect_openfoam(target / log), int(cells[1])
+
+
+def _inputs(trial: Trial, solver: str, device: str) -> dict:
+    """Identify a simulation independently of the reports that use it."""
+    return {
+        "shape": trial.shape.name,
+        "re": trial.re,
+        "mesh": trial.mesh,
+        "solver": solver,
+        "n_cells_between_levels": (
+            trial.shape.n_cells_between_levels if solver == "gridfoam" else None
+        ),
+        "device": device if solver == "gridfoam" else "cpu",
+        "mode": "PIMPLE" if trial.transient else "SIMPLE",
+        "context": trial.context(),
+        "geometry": hashlib.sha256(
+            trial.shape.mesh_path.read_bytes()
+        ).hexdigest(),
+    }
+
+
+def _completed(trial: Trial, solver: str, target: Path, device: str) -> bool:
+    """Reuse completed runs only when the requested inputs still match."""
+    if not target.exists():
+        return False
+    summary = target / "summary.json"
+    history = target / "history.csv"
+    if summary.is_file() and history.is_file():
+        row = json.loads(summary.read_text())
+        if solver == "gridfoam":
+            row.setdefault("n_cells_between_levels", 0)
+        inputs = _inputs(trial, solver, device)
+        if all(row.get(key) == value for key, value in inputs.items()):
+            with history.open("rb") as stream:
+                # One header followed by one row per recorded solver step.
+                if sum(1 for _ in stream) - 1 == row.get("steps"):
+                    return True
+    raise FileExistsError(
+        f"Incomplete or incompatible run at {target}. Use a new --output root."
+    )
 
 
 def _save(
@@ -170,22 +212,16 @@ def _save(
     history: list[Sample],
     cells: int,
     result: Result,
+    device: str = "cpu",
 ) -> None:
     with (target / "history.csv").open("w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow([field.name for field in fields(Sample)])
         writer.writerows(astuple(s) for s in history)
     row = dict(
-        study=trial.study,
-        shape=trial.shape.name,
-        re=trial.re,
-        mesh=trial.mesh,
-        solver=solver,
+        **_inputs(trial, solver, device),
         cells=cells,
         steps=len(history),
-        mode="PIMPLE" if trial.transient else "SIMPLE",
-        context=trial.context(),
-        geometry=hashlib.sha256(trial.shape.mesh_path.read_bytes()).hexdigest(),
         **asdict(result),
     )
     pending = target / "summary.tmp"
@@ -210,17 +246,25 @@ def execute(trial: Trial, solver: str, root: Path, device: str) -> Result:
             for s in history
         ]
     result = assess(history, transient=trial.transient)
-    _save(trial, solver, target, history, cells, result)
+    _save(trial, solver, target, history, cells, result, device)
     return result
 
 
 def main() -> None:
     args = parse_args()
     for trial, solver in plan(args):
+        target = trial.directory(args.output, solver)
+        if _completed(trial, solver, target, args.device):
+            print(f"Reusing {target}", flush=True)
+            continue
         mode = "PIMPLE" if trial.transient else "SIMPLE"
+        spacing = (
+            f"  n_cells_between_levels={trial.shape.n_cells_between_levels}"
+            if solver == "gridfoam"
+            else ""
+        )
         print(
-            f"{trial.directory(args.output, solver)}  {mode}"
-            f"  nu={trial.nu:g}  steps={trial.count}",
+            f"{target}  {mode}  nu={trial.nu:g}  steps={trial.count}{spacing}",
             flush=True,
         )
         if args.dry_run:

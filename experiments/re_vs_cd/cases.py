@@ -1,6 +1,5 @@
 """The shared physical problem and the two solver input formats."""
 
-import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,7 +7,7 @@ from typing import Literal
 
 import yaml
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
-from pydantic import BaseModel, PositiveFloat
+from pydantic import BaseModel, Field, PositiveFloat
 
 from gridfoam.meta.config import GridfoamConfig
 
@@ -16,9 +15,11 @@ from .results import RESIDUAL
 
 ROOT = Path(__file__).resolve().parent
 OUTPUTS = ROOT / "outputs"
+RUNS = "runs"
 TEMPLATES = ROOT / "templates"
-STUDIES = ("comparison", "validation", "grid")
+SOLVERS = ("gridfoam", "openfoam")
 MESHES = {"coarse": 2, "medium": 3, "fine": 4}
+DEFAULT_MESH = "medium"
 
 _ENV = Environment(
     loader=FileSystemLoader(TEMPLATES),
@@ -29,15 +30,9 @@ _ENV = Environment(
 )
 
 
-def diagnostic_root() -> Path:
-    """The single study/mesh directory used by the optional field viewers."""
-    return Path(
-        os.environ.get("GRIDFOAM_DRAG_INPUT", OUTPUTS / "comparison/coarse")
-    )
-
-
 class Shape(BaseModel):
     name: Literal["sphere", "cylinder", "cube"]
+    n_cells_between_levels: int = Field(ge=0, strict=True)
     mesh_path: Path
     magU_ref: PositiveFloat
     A_ref: PositiveFloat
@@ -64,7 +59,6 @@ class Trial:
 
     shape: Shape
     re: float
-    study: str
     mesh: str
     steps: int | None = None
 
@@ -88,14 +82,13 @@ class Trial:
 
     @property
     def bounds(self) -> tuple[tuple[int, int, float], tuple[int, int, float]]:
-        x, y = (15, 15) if self.study == "validation" else (8, 4)
-        z = 0.5 if self.shape.name == "cylinder" else y
-        return (-x, -y, -z), (2 * x, y, z)
+        z = 0.5 if self.shape.name == "cylinder" else 15
+        return (-15, -15, -z), (30, 15, z)
 
     def directory(self, root: Path, solver: str) -> Path:
         return (
             root
-            / self.study
+            / RUNS
             / self.mesh
             / self.shape.name
             / solver
@@ -133,7 +126,10 @@ class Trial:
 def gridfoam_config(trial: Trial, target: Path, device: str) -> GridfoamConfig:
     template = _ENV.get_template("gridfoam/config.j2")
     rendered = template.render(
-        **trial.context(), output_dir=str(target), device=device
+        **trial.context(),
+        n_cells_between_levels=trial.shape.n_cells_between_levels,
+        output_dir=str(target),
+        device=device,
     )
     return GridfoamConfig.model_validate(yaml.safe_load(rendered))
 

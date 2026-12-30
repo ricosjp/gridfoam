@@ -118,15 +118,18 @@ perf-export: ## Copy a local summary into docs/benchmarks (RUN=<id>)
 	uv run python -m tests.profile.history "$$RUN"
 
 ## Experiments
-.PHONY: experiment-gf-vs-of experiment-re-vs-cd experiment-re-vs-cd-plot experiment-operator
-experiment-gf-vs-of: ## Compare gridfoam and OpenFOAM slices
-	GRIDFOAM_RUNTIME_TYPE_CHECKS=0 uv run python experiments/gf_vs_of/run.py
+.PHONY: experiment-gf-vs-of experiment-gf-vs-of-plot experiment-re-vs-cd experiment-re-vs-cd-plot experiment-operator
+experiment-gf-vs-of: ## Run examples enabled in gf_vs_of/parameters.yml (EXPERIMENT_ARGS)
+	GRIDFOAM_RUNTIME_TYPE_CHECKS=0 uv run python -m experiments.gf_vs_of.run $(EXPERIMENT_ARGS)
 
-experiment-re-vs-cd: ## Compare drag by shape and Reynolds number (EXPERIMENT_ARGS)
+experiment-gf-vs-of-plot: ## Compare native slices and matched fields (EXPERIMENT_ARGS)
+	uv run python -m experiments.gf_vs_of.plot $(EXPERIMENT_ARGS)
+
+experiment-re-vs-cd: ## Run missing drag cases by shape, Re and mesh (EXPERIMENT_ARGS)
 	GRIDFOAM_RUNTIME_TYPE_CHECKS=0 uv run python -m experiments.re_vs_cd.run $(EXPERIMENT_ARGS)
 
-experiment-re-vs-cd-plot: ## Plot saved drag histories (EXPERIMENT_ARGS)
-	uv run python -m experiments.re_vs_cd.plot_drag $(EXPERIMENT_ARGS)
+experiment-re-vs-cd-plot: ## Plot Re-Cd or select slices, diagnostics, all or grid (EXPERIMENT_ARGS)
+	uv run python -m experiments.re_vs_cd.plot $(EXPERIMENT_ARGS)
 
 experiment-operator: ## Run the operator experiments
 	$(call run_cases,experiments/operator,script)

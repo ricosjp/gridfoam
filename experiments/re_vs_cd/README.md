@@ -1,71 +1,122 @@
 # Drag versus Reynolds number
 
-Use this local experiment to compare gridfoam with OpenFOAM on the same
-geometry, check an isolated-body drag correlation, or measure mesh sensitivity.
-Run the commands from the repository root. The solvers can be expensive.
-Neither CI nor the documentation build launches them.
+Compare gridfoam, OpenFOAM and empirical drag correlations using one set
+of simulations. Run the commands from the repository root in the development
+environment. Source the OpenFOAM shell environment before running both
+solvers. The examples use OpenFOAM v2412.
 
-## Start with one pair
-
-Use the project development environment. For OpenFOAM, source its shell
-environment first. The examples below were checked with OpenFOAM v2412.
-The first command prints the planned jobs without writing any results.
+## Run and plot
 
 ```sh
-make experiment-re-vs-cd EXPERIMENT_ARGS="--cases sphere --re 10 --solver all --dry-run"
-make experiment-re-vs-cd EXPERIMENT_ARGS="--cases sphere --re 10 --solver all"
+make experiment-re-vs-cd EXPERIMENT_ARGS="--dry-run"
+make experiment-re-vs-cd
 make experiment-re-vs-cd-plot
 ```
 
-Open `outputs/comparison/report.csv`, `sphere.png` and
-`sphere_coarse_re_10.png` under this directory. The first figure shows total
-drag, relative difference, pressure drag and viscous drag. The component
-panels share a vertical scale. Hollow markers denote periodic means.
-The second shows lift, drag and the residual
-histories, including rejected runs. Check the status before interpreting a
-small difference.
+The first command previews the plan. The second runs up to **48 simulations**
+on the **medium** mesh (D/16 at the surface). It covers three shapes
+(sphere, circular cylinder and cube), eight Reynolds numbers (0.5, 1, 2, 5,
+10, 20, 40 and 100) and two solvers. The last command plots the saved
+results. Evaluating the correlations requires no additional simulations.
 
-The run command defaults to gridfoam on CPU. Select `--device cuda` for
-gridfoam on CUDA or `--solver openfoam` for OpenFOAM alone. Without filters
-the driver covers all three shapes at Re 0.5, 1, 2, 5, 10, 20, 40 and 100.
-Use `--steps 2 --output /tmp/drag-check` for a short installation check.
-Expect a `short history` status. Pass the same `--output` and `--study`
-to the plotting command.
+For just one pair, run
+`make experiment-re-vs-cd EXPERIMENT_ARGS="--cases cylinder --re 20"`.
+Use `--solver gridfoam` or `--solver openfoam` for one solver.
+Gridfoam uses CPU by default and accepts `--device cuda`.
 
-## Choose the comparison
+### Re–Cd curves
 
-| Study | Quantity compared | Denominator of the percentage difference |
-| --- | --- | --- |
-| `comparison` (default) | gridfoam and OpenFOAM on a matched domain and nominal grid spacing | OpenFOAM Cd at the same Re and mesh level |
-| `validation` | Each solver on a larger domain with an empirical correlation | Sphere or circular cylinder correlation at the same Re |
-| `grid` | Each solver across three surface resolutions | That solver's own D/32 Cd at the same Re |
+Open `outputs/plots/medium/re_vs_cd.png` under this directory. Each shape
+has a log–log panel with both solvers. Dashed lines show the sphere and
+cylinder correlations listed below. There is no cube correlation. Hollow
+markers denote periodic means. Only accepted Cd values appear on the curves.
+
+The same command writes `report.csv` and one detail figure per shape
+(e.g. `cylinder.png`) beside the overview. The detail panels show gridfoam
+relative to OpenFOAM, both solvers relative to the correlation, and the
+pressure and viscous contributions to Cd. Each percentage is
+100 × (Cd / baseline − 1). Missing baselines, rejected results and the
+baseline itself have blank differences.
+
+### Velocity and pressure on mesh slices
 
 ```sh
-make experiment-re-vs-cd EXPERIMENT_ARGS="--study validation --cases sphere cylinder --re 10 20 40 --solver all"
-make experiment-re-vs-cd-plot EXPERIMENT_ARGS="--study validation"
-make experiment-re-vs-cd EXPERIMENT_ARGS="--study grid --cases cylinder --re 20 --solver all"
-make experiment-re-vs-cd-plot EXPERIMENT_ARGS="--study grid"
+make experiment-re-vs-cd-plot EXPERIMENT_ARGS="slices --cases cylinder --re 20 --plane xy xz --show-edges"
 ```
 
-A percentage is 100 × (Cd / baseline − 1). A negative value means less drag
-than the specified baseline. Missing baselines, rejected results and the
-baseline itself have blank differences. There is no cube correlation.
-A fine-grid result can still contain discretization and domain errors.
-Compare the three values before drawing conclusions about grid convergence.
+Open `outputs/plots/medium/slices/cylinder_re_20_xy.png` and
+`cylinder_re_20_xz.png`. Each figure compares speed |U| and pressure p
+on the two solvers' native cells with a shared color scale per field.
 
-All lengths use the unit diameter D or the cube side length. The standard
-and grid studies span x from −8D to 16D and y from −4D to 4D. Validation
-extends these limits to −15D, 30D and ±15D. For spheres and cubes the
-z extent matches y. The centered cylinder spans a 1D-thick slab with slip
-ends and extends beyond both ends. Its blockage is 12.5% in the standard
-domain and 3.33% in validation. Check domain sensitivity at low Re.
-The larger box still has finite boundaries.
+For the difference column, the plotter removes immersed solid cells from
+gridfoam, merges coincident vertices and averages adjacent fluid cell values
+at each vertex. It uses the OpenFOAM reader's vertex fields. It then
+interpolates both 3D velocity vectors and pressures onto the same uniform
+set of points on the plane. Speed is computed after interpolation. The
+figure shows the absolute differences in speed and pressure only where both
+meshes contain fluid, excluding the nominal body. The difference colors
+use a square-root scale with labels in the original units.
 
-Select one or more `--mesh coarse medium fine` levels. The grid study defaults
-to all three, other studies to coarse. The D/2 base spacing is refined
-to a target surface spacing of D/8, D/16 or D/32. The wake box is one
-level coarser. Axis-projected immersed surfaces and snapped body-fitted
-cells have different face locations and cell counts.
+The default cut is XY at z = 0. XZ cuts through y = 0. The view covers
+−2D to 6D along x and ±2D transversely, clipped to the domain. Use
+`--full-domain` to zoom out, `--show-edges` for mesh lines and
+`--save-slices` to export each cut as VTP. Slices require both solvers'
+final fields. PIMPLE plots show instantaneous fields at matching physical
+times. Use the force history for cycle averages. The title flags an
+incomplete Cd comparison if either run failed the acceptance checks.
+
+### All plots for the default sweep
+
+```sh
+make experiment-re-vs-cd-plot EXPERIMENT_ARGS="all --show-edges"
+```
+
+The `all` view combines `drag` (the default), `slices` on both planes and
+`diagnostics` on one mesh. To generate just the histories, use
+`make experiment-re-vs-cd-plot EXPERIMENT_ARGS="diagnostics"`.
+These views accept `--cases`, `--re` and `--mesh` and read all saved cases
+and Reynolds numbers on `medium` by default. The drag report reflects the
+latest selection. Replot without filters to restore the full report.
+The `diagnostics` folder contains drag, lift and residual histories including
+rejected runs, plus solver iterations and continuity errors when available.
+Both solvers produce `solver_info.csv` and `continuity_error.csv` in the
+run directory. OpenFOAM uses the same log pass for diagnostics and force
+history. For existing runs, plotting can fill in missing diagnostic CSVs
+from the saved SIMPLE or PIMPLE log.
+
+### Optional mesh sensitivity check
+
+Choose representative conditions separately. For a cylinder at Re 20
+with both medium runs already complete, this adds four simulations.
+
+```sh
+make experiment-re-vs-cd EXPERIMENT_ARGS="--cases cylinder --re 20 --mesh coarse medium fine"
+make experiment-re-vs-cd-plot EXPERIMENT_ARGS="grid --cases cylinder --re 20"
+```
+
+The D/2 base spacing is refined to D/8 for `coarse`, D/16 for `medium`
+and D/32 for `fine`. The wake box is one level coarser than the surface.
+The Fluxel `n_cells_between_levels` values in [parameters.yml](data/parameters.yml)
+are **1** for the sphere and cylinder and **0** for the cube. They were
+selected by comparing local cell sizes on the medium grid and stay fixed
+across all three resolutions and Reynolds numbers. OpenFOAM keeps
+`nCellsBetweenLevels 2`.
+Immersed and body-fitted meshes differ in cell count and face locations.
+
+The `grid` view reads all saved levels. It needs at least two levels for
+the same shape, Re and solver. It writes `outputs/plots/grid/report.csv`
+and a figure per condition. The horizontal axis is D/h at the surface.
+The difference uses each solver's own D/32 result as its baseline. It
+stays blank without an accepted fine result. The fine result can still
+contain discretization and domain errors.
+
+## Shared domain
+
+All meshes and reports use the same domain. Lengths use the unit diameter D
+or the cube side length. The box spans x from −15D to 30D and y from −15D
+to 15D. For spheres and cubes the z extent matches y. The centered cylinder
+spans a 1D-thick slab with slip ends and extends beyond both ends. Its
+blockage is 3.33%. The finite boundaries can still affect drag at low Re.
 
 ## Interpret the measurements
 
@@ -106,23 +157,14 @@ validation cases for independent checks.
 
 ## Inspect and repeat
 
-Each solver writes to
-`<output>/<study>/<mesh>/<shape>/<solver>/re_<Re>/`. The driver refuses
-to overwrite a run directory. Choose a fresh output root when repeating a
-condition. The report reads only completed `summary.json` files and their
-`history.csv` files. It checks the mesh labels, geometry digest and input
-conditions before combining results. Legacy final-row outputs stay separate.
-The original solver files remain available for inspection.
+Each solver writes to `<output>/runs/<mesh>/<shape>/<solver>/re_<Re>/`.
+The driver checks the recorded inputs, geometry digest, gridfoam device
+and history length before reusing a completed run. A rejected Cd still
+counts as a completed run. An unfinished directory or incompatible inputs
+stop the run. Choose a fresh `--output` root to repeat a condition or test
+a changed solver. Pass the same root to the plot command. Plotting reads
+only the shared `runs/` tree.
 
-Set the input directory for the optional residual and slice views to the
-study and mesh of interest. The default is `outputs/comparison/coarse`.
-
-```sh
-export GRIDFOAM_DRAG_INPUT=experiments/re_vs_cd/outputs/comparison/coarse
-uv run python -m experiments.re_vs_cd.plot_diagnostics --cases sphere --re 10
-uv run python -m experiments.re_vs_cd.plot_slices --cases sphere --re 10
-```
-
-Snapshots contain the final fields. The transient slice is instantaneous.
-Use the force history for a cycle average. Output labels in the PVD and
-OpenFOAM time directories use physical time for transient fields.
+For a short installation check, add `--steps 2 --output /tmp/drag-check`
+to the single-pair run. Expect a `short history` status. The final fields
+and diagnostic histories are still available.

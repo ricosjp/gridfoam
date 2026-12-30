@@ -1,7 +1,10 @@
-"""Use one definition of a reportable force for both CFD solvers."""
+"""Collect solver results and assess drag consistently for both solvers."""
 
+import csv
 import math
-from dataclasses import astuple, dataclass
+import re
+from dataclasses import astuple, dataclass, field
+from pathlib import Path
 
 import numpy as np
 
@@ -10,6 +13,7 @@ WINDOW = 100
 CD_SPREAD = 0.001
 PERIODS = 5
 DURATION = 40.0
+SOLVER_FIELDS = ("Ux", "Uy", "Uz", "p")
 
 
 @dataclass(frozen=True)
@@ -39,6 +43,144 @@ class Result:
     @property
     def accepted(self) -> bool:
         return self.cd is not None
+
+
+_TIME = re.compile(r"^Time\s*=\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)$")
+_SOLVE = re.compile(
+    r"^(\w+):\s+Solving for (Ux|Uy|Uz|U|p),"
+    r"\s+Initial residual = ([^,]+),\s+Final residual = ([^,]+),"
+    r"\s+No Iterations (\d+)$"
+)
+_CONTINUITY = re.compile(
+    r"^time step continuity errors\s*:\s*sum local = ([^,]+),"
+    r"\s*global = ([^,]+),\s*cumulative = (\S+)$"
+)
+# OpenFOAM writes labelled force components or a table. Ignore Cd(f)/Cd(r).
+_FORCE = re.compile(
+    r"^(Cd|Cl)\s*:\s*(\S+)\s+(?:\(pressure:\s*)?(\S+)\s+(?:viscous:\s*)?([^\s)]+)"
+)
+
+
+@dataclass
+class _Solve:
+    solver: str
+    initial: float
+    final: float
+    iters: int
+
+
+@dataclass
+class _OpenFOAMStep:
+    time: float
+    solves: dict[str, _Solve] = field(default_factory=dict)
+    drag: tuple[float, float, float] | None = None
+    lift: float | None = None
+    continuity: tuple[float, float, float] | None = None
+
+    def read_line(self, line: str) -> None:
+        if match := _SOLVE.match(line):
+            solver, name, initial, final, iters = match.groups()
+            if name == "U":
+                name = "Ux"
+            # Retain the first initial and last final residual across
+            # correctors, and sum the linear iterations for diagnostics.
+            if name in self.solves:
+                self.solves[name].final = float(final)
+                self.solves[name].iters += int(iters)
+            else:
+                self.solves[name] = _Solve(
+                    solver.lower(), float(initial), float(final), int(iters)
+                )
+        elif match := _CONTINUITY.match(line):
+            local, total, cumulative = match.groups()
+            self.continuity = float(local), float(total), float(cumulative)
+        elif match := _FORCE.match(line):
+            name, total, pressure, viscous = match.groups()
+            if name == "Cd":
+                self.drag = float(total), float(pressure), float(viscous)
+            else:
+                self.lift = float(total)
+
+    def sample(self) -> Sample:
+        if self.drag is None or self.lift is None:
+            raise ValueError(f"Missing force components at {self.time}")
+        if missing := set(SOLVER_FIELDS).difference(self.solves):
+            raise ValueError(f"Missing residuals for {missing} at {self.time}")
+        u = max(self.solves[name].initial for name in SOLVER_FIELDS[:3])
+        return Sample(
+            self.time, *self.drag, self.lift, u, self.solves["p"].initial
+        )
+
+    def solver_row(self) -> list[object]:
+        row: list[object] = [self.time]
+        for name in SOLVER_FIELDS:
+            solve = self.solves.get(name)
+            row.extend([*astuple(solve), 1] if solve else [""] * 5)
+        return row
+
+
+def _openfoam_steps(log: Path) -> list[_OpenFOAMStep]:
+    """Read SIMPLE iterations or PIMPLE steps in one pass."""
+    steps = []
+    with log.open() as stream:
+        for raw in stream:
+            line = raw.strip()
+            if match := _TIME.match(line):
+                steps.append(_OpenFOAMStep(float(match[1])))
+            elif steps:
+                steps[-1].read_line(line)
+    return [s for s in steps if s.solves or s.continuity is not None]
+
+
+def collect_openfoam(log: Path) -> list[Sample]:
+    """Collect the force history and write the two gridfoam-format CSVs."""
+    steps = _openfoam_steps(log)
+    history = [step.sample() for step in steps]
+    _write_openfoam_diagnostics(log.parent, steps)
+    return history
+
+
+def _has_solver_info(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    with path.open(newline="") as stream:
+        return "Ux_initial" in next(csv.reader(stream), [])
+
+
+def _write_openfoam_diagnostics(
+    folder: Path, steps: list[_OpenFOAMStep]
+) -> None:
+    info = folder / "solver_info.csv"
+    continuity = folder / "continuity_error.csv"
+    if not _has_solver_info(info) and any(s.solves for s in steps):
+        columns = ("solver", "initial", "final", "iters", "converged")
+        header = [f"{n}_{c}" for n in SOLVER_FIELDS for c in columns]
+        with info.open("w", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(["time", *header])
+            writer.writerows(s.solver_row() for s in steps if s.solves)
+    if not continuity.exists() and any(s.continuity is not None for s in steps):
+        with continuity.open("w", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(["time", "local", "global", "cumulative"])
+            for step in steps:
+                if step.continuity is not None:
+                    writer.writerow([step.time, *step.continuity])
+
+
+def ensure_diagnostics(folder: Path, solver: str) -> bool:
+    """Use saved CSVs from either solver, recovering older OpenFOAM runs."""
+    info = folder / "solver_info.csv"
+    continuity = folder / "continuity_error.csv"
+    if _has_solver_info(info) and continuity.is_file():
+        return True
+    if solver == "openfoam":
+        for name in ("log.pimpleFoam", "log.simpleFoam"):
+            log = folder / name
+            if log.is_file():
+                _write_openfoam_diagnostics(folder, _openfoam_steps(log))
+                return _has_solver_info(info) and continuity.is_file()
+    return False
 
 
 def reference(shape: str, re: float) -> float | None:

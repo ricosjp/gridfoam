@@ -1,51 +1,84 @@
+# Add a case by copying an entry and using its directory name under examples/.
+# true runs the solver again and replaces its output. false keeps saved results.
+# slice_origin is [x, y, z] in metres. window is [xmin, xmax, ymin, ymax].
 case:
-  - name: motorBike_laminar
-    slice_modes: ["xy", "xz"]
-    slice_origin: [0.5, 0.0, 1.0]
-    openfoam: false
-    gridfoam: true
-  - name: motorBike_rans
-    slice_modes: ["xy", "xz"]
-    slice_origin: [0.5, 0.0, 1.0]
-    openfoam: false
-    gridfoam: true
-  - name: ahmed_body
-    slice_modes: ["xy", "xz"]
-    slice_origin: [0.5, 0.0, 0.2]
-    openfoam: false
-    gridfoam: true
-  - name: ahmed_body_rans
-    slice_modes: ["xy", "xz"]
-    slice_origin: [0.5, 0.0, 0.2]
-    openfoam: false
-    gridfoam: true
   - name: cavity
-    slice_modes: ["xy"]
+    slice_modes: [xy]
     slice_origin: [0.05, 0.05, 0.005]
     openfoam: false
     gridfoam: true
+    closed: true
+
   - name: cavity_with_baffle
-    slice_modes: ["xy"]
+    slice_modes: [xy]
     slice_origin: [0.05, 0.05, 0.005]
     openfoam: false
     gridfoam: true
+    closed: true
+
+  - name: conduction
+    slice_modes: [xy]
+    slice_origin: [0.05, 0.5, 0.05]
+    openfoam: false
+    gridfoam: true
+    fields: [T]
+
+  - name: heated_cavity
+    slice_modes: [xy]
+    slice_origin: [0.5, 0.5, 0.05]
+    openfoam: false
+    gridfoam: true
+    fields: [U, p_rgh, T]
+    closed: true
+
   - name: hagen_poiseuille
-    slice_modes: ["xy"]
+    slice_modes: [xy]
     slice_origin: [10.0, 4.0, 0.5]
     openfoam: false
     gridfoam: true
+
+  - name: motorBike_laminar
+    slice_modes: [xy, xz]
+    slice_origin: [0.5, 0.0, 1.0]
+    openfoam: false
+    gridfoam: true
+    window: [-1.0, 4.0, -1.25, 1.25]
+    height: 2.0
+    n_cells_between_levels: 1
+
+  - name: motorBike_rans
+    slice_modes: [xy, xz]
+    slice_origin: [0.5, 0.0, 1.0]
+    openfoam: false
+    gridfoam: true
+    fields: [U, p, k, omega, nut]
+    window: [-1.0, 4.0, -1.25, 1.25]
+    height: 2.0
+    n_cells_between_levels: 1
+
+  - name: ahmed_body
+    slice_modes: [xy, xz]
+    slice_origin: [0.5, 0.0, 0.2]
+    openfoam: false
+    gridfoam: true
+    window: [-0.55, 2.45, -0.75, 0.75]
+    height: 1.1
+    n_cells_between_levels: 2
+
+  - name: ahmed_body_rans
+    slice_modes: [xy, xz]
+    slice_origin: [0.5, 0.0, 0.2]
+    openfoam: false
+    gridfoam: true
+    fields: [U, p, k, omega, nut]
+    window: [-0.55, 2.45, -0.75, 0.75]
+    height: 1.1
+    n_cells_between_levels: 2
+
   - name: cylinder
-    slice_modes: ["xy"]
-    slice_origin: [0.0, 0.0, 0.0]
+    slice_modes: [xy]
+    slice_origin: [0.0, 0.6, 0.0]
     openfoam: false
     gridfoam: true
-  - name: conduction
-    slice_modes: ["xy"]
-    slice_origin: [0.05, 0.05, 0.005]
-    openfoam: false
-    gridfoam: true
-  - name: heated_cavity
-    slice_modes: ["xy"]
-    slice_origin: [0.05, 0.05, 0.005]
-    openfoam: false
-    gridfoam: true
+    window: [-2.0, 6.0, -1.5, 2.5]
+    n_cells_between_levels: 1

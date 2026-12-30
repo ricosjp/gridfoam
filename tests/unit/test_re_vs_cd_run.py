@@ -1,14 +1,11 @@
 """Run selection and OpenFOAM observations without requiring an installation."""
 
+import csv
 import shutil
 from pathlib import Path
 
 import pytest
-from experiments.re_vs_cd import run
-from experiments.re_vs_cd.openfoam_diagnostics import (
-    ensure_openfoam_diagnostic_csvs,
-    read_samples,
-)
+from experiments.re_vs_cd import results, run
 
 
 @pytest.mark.parametrize(
@@ -34,18 +31,35 @@ def test_openfoam_formats_keep_pressure_and_viscosity(
         ]
     )
     log = tmp_path / "log.pimpleFoam"
-    log.write_text(f"Time = 0.025\n{rows}{coeffs}\nEnd\n")
-    assert read_samples(log) == [run.Sample(0.025, 3, 1, 2, -1, 0.3, 0.5)]
+    continuity = (
+        "time step continuity errors : sum local = 2e-6, "
+        "global = -1e-7, cumulative = 3e-7"
+    )
+    log.write_text(f"Time = 0.025\n{rows}{continuity}\n{coeffs}\nEnd\n")
+    assert results.collect_openfoam(log) == [
+        run.Sample(0.025, 3, 1, 2, -1, 0.3, 0.5)
+    ]
+    with (tmp_path / "solver_info.csv").open() as stream:
+        [info] = csv.DictReader(stream)
+    assert float(info["p_initial"]) == 0.5
+    assert float(info["p_final"]) == 1e-8
+    assert int(info["p_iters"]) == 4
+    with (tmp_path / "continuity_error.csv").open() as stream:
+        [errors] = csv.DictReader(stream)
+    assert float(errors["time"]) == 0.025
+    assert float(errors["global"]) == -1e-7
     log.write_text(f"Time = 1\n{rows}End\n")
     with pytest.raises(ValueError, match="force"):
-        read_samples(log)
+        results.collect_openfoam(log)
 
 
 def test_grid_runs_three_matching_pairs(tmp_path: Path):
     args = run.parse_args(
         [
-            "--study",
-            "grid",
+            "--mesh",
+            "coarse",
+            "medium",
+            "fine",
             "--cases",
             "cube",
             "--re",
@@ -64,6 +78,77 @@ def test_grid_runs_three_matching_pairs(tmp_path: Path):
     assert not list(tmp_path.iterdir())
 
 
+def test_default_is_one_medium_sweep_of_both_solvers(tmp_path: Path):
+    jobs = run.plan(run.parse_args([]))
+    paths = {t.directory(tmp_path, s) for t, s in jobs}
+    assert len(jobs) == len(paths) == 48
+    assert {t.mesh for t, _ in jobs} == {"medium"}
+    assert {s for _, s in jobs} == {"gridfoam", "openfoam"}
+    assert tmp_path / "runs/medium/cylinder/gridfoam/re_20" in paths
+    assert len(run.plan(run.parse_args(["--solver", "gridfoam"]))) == 24
+
+
+def test_mesh_override_does_not_duplicate_runs():
+    args = run.parse_args(
+        [
+            "--solver",
+            "gridfoam",
+            "--mesh",
+            "medium",
+            "medium",
+            "--cases",
+            "cube",
+            "--re",
+            "10",
+            "10",
+        ]
+    )
+    [(trial, solver)] = run.plan(args)
+    assert (trial.mesh, solver) == ("medium", "gridfoam")
+
+
+def test_shared_results_extend_to_more_meshes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    solved = []
+
+    def simulate(
+        trial: run.Trial, target: Path, device: str
+    ) -> tuple[list[run.Sample], int]:
+        solved.append(trial.mesh)
+        target.mkdir(parents=True)
+        return [run.Sample(1, 3, 1, 2, 0, 0, 0)], 10
+
+    monkeypatch.setattr(run, "_gridfoam", simulate)
+    command = [
+        "run",
+        "--output",
+        str(tmp_path),
+        "--solver",
+        "gridfoam",
+        "--cases",
+        "sphere",
+        "--re",
+        "5",
+    ]
+    for extra in ([], [], ["--mesh", "coarse", "medium", "fine"]):
+        monkeypatch.setattr("sys.argv", [*command, *extra])
+        run.main()
+    assert solved == ["medium", "coarse", "fine"]
+    assert len(list(tmp_path.rglob("summary.json"))) == 3
+
+    for option in (["--device", "cuda"], ["--steps", "2"]):
+        monkeypatch.setattr("sys.argv", [*command, *option])
+        with pytest.raises(FileExistsError, match="incompatible"):
+            run.main()
+    history = tmp_path / "runs/medium/sphere/gridfoam/re_5/history.csv"
+    history.write_text(history.read_text().splitlines()[0] + "\n")
+    monkeypatch.setattr("sys.argv", command)
+    with pytest.raises(FileExistsError, match="Incomplete"):
+        run.main()
+    assert len(solved) == 3
+
+
 @pytest.mark.parametrize(
     "args", [["--re", "0"], ["--re", "nan"], ["--steps", "-1"]]
 )
@@ -74,7 +159,16 @@ def test_invalid_problem_rejected(args: list[str]):
 
 def test_output_refuses_to_replace_an_existing_case(tmp_path: Path):
     args = run.parse_args(
-        ["--cases", "sphere", "--re", "10", "--output", str(tmp_path)]
+        [
+            "--solver",
+            "gridfoam",
+            "--cases",
+            "sphere",
+            "--re",
+            "10",
+            "--output",
+            str(tmp_path),
+        ]
     )
     trial, solver = run.plan(args)[0]
     target = trial.directory(tmp_path, solver)
@@ -90,7 +184,7 @@ def test_planning_does_not_create_runs(
 ):
     monkeypatch.setattr(
         "sys.argv",
-        ["run", "--study", "grid", "--dry-run", "--output", str(tmp_path)],
+        ["run", "--dry-run", "--output", str(tmp_path)],
     )
     run.main()
     text = capsys.readouterr().out
@@ -104,14 +198,12 @@ def test_planning_does_not_create_runs(
 @pytest.mark.parametrize("re", [20, 100])
 def test_short_solver_run(tmp_path: Path, solver: str, re: int):
     """Both paths must produce forces but neither can claim a result yet."""
-    trial = run.Trial(
-        run.parameters().by_name("cylinder"), re, "comparison", "coarse", 2
-    )
+    trial = run.Trial(run.parameters().by_name("cylinder"), re, "coarse", 2)
     if solver == "openfoam" and not shutil.which("blockMesh"):
         pytest.skip("OpenFOAM unavailable")
     assert run.execute(trial, solver, tmp_path, "cpu").status == "short history"
     output = trial.directory(tmp_path, solver)
     assert (output / "summary.json").is_file()
     assert len((output / "history.csv").read_text().splitlines()) == 3
-    if solver == "openfoam":
-        assert ensure_openfoam_diagnostic_csvs(output)
+    for name in ("solver_info.csv", "continuity_error.csv"):
+        assert len((output / name).read_text().splitlines()) == 3

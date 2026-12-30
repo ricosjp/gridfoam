@@ -79,6 +79,9 @@ class FluxelConfigBase(BaseModel, frozen=True):
     n_leaf_refinement : int
         Uniform subdivisions applied to each octree leaf. Three levels
         produce eight cells per axis in each leaf.
+    n_cells_between_levels : int
+        Neighbour layers added to each surface split and minimum width of
+        intermediate levels. Zero preserves the original 2:1 balancing.
     refinement_regions : list of RefinementRegionConfig
         Boxes requesting a local refinement level before balancing.
     mesh_path : pathlib.Path or None
@@ -96,6 +99,7 @@ class FluxelConfigBase(BaseModel, frozen=True):
     root_resolution: Int3
     target_level: int
     n_leaf_refinement: int
+    n_cells_between_levels: int = Field(default=1, ge=0, strict=True)
     refinement_regions: list[RefinementRegionConfig] = Field(
         default_factory=list
     )

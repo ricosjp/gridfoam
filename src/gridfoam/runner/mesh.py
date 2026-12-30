@@ -63,6 +63,7 @@ class CaseMesh(IMeshBuilder):
             _domain(fluxel_config.domain),
             fluxel_config.root_resolution,
             n_leaf_refinement=fluxel_config.n_leaf_refinement,
+            n_cells_between_levels=fluxel_config.n_cells_between_levels,
             max_cells=fluxel_config.max_cells,
             periodic=fluxel_config.periodic,
         )

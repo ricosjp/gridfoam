@@ -33,7 +33,7 @@ dependencies = [
     "pyyaml>=6.0.2",
     "scipy>=1.17.1",
     "phlower-tensor>=0.1.0",
-    "fluxel-cfd>=0.3.1,<0.4.0",
+    "fluxel-cfd>=0.3.4,<0.4.0",
     "pyamg>=5.3.0",
     "beartype",
     "jaxtyping",
